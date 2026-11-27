@@ -1,16 +1,24 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The list of stories, plus ways to add one. Bibles are imported without ever being displayed.
+/// Universes and their stories, plus standalone stories. Bibles are imported without ever being displayed.
 struct LibraryView: View {
     @EnvironmentObject var settings: AppSettings
     @State private var stories = StoryStore.shared.stories()
+    @State private var universes = StoryStore.shared.universes()
     @State private var showSettings = false
     @State private var importing = false
-    @State private var newTitle = ""
-    @State private var askNewTitle = false
+    @State private var newStoryIn: NewStoryTarget?
     @State private var path: [StoryMeta] = []
     @State private var pendingDelete: StoryMeta?
+    @State private var pendingUniverseDelete: UniverseMeta?
+    @State private var notesFor: UniverseMeta?
+
+    /// Which universe a new story starts in (nil universe = standalone or pick in the sheet).
+    struct NewStoryTarget: Identifiable {
+        let id = UUID()
+        var universe: UniverseMeta?
+    }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -20,30 +28,37 @@ struct LibraryView: View {
                         Button("Add your Anthropic API key") { showSettings = true }
                     } footer: { Text("The story runs on Claude, so the app needs your API key once.") }
                 }
-                Section {
-                    ForEach(stories) { s in
-                        NavigationLink(value: s) {
-                            VStack(alignment: .leading) {
-                                Text(s.title).font(.headline)
-                                Text("Chapter \(s.chapter)\(s.chapterComplete ? " complete" : "")")
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                            Button("Delete", systemImage: "trash", role: .destructive) { pendingDelete = s }
-                        }
-                        .contextMenu {
-                            Button("Delete story", systemImage: "trash", role: .destructive) { pendingDelete = s }
+
+                ForEach(universes) { u in
+                    Section {
+                        ForEach(stories.filter { $0.universeID == u.id }) { storyRow($0) }
+                        Button("New story in \(u.name)", systemImage: "plus") { newStoryIn = NewStoryTarget(universe: u) }
+                    } header: {
+                        HStack {
+                            Label(u.name, systemImage: "globe")
+                            Spacer()
+                            Menu {
+                                Button("Universe notes (no spoilers)", systemImage: "book") { notesFor = u }
+                                Button("Delete universe", systemImage: "trash", role: .destructive) { pendingUniverseDelete = u }
+                            } label: { Image(systemName: "ellipsis.circle") }
                         }
                     }
-                } header: {
-                    Text("Stories")
-                } footer: {
-                    if !stories.isEmpty {
+                }
+
+                let standalone = stories.filter { s in s.universeID == nil || !universes.contains { $0.id == s.universeID } }
+                if !standalone.isEmpty {
+                    Section {
+                        ForEach(standalone) { storyRow($0) }
+                    } header: {
+                        Text(universes.isEmpty ? "Stories" : "Standalone stories")
+                    } footer: {
                         Text("Swipe left on a story, or press and hold it, to delete it.")
                     }
                 }
-                Section("Add a story") {
+
+                Section("Add") {
+                    Button("New story", systemImage: "sparkles") { newStoryIn = NewStoryTarget(universe: nil) }
+                    Button("Import a story bible file", systemImage: "square.and.arrow.down") { importing = true }
                     ForEach(StoryStore.bundledBibles(), id: \.title) { b in
                         if !stories.contains(where: { $0.title == b.title }) {
                             Button("Install \u{201C}\(b.title)\u{201D}") {
@@ -52,8 +67,6 @@ struct LibraryView: View {
                             }
                         }
                     }
-                    Button("Import a story bible file") { importing = true }
-                    Button("Start a brand-new story") { askNewTitle = true }
                 }
             }
             .navigationTitle("Adventures")
@@ -65,6 +78,13 @@ struct LibraryView: View {
                 Button { showSettings = true } label: { Image(systemName: "gearshape") }
             }
             .sheet(isPresented: $showSettings) { SettingsView() }
+            .sheet(item: $newStoryIn) { target in
+                NewStorySheet(initialUniverse: target.universe, universes: universes) { story in
+                    refresh()
+                    path.append(story)
+                }
+            }
+            .sheet(item: $notesFor) { u in UniverseNotesView(universe: u) }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.plainText, UTType(filenameExtension: "md") ?? .plainText]) { result in
                 guard case .success(let url) = result else { return }
                 let ok = url.startAccessingSecurityScopedResource()
@@ -91,20 +111,110 @@ struct LibraryView: View {
             } message: { _ in
                 Text("This wipes the story from your phone: the bible, every chapter, the visual guide and all its pictures. It can't be undone.")
             }
-            .alert("New story", isPresented: $askNewTitle) {
-                TextField("Working title", text: $newTitle)
-                Button("Create") {
-                    let s = StoryStore.shared.createStory(title: newTitle.isEmpty ? "New adventure" : newTitle, bible: "")
-                    newTitle = ""
+            .confirmationDialog(
+                "Delete the universe \u{201C}\(pendingUniverseDelete?.name ?? "")\u{201D}?",
+                isPresented: Binding(get: { pendingUniverseDelete != nil }, set: { if !$0 { pendingUniverseDelete = nil } }),
+                titleVisibility: .visible,
+                presenting: pendingUniverseDelete
+            ) { u in
+                Button("Delete universe", role: .destructive) {
+                    StoryStore.shared.delete(u)
+                    pendingUniverseDelete = nil
                     refresh()
-                    path.append(s)
                 }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("Claude will run a short session zero with you, then write the bible itself.")
+                Button("Cancel", role: .cancel) { pendingUniverseDelete = nil }
+            } message: { _ in
+                Text("This deletes the shared universe bible. Its stories are kept and become standalone. It can't be undone.")
             }
         }
     }
 
-    private func refresh() { stories = StoryStore.shared.stories() }
+    private func storyRow(_ s: StoryMeta) -> some View {
+        NavigationLink(value: s) {
+            VStack(alignment: .leading) {
+                Text(s.title).font(.headline)
+                Text("Chapter \(s.chapter)\(s.chapterComplete ? " complete" : "")")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button("Delete", systemImage: "trash", role: .destructive) { pendingDelete = s }
+        }
+        .contextMenu {
+            Button("Delete story", systemImage: "trash", role: .destructive) { pendingDelete = s }
+        }
+    }
+
+    private func refresh() {
+        stories = StoryStore.shared.stories()
+        universes = StoryStore.shared.universes()
+    }
+}
+
+/// Starts a new story: standalone, in an existing universe, or in a brand-new universe.
+private struct NewStorySheet: View {
+    let initialUniverse: UniverseMeta?
+    let universes: [UniverseMeta]
+    var onCreate: (StoryMeta) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var title = ""
+    @State private var choice = "none"          // "none", "new", or a universe id
+    @State private var newUniverseName = ""
+    @State private var quickStart = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Working title (optional)", text: $title)
+                }
+                Section {
+                    Picker("Universe", selection: $choice) {
+                        Text("None (standalone)").tag("none")
+                        ForEach(universes) { Text($0.name).tag($0.id.uuidString) }
+                        Text("New universe...").tag("new")
+                    }
+                    if choice == "new" {
+                        TextField("Universe name", text: $newUniverseName)
+                    }
+                } footer: {
+                    Text("Stories in the same universe share a world, its history and its characters. The DM weaves in what happened in the other stories.")
+                }
+                Section {
+                    Toggle("Quick start", isOn: $quickStart)
+                } footer: {
+                    Text(quickStart
+                         ? "The DM asks only the essentials (your character, hard lines, length) and fills in the rest."
+                         : "The DM walks you through a full session zero: your character, genre, inspirations, the opening, must-haves, hard lines, moments you hope for, how dangerous and puzzling it should be, and how long. Then it asks a few questions to shape the plot.")
+                }
+            }
+            .navigationTitle("New story")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Start") { create() }
+                        .disabled(choice == "new" && newUniverseName.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+            .onAppear { if let u = initialUniverse { choice = u.id.uuidString } }
+        }
+    }
+
+    private func create() {
+        let store = StoryStore.shared
+        var universe: UniverseMeta?
+        if choice == "new" {
+            universe = store.createUniverse(name: newUniverseName.trimmingCharacters(in: .whitespaces))
+        } else if choice != "none" {
+            universe = universes.first { $0.id.uuidString == choice }
+        }
+        let story = store.createStory(
+            title: title.trimmingCharacters(in: .whitespaces).isEmpty ? "New adventure" : title,
+            bible: "", universe: universe,
+            openingNote: quickStart ? "Quick start." : nil)
+        dismiss()
+        onCreate(story)
+    }
 }

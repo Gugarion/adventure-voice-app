@@ -20,7 +20,6 @@ final class AppSettings: ObservableObject {
 
     @Published var imageBackend: String { didSet { d.set(imageBackend, forKey: "imageBackend") } }
     @Published var autoIllustrate: Bool { didSet { d.set(autoIllustrate, forKey: "autoIllustrate") } }
-    @Published var appleStyle: String { didSet { d.set(appleStyle, forKey: "appleStyle") } }
     @Published var comfyURL: String { didSet { d.set(comfyURL, forKey: "comfyURL") } }
     @Published var comfyWorkflow: String { didSet { d.set(comfyWorkflow, forKey: "comfyWorkflow") } }
 
@@ -35,9 +34,9 @@ final class AppSettings: ObservableObject {
         speechRate = d.object(forKey: "speechRate") as? Double ?? Double(AVSpeechUtteranceDefaultSpeechRate)
         handsFree = d.object(forKey: "handsFree") as? Bool ?? true
         silenceSeconds = d.object(forKey: "silenceSeconds") as? Double ?? 2.5
-        imageBackend = d.string(forKey: "imageBackend") ?? ImageBackendKind.apple.rawValue
+        let savedBackend = d.string(forKey: "imageBackend") ?? ""
+        imageBackend = ImageBackendKind(rawValue: savedBackend)?.rawValue ?? ImageBackendKind.apple.rawValue
         autoIllustrate = d.object(forKey: "autoIllustrate") as? Bool ?? true
-        appleStyle = d.string(forKey: "appleStyle") ?? "illustration"
         comfyURL = d.string(forKey: "comfyURL") ?? "http://192.168.1.50:8188"
         comfyWorkflow = d.string(forKey: "comfyWorkflow") ?? ""
     }
@@ -46,13 +45,16 @@ final class AppSettings: ObservableObject {
         ClaudeClient(apiKey: apiKey, model: model, effort: effort, fastMode: fastMode)
     }
 
+    var backendKind: ImageBackendKind { ImageBackendKind(rawValue: imageBackend) ?? .apple }
+
+    /// The automatic image engine, or nil when pictures come from Apple's sheet (or are off).
     var backend: ImageBackend? {
-        switch ImageBackendKind(rawValue: imageBackend) ?? .apple {
-        case .apple: return ApplePlaygroundBackend(styleName: appleStyle)
+        switch backendKind {
+        case .web: return PollinationsBackend()
         case .comfyUI:
             guard let url = URL(string: comfyURL) else { return nil }
             return ComfyUIBackend(baseURL: url, workflowTemplate: comfyWorkflow)
-        case .off: return nil
+        case .apple, .off: return nil
         }
     }
 }

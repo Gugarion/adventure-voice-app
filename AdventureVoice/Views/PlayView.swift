@@ -1,4 +1,5 @@
 import SwiftUI
+import ImagePlayground
 
 struct PlayView: View {
     @StateObject var session: GameSession
@@ -54,6 +55,7 @@ struct PlayView: View {
         .sheet(isPresented: $showVisuals) { VisualGuideView(session: session) }
         .sheet(isPresented: $showMemories) { MemoriesView(session: session) }
         .sheet(isPresented: $showNotes) { StoryNotesView(story: session.story) }
+        .modifier(AppleImageSheet(session: session))
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true   // keep the screen on while playing
             session.start()
@@ -150,6 +152,35 @@ private struct EntryView: View {
 }
 
 /// The picture for a DM turn, with re-illustrate and a swipe through earlier attempts.
+/// Apple's Image Playground screen, opened already filled in with the scene, the fixed looks and the
+/// reference picture. Whatever the player confirms is saved into the story like any other picture.
+private struct AppleImageSheet: ViewModifier {
+    @ObservedObject var session: GameSession
+    @Environment(\.supportsImagePlayground) private var supported
+
+    func body(content: Content) -> some View {
+        let request = session.appleSheet
+        content
+            .imagePlaygroundSheet(
+                isPresented: Binding(get: { request != nil && supported },
+                                     set: { if !$0 { session.appleSheet = nil } }),
+                concepts: (request?.concepts ?? []).map { ImagePlaygroundConcept.text($0) },
+                sourceImage: request?.referenceURL
+                    .flatMap { UIImage(contentsOfFile: $0.path) }
+                    .map { Image(uiImage: $0) },
+                onCompletion: { url in
+                    if let request { session.appleSheetFinished(request, imageURL: url) }
+                },
+                onCancellation: { session.appleSheet = nil }
+            )
+            .onChange(of: request?.id) { _, id in
+                guard id != nil, !supported else { return }
+                session.appleSheet = nil
+                session.error = "Image Playground isn't available on this iPhone right now. Check that Apple Intelligence is on (Settings > Apple Intelligence & Siri) and its language matches your iPhone's, open Apple's Image Playground app once so it finishes downloading, and check that Screen Time allows Image Creation. Or pick the free web generator in Settings."
+            }
+    }
+}
+
 private struct IllustrationStrip: View {
     @ObservedObject var session: GameSession
     let entry: GameSession.Entry

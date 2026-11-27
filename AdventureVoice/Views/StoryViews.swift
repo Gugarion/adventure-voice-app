@@ -19,6 +19,26 @@ struct StoryNotesView: View {
     }
 }
 
+/// The universe bible with its Universe Vault cut out.
+struct UniverseNotesView: View {
+    let universe: UniverseMeta
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                let text = StoryStore.playerView(of: StoryStore.shared.universeBible(universe))
+                Text(text.isEmpty ? "The DM writes this universe's notes during the first story's session zero." : text)
+                    .font(.callout)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding()
+            }
+            .navigationTitle(universe.name)
+            .toolbar { Button("Done") { dismiss() } }
+        }
+    }
+}
+
 /// Fixed looks for characters, places and vehicles. The player can edit a look or pin a reference picture.
 struct VisualGuideView: View {
     @ObservedObject var session: GameSession

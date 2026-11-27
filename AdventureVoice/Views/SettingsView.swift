@@ -63,13 +63,8 @@ struct SettingsView: View {
                     Picker("Drawn by", selection: $s.imageBackend) {
                         ForEach(ImageBackendKind.allCases) { Text($0.rawValue).tag($0.rawValue) }
                     }
-                    Toggle("Illustrate every turn", isOn: $s.autoIllustrate)
-                    if s.imageBackend == ImageBackendKind.apple.rawValue {
-                        Picker("Apple style", selection: $s.appleStyle) {
-                            Text("Illustration").tag("illustration")
-                            Text("Animation").tag("animation")
-                            Text("Sketch").tag("sketch")
-                        }
+                    if s.backendKind.isAutomatic {
+                        Toggle("Illustrate every turn", isOn: $s.autoIllustrate)
                     }
                     if s.imageBackend == ImageBackendKind.comfyUI.rawValue {
                         TextField("http://your-pc:8188", text: $s.comfyURL)
@@ -78,11 +73,24 @@ struct SettingsView: View {
                             .lineLimit(3...8).font(.caption.monospaced())
                     }
                 } header: { Text("Illustrations") } footer: {
-                    Text("Apple's generator runs on your iPhone and needs Apple Intelligence. For tighter character consistency, run ComfyUI on your PC and use a workflow with \"%PROMPT%\", \"%SEED%\" and optionally %REF_IMAGE% placeholders.")
+                    Text(illustrationFooter)
                 }
             }
             .navigationTitle("Settings")
             .toolbar { Button("Done") { dismiss() } }
+        }
+    }
+
+    private var illustrationFooter: String {
+        switch s.backendKind {
+        case .apple:
+            return "Apple's generator runs on your iPhone and needs Apple Intelligence. Since iOS 27, Apple only allows it through its own Image Playground screen, so tap Illustrate and then confirm the picture there. It opens with the scene, the fixed looks and any reference picture already filled in."
+        case .web:
+            return "Free and automatic, with no account. The scene description (never names or story text) is sent to pollinations.ai, a third-party service. Consistency comes from the fixed style and looks; it can't use reference pictures."
+        case .comfyUI:
+            return "Best consistency. Run ComfyUI on your PC and paste a workflow (Export API) with \"%PROMPT%\", \"%SEED%\" and optionally %REF_IMAGE% placeholders. Use a character LoRA or IP-Adapter for faces that stay the same."
+        case .off:
+            return "No pictures."
         }
     }
 

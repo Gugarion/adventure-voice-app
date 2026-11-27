@@ -2,9 +2,6 @@ import Foundation
 import CoreGraphics
 import ImageIO
 import UniformTypeIdentifiers
-#if canImport(ImagePlayground)
-import ImagePlayground
-#endif
 
 /// Everything needed to draw one scene consistently.
 struct ImagePrompt {
@@ -13,6 +10,11 @@ struct ImagePrompt {
     var looks: [(name: String, look: String)]   // fixed looks of the cast, place and objects in view
     var references: [CGImage]               // reference pictures the player picked for those entries
     var seed: Int
+
+    /// A shorter version for Apple's sheet, which takes several short concepts.
+    var conceptTexts: [String] {
+        [scene] + looks.prefix(3).map { "\($0.name): \($0.look)" } + (style.isEmpty ? [] : [style])
+    }
 
     /// One prompt in a fixed order, so the same character is always described the same way.
     var fullText: String {
@@ -29,10 +31,13 @@ protocol ImageBackend {
 }
 
 enum ImageBackendKind: String, CaseIterable, Identifiable {
-    case apple = "Apple Image Playground (on iPhone)"
-    case comfyUI = "My PC (ComfyUI)"
+    case apple = "Apple Image Playground (one tap per picture)"
+    case web = "Free web generator (automatic)"
+    case comfyUI = "My PC (ComfyUI, automatic)"
     case off = "Off"
     var id: String { rawValue }
+    /// Apple only allows its generator through its own on-screen sheet, so it can't run unattended.
+    var isAutomatic: Bool { self == .web || self == .comfyUI }
 }
 
 struct ImageError: LocalizedError {
@@ -40,39 +45,47 @@ struct ImageError: LocalizedError {
     var errorDescription: String? { message }
 }
 
-// MARK: - Apple Image Playground (on-device, needs Apple Intelligence)
+// MARK: - Apple Image Playground
+//
+// Apple discontinued the programmatic ImageCreator API: it stops working on iOS 27 and won't compile
+// with the iOS 27 SDK (developer.apple.com/news/?id=dz9wvq0r, June 2026). Apple's generator is now only
+// reachable through the system Image Playground sheet, which PlayView presents, prefilled with the scene,
+// the fixed looks and a reference picture. That means one tap per picture instead of automatic drawing.
 
-/// GUESS: written against the iOS 18.4+ ImageCreator API without a Mac to compile on.
-/// Honest limits: Apple offers only a few fixed styles (animation, illustration, sketch), it won't draw
-/// photorealistic people, and it keeps characters only roughly the same between pictures. The fixed
-/// style, fixed text looks and a reference picture help, but don't guarantee a match.
-struct ApplePlaygroundBackend: ImageBackend {
-    var styleName: String          // "illustration", "animation" or "sketch"
-    var name: String { "Apple" }
+// MARK: - Free web generator (Pollinations)
+
+/// Free, no account or key. The scene prompt (no names, no story text beyond the scene line) is sent to
+/// pollinations.ai, a third-party service. Consistency comes from the fixed style, fixed looks and a
+/// fixed seed per story; it can't use reference pictures.
+struct PollinationsBackend: ImageBackend {
+    var name: String { "Web" }
 
     func generate(_ p: ImagePrompt) async throws -> CGImage {
-        #if canImport(ImagePlayground)
-        guard #available(iOS 18.4, *) else { throw ImageError(message: "Apple image generation needs iOS 18.4 or later.") }
-        let creator: ImageCreator
-        do { creator = try await ImageCreator() }
-        catch { throw ImageError(message: "Apple Image Playground isn't available. Check that Apple Intelligence is on in Settings. (\(error.localizedDescription))") }
-
-        let wanted: ImagePlaygroundStyle = styleName == "animation" ? .animation
-            : styleName == "sketch" ? .sketch : .illustration
-        let style = creator.availableStyles.contains(wanted) ? wanted : creator.availableStyles.first
-        guard let style else { throw ImageError(message: "No Image Playground styles are available on this phone.") }
-
-        var concepts: [ImagePlaygroundConcept] = [.text(p.scene)]
-        concepts += p.looks.prefix(3).map { ImagePlaygroundConcept.text("\($0.name): \($0.look)") }
-        if let ref = p.references.first { concepts.append(.image(ref)) }
-
-        for try await image in creator.images(for: concepts, style: style, limit: 1) {
-            return image.cgImage
+        let prompt = String(p.fullText.prefix(900))
+        // Plain ASCII letters and digits only; everything else is percent-encoded.
+        let safe = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.~")
+        guard let encoded = prompt.addingPercentEncoding(withAllowedCharacters: safe),
+              var c = URLComponents(string: "https://image.pollinations.ai/prompt/" + encoded) else {
+            throw ImageError(message: "Couldn't prepare the picture prompt.")
         }
-        throw ImageError(message: "Image Playground returned no picture.")
-        #else
-        throw ImageError(message: "This build doesn't include Image Playground.")
-        #endif
+        c.queryItems = [
+            URLQueryItem(name: "width", value: "1024"),
+            URLQueryItem(name: "height", value: "768"),
+            URLQueryItem(name: "seed", value: String(p.seed)),
+            URLQueryItem(name: "nologo", value: "true"),
+            URLQueryItem(name: "private", value: "true"),
+        ]
+        guard let url = c.url else { throw ImageError(message: "Couldn't build the picture request.") }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 120
+        let (data, response) = try await URLSession.shared.data(for: req)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200, let image = ImageFiles.cgImage(from: data) else {
+            throw ImageError(message: status == 429
+                ? "The free web generator is busy. Try Re-illustrate in a minute."
+                : "The free web generator didn't return a picture (status \(status)).")
+        }
+        return image
     }
 }
 

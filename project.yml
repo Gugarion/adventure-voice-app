@@ -5,7 +5,7 @@ name: AdventureVoice
 options:
   bundleIdPrefix: com.adventurevoice
   deploymentTarget:
-    iOS: "18.0"
+    iOS: "18.1"
 settings:
   base:
     SWIFT_VERSION: "5.0"

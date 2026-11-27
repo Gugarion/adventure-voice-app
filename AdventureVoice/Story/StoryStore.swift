@@ -7,6 +7,18 @@ struct StoryMeta: Codable, Identifiable, Hashable {
     var chapterComplete = false
     var created = Date()
     var updated = Date()
+    // Added in v0.4 (optional so older saved stories still load)
+    var universeID: UUID?
+    var universeSummary: String?      // the DM's spoiler-free summary for other stories in the universe
+    var openingNote: String?          // extra words for the first "Begin Chapter 1" (e.g. quick start)
+}
+
+/// A shared world that several stories (and series) can live in.
+struct UniverseMeta: Codable, Identifiable, Hashable {
+    var id = UUID()
+    var name: String
+    var created = Date()
+    var updated = Date()
 }
 
 struct VisualEntry: Codable, Identifiable, Hashable {
@@ -51,6 +63,12 @@ final class StoryStore {
         try? fm.createDirectory(at: root, withIntermediateDirectories: true)
     }
 
+    lazy var universeRoot: URL = {
+        let u = root.deletingLastPathComponent().appendingPathComponent("Universes", isDirectory: true)
+        try? fm.createDirectory(at: u, withIntermediateDirectories: true)
+        return u
+    }()
+
     func dir(_ s: StoryMeta) -> URL { root.appendingPathComponent(s.id.uuidString, isDirectory: true) }
     func artDir(_ s: StoryMeta) -> URL { dir(s).appendingPathComponent("art", isDirectory: true) }
 
@@ -63,13 +81,19 @@ final class StoryStore {
     }
 
     @discardableResult
-    func createStory(title: String, bible: String) -> StoryMeta {
-        let s = StoryMeta(title: title)
+    func createStory(title: String, bible: String, universe: UniverseMeta? = nil, openingNote: String? = nil) -> StoryMeta {
+        var s = StoryMeta(title: title)
+        s.universeID = universe?.id
+        s.openingNote = openingNote
         try? fm.createDirectory(at: artDir(s), withIntermediateDirectories: true)
         try? fm.createDirectory(at: dir(s).appendingPathComponent("chapters"), withIntermediateDirectories: true)
         try? fm.createDirectory(at: dir(s).appendingPathComponent("bible-history"), withIntermediateDirectories: true)
         save(s)
         saveBible(bible, for: s)
+        // A new story in a universe inherits the universe's art style and established looks.
+        if let universe, let sibling = stories(in: universe).first(where: { $0.id != s.id && !visualGuide(for: $0).entries.isEmpty }) {
+            saveVisualGuide(visualGuide(for: sibling), for: s)
+        }
         return s
     }
 
@@ -80,6 +104,76 @@ final class StoryStore {
     }
 
     func delete(_ s: StoryMeta) { try? fm.removeItem(at: dir(s)) }
+
+    func stories(in universe: UniverseMeta?) -> [StoryMeta] {
+        stories().filter { $0.universeID == universe?.id }
+    }
+
+    // MARK: Universes (their bibles contain a Universe Vault: never shown in full)
+
+    func dir(_ u: UniverseMeta) -> URL { universeRoot.appendingPathComponent(u.id.uuidString, isDirectory: true) }
+
+    func universes() -> [UniverseMeta] {
+        let dirs = (try? fm.contentsOfDirectory(at: universeRoot, includingPropertiesForKeys: nil)) ?? []
+        return dirs.compactMap { read(UniverseMeta.self, $0.appendingPathComponent("universe.json")) }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    func universe(_ id: UUID?) -> UniverseMeta? {
+        guard let id else { return nil }
+        return read(UniverseMeta.self, universeRoot.appendingPathComponent("\(id.uuidString)/universe.json"))
+    }
+
+    @discardableResult
+    func createUniverse(name: String) -> UniverseMeta {
+        let u = UniverseMeta(name: name)
+        try? fm.createDirectory(at: dir(u).appendingPathComponent("history"), withIntermediateDirectories: true)
+        save(u)
+        return u
+    }
+
+    func save(_ u: UniverseMeta) {
+        var u = u
+        u.updated = Date()
+        write(u, dir(u).appendingPathComponent("universe.json"))
+    }
+
+    /// Deletes the universe's shared bible. Its stories are kept and become standalone.
+    func delete(_ u: UniverseMeta) {
+        for var s in stories(in: u) { s.universeID = nil; save(s) }
+        try? fm.removeItem(at: dir(u))
+    }
+
+    func universeBible(_ u: UniverseMeta) -> String {
+        (try? String(contentsOf: dir(u).appendingPathComponent("universe-bible.md"), encoding: .utf8)) ?? ""
+    }
+
+    func saveUniverseBible(_ text: String, for u: UniverseMeta) {
+        let url = dir(u).appendingPathComponent("universe-bible.md")
+        if fm.fileExists(atPath: url.path) {
+            let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
+            try? fm.createDirectory(at: dir(u).appendingPathComponent("history"), withIntermediateDirectories: true)
+            try? fm.copyItem(at: url, to: dir(u).appendingPathComponent("history/\(stamp).md"))
+        }
+        try? text.write(to: url, atomically: true, encoding: .utf8)
+        save(u)
+    }
+
+    /// What the DM sees about a universe: its bible plus spoiler-free summaries of its other stories.
+    func universeContext(for story: StoryMeta) -> String? {
+        guard let u = universe(story.universeID) else { return nil }
+        let bible = universeBible(u).trimmingCharacters(in: .whitespacesAndNewlines)
+        var text = "# Universe: \(u.name)\n\n"
+        text += bible.isEmpty ? "(The universe bible is empty: this is a new universe. Build it during session zero.)" : bible
+        let others = stories(in: u).filter { $0.id != story.id }.sorted { $0.created < $1.created }
+        text += "\n\n## Other stories in this universe\n"
+        if others.isEmpty { text += "(none yet: this is the first story here)" }
+        for o in others {
+            let summary = o.universeSummary?.trimmingCharacters(in: .whitespacesAndNewlines)
+            text += "\n- \(o.title) (chapter \(o.chapter)): " + ((summary?.isEmpty == false) ? summary! : "no summary yet.")
+        }
+        return text
+    }
 
     // MARK: Bible (contains spoilers: never shown in full)
 

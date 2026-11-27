@@ -14,11 +14,13 @@ Status: first version, written without a Mac, so it has never been compiled. The
 - **Chapters.** When the DM ends a chapter, a "Begin Chapter N" button appears and the next chapter starts fresh from the updated bible, with a "Previously..." recap.
 - **Illustrations.** Each turn ends with a hidden scene line the app uses to draw a picture. Tap Re-illustrate for another version, swipe to pick your favorite, and the chosen one goes into Memories, a chapter-by-chapter timeline.
 - **Consistency.** The DM keeps a visual guide: one fixed art style for the story and a fixed written look for every recurring character, place, vehicle and object. Every picture is built from those exact words, and you can pin any picture as the reference image for a character or place so later scenes are drawn from it. You can edit any look yourself.
-- **Swappable image engine.** Apple Image Playground on the phone, or your PC running ComfyUI (see below). Adding another engine means one new file.
+- **Image engines.** Apple Image Playground (opens Apple's own screen already filled in; one tap per picture), a free automatic web generator, or your PC running ComfyUI (automatic, best consistency). Every picture, whichever engine drew it, is saved into the story, its Memories and can be pinned as a reference. Adding another engine means one new file.
+- **Deep story setup.** A new story starts with a session zero: your character, genre and inspirations, the opening, must-have elements, hard lines and content dials, moments you hope to experience, how real the puzzles, dilemmas and dangers should be (including whether companions or you can die), how often risk comes up, and how long the story should run. The DM then asks a few questions to shape the plot and records your answers at the top of the bible as the rules of the table. "Quick start" asks only the essentials.
+- **Universes.** Stories can share a world. A universe has its own bible (history, factions, places, rules, recurring characters, a timeline and a spoiler-sealed Universe Vault). New stories in a universe can follow new characters in other places or eras, and the DM weaves in what happened in the universe's other stories, updating the shared canon as you play. New stories inherit the universe's art style and character looks. "Universe notes" shows the universe bible without its Vault.
 
 ## Honest limits on pictures
 
-Apple's on-device generator is free and private, but it only has a few cartoon-like styles (Illustration, Animation, Sketch), it won't do photorealistic people, and it keeps a character only roughly the same from picture to picture, even with the fixed looks and a reference image. If consistency matters most, use your PC: ComfyUI with a character LoRA or IP-Adapter, driven by the same visual guide, gives much tighter control. The app already talks to ComfyUI; you'd export your workflow in API format, put `"%PROMPT%"` and `"%SEED%"` (and optionally `%REF_IMAGE%`) in it, and paste it into Settings. Away from home, Tailscale on the PC and phone lets the phone reach it.
+Since iOS 27, Apple only lets apps use its generator through its own Image Playground screen (Apple discontinued the background ImageCreator API: developer.apple.com/news/?id=dz9wvq0r), so Apple pictures take one tap each. If it says Image Playground isn't available: turn on Apple Intelligence (Settings > Apple Intelligence & Siri) with a language that matches your iPhone's, open Apple's Image Playground app once so it finishes downloading, and check Screen Time isn't blocking Image Creation. Apple's generator is free and private, but it only has a few cartoon-like styles (Illustration, Animation, Sketch), it won't do photorealistic people, and it keeps a character only roughly the same from picture to picture, even with the fixed looks and a reference image. If consistency matters most, use your PC: ComfyUI with a character LoRA or IP-Adapter, driven by the same visual guide, gives much tighter control. The app already talks to ComfyUI; you'd export your workflow in API format, put `"%PROMPT%"` and `"%SEED%"` (and optionally `%REF_IMAGE%`) in it, and paste it into Settings. Away from home, Tailscale on the PC and phone lets the phone reach it.
 
 ## Getting it onto your iPhone for free (no Mac, no developer account)
 
@@ -46,7 +48,7 @@ Building and installing are free. The Claude API is billed per use (it isn't par
 ## First run on the phone
 
 1. Download a Premium voice: Settings, Accessibility, Read & Speak (Spoken Content), Voices, English, then pick one marked Premium (for example Ava or Zoe).
-2. Make sure Apple Intelligence is on if you want on-device pictures.
+2. For pictures, pick an engine in Settings: Apple (needs Apple Intelligence), the free web generator, or your PC.
 3. Open the app, tap the gear, paste your Anthropic API key (console.anthropic.com), and pick your voice.
 4. Tap your story (or "Start a brand-new story" for a session zero), allow the microphone, and play.
 
@@ -64,8 +66,8 @@ Story bibles never go in the repository: they're personal and full of spoilers. 
 
 ## Guesses to verify on the first build
 
-- Image Playground calls (`ImageCreator`, the image reference concept and style names) were written from memory of the iOS 18.4+ API.
-- Image Playground with a free Apple ID: no special entitlement should be needed, but this is unconfirmed.
+- The Image Playground sheet (`imagePlaygroundSheet` with text concepts and a source image) was written from memory of the iOS 18.1+ API.
+- The free web generator is pollinations.ai; it sends only the scene description and fixed looks (no names or story text), and is rate-limited.
 - Speech recognition uses `SFSpeechRecognizer`; iOS 26's newer SpeechAnalyzer could replace it later.
 - Background audio is enabled so narration can continue with the screen locked; listening is most reliable with the app open (the screen stays on while playing).
 

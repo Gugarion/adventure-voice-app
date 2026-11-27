@@ -25,17 +25,17 @@ struct ClaudeClient {
         var usage: JSON?
     }
 
-    /// The system prompt: framework + app rules (frozen, cached for an hour), then the bible as of
-    /// chapter start (changes once per chapter). Neither changes mid-chapter, so every turn reuses the cache.
-    static func systemBlocks(appRules: String, framework: String, bible: String) -> JSON {
+    /// The system prompt: framework + app rules, then the universe (if any), then the story bible as of
+    /// chapter start. None of it changes mid-chapter, so every turn reuses the cache (1 hour TTL).
+    static func systemBlocks(appRules: String, framework: String, universe: String?, bible: String) -> JSON {
         let bibleText = bible.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ? "# Story bible\n\n(empty: this is a brand-new story)"
+            ? "# Story bible\n\n(empty: this is a brand-new story, so run session zero)"
             : "# Story bible (as of the start of this chapter)\n\n" + bible
-        return [
-            ["type": "text", "text": .string(appRules + "\n\n" + framework)],
-            ["type": "text", "text": .string(bibleText),
-             "cache_control": ["type": "ephemeral", "ttl": "1h"]],
-        ]
+        var blocks: [JSON] = [["type": "text", "text": .string(appRules + "\n\n" + framework)]]
+        if let universe { blocks.append(["type": "text", "text": .string(universe)]) }
+        blocks.append(["type": "text", "text": .string(bibleText),
+                       "cache_control": ["type": "ephemeral", "ttl": "1h"]])
+        return .array(blocks)
     }
 
     func body(system: JSON, messages: [JSON], tools: JSON) -> JSON {

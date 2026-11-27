@@ -60,18 +60,28 @@ final class GameSession: ObservableObject {
         store.dir(story).appendingPathComponent("chapters/ch\(story.chapter)-bible-at-start.md")
     }
 
+    private func snapshotURL(_ name: String) -> URL {
+        store.dir(story).appendingPathComponent("chapters/ch\(story.chapter)-\(name)-at-start.md")
+    }
+
+    /// Reads a frozen copy for this chapter, making it on first use, so the system prompt
+    /// (and its cache) stays identical for the whole chapter.
+    private func frozen(_ name: String, _ make: () -> String) -> String {
+        let url = snapshotURL(name)
+        if let snap = try? String(contentsOf: url, encoding: .utf8) { return snap }
+        let text = make()
+        try? text.write(to: url, atomically: true, encoding: .utf8)
+        return text
+    }
+
     private func loadChapter() {
         messages = store.messages(for: story, chapter: story.chapter)
-        // The bible in the system prompt is frozen for the whole chapter so caching keeps working.
-        let bible: String
-        if let snap = try? String(contentsOf: bibleSnapshotURL, encoding: .utf8) {
-            bible = snap
-        } else {
-            bible = store.bible(for: story)
-            try? bible.write(to: bibleSnapshotURL, atomically: true, encoding: .utf8)
-        }
+        let bible = frozen("bible") { store.bible(for: story) }
+        let universe: String? = story.universeID == nil ? nil
+            : frozen("universe") { store.universeContext(for: story) ?? "" }
         let rules = StoryStore.resource("app-instructions", "md") ?? ""
-        system = ClaudeClient.systemBlocks(appRules: rules, framework: store.framework(), bible: bible)
+        system = ClaudeClient.systemBlocks(appRules: rules, framework: store.framework(),
+                                           universe: (universe?.isEmpty ?? true) ? nil : universe, bible: bible)
         rebuildEntries()
     }
 
@@ -82,7 +92,8 @@ final class GameSession: ObservableObject {
         listener.silenceTimeout = settings.silenceSeconds
         AudioSessionSetup.configure()
         if messages.isEmpty && !story.chapterComplete {
-            send("Begin Chapter \(story.chapter)")
+            let note = story.chapter == 1 ? (story.openingNote ?? "") : ""
+            send(("Begin Chapter \(story.chapter). " + note).trimmingCharacters(in: .whitespaces))
         } else if let last = latestDMTurn {
             speak(last)
         }
@@ -162,7 +173,7 @@ final class GameSession: ObservableObject {
             rebuildEntries()
             if phase == .thinking { phase = .speaking }
             narrator.finishTurn()
-            if let turn = latestDMTurn, settings.autoIllustrate, turn.parsed?.scene != nil,
+            if let turn = latestDMTurn, settings.autoIllustrate, settings.backendKind.isAutomatic, turn.parsed?.scene != nil,
                !illustrations.contains(where: { $0.chapter == story.chapter && $0.turn == turn.dmTurn }) {
                 illustrate(turn)
             }
@@ -266,6 +277,8 @@ final class GameSession: ObservableObject {
             }
             store.saveBible(bible, for: story)
             if input["chapter_complete"]?.boolValue == true { story.chapterComplete = true }
+            if let summary = input["universe_summary"]?.stringValue, !summary.isEmpty { story.universeSummary = summary }
+            if let title = input["title"]?.stringValue?.trimmingCharacters(in: .whitespaces), !title.isEmpty, story.title == "New adventure" { story.title = title }
             store.save(story)
             return result("Saved (\(bible.count) characters).")
 
@@ -284,6 +297,20 @@ final class GameSession: ObservableObject {
             store.saveVisualGuide(guide, for: story)
             return result("Saved \(guide.entries.count) entries.")
 
+        case "save_universe_bible":
+            guard let u = store.universe(story.universeID) else {
+                return result("This story isn't part of a universe, so there's no universe bible to save.", error: true)
+            }
+            guard let text = input["universe_markdown"]?.stringValue, !text.isEmpty else {
+                return result("universe_markdown is missing. Nothing was saved.", error: true)
+            }
+            let old = store.universeBible(u)
+            if old.count > 2000 && text.count < old.count * 2 / 5 {
+                return result("This universe bible is much shorter than the saved one, so it looks partial. Nothing was saved. Send the complete document.", error: true)
+            }
+            store.saveUniverseBible(text, for: u)
+            return result("Saved (\(text.count) characters).")
+
         case "save_framework_note":
             guard let note = input["note"]?.stringValue, !note.isEmpty else { return result("note is missing.", error: true) }
             store.addFrameworkNote(note)
@@ -296,37 +323,76 @@ final class GameSession: ObservableObject {
 
     // MARK: Illustrations
 
+    /// A request for Apple's Image Playground sheet, which PlayView presents.
+    struct AppleSheetRequest: Identifiable {
+        let id = UUID()
+        var chapter: Int
+        var turn: Int
+        var scene: SceneLine
+        var concepts: [String]
+        var referenceURL: URL?
+    }
+    @Published var appleSheet: AppleSheetRequest?
+
     func illustrate(_ entry: Entry) {
         guard let turn = entry.dmTurn, let scene = entry.parsed?.scene else { return }
-        guard let backend = settings.backend else { return }
-        illustrating.insert(turn)
         let guide = visualGuide
         let keys = scene.cast + [scene.place].compactMap { $0 }
         let entriesInView = keys.compactMap { guide.entry($0) }
-        let refs = entriesInView.compactMap { e in
-            e.referenceImage.flatMap { ImageFiles.cgImage(at: store.imageURL($0, story: story)) }
-        }
-        let prompt = ImagePrompt(scene: scene.scene, style: guide.style,
+        let refFiles = entriesInView.compactMap(\.referenceImage)
+        // A stable seed per story keeps the web generator's look steady; each re-illustrate nudges it.
+        let storySeed = story.id.uuidString.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) % 900_000_000 }
+        let attempt = pictures(chapter: story.chapter, turn: turn).count
+        var prompt = ImagePrompt(scene: scene.scene, style: guide.style,
                                  looks: entriesInView.map { ($0.name, $0.look) },
-                                 references: refs, seed: Int.random(in: 1...999_999_999))
+                                 references: [], seed: storySeed + attempt + 1)
         let chapter = story.chapter
+
+        switch settings.backendKind {
+        case .off:
+            return
+        case .apple:
+            appleSheet = AppleSheetRequest(chapter: chapter, turn: turn, scene: scene, concepts: prompt.conceptTexts,
+                                           referenceURL: refFiles.first.map { store.imageURL($0, story: story) })
+            return
+        case .web, .comfyUI:
+            break
+        }
+        guard let backend = settings.backend else { return }
+        prompt.references = refFiles.compactMap { ImageFiles.cgImage(at: store.imageURL($0, story: story)) }
+        illustrating.insert(turn)
         Task {
             defer { illustrating.remove(turn) }
             do {
                 let image = try await backend.generate(prompt)
-                guard let png = ImageFiles.png(image) else { return }
-                let file = "\(UUID().uuidString).png"
-                try png.write(to: store.imageURL(file, story: story))
-                for i in illustrations.indices where illustrations[i].chapter == chapter && illustrations[i].turn == turn {
-                    illustrations[i].chosen = false
-                }
-                illustrations.append(Illustration(chapter: chapter, turn: turn, scene: scene.scene, cast: scene.cast,
-                                                  place: scene.place, file: file, backend: backend.name, chosen: true))
-                store.saveIllustrations(illustrations, for: story)
+                try keepPicture(image, chapter: chapter, turn: turn, scene: scene, backend: backend.name)
             } catch {
                 self.error = "Couldn't draw that scene: \(error.localizedDescription)"
             }
         }
+    }
+
+    /// Called when Apple's Image Playground sheet hands back a picture.
+    func appleSheetFinished(_ request: AppleSheetRequest, imageURL: URL) {
+        appleSheet = nil
+        guard let image = ImageFiles.cgImage(at: imageURL) else {
+            error = "Couldn't read the picture from Image Playground."
+            return
+        }
+        do { try keepPicture(image, chapter: request.chapter, turn: request.turn, scene: request.scene, backend: "Apple") }
+        catch { self.error = "Couldn't save that picture: \(error.localizedDescription)" }
+    }
+
+    private func keepPicture(_ image: CGImage, chapter: Int, turn: Int, scene: SceneLine, backend: String) throws {
+        guard let png = ImageFiles.png(image) else { throw DMError(message: "Couldn't encode the picture.") }
+        let file = "\(UUID().uuidString).png"
+        try png.write(to: store.imageURL(file, story: story))
+        for i in illustrations.indices where illustrations[i].chapter == chapter && illustrations[i].turn == turn {
+            illustrations[i].chosen = false
+        }
+        illustrations.append(Illustration(chapter: chapter, turn: turn, scene: scene.scene, cast: scene.cast,
+                                          place: scene.place, file: file, backend: backend, chosen: true))
+        store.saveIllustrations(illustrations, for: story)
     }
 
     func pictures(chapter: Int, turn: Int) -> [Illustration] {
