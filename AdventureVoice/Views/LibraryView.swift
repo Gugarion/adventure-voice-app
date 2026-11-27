@@ -10,6 +10,7 @@ struct LibraryView: View {
     @State private var newTitle = ""
     @State private var askNewTitle = false
     @State private var path: [StoryMeta] = []
+    @State private var pendingDelete: StoryMeta?
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -19,7 +20,7 @@ struct LibraryView: View {
                         Button("Add your Anthropic API key") { showSettings = true }
                     } footer: { Text("The story runs on Claude, so the app needs your API key once.") }
                 }
-                Section("Stories") {
+                Section {
                     ForEach(stories) { s in
                         NavigationLink(value: s) {
                             VStack(alignment: .leading) {
@@ -28,10 +29,18 @@ struct LibraryView: View {
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                         }
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            Button("Delete", systemImage: "trash", role: .destructive) { pendingDelete = s }
+                        }
+                        .contextMenu {
+                            Button("Delete story", systemImage: "trash", role: .destructive) { pendingDelete = s }
+                        }
                     }
-                    .onDelete { idx in
-                        idx.map { stories[$0] }.forEach(StoryStore.shared.delete)
-                        refresh()
+                } header: {
+                    Text("Stories")
+                } footer: {
+                    if !stories.isEmpty {
+                        Text("Swipe left on a story, or press and hold it, to delete it.")
                     }
                 }
                 Section("Add a story") {
@@ -66,6 +75,21 @@ struct LibraryView: View {
                     ?? url.deletingPathExtension().lastPathComponent
                 StoryStore.shared.createStory(title: title, bible: text)
                 refresh()
+            }
+            .confirmationDialog(
+                "Delete \u{201C}\(pendingDelete?.title ?? "")\u{201D}?",
+                isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
+                titleVisibility: .visible,
+                presenting: pendingDelete
+            ) { s in
+                Button("Delete forever", role: .destructive) {
+                    StoryStore.shared.delete(s)
+                    pendingDelete = nil
+                    refresh()
+                }
+                Button("Cancel", role: .cancel) { pendingDelete = nil }
+            } message: { _ in
+                Text("This wipes the story from your phone: the bible, every chapter, the visual guide and all its pictures. It can't be undone.")
             }
             .alert("New story", isPresented: $askNewTitle) {
                 TextField("Working title", text: $newTitle)

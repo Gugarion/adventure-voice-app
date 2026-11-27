@@ -34,7 +34,7 @@ final class AppSettings: ObservableObject {
         voiceID = d.string(forKey: "voiceID") ?? (Narrator.bestDefaultVoice()?.identifier ?? "")
         speechRate = d.object(forKey: "speechRate") as? Double ?? Double(AVSpeechUtteranceDefaultSpeechRate)
         handsFree = d.object(forKey: "handsFree") as? Bool ?? true
-        silenceSeconds = d.object(forKey: "silenceSeconds") as? Double ?? 1.8
+        silenceSeconds = d.object(forKey: "silenceSeconds") as? Double ?? 2.5
         imageBackend = d.string(forKey: "imageBackend") ?? ImageBackendKind.apple.rawValue
         autoIllustrate = d.object(forKey: "autoIllustrate") as? Bool ?? true
         appleStyle = d.string(forKey: "appleStyle") ?? "illustration"

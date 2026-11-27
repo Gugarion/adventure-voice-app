@@ -19,6 +19,10 @@ final class Listener: ObservableObject {
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
     private var silenceTimer: Task<Void, Never>?
+    /// Text from earlier segments. After a short pause the recognizer can start a fresh segment,
+    /// and its partial results then hold only the words since the pause, so earlier words are kept here.
+    private var committed = ""
+    private var lastPartial = ""
 
     static func requestPermissions() async -> Bool {
         let speech = await withCheckedContinuation { c in
@@ -34,6 +38,8 @@ final class Listener: ObservableObject {
             throw NSError(domain: "Listener", code: 1, userInfo: [NSLocalizedDescriptionKey: "Speech recognition isn't available right now."])
         }
         transcript = ""
+        committed = ""
+        lastPartial = ""
         let req = SFSpeechAudioBufferRecognitionRequest()
         req.shouldReportPartialResults = true
         req.addsPunctuation = true
@@ -52,7 +58,7 @@ final class Listener: ObservableObject {
         task = recognizer.recognitionTask(with: req, resultHandler: Self.resultHandler { [weak self] text, isFinal, failed in
             guard let self, self.isListening else { return }
             if let text {
-                self.transcript = text
+                self.absorb(text)
                 self.armSilenceTimer(self.silenceTimeout)
                 if isFinal { self.finish() }
             } else if failed {
@@ -97,6 +103,38 @@ final class Listener: ObservableObject {
             let failed = error != nil
             Task { @MainActor in deliver(text, isFinal, failed) }
         }
+    }
+
+    /// Merges a partial result into the transcript, keeping words from earlier segments.
+    private func absorb(_ text: String) {
+        if Self.isNewSegment(text, after: lastPartial) {
+            committed = Self.join(committed, lastPartial)
+        }
+        lastPartial = text
+        transcript = Self.join(committed, text)
+    }
+
+    /// A partial that no longer starts with the last one's opening words means the recognizer
+    /// began a new segment rather than revising the old one.
+    nonisolated static func isNewSegment(_ text: String, after old: String) -> Bool {
+        func plain(_ s: String) -> String {
+            String(s.lowercased().unicodeScalars.filter { !CharacterSet.punctuationCharacters.contains($0) })
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        let o = plain(old)
+        let t = plain(text)
+        guard !o.isEmpty, !t.isEmpty else { return false }
+        let words = o.split(separator: " ")
+        let opening = words.prefix(2).joined(separator: " ")
+        return !t.hasPrefix(opening) && (t.count < o.count || words.count >= 3)
+    }
+
+    nonisolated static func join(_ a: String, _ b: String) -> String {
+        let a = a.trimmingCharacters(in: .whitespacesAndNewlines)
+        let b = b.trimmingCharacters(in: .whitespacesAndNewlines)
+        if a.isEmpty { return b }
+        if b.isEmpty { return a }
+        return a + " " + b
     }
 
     private func armSilenceTimer(_ seconds: TimeInterval) {
