@@ -138,6 +138,11 @@ struct VoiceEngineTestView: View {
         Form {
             Section {
                 LabeledContent("Memory the app can still use", value: "\(freeNow) MB")
+                if let crash = TTSHost.lastCrashStep {
+                    LabeledContent("Last unexpected close", value: crash)
+                        .foregroundStyle(.orange)
+                        .textSelection(.enabled)
+                }
                 Button("Free the voice models from memory") {
                     Task { await TTSHost.shared.unloadAll(); freeNow = TTSHost.availableMemoryMB() }
                 }

@@ -52,8 +52,28 @@ actor TTSHost {
     /// Call at app launch. If the app died while loading or first using a model last time, count a strike
     /// against that engine; two in a row switch it off. A new build of the app clears old strikes, since an
     /// earlier crash may have had another cause that the update fixed.
+    // MARK: Step tracker (shows where a crash happened)
+
+    private static let stepKey = "tts.step"
+    static let lastCrashStepKey = "tts.lastCrashStep"
+
+    /// Records what the voice engine is doing right now, with free memory, so a crash can be traced.
+    nonisolated static func step(_ e: TTSEngine, _ what: String) {
+        let name = e == .qwen3 ? "Qwen3-TTS" : "Kokoro"
+        UserDefaults.standard.set("\(name): \(what) (\(availableMemoryMB()) MB free)", forKey: stepKey)
+    }
+
+    nonisolated static func stepDone() { UserDefaults.standard.removeObject(forKey: stepKey) }
+
+    /// The step the app was on when it last closed unexpectedly, if any.
+    nonisolated static var lastCrashStep: String? { UserDefaults.standard.string(forKey: lastCrashStepKey) }
+
     nonisolated static func checkLastLaunch() -> String? {
         let d = UserDefaults.standard
+        if let s = d.string(forKey: stepKey) {
+            d.set(s, forKey: lastCrashStepKey)
+            d.removeObject(forKey: stepKey)
+        }
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
         if d.string(forKey: buildKey) != build {
             d.set(build, forKey: buildKey)
@@ -125,8 +145,12 @@ actor TTSHost {
         states[e] = .loading
         UserDefaults.standard.set(e.rawValue, forKey: Self.loadingMarker)
         let task = Task<ModelBox, Error> {
+            Self.step(e, "downloading")
             try await Self.download(e, repo: repo)
-            return ModelBox(try await TTS.loadModel(modelRepo: repo))
+            Self.step(e, "loading the model into memory")
+            let m = try await TTS.loadModel(modelRepo: repo)
+            Self.step(e, "model loaded")
+            return ModelBox(m)
         }
         loadTasks[repo] = task
         defer { loadTasks[repo] = nil }
@@ -239,6 +263,7 @@ actor TTSHost {
         if let kokoro = model as? KokoroModel { kokoro.speed = Float(profile.speed) }
         do {
             var samples: [Float] = []
+            Self.step(profile.engine, "speaking a line")
             for try await chunk in model.generateSamplesStream(
                 text: text, voice: voice, refAudio: nil, refText: nil,
                 language: profile.engine == .qwen3 ? "English" : nil
@@ -248,6 +273,7 @@ actor TTSHost {
             // The first successful line proves the model fits; clear the crash marker.
             UserDefaults.standard.removeObject(forKey: Self.loadingMarker)
             Self.clearStrikes(profile.engine)
+            Self.stepDone()
             return samples.isEmpty ? nil : Audio(samples: samples, sampleRate: model.sampleRate)
         } catch {
             return nil
