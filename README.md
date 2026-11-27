@@ -66,8 +66,8 @@ Story bibles never go in the repository: they're personal and full of spoilers. 
 
 ## On-device voices: what to expect
 
-- Kokoro (about 350 MB) and Qwen3-TTS (0.6B, about 1.5 GB) download from Hugging Face inside the app the first time they're used. Nothing is bundled, so the app stays small. Apple voices read until a model is ready.
-- Free sideloading gives the app the normal iOS memory allowance. The app checks free memory before loading a model, and if iOS ever closes the app while a model loads, the next launch switches that engine off and says so, using Apple voices instead. Settings > Test voice engines downloads each engine, shows the memory it used and how fast it speaks, and turns a switched-off engine back on.
+- Kokoro (about 350 MB) and Qwen3-TTS (0.6B, 8-bit, about 1 GB) download from Hugging Face inside the app the first time they're used. Nothing is bundled, so the app stays small. Apple voices read until a model is ready.
+- Free sideloading gives the app the normal iOS memory allowance. The app checks free memory before loading a model, and if iOS closes the app twice in a row while a model loads, that engine is switched off (and says so), using Apple voices instead. Each new build clears that, so a fixed crash does not keep an engine off. Settings > Test voice engines downloads each engine, shows the memory it used and how fast it speaks, and turns a switched-off engine back on.
 - iOS doesn't let apps use the GPU in the background, so with the app in the background or the screen locked, new lines are read by Apple voices.
 - Kokoro reads faster than real time on recent iPhones. Qwen3-TTS may be slower, which shows up as short pauses between lines.
 

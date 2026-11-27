@@ -29,7 +29,7 @@ actor TTSHost {
     enum State: Equatable { case notLoaded, loading, ready, failed(String) }
 
     /// Roughly how much free memory each engine needs to load and run safely.
-    static let memoryNeededMB: [TTSEngine: Int] = [.kokoro: 700, .qwen3: 2600]
+    static let memoryNeededMB: [TTSEngine: Int] = [.kokoro: 700, .qwen3: 1600]   // Qwen3 figure is for the 8-bit model
 
     private var models: [String: SpeechGenerationModel] = [:]     // by model repo
     private(set) var states: [TTSEngine: State] = [:]
@@ -46,13 +46,34 @@ actor TTSHost {
 
     // MARK: Crash marker (checked once at launch)
 
-    /// Call at app launch. If the app died while loading a model last time, disable that engine.
+    private static func strikesKey(_ e: TTSEngine) -> String { "tts.strikes.\(e.rawValue)" }
+    private static let buildKey = "tts.lastBuild"
+
+    /// Call at app launch. If the app died while loading or first using a model last time, count a strike
+    /// against that engine; two in a row switch it off. A new build of the app clears old strikes, since an
+    /// earlier crash may have had another cause that the update fixed.
     nonisolated static func checkLastLaunch() -> String? {
         let d = UserDefaults.standard
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
+        if d.string(forKey: buildKey) != build {
+            d.set(build, forKey: buildKey)
+            for e in TTSEngine.allCases { d.removeObject(forKey: crashedKey(e)); d.removeObject(forKey: strikesKey(e)) }
+        }
         guard let raw = d.string(forKey: loadingMarker), let engine = TTSEngine(rawValue: raw) else { return nil }
         d.removeObject(forKey: loadingMarker)
+        let name = engine == .qwen3 ? "Qwen3-TTS" : "Kokoro"
+        let strikes = d.integer(forKey: strikesKey(engine)) + 1
+        d.set(strikes, forKey: strikesKey(engine))
+        if strikes < 2 {
+            return "The app closed while loading the \(name) voice. It will try once more; if it happens again, \(name) is switched off and Apple voices are used instead."
+        }
         d.set(true, forKey: crashedKey(engine))
-        return "The app closed while loading the \(engine == .qwen3 ? "Qwen3-TTS" : "Kokoro") voice, probably because it needed more memory than iOS allows a sideloaded app. That engine is switched off and Apple voices are used instead. You can try it again from Settings > Test voice engines."
+        return "The app closed twice while loading the \(name) voice, most likely because it needed more memory than iOS allows a sideloaded app. That engine is switched off and Apple voices are used instead. You can try it again from Settings > Test voice engines."
+    }
+
+    /// A model that loaded and spoke a line fits, so its strikes are cleared.
+    nonisolated static func clearStrikes(_ e: TTSEngine) {
+        UserDefaults.standard.removeObject(forKey: strikesKey(e))
     }
 
     nonisolated static func isDisabled(_ e: TTSEngine) -> Bool {
@@ -61,6 +82,7 @@ actor TTSHost {
 
     nonisolated static func reenable(_ e: TTSEngine) {
         UserDefaults.standard.removeObject(forKey: crashedKey(e))
+        UserDefaults.standard.removeObject(forKey: strikesKey(e))
     }
 
     nonisolated static func availableMemoryMB() -> Int {
@@ -225,6 +247,7 @@ actor TTSHost {
             }
             // The first successful line proves the model fits; clear the crash marker.
             UserDefaults.standard.removeObject(forKey: Self.loadingMarker)
+            Self.clearStrikes(profile.engine)
             return samples.isEmpty ? nil : Audio(samples: samples, sampleRate: model.sampleRate)
         } catch {
             return nil

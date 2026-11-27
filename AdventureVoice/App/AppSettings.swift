@@ -27,7 +27,9 @@ final class AppSettings: ObservableObject {
     @Published var launchNotice: String?
 
     static let defaultKokoroRepo = "mlx-community/Kokoro-82M-bf16"
-    static let defaultQwenRepo = "mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-bf16"
+    static let defaultQwenRepo = "mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-8bit"
+    /// The full-precision model: about twice the memory, slightly better sound.
+    static let fullQwenRepo = "mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-bf16"
 
     @Published var handsFree: Bool { didSet { d.set(handsFree, forKey: "handsFree") } }
     @Published var silenceSeconds: Double { didSet { d.set(silenceSeconds, forKey: "silenceSeconds") } }
@@ -50,7 +52,9 @@ final class AppSettings: ObservableObject {
             ?? VoiceProfile(engine: .kokoro, voice: VoiceCatalog.defaultVoice(for: .kokoro))
         characterEngine = TTSEngine(rawValue: d.string(forKey: "characterEngine") ?? "") ?? .kokoro
         kokoroRepo = d.string(forKey: "kokoroRepo") ?? Self.defaultKokoroRepo
-        qwenRepo = d.string(forKey: "qwenRepo") ?? Self.defaultQwenRepo
+        // Earlier builds defaulted to the full-precision model, which didn't fit; move those to 8-bit.
+        let savedQwen = d.string(forKey: "qwenRepo")
+        qwenRepo = (savedQwen == nil || savedQwen == Self.fullQwenRepo) ? Self.defaultQwenRepo : savedQwen!
         launchNotice = TTSHost.checkLastLaunch()
         handsFree = d.object(forKey: "handsFree") as? Bool ?? true
         silenceSeconds = d.object(forKey: "silenceSeconds") as? Double ?? 2.5
