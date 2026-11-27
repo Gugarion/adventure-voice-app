@@ -1,0 +1,119 @@
+import AVFoundation
+import Speech
+
+/// Hands-free listening: on-device speech recognition that ends the reply after a pause.
+/// GUESS: iOS 26 also has the newer SpeechAnalyzer API; SFSpeechRecognizer is used here because
+/// it is long-established. Swapping later only touches this file.
+@MainActor
+final class Listener: ObservableObject {
+    @Published private(set) var isListening = false
+    @Published private(set) var transcript = ""
+
+    var silenceTimeout: TimeInterval = 1.8
+    var noSpeechTimeout: TimeInterval = 45
+    var onFinal: ((String) -> Void)?
+    var onGaveUp: (() -> Void)?
+
+    private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
+    private let engine = AVAudioEngine()
+    private var request: SFSpeechAudioBufferRecognitionRequest?
+    private var task: SFSpeechRecognitionTask?
+    private var silenceTimer: Task<Void, Never>?
+
+    static func requestPermissions() async -> Bool {
+        let speech = await withCheckedContinuation { c in
+            SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0 == .authorized) }
+        }
+        let mic = await AVAudioApplication.requestRecordPermission()
+        return speech && mic
+    }
+
+    func start() throws {
+        guard !isListening else { return }
+        guard let recognizer, recognizer.isAvailable else {
+            throw NSError(domain: "Listener", code: 1, userInfo: [NSLocalizedDescriptionKey: "Speech recognition isn't available right now."])
+        }
+        transcript = ""
+        let req = SFSpeechAudioBufferRecognitionRequest()
+        req.shouldReportPartialResults = true
+        req.addsPunctuation = true
+        if recognizer.supportsOnDeviceRecognition { req.requiresOnDeviceRecognition = true }
+        req.contextualStrings = ["A", "B", "C", "option A", "option B", "option C", "repeat", "status", "recap", "end chapter", "framework note"]
+        request = req
+
+        let input = engine.inputNode
+        let format = input.outputFormat(forBus: 0)
+        input.removeTap(onBus: 0)
+        input.installTap(onBus: 0, bufferSize: 1024, format: format, block: Self.tapBlock(for: req))
+        engine.prepare()
+        try engine.start()
+        isListening = true
+
+        task = recognizer.recognitionTask(with: req, resultHandler: Self.resultHandler { [weak self] text, isFinal, failed in
+            guard let self, self.isListening else { return }
+            if let text {
+                self.transcript = text
+                self.armSilenceTimer(self.silenceTimeout)
+                if isFinal { self.finish() }
+            } else if failed {
+                self.finish()
+            }
+        })
+        armSilenceTimer(noSpeechTimeout)
+    }
+
+    /// Stops listening and delivers what was heard (if anything).
+    func finish() {
+        guard isListening else { return }
+        let heard = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        stop()
+        if heard.isEmpty { onGaveUp?() } else { onFinal?(heard) }
+    }
+
+    /// Stops listening and throws away what was heard.
+    func stop() {
+        silenceTimer?.cancel()
+        silenceTimer = nil
+        if engine.isRunning { engine.stop() }
+        engine.inputNode.removeTap(onBus: 0)
+        request?.endAudio()
+        task?.cancel()
+        task = nil
+        request = nil
+        isListening = false
+    }
+
+    // These run on audio/recognition threads, so they're built outside the main actor.
+    nonisolated private static func tapBlock(for req: SFSpeechAudioBufferRecognitionRequest) -> AVAudioNodeTapBlock {
+        { buffer, _ in req.append(buffer) }
+    }
+
+    nonisolated private static func resultHandler(
+        _ deliver: @escaping @MainActor (String?, Bool, Bool) -> Void
+    ) -> (SFSpeechRecognitionResult?, Error?) -> Void {
+        { result, error in
+            let text = result?.bestTranscription.formattedString
+            let isFinal = result?.isFinal ?? false
+            let failed = error != nil
+            Task { @MainActor in deliver(text, isFinal, failed) }
+        }
+    }
+
+    private func armSilenceTimer(_ seconds: TimeInterval) {
+        silenceTimer?.cancel()
+        silenceTimer = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            self?.finish()
+        }
+    }
+}
+
+/// Audio session shared by speaking and listening.
+enum AudioSessionSetup {
+    static func configure() {
+        let s = AVAudioSession.sharedInstance()
+        try? s.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothA2DP, .duckOthers])
+        try? s.setActive(true)
+    }
+}

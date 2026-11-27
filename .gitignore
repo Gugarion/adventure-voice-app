@@ -1,0 +1,9 @@
+*.xcodeproj/
+build/
+DerivedData/
+*.p8
+.DS_Store
+# Never commit personal story material or keys
+AdventureVoice/Resources/story-*.md
+*.bible.md
+*.env

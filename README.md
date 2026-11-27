@@ -1,0 +1,81 @@
+# Adventure Voice
+
+A small iPhone app for playing the choose-your-own-adventure stories. Claude is the Dungeon Master; your iPhone's own Apple voice reads every turn aloud; you answer by tapping A, B or C, saying a letter, typing, or just talking. Each scene can be illustrated on the phone, and the pictures you keep become a timeline of the story.
+
+Status: first version, written without a Mac, so it has never been compiled. The "Build IPA" workflow compiles it in the cloud; expect a round of small fixes the first time.
+
+## What it does
+
+- **Narration in Apple voices.** Replies stream in and are spoken sentence by sentence as they arrive, using the best Premium or Enhanced voice you have downloaded. You pick the voice and speed in Settings. (iOS doesn't let any third-party app use Siri's own voices; Premium voices are the closest.)
+- **Three ways to answer.** Tap an A/B/C card, type anything in the box, or talk. Hands-free mode starts listening as soon as narration ends and sends your reply after a short pause (adjustable). "Skip to my turn" cuts the narration short. Saying "A", "option B", "repeat" or "stop listening" works as you'd expect; anything else goes to the DM as freeform.
+- **On-device listening.** Speech is transcribed on the iPhone (Apple's Speech framework).
+- **Your framework and bibles.** The Story DM Framework is built in. Each story has its own bible, which the DM keeps up to date with a hidden save every 10 to 15 turns, after big events and at chapter breaks. Every earlier version of the bible is kept as a backup.
+- **Spoilers stay hidden.** The full bible is never shown anywhere in the app or in the Files app. "Story notes" shows the bible with the DM Vault cut out. Tool calls and saves are invisible.
+- **Chapters.** When the DM ends a chapter, a "Begin Chapter N" button appears and the next chapter starts fresh from the updated bible, with a "Previously..." recap.
+- **Illustrations.** Each turn ends with a hidden scene line the app uses to draw a picture. Tap Re-illustrate for another version, swipe to pick your favorite, and the chosen one goes into Memories, a chapter-by-chapter timeline.
+- **Consistency.** The DM keeps a visual guide: one fixed art style for the story and a fixed written look for every recurring character, place, vehicle and object. Every picture is built from those exact words, and you can pin any picture as the reference image for a character or place so later scenes are drawn from it. You can edit any look yourself.
+- **Swappable image engine.** Apple Image Playground on the phone, or your PC running ComfyUI (see below). Adding another engine means one new file.
+
+## Honest limits on pictures
+
+Apple's on-device generator is free and private, but it only has a few cartoon-like styles (Illustration, Animation, Sketch), it won't do photorealistic people, and it keeps a character only roughly the same from picture to picture, even with the fixed looks and a reference image. If consistency matters most, use your PC: ComfyUI with a character LoRA or IP-Adapter, driven by the same visual guide, gives much tighter control. The app already talks to ComfyUI; you'd export your workflow in API format, put `"%PROMPT%"` and `"%SEED%"` (and optionally `%REF_IMAGE%`) in it, and paste it into Settings. Away from home, Tailscale on the PC and phone lets the phone reach it.
+
+## Getting it onto your iPhone for free (no Mac, no developer account)
+
+GitHub builds the app on its free cloud Macs, and a free Windows tool installs it on your iPhone using your normal Apple ID.
+
+**One-time setup**
+1. **GitHub**: create a free account and a repository, and upload this folder's contents. A public repo gets unlimited free build minutes; nothing personal ever goes in it (no bibles, keys or names).
+2. **Build**: in the repo's Actions tab, open "Build IPA" and click "Run workflow". After about 10 minutes, download `AdventureVoice-build-N` from the run's Artifacts and unzip it to get `AdventureVoice.ipa`.
+3. **On your PC**: install iTunes and iCloud from Apple's website (not the Microsoft Store versions), then install **Sideloadly** (simplest) or **AltServer** (can refresh automatically).
+4. **On your iPhone**: plug it into the PC and tap Trust.
+5. **Install**: drag the .ipa into Sideloadly, enter your Apple ID, and click Start. (With AltServer: install AltStore to the phone first, then open the .ipa from AltStore.)
+6. **Allow it to run**: on the iPhone, go to Settings, General, VPN & Device Management, tap your Apple ID and Trust. Then turn on Settings, Privacy & Security, Developer Mode and restart when asked.
+
+**Every 7 days**
+Apps installed with a free Apple ID stop opening after 7 days until they're re-signed. Your stories, bible and pictures are kept.
+- AltStore: leave AltServer running on the PC; the phone refreshes it automatically over Wi-Fi when both are on the same network (or tap Refresh in AltStore).
+- Sideloadly: plug in and click Start again with the same .ipa (it has an auto-refresh option too).
+
+Free Apple IDs can have up to 3 sideloaded apps at a time. For a new version, run "Build IPA" again and install the new .ipa over the old one; your data stays.
+
+## What it costs
+
+Building and installing are free. The Claude API is billed per use (it isn't part of a Claude subscription): create a key at console.anthropic.com and add a little credit. Rough guide, not a quote: Opus 5.5 costs about 1 to 2 cents a turn, Sonnet 5.5 about half that, and Haiku 5.5 a small fraction of a cent, with simpler storytelling. Switch models in Settings any time. Apple voices, listening and Apple's pictures are free.
+
+## First run on the phone
+
+1. Download a Premium voice: Settings, Accessibility, Read & Speak (Spoken Content), Voices, English, then pick one marked Premium (for example Ava or Zoe).
+2. Make sure Apple Intelligence is on if you want on-device pictures.
+3. Open the app, tap the gear, paste your Anthropic API key (console.anthropic.com), and pick your voice.
+4. Tap your story (or "Start a brand-new story" for a session zero), allow the microphone, and play.
+
+## Adding a story bible
+
+Story bibles never go in the repository: they're personal and full of spoilers. Instead, get the bible file onto the iPhone (for example save it to iCloud Drive or the Files app) and use "Import a story bible file" on the library screen. Its first heading becomes the title, and the app never displays it. Or tap "Start a brand-new story" and the DM writes the bible with you in a session zero.
+
+## How it talks to Claude
+
+- Model: Claude Opus 5.5 (`claude-opus-5-5`) by default, at medium effort. Sonnet 5.5 and Haiku 5.5 are cheaper; low effort answers faster; Fast mode (Opus only) is about twice the price for quicker replies. All in Settings.
+- Streaming over HTTPS straight to the Anthropic API with your key (stored in the iPhone Keychain).
+- The framework, app rules and the bible as of the chapter's start form a cached system prompt (1-hour cache), and the conversation itself is cached too, so each turn only pays full price for the new part.
+- Server-side fallbacks are switched on for Opus and Sonnet: if a safety check ever declines a turn (dark themes can occasionally trip one), the API retries it on a suitable fallback model automatically.
+- The DM saves through three hidden tools: `save_bible`, `save_visual_guide` and `save_framework_note`. The app refuses a bible save that looks partial and asks the DM to resend it.
+
+## Guesses to verify on the first build
+
+- Image Playground calls (`ImageCreator`, the image reference concept and style names) were written from memory of the iOS 18.4+ API.
+- Image Playground with a free Apple ID: no special entitlement should be needed, but this is unconfirmed.
+- Speech recognition uses `SFSpeechRecognizer`; iOS 26's newer SpeechAnalyzer could replace it later.
+- Background audio is enabled so narration can continue with the screen locked; listening is most reliable with the app open (the screen stays on while playing).
+
+## Files
+
+- `AdventureVoice/Claude`: API client (streaming, caching, fallbacks), DM tools, JSON helper.
+- `AdventureVoice/Voice`: narration (`Narrator`) and hands-free listening (`Listener`).
+- `AdventureVoice/Story`: storage, bible backups, spoiler-free view, turn parsing.
+- `AdventureVoice/Art`: image engines (Apple, ComfyUI) and the consistency prompt builder.
+- `AdventureVoice/Views`: library, play screen, settings, story notes, visual guide, memories.
+- `AdventureVoice/Resources`: the framework and the app-specific DM rules.
+- `project.yml`: Xcode project definition (generated in the cloud by XcodeGen).
+- `.github/workflows`: "Build IPA" (unsigned .ipa for sideloading) and "Build check" (compile only, other branches).

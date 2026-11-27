@@ -1,0 +1,29 @@
+# Compile check on every push (no signing, no Apple account needed). Catches Swift errors early.
+name: Build check
+on:
+  push:
+    branches-ignore: [main]   # main is already built by "Build IPA"
+  workflow_dispatch:
+jobs:
+  compile:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use the newest Xcode on the runner
+        run: |
+          XC=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          sudo xcode-select -s "$XC"
+          xcodebuild -version
+      - run: brew install xcodegen
+      - name: Generate the Xcode project
+        env:
+          BUNDLE_ID: com.adventurevoice.ci
+          TEAM_ID: ""
+        run: xcodegen generate
+      - name: Compile for iPhone
+        run: |
+          xcodebuild -project AdventureVoice.xcodeproj -scheme AdventureVoice \
+            -destination 'generic/platform=iOS' -configuration Debug \
+            CODE_SIGNING_ALLOWED=NO build | tail -n 200
+          exit ${PIPESTATUS[0]}

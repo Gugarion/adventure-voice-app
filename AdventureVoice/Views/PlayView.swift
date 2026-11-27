@@ -1,0 +1,202 @@
+import SwiftUI
+
+struct PlayView: View {
+    @StateObject var session: GameSession
+    @State private var showVisuals = false
+    @State private var showMemories = false
+    @State private var showNotes = false
+    @FocusState private var typing: Bool
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 16) {
+                        ForEach(session.entries) { entry in
+                            EntryView(entry: entry, session: session,
+                                      isLatest: entry.id == session.latestDMTurn?.id)
+                                .id(entry.id)
+                        }
+                        if !session.liveText.isEmpty {
+                            Text(TurnParser.parse(session.liveText.components(separatedBy: "[[")[0]).body)
+                                .id("live")
+                        } else if session.phase == .thinking {
+                            ProgressView("The DM is thinking...").id("live")
+                        }
+                        if session.awaitingNextChapter && session.phase == .idle {
+                            Button("Begin Chapter \(session.story.chapter + 1)") { session.beginNextChapter() }
+                                .buttonStyle(.borderedProminent)
+                                .frame(maxWidth: .infinity)
+                        }
+                    }
+                    .padding()
+                }
+                .onChange(of: session.entries.count) { _, _ in withAnimation { proxy.scrollTo(session.entries.last?.id, anchor: .top) } }
+                .onChange(of: session.liveText.count / 200) { _, _ in proxy.scrollTo("live", anchor: .bottom) }
+            }
+
+            if let error = session.error {
+                Text(error).font(.footnote).foregroundStyle(.red).padding(.horizontal)
+                    .onTapGesture { session.error = nil }
+            }
+            controls
+        }
+        .navigationTitle("\(session.story.title) · Ch. \(session.story.chapter)")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            Menu {
+                Button("Story notes (no spoilers)", systemImage: "book") { showNotes = true }
+                Button("Visual guide", systemImage: "paintpalette") { showVisuals = true }
+                Button("Memories", systemImage: "photo.stack") { showMemories = true }
+                Toggle("Hands-free", isOn: $session.handsFreeActive)
+            } label: { Image(systemName: "ellipsis.circle") }
+        }
+        .sheet(isPresented: $showVisuals) { VisualGuideView(session: session) }
+        .sheet(isPresented: $showMemories) { MemoriesView(session: session) }
+        .sheet(isPresented: $showNotes) { StoryNotesView(story: session.story) }
+        .onAppear {
+            UIApplication.shared.isIdleTimerDisabled = true   // keep the screen on while playing
+            session.start()
+        }
+        .onDisappear {
+            UIApplication.shared.isIdleTimerDisabled = false
+            session.stopAll()
+        }
+    }
+
+    private var controls: some View {
+        VStack(spacing: 8) {
+            if session.phase == .listening {
+                Text(session.listener.transcript.isEmpty ? "Listening..." : session.listener.transcript)
+                    .font(.callout).foregroundStyle(.secondary).lineLimit(3)
+            }
+            HStack(spacing: 10) {
+                TextField("Type anything, or tap the mic", text: $session.draft, axis: .vertical)
+                    .textFieldStyle(.roundedBorder)
+                    .lineLimit(1...4)
+                    .focused($typing)
+                    .onSubmit(session.sendDraft)
+                    .onChange(of: typing) { _, on in if on { session.stopListening() } }
+                if !session.draft.isEmpty {
+                    Button { session.sendDraft() } label: { Image(systemName: "arrow.up.circle.fill").font(.title) }
+                        .disabled(session.phase == .thinking)
+                }
+                micButton
+            }
+            HStack {
+                Button("Repeat", systemImage: "arrow.counterclockwise") { session.repeatLast() }
+                Spacer()
+                if session.phase == .speaking {
+                    Button("Skip to my turn", systemImage: "forward.end") { session.interrupt() }
+                }
+            }
+            .font(.footnote)
+        }
+        .padding()
+        .background(.bar)
+    }
+
+    private var micButton: some View {
+        Button {
+            switch session.phase {
+            case .listening: session.listener.finish()
+            case .speaking: session.interrupt()
+            default: session.listen()
+            }
+        } label: {
+            Image(systemName: session.phase == .listening ? "waveform.circle.fill" : "mic.circle.fill")
+                .font(.system(size: 40))
+                .symbolEffect(.pulse, isActive: session.phase == .listening)
+        }
+        .disabled(session.phase == .thinking)
+    }
+}
+
+private struct EntryView: View {
+    let entry: GameSession.Entry
+    @ObservedObject var session: GameSession
+    let isLatest: Bool
+
+    var body: some View {
+        switch entry.role {
+        case .player:
+            Text(entry.text)
+                .padding(10)
+                .background(Color.orange.opacity(0.18), in: RoundedRectangle(cornerRadius: 12))
+                .frame(maxWidth: .infinity, alignment: .trailing)
+        case .dm:
+            VStack(alignment: .leading, spacing: 10) {
+                if let turn = entry.dmTurn { IllustrationStrip(session: session, entry: entry, turn: turn) }
+                Text(entry.parsed?.body ?? entry.text)
+                if let options = entry.parsed?.options, !options.isEmpty {
+                    ForEach(options, id: \.letter) { o in
+                        Button { session.choose(o) } label: {
+                            HStack(alignment: .top) {
+                                Text(o.letter).bold().frame(width: 22)
+                                Text(o.text).multilineTextAlignment(.leading)
+                                Spacer()
+                            }
+                            .padding(10)
+                            .background(Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 10))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(!isLatest || session.phase == .thinking)
+                        .opacity(isLatest ? 1 : 0.5)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The picture for a DM turn, with re-illustrate and a swipe through earlier attempts.
+private struct IllustrationStrip: View {
+    @ObservedObject var session: GameSession
+    let entry: GameSession.Entry
+    let turn: Int
+
+    var body: some View {
+        let pics = session.pictures(chapter: session.story.chapter, turn: turn)
+        let chosen = pics.first(where: \.chosen) ?? pics.last
+        VStack(alignment: .leading, spacing: 6) {
+            if pics.count > 1 {
+                TabView(selection: Binding(get: { chosen?.id }, set: { id in
+                    if let p = pics.first(where: { $0.id == id }) { session.choose(p) }
+                })) {
+                    ForEach(pics) { p in StoredImage(url: session.imageURL(p)).tag(Optional(p.id)) }
+                }
+                .tabViewStyle(.page)
+                .frame(height: 280)
+            } else if let p = chosen {
+                StoredImage(url: session.imageURL(p)).frame(height: 280)
+            }
+            if entry.parsed?.scene != nil {
+                HStack {
+                    if session.illustrating.contains(turn) {
+                        ProgressView().controlSize(.small)
+                        Text("Drawing the scene...").font(.caption)
+                    } else {
+                        Button(pics.isEmpty ? "Illustrate" : "Re-illustrate", systemImage: "paintbrush") {
+                            session.illustrate(entry)
+                        }
+                        .font(.caption)
+                    }
+                    if pics.count > 1 { Spacer(); Text("Swipe to pick · \(pics.count) versions").font(.caption2).foregroundStyle(.secondary) }
+                }
+            }
+        }
+    }
+}
+
+struct StoredImage: View {
+    let url: URL
+    var body: some View {
+        if let ui = UIImage(contentsOfFile: url.path) {
+            Image(uiImage: ui).resizable().scaledToFill()
+                .frame(maxWidth: .infinity)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+        } else {
+            Color.secondary.opacity(0.2).clipShape(RoundedRectangle(cornerRadius: 12))
+        }
+    }
+}

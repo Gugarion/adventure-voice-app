@@ -1,0 +1,44 @@
+# Builds an UNSIGNED .ipa on a free GitHub cloud Mac. Sideloadly or AltStore on your Windows PC
+# signs it with your free Apple ID when it installs it on your iPhone. No Apple Developer account needed.
+# Run it from the Actions tab ("Run workflow"), or push to main. Download the .ipa from the run's Artifacts.
+name: Build IPA
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  ipa:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use the newest Xcode on the runner
+        run: |
+          XC=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          sudo xcode-select -s "$XC"
+          xcodebuild -version
+      - run: brew install xcodegen
+      - name: Generate the Xcode project
+        env:
+          BUNDLE_ID: com.adventurevoice.app   # Sideloadly/AltStore rewrite this to fit your Apple ID
+          TEAM_ID: ""
+        run: xcodegen generate
+      - name: Build without signing
+        run: |
+          xcodebuild -project AdventureVoice.xcodeproj -scheme AdventureVoice -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/AdventureVoice.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+            archive | tail -n 200
+          exit ${PIPESTATUS[0]}
+      - name: Package the .ipa
+        run: |
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$RUNNER_TEMP/AdventureVoice.xcarchive/Products/Applications/AdventureVoice.app" "$RUNNER_TEMP/ipa/Payload/"
+          cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/AdventureVoice.ipa" Payload
+          ls -la "$GITHUB_WORKSPACE/AdventureVoice.ipa"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AdventureVoice-build-${{ github.run_number }}
+          path: AdventureVoice.ipa
+          retention-days: 30

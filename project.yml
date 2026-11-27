@@ -1,0 +1,41 @@
+# XcodeGen spec. The GitHub Actions workflow turns this into an Xcode project on a cloud Mac,
+# so no .xcodeproj is checked in and nobody needs a Mac.
+# BUNDLE_ID and TEAM_ID are set by the workflow; the app is built unsigned and signed on install.
+name: AdventureVoice
+options:
+  bundleIdPrefix: com.adventurevoice
+  deploymentTarget:
+    iOS: "18.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  AdventureVoice:
+    type: application
+    platform: iOS
+    scheme: {}
+    sources:
+      - path: AdventureVoice
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ${BUNDLE_ID}
+        DEVELOPMENT_TEAM: ${TEAM_ID}
+        CODE_SIGN_STYLE: Automatic
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        INFOPLIST_KEY_CFBundleDisplayName: Adventure Voice
+    info:
+      path: AdventureVoice/Info.plist
+      properties:
+        CFBundleDisplayName: Adventure Voice
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIBackgroundModes: [audio]
+        ITSAppUsesNonExemptEncryption: false
+        NSMicrophoneUsageDescription: Adventure Voice listens so you can answer the story by speaking.
+        NSSpeechRecognitionUsageDescription: Your spoken replies are turned into text on your iPhone and sent to the story.
+        NSLocalNetworkUsageDescription: Adventure Voice can ask your PC to draw scene illustrations.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true

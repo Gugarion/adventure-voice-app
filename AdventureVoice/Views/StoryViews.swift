@@ -1,0 +1,133 @@
+import SwiftUI
+
+/// The bible with the DM Vault cut out. The full bible is never shown anywhere in the app.
+struct StoryNotesView: View {
+    let story: StoryMeta
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                Text(StoryStore.playerView(of: StoryStore.shared.bible(for: story)))
+                    .font(.callout)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding()
+            }
+            .navigationTitle("Story notes")
+            .toolbar { Button("Done") { dismiss() } }
+        }
+    }
+}
+
+/// Fixed looks for characters, places and vehicles. The player can edit a look or pin a reference picture.
+struct VisualGuideView: View {
+    @ObservedObject var session: GameSession
+    @Environment(\.dismiss) private var dismiss
+    @State private var editing: VisualEntry?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("Art style") {
+                    Text(session.visualGuide.style.isEmpty ? "The DM sets this when the story starts." : session.visualGuide.style)
+                }
+                ForEach(["character", "place", "vehicle", "object"], id: \.self) { kind in
+                    let items = session.visualGuide.entries.filter { $0.kind == kind }
+                    if !items.isEmpty {
+                        Section(kind.capitalized + "s") {
+                            ForEach(items) { e in
+                                Button { editing = e } label: {
+                                    HStack(alignment: .top) {
+                                        if let ref = e.referenceImage {
+                                            StoredImage(url: StoryStore.shared.imageURL(ref, story: session.story))
+                                                .frame(width: 56, height: 56)
+                                        }
+                                        VStack(alignment: .leading) {
+                                            Text(e.name).font(.headline)
+                                            Text(e.look).font(.caption).foregroundStyle(.secondary)
+                                        }
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Visual guide")
+            .toolbar { Button("Done") { dismiss() } }
+            .sheet(item: $editing) { e in LookEditor(session: session, entry: e) }
+        }
+    }
+}
+
+private struct LookEditor: View {
+    @ObservedObject var session: GameSession
+    let entry: VisualEntry
+    @State private var look = ""
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Fixed look") {
+                    TextField("Look", text: $look, axis: .vertical).lineLimit(3...8)
+                }
+                Section("Reference picture") {
+                    let pics = session.illustrations.filter { $0.cast.contains(entry.key) || $0.place == entry.key }
+                    if pics.isEmpty { Text("Pictures with \(entry.name) in them will show up here.").font(.caption) }
+                    ScrollView(.horizontal) {
+                        HStack {
+                            ForEach(pics) { p in
+                                StoredImage(url: session.imageURL(p))
+                                    .frame(width: 110, height: 110)
+                                    .overlay(alignment: .topTrailing) {
+                                        if session.visualGuide.entry(entry.key)?.referenceImage == p.file {
+                                            Image(systemName: "checkmark.circle.fill").foregroundStyle(.orange).padding(4)
+                                        }
+                                    }
+                                    .onTapGesture { session.useAsReference(p, for: entry.key) }
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle(entry.name)
+            .onAppear { look = entry.look }
+            .toolbar {
+                Button("Save") { session.updateLook(key: entry.key, look: look); dismiss() }
+            }
+        }
+    }
+}
+
+/// A timeline of the chosen picture for each scene, chapter by chapter.
+struct MemoriesView: View {
+    @ObservedObject var session: GameSession
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let chosen = session.illustrations.filter(\.chosen).sorted { ($0.chapter, $0.turn) < ($1.chapter, $1.turn) }
+        let chapters = Array(Set(chosen.map(\.chapter))).sorted()
+        NavigationStack {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 20) {
+                    if chosen.isEmpty { Text("Illustrated scenes will collect here as you play.").foregroundStyle(.secondary) }
+                    ForEach(chapters, id: \.self) { ch in
+                        Text("Chapter \(ch)").font(.title2.bold())
+                        ForEach(chosen.filter { $0.chapter == ch }) { p in
+                            VStack(alignment: .leading, spacing: 6) {
+                                StoredImage(url: session.imageURL(p)).frame(height: 260)
+                                Text(p.scene).font(.callout)
+                                Text(p.created, style: .date).font(.caption2).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+                .padding()
+            }
+            .navigationTitle("Memories")
+            .toolbar { Button("Done") { dismiss() } }
+        }
+    }
+}
