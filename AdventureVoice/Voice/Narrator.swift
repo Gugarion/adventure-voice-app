@@ -237,8 +237,8 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
                 return nil
             }
         }
-        let text = seg.text, profile = seg.profile, mood = seg.mood
-        return Task { await TTSHost.shared.synthesize(text, profile: profile, mood: mood, repo: repo) }
+        let text = seg.text, profile = seg.profile, mood = seg.mood, wait = seg.waitForModel
+        return Task { await TTSHost.shared.synthesize(text, profile: profile, mood: mood, repo: repo, wait: wait) }
     }
 
     /// Downloads and loads a model without holding up the story. Apple voices fill in meanwhile.

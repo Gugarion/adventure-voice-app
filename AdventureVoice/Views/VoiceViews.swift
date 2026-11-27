@@ -109,6 +109,22 @@ private struct CharacterVoiceEditor: View {
     }
 }
 
+/// A progress bar for each voice model that is downloading right now. Shows nothing otherwise.
+struct VoiceDownloadBars: View {
+    @ObservedObject private var downloads = VoiceDownloads.shared
+
+    var body: some View {
+        ForEach(TTSEngine.allCases.filter { downloads.progress[$0] != nil }, id: \.self) { e in
+            let p = downloads.progress[e] ?? 0
+            VStack(alignment: .leading, spacing: 2) {
+                ProgressView(value: p)
+                Text("Downloading the \(e == .qwen3 ? "Qwen3-TTS" : "Kokoro") voice: \(Int(p * 100))%")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
 /// Downloads each neural engine and checks it fits in the memory iOS gives the app.
 struct VoiceEngineTestView: View {
     @EnvironmentObject var s: AppSettings
@@ -137,6 +153,7 @@ struct VoiceEngineTestView: View {
                         Button(running == e ? "Testing..." : "Download and test") { run(e) }
                             .disabled(running != nil)
                     }
+                    if running == e { VoiceDownloadBars() }
                     if let r = results[e] {
                         LabeledContent("Free memory before", value: "\(r.freeBeforeMB) MB")
                         LabeledContent("Free memory after", value: "\(r.freeAfterMB) MB")

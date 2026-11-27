@@ -37,6 +37,7 @@ struct PlayView: View {
                 .onChange(of: session.liveText.count / 200) { _, _ in proxy.scrollTo("live", anchor: .bottom) }
             }
 
+            VoiceDownloadBars().padding(.horizontal).padding(.top, 4)
             if let notice = session.notice {
                 Label(notice, systemImage: "waveform").font(.caption).foregroundStyle(.secondary)
                     .padding(.horizontal).padding(.top, 4)

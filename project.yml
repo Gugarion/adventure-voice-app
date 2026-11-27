@@ -16,6 +16,13 @@ packages:
   MLXAudio:
     url: https://github.com/Blaizzy/mlx-audio-swift
     exactVersion: 0.2.1
+  # Already pulled in by mlx-audio-swift; listed so the app can use MLX memory controls and the downloader directly.
+  MLXSwift:
+    url: https://github.com/ml-explore/mlx-swift
+    from: 0.33.0
+  SwiftHuggingFace:
+    url: https://github.com/huggingface/swift-huggingface
+    from: 1.0.1
 targets:
   AdventureVoice:
     type: application
@@ -26,6 +33,12 @@ targets:
     dependencies:
       - package: MLXAudio
         product: MLXAudioTTS
+      - package: MLXAudio
+        product: MLXAudioCore
+      - package: MLXSwift
+        product: MLX
+      - package: SwiftHuggingFace
+        product: HuggingFace
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: ${BUNDLE_ID}

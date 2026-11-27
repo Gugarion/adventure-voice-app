@@ -35,6 +35,7 @@ struct SettingsView: View {
                     Button("Hear the narrator", systemImage: "play.circle") {
                         preview("The hull groans as the ship turns into the wind. What do you do?", s.narratorProfile)
                     }
+                    VoiceDownloadBars()
                     if let note = previewNote { Text(note).font(.caption).foregroundStyle(.secondary) }
                 } header: { Text("Narrator") } footer: {
                     Text("Kokoro and Qwen3-TTS run on your iPhone. Each downloads once (use Wi-Fi), and Apple voices read until it's ready. Qwen3-TTS sounds the most expressive but needs much more memory; check it with Test voice engines below.")

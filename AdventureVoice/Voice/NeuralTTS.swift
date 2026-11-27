@@ -1,7 +1,17 @@
 import AVFoundation
 import Foundation
 import os
+import MLX
+import MLXAudioCore
 import MLXAudioTTS
+import HuggingFace
+
+/// Download progress of each neural voice model, for progress bars (0...1, nil when not downloading).
+@MainActor
+final class VoiceDownloads: ObservableObject {
+    static let shared = VoiceDownloads()
+    @Published var progress: [TTSEngine: Double] = [:]
+}
 
 /// Loads and runs the on-device neural voices (Kokoro and Qwen3-TTS via mlx-audio-swift).
 /// Models download from Hugging Face inside the app the first time they're used; nothing is bundled.
@@ -64,6 +74,7 @@ actor TTSHost {
     func isReady(_ e: TTSEngine, repo: String) -> Bool { models[repo] != nil }
 
     /// Loads (downloading first if needed). Throws with a readable reason instead of risking a crash.
+    /// Only call while holding the model gate.
     @discardableResult
     private func load(_ e: TTSEngine, repo: String) async throws -> SpeechGenerationModel {
         if let m = models[repo] { return m }
@@ -71,15 +82,27 @@ actor TTSHost {
         guard !Self.isDisabled(e) else {
             throw ImageError(message: "This voice engine was switched off after the app ran out of memory.")
         }
+        if !cacheLimitSet {
+            Memory.cacheLimit = 64 * 1_048_576      // keep MLX's buffer cache small on a phone
+            cacheLimitSet = true
+        }
         let need = Self.memoryNeededMB[e] ?? 1000
-        let free = Self.availableMemoryMB()
+        var free = Self.availableMemoryMB()
+        if free < need && !models.isEmpty {
+            // Switching engines: drop the other model before loading this one, so two never sit in memory.
+            unloadAll()
+            free = Self.availableMemoryMB()
+        }
         guard free >= need else {
             states[e] = .failed("Not enough memory: iOS allows the app about \(free) MB more, and this voice needs about \(need) MB.")
             throw ImageError(message: "Not enough memory for this voice (\(free) MB free, about \(need) MB needed).")
         }
         states[e] = .loading
         UserDefaults.standard.set(e.rawValue, forKey: Self.loadingMarker)
-        let task = Task<ModelBox, Error> { ModelBox(try await TTS.loadModel(modelRepo: repo)) }
+        let task = Task<ModelBox, Error> {
+            try await Self.download(e, repo: repo)
+            return ModelBox(try await TTS.loadModel(modelRepo: repo))
+        }
         loadTasks[repo] = task
         defer { loadTasks[repo] = nil }
         do {
@@ -94,8 +117,24 @@ actor TTSHost {
         }
     }
 
+    /// Fetches the model files into the same cache the loader reads, reporting progress for the UI.
+    /// Any files the loader needs beyond these it fetches itself (quickly, without progress).
+    private static func download(_ e: TTSEngine, repo: String) async throws {
+        guard let id = Repo.ID(rawValue: repo) else { return }
+        await MainActor.run { VoiceDownloads.shared.progress[e] = 0 }
+        defer { Task { @MainActor in VoiceDownloads.shared.progress[e] = nil } }
+        _ = try await ModelUtils.resolveOrDownloadModel(
+            client: HubClient(cache: .default), cache: .default, repoID: id, requiredExtension: "safetensors",
+            progressHandler: { p in VoiceDownloads.shared.progress[e] = p.fractionCompleted }
+        )
+    }
+
     /// Loads a model without handing it out (for callers outside this actor).
     func prepare(_ e: TTSEngine, repo: String) async throws {
+        await acquireModel()
+        defer { releaseModel() }
+        loadingNow = true
+        defer { loadingNow = false }
         _ = try await load(e, repo: repo)
     }
 
@@ -127,6 +166,7 @@ actor TTSHost {
 
     func unloadAll() {
         models.removeAll()
+        Memory.clearCache()
         for e in TTSEngine.allCases where states[e] == .ready { states[e] = .notLoaded }
     }
 
@@ -134,6 +174,8 @@ actor TTSHost {
 
     private var modelBusy = false
     private var modelWaiters: [CheckedContinuation<Void, Never>] = []
+    private var loadingNow = false
+    private var cacheLimitSet = false
 
     private func acquireModel() async {
         if !modelBusy { modelBusy = true; return }
@@ -147,13 +189,22 @@ actor TTSHost {
     // MARK: Speaking
 
     /// Synthesizes one line. Returns nil (and never crashes) if the engine isn't usable right now.
-    func synthesize(_ text: String, profile: VoiceProfile, mood: String?, repo: String) async -> Audio? {
+    /// `wait` is true for previews: they wait for a download. Story lines don't; Apple reads them instead.
+    func synthesize(_ text: String, profile: VoiceProfile, mood: String?, repo: String, wait: Bool = false) async -> Audio? {
         guard profile.engine.isNeural, !Self.isDisabled(profile.engine) else { return nil }
-        guard let model = try? await load(profile.engine, repo: repo) else { return nil }
+        if loadingNow && !wait { return nil }
         // MLX models aren't safe to run twice at once. Actor calls can interleave at each await
-        // (a voice preview starting while the last line is still generating), so take turns.
+        // (a voice preview starting while the last line is still generating), so loading and
+        // generating both take turns through one gate.
         await acquireModel()
-        defer { releaseModel() }
+        defer { releaseModel(); Memory.clearCache() }
+        if models[repo] == nil {
+            guard wait else { return nil }
+            loadingNow = true
+            defer { loadingNow = false }
+            guard (try? await load(profile.engine, repo: repo)) != nil else { return nil }
+        }
+        guard let model = models[repo] else { return nil }
         var voice = profile.voice
         if profile.engine == .qwen3 {
             // CustomVoice checkpoints take "Speaker, how it should sound" in the voice string.
@@ -218,14 +269,17 @@ final class NeuralAudioPlayer {
             engine.prepare()
             do { try engine.start() } catch { return }
         }
+        var mine: OnceContinuation?
         await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
             let once = OnceContinuation(c)
+            mine = once
             pending = once
             player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack,
                                   completionHandler: Self.completion(once))
             if !player.isPlaying { player.play() }
         }
-        pending = nil
+        // A newer line may already be waiting; only clear our own.
+        if pending === mine { pending = nil }
     }
 
     func stop() {
