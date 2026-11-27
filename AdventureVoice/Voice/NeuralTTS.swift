@@ -76,7 +76,10 @@ actor TTSHost {
     /// Loads (downloading first if needed). Throws with a readable reason instead of risking a crash.
     /// Only call while holding the model gate.
     @discardableResult
-    private func load(_ e: TTSEngine, repo: String) async throws -> SpeechGenerationModel {
+    /// `evict` lets a voice preview free other models to make room. The story never evicts, so
+    /// Kokoro narration and Qwen3 dialogue stay loaded side by side when both fit; when they don't,
+    /// the one that doesn't fit falls back to an Apple voice instead of the two swapping every line.
+    private func load(_ e: TTSEngine, repo: String, evict: Bool = false) async throws -> SpeechGenerationModel {
         if let m = models[repo] { return m }
         if let task = loadTasks[repo] { return try await task.value.model }
         guard !Self.isDisabled(e) else {
@@ -88,8 +91,8 @@ actor TTSHost {
         }
         let need = Self.memoryNeededMB[e] ?? 1000
         var free = Self.availableMemoryMB()
-        if free < need && !models.isEmpty {
-            // Switching engines: drop the other model before loading this one, so two never sit in memory.
+        if free < need && !models.isEmpty && evict {
+            // Previewing another engine: drop the loaded model first, so two never overfill memory.
             unloadAll()
             free = Self.availableMemoryMB()
         }
@@ -202,7 +205,7 @@ actor TTSHost {
             guard wait else { return nil }
             loadingNow = true
             defer { loadingNow = false }
-            guard (try? await load(profile.engine, repo: repo)) != nil else { return nil }
+            guard (try? await load(profile.engine, repo: repo, evict: true)) != nil else { return nil }
         }
         guard let model = models[repo] else { return nil }
         var voice = profile.voice
