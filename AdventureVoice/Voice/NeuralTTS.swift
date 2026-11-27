@@ -130,12 +130,30 @@ actor TTSHost {
         for e in TTSEngine.allCases where states[e] == .ready { states[e] = .notLoaded }
     }
 
+    // MARK: One generation at a time
+
+    private var modelBusy = false
+    private var modelWaiters: [CheckedContinuation<Void, Never>] = []
+
+    private func acquireModel() async {
+        if !modelBusy { modelBusy = true; return }
+        await withCheckedContinuation { modelWaiters.append($0) }
+    }
+
+    private func releaseModel() {
+        if modelWaiters.isEmpty { modelBusy = false } else { modelWaiters.removeFirst().resume() }
+    }
+
     // MARK: Speaking
 
     /// Synthesizes one line. Returns nil (and never crashes) if the engine isn't usable right now.
     func synthesize(_ text: String, profile: VoiceProfile, mood: String?, repo: String) async -> Audio? {
         guard profile.engine.isNeural, !Self.isDisabled(profile.engine) else { return nil }
         guard let model = try? await load(profile.engine, repo: repo) else { return nil }
+        // MLX models aren't safe to run twice at once. Actor calls can interleave at each await
+        // (a voice preview starting while the last line is still generating), so take turns.
+        await acquireModel()
+        defer { releaseModel() }
         var voice = profile.voice
         if profile.engine == .qwen3 {
             // CustomVoice checkpoints take "Speaker, how it should sound" in the voice string.
@@ -185,6 +203,9 @@ final class NeuralAudioPlayer {
             buffer.floatChannelData![0].update(from: src.baseAddress!, count: audio.samples.count)
         }
         if connectedRate != rate {
+            // Rewiring a running engine can raise an exception, so stop it first.
+            player.stop()
+            if engine.isRunning { engine.stop() }
             engine.disconnectNodeOutput(player)
             engine.disconnectNodeOutput(timePitch)
             engine.connect(player, to: timePitch, format: format)
