@@ -28,6 +28,8 @@ struct VisualEntry: Codable, Identifiable, Hashable {
     var look: String
     /// File name (in the story's art folder) of an illustration the player picked as this entry's reference.
     var referenceImage: String?
+    /// How a speaking character sounds, from the DM ("female, 40s, low and gravelly, Scottish").
+    var voice: String?
     var id: String { key }
 }
 
@@ -230,6 +232,17 @@ final class StoryStore {
 
     func saveVisualGuide(_ g: VisualGuide, for s: StoryMeta) {
         write(g, dir(s).appendingPathComponent("visual.json"))
+    }
+
+    // MARK: Character voices
+
+    /// Each speaker's voice by visual guide key, so a character always sounds the same.
+    func voices(for s: StoryMeta) -> [String: VoiceProfile] {
+        read([String: VoiceProfile].self, dir(s).appendingPathComponent("voices.json")) ?? [:]
+    }
+
+    func saveVoices(_ v: [String: VoiceProfile], for s: StoryMeta) {
+        write(v, dir(s).appendingPathComponent("voices.json"))
     }
 
     // MARK: Illustrations

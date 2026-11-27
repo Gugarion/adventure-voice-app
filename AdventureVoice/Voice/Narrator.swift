@@ -1,20 +1,52 @@
 import AVFoundation
+import UIKit
 
-/// Speaks narration with an on-device Apple voice, sentence by sentence while the reply is still streaming.
+/// Speaks the DM's reply sentence by sentence while it is still streaming, giving each speaker their own voice.
+///
+/// The DM marks who is talking with tags such as `{mira|panicked}` (character key and an optional mood).
+/// `{narrator}` or a new line switches back to the narrator. Tags are never spoken or shown.
+/// Each line is voiced by Kokoro, Qwen3-TTS or an Apple voice, depending on that speaker's profile.
+/// If a neural voice isn't ready (still downloading, not enough memory, app in the background),
+/// that line uses an Apple voice instead, so narration never stops.
 @MainActor
 final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     @Published private(set) var isSpeaking = false
 
+    /// Apple voice used when the narrator's own engine can't be used.
     var voiceIdentifier: String?
+    /// Apple speaking rate at speed 1.0.
     var rate: Float = AVSpeechUtteranceDefaultSpeechRate
     /// Called once everything queued has been spoken and `finishTurn()` was called.
     var onFinished: (() -> Void)?
+    /// Short, readable messages, such as "Downloading the Kokoro voice".
+    var onNotice: ((String) -> Void)?
+
+    var narratorProfile = VoiceProfile(engine: .apple, voice: "")
+    /// Returns the voice for a character key from a `{key|mood}` tag.
+    var resolveVoice: ((String) -> VoiceProfile)?
+    /// Hugging Face model repo for each neural engine.
+    var repos: [TTSEngine: String] = [:]
+
+    private struct Segment {
+        var text: String
+        var profile: VoiceProfile
+        var mood: String?
+        var pause: Double          // seconds of silence before it
+        var waitForModel = false   // previews wait for a download; the story never does
+    }
 
     private let synth = AVSpeechSynthesizer()
+    private let player = NeuralAudioPlayer()
     private var buffer = ""
-    private var queued = 0
+    private var speaker: String?       // nil = narrator
+    private var mood: String?
+    private var queue: [Segment] = []
+    private var running = false
+    private var generation = 0
     private var turnClosed = true
     private var muted = false          // set once the hidden [[scene: ...]] line starts
+    private var appleWaiters: [ObjectIdentifier: OnceContinuation] = [:]
+    private var preparing: Set<TTSEngine> = []
 
     override init() {
         super.init()
@@ -23,14 +55,10 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
 
     // MARK: Voices
 
-    /// English voices, best quality first. Premium and Enhanced voices must be downloaded in
+    /// English Apple voices, best quality first. Premium and Enhanced voices must be downloaded in
     /// Settings > Accessibility > Read & Speak (Spoken Content) > Voices. Siri's own voices are
     /// not offered to third-party apps by iOS.
-    static func availableVoices() -> [AVSpeechSynthesisVoice] {
-        AVSpeechSynthesisVoice.speechVoices()
-            .filter { $0.language.hasPrefix("en") }
-            .sorted { ($0.quality.rawValue, $0.name) > ($1.quality.rawValue, $1.name) }
-    }
+    static func availableVoices() -> [AVSpeechSynthesisVoice] { VoiceCatalog.appleVoices() }
 
     static func bestDefaultVoice() -> AVSpeechSynthesisVoice? {
         availableVoices().first { $0.quality == .premium } ?? availableVoices().first
@@ -40,6 +68,8 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
 
     func beginTurn() {
         buffer = ""
+        speaker = nil
+        mood = nil
         muted = false
         turnClosed = false
     }
@@ -59,7 +89,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     func finishTurn() {
         flush(all: true)
         turnClosed = true
-        checkFinished()
+        if !running && queue.isEmpty { finished() }
     }
 
     /// Speak a whole block of text at once (used by "repeat").
@@ -70,18 +100,49 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         finishTurn()
     }
 
+    /// Plays one line in a given voice, downloading its model first if needed (used by voice settings).
+    func preview(_ text: String, profile: VoiceProfile) {
+        stop()
+        turnClosed = false
+        queue.append(Segment(text: text, profile: profile, mood: nil, pause: 0, waitForModel: true))
+        pump()
+        turnClosed = true
+    }
+
     func stop() {
-        synth.stopSpeaking(at: .immediate)
+        generation += 1
+        queue.removeAll()
         buffer = ""
-        queued = 0
+        running = false
+        synth.stopSpeaking(at: .immediate)
+        player.stop()
+        for w in appleWaiters.values { w.resume() }
+        appleWaiters.removeAll()
         isSpeaking = false
     }
 
+    // MARK: Splitting the stream into lines
+
     private func flush(all: Bool) {
-        while let cut = Self.sentenceBoundary(in: buffer) {
-            let sentence = String(buffer[..<cut])
-            buffer = String(buffer[cut...])
-            enqueue(sentence)
+        while true {
+            let tagStart = buffer.firstIndex(of: "{")
+            let before = buffer[..<(tagStart ?? buffer.endIndex)]
+            if let (cut, newline) = Self.sentenceBoundary(in: before) {
+                enqueue(String(buffer[..<cut]))
+                buffer = String(buffer[cut...])
+                if newline { speaker = nil; mood = nil }
+                continue
+            }
+            guard let ts = tagStart else { break }
+            if let close = buffer[ts...].firstIndex(of: "}") {
+                enqueue(String(buffer[..<ts]))
+                applyTag(String(buffer[buffer.index(after: ts)..<close]))
+                buffer = String(buffer[buffer.index(after: close)...])
+                continue
+            }
+            // An unfinished tag: wait for the rest, unless it can't be a tag.
+            if !all && buffer.distance(from: ts, to: buffer.endIndex) < 80 { return }
+            buffer.remove(at: ts)
         }
         if all {
             enqueue(buffer)
@@ -89,13 +150,25 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         }
     }
 
+    private func applyTag(_ inner: String) {
+        let parts = inner.split(separator: "|", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+        let key = (parts.first ?? "").lowercased()
+        guard !key.isEmpty, key.count < 40 else { return }
+        if key == "narrator" || key == "dm" {
+            speaker = nil
+        } else {
+            speaker = key
+        }
+        mood = parts.count > 1 && !parts[1].isEmpty ? String(parts[1].prefix(60)) : nil
+    }
+
     /// End of a sentence (. ! ? followed by whitespace) or a line break.
-    private static func sentenceBoundary(in s: String) -> String.Index? {
+    private static func sentenceBoundary(in s: Substring) -> (String.Index, Bool)? {
         var prev: Character?
         for i in s.indices {
             let ch = s[i]
-            if ch == "\n" { return s.index(after: i) }
-            if let p = prev, ".!?…".contains(p), ch == " " { return s.index(after: i) }
+            if ch == "\n" { return (s.index(after: i), true) }
+            if let p = prev, ".!?…".contains(p), ch == " " { return (s.index(after: i), false) }
             prev = ch
         }
         return nil
@@ -104,52 +177,149 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     private func enqueue(_ raw: String) {
         let text = Self.speakable(raw)
         guard !text.isEmpty else { return }
-        let u = AVSpeechUtterance(string: text)
-        if let id = voiceIdentifier, let v = AVSpeechSynthesisVoice(identifier: id) {
-            u.voice = v
-        } else {
-            u.voice = Self.bestDefaultVoice()
-        }
-        u.rate = rate
-        if Self.isOptionLine(raw) { u.preUtteranceDelay = 0.35 }
-        queued += 1
-        isSpeaking = true
-        synth.speak(u)
+        let option = Self.isOptionLine(raw)
+        var profile = narratorProfile
+        if !option, let key = speaker, let p = resolveVoice?(key) { profile = p }
+        queue.append(Segment(text: text, profile: profile, mood: option ? nil : mood, pause: option ? 0.35 : 0))
+        pump()
     }
 
-    /// Removes markdown and brackets, and reads "A) Run" as "A... Run".
-    static func speakable(_ s: String) -> String {
-        var t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+    // MARK: Playing the queue
+
+    private func pump() {
+        isSpeaking = true
+        guard !running else { return }
+        running = true
+        let gen = generation
+        Task { await self.drain(gen) }
+    }
+
+    private func drain(_ gen: Int) async {
+        var prefetched: (text: String, task: Task<TTSHost.Audio?, Never>)?
+        while gen == generation, !queue.isEmpty {
+            let seg = queue.removeFirst()
+            var audio: TTSHost.Audio?
+            if let p = prefetched, p.text == seg.text {
+                audio = await p.task.value
+            } else if let t = await synthesisTask(seg) {
+                audio = await t.value
+            }
+            prefetched = nil
+            guard gen == generation else { return }
+            // Synthesize the next line while this one plays (one at a time, so the model is never shared).
+            if let next = queue.first, let t = await synthesisTask(next) { prefetched = (next.text, t) }
+            guard gen == generation else { return }
+
+            if seg.pause > 0 { try? await Task.sleep(nanoseconds: UInt64(seg.pause * 1_000_000_000)) }
+            if let audio {
+                let kokoro = seg.profile.engine == .kokoro      // Kokoro already applied the speed itself
+                await player.play(audio, speed: kokoro ? 1.0 : seg.profile.speed, pitch: seg.profile.pitch)
+            } else {
+                await speakApple(seg)
+            }
+        }
+        guard gen == generation else { return }
+        running = false
+        if turnClosed { finished() }
+    }
+
+    /// Starts neural synthesis for a line, or returns nil when it should use an Apple voice.
+    private func synthesisTask(_ seg: Segment) async -> Task<TTSHost.Audio?, Never>? {
+        let engine = seg.profile.engine
+        guard engine.isNeural, !TTSHost.isDisabled(engine), let repo = repos[engine] else { return nil }
+        // iOS doesn't let apps use the GPU in the background.
+        guard UIApplication.shared.applicationState != .background else { return nil }
+        if !(await TTSHost.shared.isReady(engine, repo: repo)) {
+            if seg.waitForModel {
+                onNotice?("Getting the \(engine == .qwen3 ? "Qwen3-TTS" : "Kokoro") voice ready. The first time, it downloads the model.")
+            } else {
+                prepareInBackground(engine, repo: repo)
+                return nil
+            }
+        }
+        let text = seg.text, profile = seg.profile, mood = seg.mood
+        return Task { await TTSHost.shared.synthesize(text, profile: profile, mood: mood, repo: repo) }
+    }
+
+    /// Downloads and loads a model without holding up the story. Apple voices fill in meanwhile.
+    func prepareInBackground(_ engine: TTSEngine, repo: String) {
+        guard !preparing.contains(engine), !TTSHost.isDisabled(engine) else { return }
+        preparing.insert(engine)
+        let name = engine == .qwen3 ? "Qwen3-TTS" : "Kokoro"
+        onNotice?("Downloading the \(name) voice. Apple voices read until it's ready.")
+        Task {
+            do {
+                try await TTSHost.shared.prepare(engine, repo: repo)
+                self.onNotice?("The \(name) voice is ready.")
+            } catch {
+                self.onNotice?("The \(name) voice couldn't load, so Apple voices are used. \(error.localizedDescription)")
+            }
+            self.preparing.remove(engine)
+        }
+    }
+
+    private func speakApple(_ seg: Segment) async {
+        let u = AVSpeechUtterance(string: seg.text)
+        let id = seg.profile.engine == .apple ? seg.profile.voice : appleStandIn(for: seg.profile)
+        u.voice = AVSpeechSynthesisVoice(identifier: id ?? "") ?? Self.bestDefaultVoice()
+        let r = rate * Float(seg.profile.speed)
+        u.rate = min(max(r, AVSpeechUtteranceMinimumSpeechRate), AVSpeechUtteranceMaximumSpeechRate)
+        u.pitchMultiplier = Float(min(max(seg.profile.pitch, 0.5), 2.0))
+        let key = ObjectIdentifier(u)
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+            appleWaiters[key] = OnceContinuation(c)
+            synth.speak(u)
+        }
+    }
+
+    /// An Apple voice to stand in for a neural one: the narrator's Apple voice, or one of the same gender.
+    private func appleStandIn(for p: VoiceProfile) -> String? {
+        if p == narratorProfile { return voiceIdentifier }
+        let female = VoiceCatalog.options(for: p.engine).first { $0.id == p.voice }?.female
+        let voices = Self.availableVoices().filter { female == nil || ($0.gender == .female) == female! }
+        guard !voices.isEmpty else { return voiceIdentifier }
+        let best = voices.filter { $0.quality == voices[0].quality }
+        let hash = p.voice.unicodeScalars.reduce(5381) { ($0 &* 33 &+ Int($1.value)) & 0x7fffffff }
+        return best[hash % best.count].identifier
+    }
+
+    private func finished() {
+        isSpeaking = false
+        player.idle()
+        onFinished?()
+    }
+
+    // MARK: Text cleanup
+
+    /// Removes `{key}` and `{key|mood}` speaker tags (for showing text on screen).
+    nonisolated static func stripTags(_ s: String) -> String {
+        guard s.contains("{") else { return s }
+        return s.replacing(#/\{[A-Za-z0-9_\- ]{1,40}(\|[^{}\n]{0,60})?\}/#, with: "")
+    }
+
+    /// Removes markdown, brackets and tags, and reads "A) Run" as "A... Run".
+    nonisolated static func speakable(_ s: String) -> String {
+        var t = stripTags(s).trimmingCharacters(in: .whitespacesAndNewlines)
         if let m = t.firstMatch(of: #/^\**([ABC])[\)\.:]\**\s*/#) {
             t = "\(m.1)... " + String(t[m.range.upperBound...])
         }
-        for junk in ["**", "*", "__", "#", "`", "[", "]"] { t = t.replacingOccurrences(of: junk, with: "") }
+        for junk in ["**", "*", "__", "#", "`", "[", "]", "{", "}"] { t = t.replacingOccurrences(of: junk, with: "") }
         return t.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    static func isOptionLine(_ s: String) -> Bool {
-        s.trimmingCharacters(in: .whitespaces).firstMatch(of: #/^\**[ABC][\)\.:]/#) != nil
-    }
-
-    private func checkFinished() {
-        if turnClosed && queued == 0 {
-            isSpeaking = false
-            onFinished?()
-        }
+    nonisolated static func isOptionLine(_ s: String) -> Bool {
+        stripTags(s).trimmingCharacters(in: .whitespaces).firstMatch(of: #/^\**[ABC][\)\.:]/#) != nil
     }
 
     // MARK: AVSpeechSynthesizerDelegate
 
     nonisolated func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish u: AVSpeechUtterance) {
-        Task { @MainActor in
-            self.queued = max(0, self.queued - 1)
-            self.checkFinished()
-        }
+        let key = ObjectIdentifier(u)
+        Task { @MainActor in self.appleWaiters.removeValue(forKey: key)?.resume() }
     }
 
     nonisolated func speechSynthesizer(_ s: AVSpeechSynthesizer, didCancel u: AVSpeechUtterance) {
-        Task { @MainActor in
-            self.queued = max(0, self.queued - 1)
-        }
+        let key = ObjectIdentifier(u)
+        Task { @MainActor in self.appleWaiters.removeValue(forKey: key)?.resume() }
     }
 }

@@ -5,7 +5,8 @@ struct SettingsView: View {
     @EnvironmentObject var s: AppSettings
     @Environment(\.dismiss) private var dismiss
     @State private var voices = Narrator.availableVoices()
-    @State private var preview = AVSpeechSynthesizer()
+    @StateObject private var previewNarrator = Narrator()
+    @State private var previewNote: String?
 
     var body: some View {
         NavigationStack {
@@ -30,25 +31,53 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    Picker("Voice", selection: $s.voiceID) {
+                    VoiceEditor(profile: $s.narratorProfile)
+                    Button("Hear the narrator", systemImage: "play.circle") {
+                        preview("The hull groans as the ship turns into the wind. What do you do?", s.narratorProfile)
+                    }
+                    if let note = previewNote { Text(note).font(.caption).foregroundStyle(.secondary) }
+                } header: { Text("Narrator") } footer: {
+                    Text("Kokoro and Qwen3-TTS run on your iPhone. Each downloads once (use Wi-Fi), and Apple voices read until it's ready. Qwen3-TTS sounds the most expressive but needs much more memory; check it with Test voice engines below.")
+                }
+
+                Section {
+                    Picker("New characters use", selection: $s.characterEngine) {
+                        ForEach(TTSEngine.allCases) { Text($0.label).tag($0) }
+                    }
+                } header: { Text("Character voices") } footer: {
+                    Text("Each character gets their own voice the first time they speak, picked from how the DM describes them. Change any of them during a story from the menu > Character voices.")
+                }
+
+                Section {
+                    Picker("Apple voice", selection: $s.voiceID) {
                         ForEach(voices, id: \.identifier) { v in
-                            Text("\(v.name) (\(label(v.quality)), \(v.language))").tag(v.identifier)
+                            Text("\(v.name) (\(VoiceCatalog.qualityLabel(v.quality)), \(v.language))").tag(v.identifier)
                         }
                     }
                     .pickerStyle(.navigationLink)
                     VStack(alignment: .leading) {
-                        Text("Speed")
+                        Text("Apple speaking rate")
                         Slider(value: $s.speechRate, in: Double(AVSpeechUtteranceMinimumSpeechRate)...Double(AVSpeechUtteranceMaximumSpeechRate))
                     }
-                    Button("Hear a sample") {
-                        let u = AVSpeechUtterance(string: "The hull groans as the ship turns into the wind. What do you do?")
-                        u.voice = AVSpeechSynthesisVoice(identifier: s.voiceID)
-                        u.rate = Float(s.speechRate)
-                        preview.speak(u)
-                    }
                     Button("Refresh voice list") { voices = Narrator.availableVoices() }
-                } header: { Text("Narration") } footer: {
-                    Text("For the best voices, download a Premium one in iPhone Settings > Accessibility > Read & Speak > Voices > English, then tap Refresh. iOS doesn't let other apps use Siri's own voices.")
+                } header: { Text("Apple voices") } footer: {
+                    Text("Used when the narrator is set to Apple, and as the backup while a neural voice downloads, when memory is short, or when the app is in the background. For the best ones, download a Premium voice in iPhone Settings > Accessibility > Read & Speak > Voices > English, then tap Refresh. iOS doesn't let other apps use Siri's own voices.")
+                }
+
+                Section {
+                    NavigationLink("Test voice engines") { VoiceEngineTestView() }
+                    DisclosureGroup("Model downloads (advanced)") {
+                        TextField("Kokoro model", text: $s.kokoroRepo)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled().font(.caption.monospaced())
+                        TextField("Qwen3-TTS model", text: $s.qwenRepo)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled().font(.caption.monospaced())
+                        Button("Reset to defaults") {
+                            s.kokoroRepo = AppSettings.defaultKokoroRepo
+                            s.qwenRepo = AppSettings.defaultQwenRepo
+                        }
+                    }
+                } footer: {
+                    Text("Hugging Face model names. The defaults are the tested ones.")
                 }
 
                 Section("Listening") {
@@ -77,6 +106,7 @@ struct SettingsView: View {
                 }
             }
             .navigationTitle("Settings")
+            .onDisappear { previewNarrator.stop() }
             .toolbar { Button("Done") { dismiss() } }
         }
     }
@@ -94,11 +124,13 @@ struct SettingsView: View {
         }
     }
 
-    private func label(_ q: AVSpeechSynthesisVoiceQuality) -> String {
-        switch q {
-        case .premium: return "Premium"
-        case .enhanced: return "Enhanced"
-        default: return "Default"
-        }
+    private func preview(_ text: String, _ profile: VoiceProfile) {
+        previewNarrator.repos = s.ttsRepos
+        previewNarrator.voiceIdentifier = s.voiceID
+        previewNarrator.rate = Float(s.speechRate)
+        previewNarrator.narratorProfile = profile
+        previewNarrator.onNotice = { note in previewNote = note }
+        previewNote = nil
+        previewNarrator.preview(text, profile: profile)
     }
 }

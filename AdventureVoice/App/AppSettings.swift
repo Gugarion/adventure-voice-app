@@ -15,6 +15,20 @@ final class AppSettings: ObservableObject {
 
     @Published var voiceID: String { didSet { d.set(voiceID, forKey: "voiceID") } }
     @Published var speechRate: Double { didSet { d.set(speechRate, forKey: "speechRate") } }
+    /// Who reads the narration: engine, voice, speed, pitch (and style for Qwen3).
+    @Published var narratorProfile: VoiceProfile {
+        didSet { d.set(try? JSONEncoder().encode(narratorProfile), forKey: "narratorProfile") }
+    }
+    /// Which engine new characters get by default.
+    @Published var characterEngine: TTSEngine { didSet { d.set(characterEngine.rawValue, forKey: "characterEngine") } }
+    @Published var kokoroRepo: String { didSet { d.set(kokoroRepo, forKey: "kokoroRepo") } }
+    @Published var qwenRepo: String { didSet { d.set(qwenRepo, forKey: "qwenRepo") } }
+    /// Set at launch if a voice engine was switched off after the app ran out of memory.
+    @Published var launchNotice: String?
+
+    static let defaultKokoroRepo = "mlx-community/Kokoro-82M-bf16"
+    static let defaultQwenRepo = "mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-bf16"
+
     @Published var handsFree: Bool { didSet { d.set(handsFree, forKey: "handsFree") } }
     @Published var silenceSeconds: Double { didSet { d.set(silenceSeconds, forKey: "silenceSeconds") } }
 
@@ -32,6 +46,12 @@ final class AppSettings: ObservableObject {
         fastMode = d.bool(forKey: "fastMode")
         voiceID = d.string(forKey: "voiceID") ?? (Narrator.bestDefaultVoice()?.identifier ?? "")
         speechRate = d.object(forKey: "speechRate") as? Double ?? Double(AVSpeechUtteranceDefaultSpeechRate)
+        narratorProfile = d.data(forKey: "narratorProfile").flatMap { try? JSONDecoder().decode(VoiceProfile.self, from: $0) }
+            ?? VoiceProfile(engine: .kokoro, voice: VoiceCatalog.defaultVoice(for: .kokoro))
+        characterEngine = TTSEngine(rawValue: d.string(forKey: "characterEngine") ?? "") ?? .kokoro
+        kokoroRepo = d.string(forKey: "kokoroRepo") ?? Self.defaultKokoroRepo
+        qwenRepo = d.string(forKey: "qwenRepo") ?? Self.defaultQwenRepo
+        launchNotice = TTSHost.checkLastLaunch()
         handsFree = d.object(forKey: "handsFree") as? Bool ?? true
         silenceSeconds = d.object(forKey: "silenceSeconds") as? Double ?? 2.5
         let savedBackend = d.string(forKey: "imageBackend") ?? ""
@@ -44,6 +64,8 @@ final class AppSettings: ObservableObject {
     var client: ClaudeClient {
         ClaudeClient(apiKey: apiKey, model: model, effort: effort, fastMode: fastMode)
     }
+
+    var ttsRepos: [TTSEngine: String] { [.kokoro: kokoroRepo, .qwen3: qwenRepo] }
 
     var backendKind: ImageBackendKind { ImageBackendKind(rawValue: imageBackend) ?? .apple }
 

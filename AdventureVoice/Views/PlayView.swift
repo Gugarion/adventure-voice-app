@@ -6,6 +6,7 @@ struct PlayView: View {
     @State private var showVisuals = false
     @State private var showMemories = false
     @State private var showNotes = false
+    @State private var showVoices = false
     @FocusState private var typing: Bool
 
     var body: some View {
@@ -19,7 +20,7 @@ struct PlayView: View {
                                 .id(entry.id)
                         }
                         if !session.liveText.isEmpty {
-                            Text(TurnParser.parse(session.liveText.components(separatedBy: "[[")[0]).body)
+                            Text(TurnParser.parse(Self.withoutPartialTag(session.liveText.components(separatedBy: "[[")[0])).body)
                                 .id("live")
                         } else if session.phase == .thinking {
                             ProgressView("The DM is thinking...").id("live")
@@ -36,6 +37,15 @@ struct PlayView: View {
                 .onChange(of: session.liveText.count / 200) { _, _ in proxy.scrollTo("live", anchor: .bottom) }
             }
 
+            if let notice = session.notice {
+                Label(notice, systemImage: "waveform").font(.caption).foregroundStyle(.secondary)
+                    .padding(.horizontal).padding(.top, 4)
+                    .onTapGesture { session.notice = nil }
+                    .task(id: notice) {
+                        try? await Task.sleep(nanoseconds: 8_000_000_000)
+                        if session.notice == notice { session.notice = nil }
+                    }
+            }
             if let error = session.error {
                 Text(error).font(.footnote).foregroundStyle(.red).padding(.horizontal)
                     .onTapGesture { session.error = nil }
@@ -48,6 +58,7 @@ struct PlayView: View {
             Menu {
                 Button("Story notes (no spoilers)", systemImage: "book") { showNotes = true }
                 Button("Visual guide", systemImage: "paintpalette") { showVisuals = true }
+                Button("Character voices", systemImage: "person.wave.2") { showVoices = true }
                 Button("Memories", systemImage: "photo.stack") { showMemories = true }
                 Toggle("Hands-free", isOn: $session.handsFreeActive)
             } label: { Image(systemName: "ellipsis.circle") }
@@ -55,6 +66,7 @@ struct PlayView: View {
         .sheet(isPresented: $showVisuals) { VisualGuideView(session: session) }
         .sheet(isPresented: $showMemories) { MemoriesView(session: session) }
         .sheet(isPresented: $showNotes) { StoryNotesView(story: session.story) }
+        .sheet(isPresented: $showVoices) { CastVoicesView(session: session) }
         .modifier(AppleImageSheet(session: session))
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true   // keep the screen on while playing
@@ -64,6 +76,12 @@ struct PlayView: View {
             UIApplication.shared.isIdleTimerDisabled = false
             session.stopAll()
         }
+    }
+
+    /// Hides a speaker tag that is still streaming in, like "{mi".
+    private static func withoutPartialTag(_ s: String) -> String {
+        guard let open = s.lastIndex(of: "{"), !s[open...].contains("}") else { return s }
+        return String(s[..<open])
     }
 
     private var controls: some View {

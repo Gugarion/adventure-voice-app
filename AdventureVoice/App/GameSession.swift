@@ -26,6 +26,8 @@ final class GameSession: ObservableObject {
     @Published private(set) var visualGuide: VisualGuide
     @Published private(set) var illustrations: [Illustration]
     @Published private(set) var illustrating: Set<Int> = []  // DM turns being drawn
+    @Published private(set) var voices: [String: VoiceProfile]  // each speaker's voice, by visual guide key
+    @Published var notice: String?                           // short voice-engine messages
 
     let narrator = Narrator()
     let listener = Listener()
@@ -42,9 +44,14 @@ final class GameSession: ObservableObject {
         self.handsFreeActive = settings.handsFree
         self.visualGuide = StoryStore.shared.visualGuide(for: story)
         self.illustrations = StoryStore.shared.illustrations(for: story)
+        self.voices = StoryStore.shared.voices(for: story)
         loadChapter()
 
         narrator.onFinished = { [weak self] in self?.narrationFinished() }
+        narrator.onNotice = { [weak self] text in self?.notice = text }
+        narrator.resolveVoice = { [weak self] key in
+            self?.voiceFor(key) ?? VoiceProfile(engine: .apple, voice: "")
+        }
         listener.onFinal = { [weak self] heard in self?.handleHeard(heard) }
         listener.onGaveUp = { [weak self] in self?.phase = .idle }
         // Show the live transcript while listening.
@@ -89,6 +96,13 @@ final class GameSession: ObservableObject {
     func start() {
         narrator.voiceIdentifier = settings.voiceID.isEmpty ? nil : settings.voiceID
         narrator.rate = Float(settings.speechRate)
+        narrator.narratorProfile = settings.narratorProfile
+        narrator.repos = settings.ttsRepos
+        if let n = settings.launchNotice { notice = n; settings.launchNotice = nil }
+        // Start fetching the neural voices now, so they're ready by the first lines (Apple reads until then).
+        for engine in Set([settings.narratorProfile.engine, settings.characterEngine]) where engine.isNeural {
+            if let repo = settings.ttsRepos[engine] { narrator.prepareInBackground(engine, repo: repo) }
+        }
         listener.silenceTimeout = settings.silenceSeconds
         AudioSessionSetup.configure()
         if messages.isEmpty && !story.chapterComplete {
@@ -228,10 +242,9 @@ final class GameSession: ObservableObject {
     }
 
     private func speak(_ entry: Entry) {
-        guard let p = entry.parsed else { return }
-        let options = p.options.map { "\($0.letter)) \($0.text)" }.joined(separator: "\n")
+        guard entry.parsed != nil else { return }
         phase = .speaking
-        narrator.speakAll(p.body + "\n" + options)
+        narrator.speakAll(entry.text)          // the raw text keeps the speaker tags; the scene line is skipped
     }
 
     private func handleHeard(_ heard: String) {
@@ -289,9 +302,10 @@ final class GameSession: ObservableObject {
             var guide = VisualGuide(style: style)
             for e in raw {
                 guard let key = e["key"]?.stringValue?.lowercased(), let look = e["look"]?.stringValue else { continue }
+                let voice = e["voice"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 } ?? visualGuide.entry(key)?.voice
                 guide.entries.append(VisualEntry(
                     key: key, kind: e["kind"]?.stringValue ?? "object", name: e["name"]?.stringValue ?? key, look: look,
-                    referenceImage: visualGuide.entry(key)?.referenceImage))
+                    referenceImage: visualGuide.entry(key)?.referenceImage, voice: voice))
             }
             visualGuide = guide
             store.saveVisualGuide(guide, for: story)
@@ -319,6 +333,57 @@ final class GameSession: ObservableObject {
         default:
             return result("Unknown tool.", error: true)
         }
+    }
+
+    // MARK: Character voices
+
+    /// The voice for a speaker tag. A new character is cast automatically from the DM's voice description
+    /// and saved, so they sound the same from then on. The player can change it in Character voices.
+    func voiceFor(_ key: String) -> VoiceProfile {
+        if let v = voices[key] { return v }
+        let entry = visualGuide.entry(key)
+        let description = entry?.voice ?? ""
+        var used = Set(voices.values.map(\.voice))
+        used.insert(settings.narratorProfile.voice)
+        let profile = VoiceCatalog.cast(key: key, description: description,
+                                        engine: settings.characterEngine, avoid: used)
+        voices[key] = profile
+        store.saveVoices(voices, for: story)
+        return profile
+    }
+
+    func setVoice(_ profile: VoiceProfile, for key: String) {
+        voices[key] = profile
+        store.saveVoices(voices, for: story)
+    }
+
+    /// Recasts a character from their description (after they were edited or the engine changed).
+    func recast(_ key: String, engine: TTSEngine) {
+        voices[key] = nil
+        let entry = visualGuide.entry(key)
+        let used = Set(voices.values.map(\.voice)).union([settings.narratorProfile.voice])
+        setVoice(VoiceCatalog.cast(key: key, description: entry?.voice ?? "", engine: engine, avoid: used), for: key)
+    }
+
+    struct Speaker: Identifiable { var key: String; var name: String; var description: String?; var id: String { key } }
+
+    /// Everyone who has a voice or could speak: voiced speakers first, then other characters in the guide.
+    var speakers: [Speaker] {
+        var out: [Speaker] = voices.keys.sorted().map { k in
+            let e = visualGuide.entry(k)
+            return Speaker(key: k, name: e?.name ?? k.capitalized, description: e?.voice)
+        }
+        for e in visualGuide.entries where e.kind == "character" && voices[e.key] == nil {
+            out.append(Speaker(key: e.key, name: e.name, description: e.voice))
+        }
+        return out
+    }
+
+    func previewVoice(_ profile: VoiceProfile, name: String) {
+        listener.stop()
+        if phase == .speaking { phase = .idle }    // a preview shouldn't start hands-free listening afterwards
+        narrator.repos = settings.ttsRepos
+        narrator.preview("This is how \(name) sounds. Are you ready to go?", profile: profile)
     }
 
     // MARK: Illustrations

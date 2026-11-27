@@ -6,7 +6,7 @@ Status: first version, written without a Mac, so it has never been compiled. The
 
 ## What it does
 
-- **Narration in Apple voices.** Replies stream in and are spoken sentence by sentence as they arrive, using the best Premium or Enhanced voice you have downloaded. You pick the voice and speed in Settings. (iOS doesn't let any third-party app use Siri's own voices; Premium voices are the closest.)
+- **A voice for everyone.** Replies stream in and are spoken sentence by sentence as they arrive. The narrator defaults to Kokoro, a natural-sounding voice that runs on the iPhone; in Settings you can switch the narrator to Qwen3-TTS (on-device, the most expressive, needs much more memory) or an Apple voice, and pick the voice, speed and pitch. The DM marks who is speaking and how (whispered, furious...), and every character gets their own voice the first time they speak, chosen from how the DM describes them. Change or fine-tune any character's engine, voice, speed, pitch and (for Qwen3) speaking style from the play screen's menu > Character voices; it's saved per story.
 - **Three ways to answer.** Tap an A/B/C card, type anything in the box, or talk. Hands-free mode starts listening as soon as narration ends and sends your reply after a short pause (adjustable). "Skip to my turn" cuts the narration short. Saying "A", "option B", "repeat" or "stop listening" works as you'd expect; anything else goes to the DM as freeform.
 - **On-device listening.** Speech is transcribed on the iPhone (Apple's Speech framework).
 - **Your framework and bibles.** The Story DM Framework is built in. Each story has its own bible, which the DM keeps up to date with a hidden save every 10 to 15 turns, after big events and at chapter breaks. Every earlier version of the bible is kept as a backup.
@@ -43,7 +43,7 @@ Free Apple IDs can have up to 3 sideloaded apps at a time. For a new version, ru
 
 ## What it costs
 
-Building and installing are free. The Claude API is billed per use (it isn't part of a Claude subscription): create a key at console.anthropic.com and add a little credit. Rough guide, not a quote: Opus 5.5 costs about 1 to 2 cents a turn, Sonnet 5.5 about half that, and Haiku 5.5 a small fraction of a cent, with simpler storytelling. Switch models in Settings any time. Apple voices, listening and Apple's pictures are free.
+Building and installing are free. The Claude API is billed per use (it isn't part of a Claude subscription): create a key at console.anthropic.com and add a little credit. Rough guide, not a quote: Opus 5.5 costs about 1 to 2 cents a turn, Sonnet 5.5 about half that, and Haiku 5.5 a small fraction of a cent, with simpler storytelling. Switch models in Settings any time. Kokoro, Qwen3-TTS and Apple voices, listening and Apple's pictures are free.
 
 ## First run on the phone
 
@@ -64,7 +64,16 @@ Story bibles never go in the repository: they're personal and full of spoilers. 
 - Server-side fallbacks are switched on for Opus and Sonnet: if a safety check ever declines a turn (dark themes can occasionally trip one), the API retries it on a suitable fallback model automatically.
 - The DM saves through three hidden tools: `save_bible`, `save_visual_guide` and `save_framework_note`. The app refuses a bible save that looks partial and asks the DM to resend it.
 
+## On-device voices: what to expect
+
+- Kokoro (about 350 MB) and Qwen3-TTS (0.6B, about 1.5 GB) download from Hugging Face inside the app the first time they're used. Nothing is bundled, so the app stays small. Apple voices read until a model is ready.
+- Free sideloading gives the app the normal iOS memory allowance. The app checks free memory before loading a model, and if iOS ever closes the app while a model loads, the next launch switches that engine off and says so, using Apple voices instead. Settings > Test voice engines downloads each engine, shows the memory it used and how fast it speaks, and turns a switched-off engine back on.
+- iOS doesn't let apps use the GPU in the background, so with the app in the background or the screen locked, new lines are read by Apple voices.
+- Kokoro reads faster than real time on recent iPhones. Qwen3-TTS may be slower, which shows up as short pauses between lines.
+
 ## Guesses to verify on the first build
+
+- The voices use mlx-audio-swift 0.2.1 (Swift package, needs a recent Xcode). Qwen3-TTS gets its speaking style from the voice string ("Ryan, low, weary, whispered").
 
 - The Image Playground sheet (`imagePlaygroundSheet` with text concepts and a source image) was written from memory of the iOS 18.1+ API.
 - The free web generator is pollinations.ai; it sends only the scene description and fixed looks (no names or story text), and is rate-limited.
@@ -74,10 +83,10 @@ Story bibles never go in the repository: they're personal and full of spoilers. 
 ## Files
 
 - `AdventureVoice/Claude`: API client (streaming, caching, fallbacks), DM tools, JSON helper.
-- `AdventureVoice/Voice`: narration (`Narrator`) and hands-free listening (`Listener`).
+- `AdventureVoice/Voice`: multi-voice narration (`Narrator`), the on-device voice engines (`NeuralTTS`), voice profiles and casting (`VoiceProfile`), and hands-free listening (`Listener`).
 - `AdventureVoice/Story`: storage, bible backups, spoiler-free view, turn parsing.
 - `AdventureVoice/Art`: image engines (Apple, ComfyUI) and the consistency prompt builder.
-- `AdventureVoice/Views`: library, play screen, settings, story notes, visual guide, memories.
+- `AdventureVoice/Views`: library, play screen, settings, voice editors and engine test, story notes, visual guide, memories.
 - `AdventureVoice/Resources`: the framework and the app-specific DM rules.
 - `project.yml`: Xcode project definition (generated in the cloud by XcodeGen).
 - `.github/workflows`: "Build IPA" (unsigned .ipa for sideloading) and "Build check" (compile only, other branches).

@@ -23,7 +23,8 @@ enum TurnParser {
         var options: [(String, String)] = []
         var scene: SceneLine?
 
-        for raw in text.components(separatedBy: "\n") {
+        for tagged in text.components(separatedBy: "\n") {
+            let raw = Narrator.stripTags(tagged)           // {speaker|mood} tags are for the voices only
             let line = raw.trimmingCharacters(in: .whitespaces)
             if let s = parseScene(line) { scene = s; continue }
             if let m = line.firstMatch(of: #/^\**\(?([ABC])[\)\.:]\**\s*(.+)$/#) {

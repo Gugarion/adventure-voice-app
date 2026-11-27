@@ -37,6 +37,7 @@ enum DMTools {
                                 "kind": ["type": "string", "enum": ["character", "place", "vehicle", "object"]],
                                 "name": ["type": "string"],
                                 "look": ["type": "string", "description": "Fixed visual description, 15 to 40 words: build, age, hair, clothing, colors, distinctive marks. Reuse the same wording every time."],
+                                "voice": ["type": "string", "description": "Characters who speak, except the player character: how they sound in 5 to 15 words, such as 'female, 40s, low and gravelly, Scottish' or 'young man, quick, nervous, high'. Keep it the same once set."],
                             ],
                             "required": ["key", "kind", "name", "look"],
                             "additionalProperties": false,
