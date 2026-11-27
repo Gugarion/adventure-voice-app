@@ -29,7 +29,7 @@ actor TTSHost {
     enum State: Equatable { case notLoaded, loading, ready, failed(String) }
 
     /// Roughly how much free memory each engine needs to load and run safely.
-    static let memoryNeededMB: [TTSEngine: Int] = [.kokoro: 700, .qwen3: 1600]   // Qwen3 figure is for the 8-bit model
+    static let memoryNeededMB: [TTSEngine: Int] = [.kokoro: 700, .qwen3: 2600]   // first guess; replaced by the real file sizes once downloaded
 
     private var models: [String: SpeechGenerationModel] = [:]     // by model repo
     private(set) var states: [TTSEngine: State] = [:]
@@ -143,10 +143,22 @@ actor TTSHost {
             throw ImageError(message: "Not enough memory for this voice (\(free) MB free, about \(need) MB needed).")
         }
         states[e] = .loading
-        UserDefaults.standard.set(e.rawValue, forKey: Self.loadingMarker)
+        let canEvict = evict
         let task = Task<ModelBox, Error> {
             Self.step(e, "downloading")
-            try await Self.download(e, repo: repo)
+            let dir = try await Self.download(e, repo: repo)
+            Self.step(e, "checking the downloaded files")
+            // Check the files and the real memory need before loading, so a bad download or a model
+            // that won't fit gives a readable message instead of closing the app.
+            let realNeed = try Self.validate(e, dir: dir)
+            if Self.availableMemoryMB() < realNeed && canEvict { await self.dropOthers(keeping: repo) }
+            let freeNow = Self.availableMemoryMB()
+            guard freeNow >= realNeed else {
+                throw ImageError(message: "Not enough memory for this voice: it needs about \(realNeed) MB and iOS allows the app about \(freeNow) MB more right now."
+                    + (canEvict ? "" : " Close other voices with Test voice engines, or use one engine for both narrator and characters."))
+            }
+            // Only the load itself counts as a possible out-of-memory crash, not the download.
+            UserDefaults.standard.set(e.rawValue, forKey: Self.loadingMarker)
             Self.step(e, "loading the model into memory")
             let m = try await TTS.loadModel(modelRepo: repo)
             Self.step(e, "model loaded")
@@ -168,23 +180,75 @@ actor TTSHost {
 
     /// Fetches the model files into the same cache the loader reads, reporting progress for the UI.
     /// Any files the loader needs beyond these it fetches itself (quickly, without progress).
-    private static func download(_ e: TTSEngine, repo: String) async throws {
-        guard let id = Repo.ID(rawValue: repo) else { return }
+    private static func download(_ e: TTSEngine, repo: String) async throws -> URL {
+        guard let id = Repo.ID(rawValue: repo) else {
+            throw ImageError(message: "\"\(repo)\" isn't a valid Hugging Face model name.")
+        }
         await MainActor.run { VoiceDownloads.shared.progress[e] = 0 }
         defer { Task { @MainActor in VoiceDownloads.shared.progress[e] = nil } }
-        _ = try await ModelUtils.resolveOrDownloadModel(
+        return try await ModelUtils.resolveOrDownloadModel(
             client: HubClient(cache: .default), cache: .default, repoID: id, requiredExtension: "safetensors",
             progressHandler: { p in VoiceDownloads.shared.progress[e] = p.fractionCompleted }
         )
     }
 
+    private func dropOthers(keeping repo: String) {
+        guard models.keys.contains(where: { $0 != repo }) else { return }
+        unloadAll()
+    }
+
+    /// Checks a downloaded model folder has everything the loader needs (mlx-audio-swift 0.2.1 crashes
+    /// rather than throwing on some missing pieces) and returns how much memory it needs, in MB.
+    /// A folder with missing or empty pieces is deleted so the next try downloads it again.
+    nonisolated static func validate(_ e: TTSEngine, dir: URL) throws -> Int {
+        let fm = FileManager.default
+        func size(_ url: URL) -> Int { (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0 }
+        func weights(in folder: URL) -> Int {
+            let files = (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.fileSizeKey])) ?? []
+            return files.filter { $0.pathExtension == "safetensors" }.map(size).reduce(0, +)
+        }
+        func broken(_ why: String) -> ImageError {
+            try? fm.removeItem(at: dir)
+            return ImageError(message: "The voice download was incomplete (\(why)). It has been cleared; try again on Wi-Fi.")
+        }
+        guard let data = try? Data(contentsOf: dir.appendingPathComponent("config.json")),
+              let config = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+            throw broken("config.json is missing or damaged")
+        }
+        var bytes = weights(in: dir)
+        guard bytes > 0 else { throw broken("no model weights") }
+
+        if e == .qwen3 {
+            if let type = config["tts_model_type"] as? String, type != "custom_voice" {
+                throw ImageError(message: "This Qwen3-TTS model is a \"\(type)\" model. The app needs a CustomVoice model (its name has CustomVoice in it).")
+            }
+            guard config["talker_config"] != nil else { throw broken("config.json has no talker settings") }
+            let hasFastTokenizer = fm.fileExists(atPath: dir.appendingPathComponent("tokenizer.json").path)
+            let hasSlowTokenizer = size(dir.appendingPathComponent("vocab.json")) > 0
+                && size(dir.appendingPathComponent("merges.txt")) > 0
+            guard hasFastTokenizer || hasSlowTokenizer else { throw broken("the text tokenizer files are missing") }
+            let speech = dir.appendingPathComponent("speech_tokenizer", isDirectory: true)
+            var isDir: ObjCBool = false
+            guard fm.fileExists(atPath: speech.path, isDirectory: &isDir), isDir.boolValue,
+                  fm.fileExists(atPath: speech.appendingPathComponent("config.json").path) else {
+                throw broken("the speech_tokenizer folder is missing")
+            }
+            let speechBytes = weights(in: speech)
+            guard speechBytes > 0 else { throw broken("the speech_tokenizer weights are missing") }
+            bytes += speechBytes
+        }
+        // Weights, plus room for the text tokenizer, generation and audio decoding.
+        let weightsMB = bytes / 1_048_576
+        return weightsMB + (e == .qwen3 ? 600 : 300)
+    }
+
     /// Loads a model without handing it out (for callers outside this actor).
-    func prepare(_ e: TTSEngine, repo: String) async throws {
+    func prepare(_ e: TTSEngine, repo: String, evict: Bool = false) async throws {
         await acquireModel()
         defer { releaseModel() }
         loadingNow = true
         defer { loadingNow = false }
-        _ = try await load(e, repo: repo)
+        _ = try await load(e, repo: repo, evict: evict)
     }
 
     struct TestResult: Sendable {
@@ -201,7 +265,7 @@ actor TTSHost {
         let before = Self.availableMemoryMB()
         let t0 = Date()
         do {
-            try await prepare(profile.engine, repo: repo)
+            try await prepare(profile.engine, repo: repo, evict: true)   // a test measures the engine on its own
         } catch {
             return TestResult(freeBeforeMB: before, freeAfterMB: Self.availableMemoryMB(), loadSeconds: Date().timeIntervalSince(t0),
                               speakSeconds: 0, audio: nil, error: error.localizedDescription)

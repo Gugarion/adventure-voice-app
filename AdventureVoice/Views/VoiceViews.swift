@@ -147,7 +147,7 @@ struct VoiceEngineTestView: View {
                     Task { await TTSHost.shared.unloadAll(); freeNow = TTSHost.availableMemoryMB() }
                 }
             } footer: {
-                Text("Kokoro needs about \(TTSHost.memoryNeededMB[.kokoro] ?? 0) MB and Qwen3-TTS about \(TTSHost.memoryNeededMB[.qwen3] ?? 0) MB. Models download once from Hugging Face (Kokoro about 350 MB, Qwen3-TTS about 1 GB), so use Wi-Fi.")
+                Text("Kokoro needs about \(TTSHost.memoryNeededMB[.kokoro] ?? 0) MB and Qwen3-TTS about \(TTSHost.memoryNeededMB[.qwen3] ?? 0) MB. Models download once from Hugging Face (Kokoro about 350 MB, Qwen3-TTS about 2 GB), so use Wi-Fi. Qwen3 fits best on its own: use it for both narrator and characters, or Kokoro for both.")
             }
             ForEach([TTSEngine.kokoro, .qwen3]) { e in
                 Section(e == .kokoro ? "Kokoro" : "Qwen3-TTS") {
