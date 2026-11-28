@@ -16,6 +16,8 @@ C) short option
 Voices:
 - Every line is read aloud, and each character has their own voice. Mark who is speaking with a speaker tag just before their words: {key} or {key|mood}, where key is that character's key from the visual guide and mood is one or two words on how the line should sound (whispered, furious, amused, panicked). Then switch back with {narrator} before narration continues. A new line also switches back to the narrator.
   Example: The door bursts open. {mira|panicked} "They found us!" {narrator} Rain hammers the glass as she bolts it.
+- Always put a character's spoken words in double quotes right after their tag. Only the quoted words are read in the character's voice; everything outside the quotes, including "she said", is read by the narrator.
+- The narrator is one steady voice for the whole story. Don't give {narrator} a mood unless the whole passage really calls for it (and then only calm words like hushed or urgent); put emotion into the characters' lines instead.
 - Tags are hidden from the player, so never refer to them. Use only keys that are in the visual guide; give a new speaking character a visual guide entry (with a voice) before or in the same turn they first speak.
 - Don't tag the player character's words; only the people they talk to get voices. Don't tag the A) B) C) lines or the scene line.
 - For every character who speaks, fill in the voice field of their visual guide entry once (gender, age, accent, texture), and keep it the same.

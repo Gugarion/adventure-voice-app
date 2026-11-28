@@ -105,6 +105,22 @@ actor TTSHost {
         UserDefaults.standard.removeObject(forKey: strikesKey(e))
     }
 
+    /// Qwen3 samples each line afresh, and its default temperature (0.9) lets the voice drift from one
+    /// sentence to the next. Lines without a mood (the narrator, and calm dialogue) use a cooler setting so
+    /// the voice stays put; lines with a mood keep a little more freedom for expression.
+    nonisolated static func steadiness(for model: SpeechGenerationModel, engine: TTSEngine, hasMood: Bool) -> GenerateParameters? {
+        guard engine == .qwen3 || engine == .custom else { return nil }
+        var p = model.defaultGenerationParameters
+        p.temperature = hasMood ? 0.75 : 0.6
+        p.topK = 50
+        return p
+    }
+
+    /// Whether this model has loaded on this phone before, so it's in the download cache.
+    nonisolated static func wasDownloaded(_ repo: String) -> Bool {
+        UserDefaults.standard.bool(forKey: "tts.downloaded.\(repo)")
+    }
+
     nonisolated static func availableMemoryMB() -> Int {
         Int(os_proc_available_memory() / 1_048_576)
     }
@@ -169,6 +185,7 @@ actor TTSHost {
         do {
             let model = try await task.value.model
             models[repo] = model
+            UserDefaults.standard.set(true, forKey: "tts.downloaded.\(repo)")
             states[e] = .ready
             return model
         } catch {
@@ -247,6 +264,10 @@ actor TTSHost {
 
     /// Loads a model without handing it out (for callers outside this actor).
     func prepare(_ e: TTSEngine, repo: String, evict: Bool = false) async throws {
+        // Download first, outside the gate, so lines from models already loaded keep playing meanwhile.
+        if models[repo] == nil, !Self.wasDownloaded(repo), !Self.isDisabled(e) {
+            _ = try await Self.download(e, repo: repo)
+        }
         await acquireModel()
         defer { releaseModel() }
         loadingNow = true
@@ -330,9 +351,10 @@ actor TTSHost {
 
     /// Synthesizes one line. Returns nil (and never crashes) if the engine isn't usable right now.
     /// `wait` is true for previews: they wait for a download. Story lines don't; Apple reads them instead.
-    func synthesize(_ text: String, profile: VoiceProfile, mood: String?, repo: String, wait: Bool = false) async -> Audio? {
+    func synthesize(_ text: String, profile: VoiceProfile, mood: String?, repo: String,
+                    wait: Bool = false, evict: Bool = true) async -> Audio? {
         guard profile.engine.isNeural, !Self.isDisabled(profile.engine) else { return nil }
-        if loadingNow && !wait { return nil }
+        if !wait && (loadingNow || models[repo] == nil) { return nil }
         // MLX models aren't safe to run twice at once. Actor calls can interleave at each await
         // (a voice preview starting while the last line is still generating), so loading and
         // generating both take turns through one gate.
@@ -342,7 +364,7 @@ actor TTSHost {
             guard wait else { return nil }
             loadingNow = true
             defer { loadingNow = false }
-            guard (try? await load(profile.engine, repo: repo, evict: true)) != nil else { return nil }
+            guard (try? await load(profile.engine, repo: repo, evict: evict)) != nil else { return nil }
         }
         guard let model = models[repo] else { return nil }
         if profile.engine == .custom {
@@ -360,7 +382,8 @@ actor TTSHost {
             Self.step(profile.engine, "speaking a line")
             for try await chunk in model.generateSamplesStream(
                 text: text, voice: voice, refAudio: nil, refText: nil,
-                language: profile.engine == .qwen3 ? "English" : nil
+                language: profile.engine == .qwen3 ? "English" : nil,
+                generationParameters: Self.steadiness(for: model, engine: profile.engine, hasMood: mood != nil)
             ) {
                 samples += chunk
             }
@@ -386,7 +409,8 @@ extension TTSHost {
             var samples: [Float] = []
             Self.step(.custom, "speaking a line")
             for try await chunk in model.generateSamplesStream(
-                text: text, voice: nil, refAudio: ref, refText: voice.transcript, language: "English"
+                text: text, voice: nil, refAudio: ref, refText: voice.transcript, language: "English",
+                generationParameters: Self.steadiness(for: model, engine: .custom, hasMood: false)
             ) {
                 samples += chunk
             }

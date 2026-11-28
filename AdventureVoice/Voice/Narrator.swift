@@ -33,6 +33,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         var mood: String?
         var pause: Double          // seconds of silence before it
         var waitForModel = false   // previews wait for a download; the story never does
+        var isNarrator = false
     }
 
     private let synth = AVSpeechSynthesizer()
@@ -40,6 +41,13 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     private var buffer = ""
     private var speaker: String?       // nil = narrator
     private var mood: String?
+    /// After a speaker tag: true when their words are in quotes (then only the quoted words are theirs and
+    /// the rest is narration), false when the DM didn't quote them, nil until the first text after the tag.
+    private var quoteMode: Bool?
+    private var inQuote = false
+    /// For each engine, whether this turn uses it or its Apple stand-in. Decided once per turn, so a voice
+    /// never switches to the stand-in halfway through (for example while another model is loading).
+    private var turnUsesNeural: [TTSEngine: Bool] = [:]
     private var queue: [Segment] = []
     private var running = false
     private var generation = 0
@@ -70,6 +78,9 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         buffer = ""
         speaker = nil
         mood = nil
+        quoteMode = nil
+        inQuote = false
+        turnUsesNeural = [:]
         muted = false
         turnClosed = false
     }
@@ -104,6 +115,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     func preview(_ text: String, profile: VoiceProfile) {
         stop()
         turnClosed = false
+        turnUsesNeural = [:]
         queue.append(Segment(text: text, profile: profile, mood: nil, pause: 0, waitForModel: true))
         pump()
         turnClosed = true
@@ -130,7 +142,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
             if let (cut, newline) = Self.sentenceBoundary(in: before) {
                 enqueue(String(buffer[..<cut]))
                 buffer = String(buffer[cut...])
-                if newline { speaker = nil; mood = nil }
+                if newline { speaker = nil; mood = nil; quoteMode = nil; inQuote = false }
                 continue
             }
             guard let ts = tagStart else { break }
@@ -160,6 +172,8 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
             speaker = key
         }
         mood = parts.count > 1 && !parts[1].isEmpty ? String(parts[1].prefix(60)) : nil
+        quoteMode = nil
+        inQuote = false
     }
 
     /// End of a sentence (. ! ? followed by whitespace) or a line break.
@@ -175,13 +189,61 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     }
 
     private func enqueue(_ raw: String) {
-        let text = Self.speakable(raw)
-        guard !text.isEmpty else { return }
+        guard !Self.speakable(raw).isEmpty else { return }
         let option = Self.isOptionLine(raw)
-        var profile = narratorProfile
-        if !option, let key = speaker, let p = resolveVoice?(key) { profile = p }
-        queue.append(Segment(text: text, profile: profile, mood: option ? nil : mood, pause: option ? 0.35 : 0))
+        guard !option, let key = speaker, let character = resolveVoice?(key) else {
+            add(raw, profile: narratorProfile, mood: option ? nil : mood, narrator: true, pause: option ? 0.35 : 0)
+            return
+        }
+        if quoteMode == nil {
+            let first = raw.first { !$0.isWhitespace && $0 != "*" }
+            guard let first else { return }
+            quoteMode = Self.quoteMarks.contains(first)
+        }
+        guard quoteMode == true else {
+            add(raw, profile: character, mood: mood, narrator: false, pause: 0)
+            return
+        }
+        // Only words inside quotes are the character's; "she said" and the rest stay with the narrator.
+        var run = "", runIsCharacter = inQuote
+        for ch in raw {
+            let opens = ch == "\u{201C}" || (ch == "\"" && !inQuote)
+            let closes = ch == "\u{201D}" || (ch == "\"" && inQuote)
+            if opens && !inQuote {
+                if !run.isEmpty { add(run, profile: runIsCharacter ? character : narratorProfile, mood: runIsCharacter ? mood : nil, narrator: !runIsCharacter, pause: 0) }
+                run = String(ch); runIsCharacter = true; inQuote = true
+            } else if closes && inQuote {
+                run.append(ch)
+                add(run, profile: character, mood: mood, narrator: false, pause: 0)
+                run = ""; runIsCharacter = false; inQuote = false
+            } else {
+                run.append(ch)
+            }
+        }
+        if !run.isEmpty { add(run, profile: runIsCharacter ? character : narratorProfile, mood: runIsCharacter ? mood : nil, narrator: !runIsCharacter, pause: 0) }
+    }
+
+    private static let quoteMarks: Set<Character> = ["\"", "\u{201C}"]
+
+    private func add(_ raw: String, profile: VoiceProfile, mood: String?, narrator: Bool, pause: Double) {
+        let text = Self.speakable(raw)
+        guard text.contains(where: { $0.isLetter || $0.isNumber }) else { return }
+        var p = profile, m = mood
+        if narrator {
+            // The narrator keeps one voice: a mood only nudges the pace a little, never the timbre.
+            p.speed *= Self.narratorPace(mood)
+            m = nil
+        }
+        queue.append(Segment(text: text, profile: p, mood: m, pause: pause, isNarrator: narrator))
         pump()
+    }
+
+    /// A gentle pace change for the narrator's mood, within about 6 percent.
+    static func narratorPace(_ mood: String?) -> Double {
+        guard let m = mood?.lowercased() else { return 1 }
+        if ["urgent", "tense", "fast", "frantic", "excited", "panic"].contains(where: m.contains) { return 1.06 }
+        if ["quiet", "somber", "sombre", "sad", "slow", "hushed", "whisper", "grave", "solemn"].contains(where: m.contains) { return 0.94 }
+        return 1
     }
 
     // MARK: Playing the queue
@@ -195,19 +257,26 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     }
 
     private func drain(_ gen: Int) async {
-        var prefetched: (text: String, task: Task<TTSHost.Audio?, Never>)?
+        var prefetched: (text: String, profile: VoiceProfile, task: Task<TTSHost.Audio?, Never>)?
         while gen == generation, !queue.isEmpty {
             let seg = queue.removeFirst()
             var audio: TTSHost.Audio?
-            if let p = prefetched, p.text == seg.text {
+            if let p = prefetched, p.text == seg.text, p.profile == seg.profile {
                 audio = await p.task.value
             } else if let t = await synthesisTask(seg) {
                 audio = await t.value
             }
+            // One retry before a line falls back, so a hiccup doesn't change the voice mid-turn.
+            if audio == nil, turnUsesNeural[seg.profile.engine] == true, gen == generation,
+               let t = await synthesisTask(seg) {
+                audio = await t.value
+                // Still nothing: use the stand-in for the rest of this turn rather than flip back and forth.
+                if audio == nil { turnUsesNeural[seg.profile.engine] = false }
+            }
             prefetched = nil
             guard gen == generation else { return }
             // Synthesize the next line while this one plays (one at a time, so the model is never shared).
-            if let next = queue.first, let t = await synthesisTask(next) { prefetched = (next.text, t) }
+            if let next = queue.first, let t = await synthesisTask(next) { prefetched = (next.text, next.profile, t) }
             guard gen == generation else { return }
 
             if seg.pause > 0 { try? await Task.sleep(nanoseconds: UInt64(seg.pause * 1_000_000_000)) }
@@ -229,16 +298,22 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         guard engine.isNeural, !TTSHost.isDisabled(engine), let repo = repos[engine] else { return nil }
         // iOS doesn't let apps use the GPU in the background.
         guard UIApplication.shared.applicationState != .background else { return nil }
-        if !(await TTSHost.shared.isReady(engine, repo: repo)) {
-            if seg.waitForModel {
+        // Decide once per turn per engine: the neural voice (waiting for it if it's on the phone already)
+        // or its Apple stand-in for the whole turn. Switching mid-turn is what made voices drift.
+        if turnUsesNeural[engine] == nil {
+            let ready = await TTSHost.shared.isReady(engine, repo: repo)
+            turnUsesNeural[engine] = ready || seg.waitForModel || TTSHost.wasDownloaded(repo)
+            if !ready && seg.waitForModel {
                 onNotice?("Getting the \(engine.displayName) voice ready. The first time, it downloads the model.")
-            } else {
+            } else if !ready && turnUsesNeural[engine] == false {
                 prepareInBackground(engine, repo: repo)
-                return nil
             }
         }
-        let text = seg.text, profile = seg.profile, mood = seg.mood, wait = seg.waitForModel
-        return Task { await TTSHost.shared.synthesize(text, profile: profile, mood: mood, repo: repo, wait: wait) }
+        guard turnUsesNeural[engine] == true else { return nil }
+        // Story lines wait for a model that's on the phone but don't push other voices out of memory;
+        // previews may, since they're about one voice.
+        let text = seg.text, profile = seg.profile, mood = seg.mood, evict = seg.waitForModel
+        return Task { await TTSHost.shared.synthesize(text, profile: profile, mood: mood, repo: repo, wait: true, evict: evict) }
     }
 
     /// Downloads and loads a model without holding up the story. Apple voices fill in meanwhile.
