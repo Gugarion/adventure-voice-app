@@ -23,11 +23,15 @@ final class AppSettings: ObservableObject {
     @Published var characterEngine: TTSEngine { didSet { d.set(characterEngine.rawValue, forKey: "characterEngine") } }
     @Published var kokoroRepo: String { didSet { d.set(kokoroRepo, forKey: "kokoroRepo") } }
     @Published var qwenRepo: String { didSet { d.set(qwenRepo, forKey: "qwenRepo") } }
+    @Published var cloneRepo: String { didSet { d.set(cloneRepo, forKey: "cloneRepo") } }
+    @Published var designRepo: String { didSet { d.set(designRepo, forKey: "designRepo") } }
     /// Set at launch if a voice engine was switched off after the app ran out of memory.
     @Published var launchNotice: String?
 
-    static let defaultKokoroRepo = "mlx-community/Kokoro-82M-bf16"
-    static let defaultQwenRepo = "mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-8bit"
+    nonisolated static let defaultKokoroRepo = "mlx-community/Kokoro-82M-bf16"
+    nonisolated static let defaultCloneRepo = "mlx-community/Qwen3-TTS-12Hz-0.6B-Base-8bit"
+    nonisolated static let defaultDesignRepo = "mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-4bit"
+    nonisolated static let defaultQwenRepo = "mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-8bit"
     /// The full-precision model: about twice the memory, slightly better sound.
     static let fullQwenRepo = "mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-bf16"
 
@@ -53,6 +57,8 @@ final class AppSettings: ObservableObject {
         characterEngine = TTSEngine(rawValue: d.string(forKey: "characterEngine") ?? "") ?? .kokoro
         kokoroRepo = d.string(forKey: "kokoroRepo") ?? Self.defaultKokoroRepo
         // Earlier builds defaulted to the full-precision model, which didn't fit; move those to 8-bit.
+        cloneRepo = d.string(forKey: "cloneRepo") ?? Self.defaultCloneRepo
+        designRepo = d.string(forKey: "designRepo") ?? Self.defaultDesignRepo
         let savedQwen = d.string(forKey: "qwenRepo")
         qwenRepo = (savedQwen == nil || savedQwen == Self.fullQwenRepo) ? Self.defaultQwenRepo : savedQwen!
         launchNotice = TTSHost.checkLastLaunch()
@@ -69,7 +75,16 @@ final class AppSettings: ObservableObject {
         ClaudeClient(apiKey: apiKey, model: model, effort: effort, fastMode: fastMode)
     }
 
-    var ttsRepos: [TTSEngine: String] { [.kokoro: kokoroRepo, .qwen3: qwenRepo] }
+    /// The saved model names, readable from anywhere (screens opened from a story don't carry the settings).
+    nonisolated static var savedRepos: [TTSEngine: String] {
+        let d = UserDefaults.standard
+        return [.kokoro: d.string(forKey: "kokoroRepo") ?? defaultKokoroRepo,
+                .qwen3: d.string(forKey: "qwenRepo") ?? defaultQwenRepo,
+                .custom: d.string(forKey: "cloneRepo") ?? defaultCloneRepo,
+                .design: d.string(forKey: "designRepo") ?? defaultDesignRepo]
+    }
+
+    var ttsRepos: [TTSEngine: String] { [.kokoro: kokoroRepo, .qwen3: qwenRepo, .custom: cloneRepo, .design: designRepo] }
 
     var backendKind: ImageBackendKind { ImageBackendKind(rawValue: imageBackend) ?? .apple }
 

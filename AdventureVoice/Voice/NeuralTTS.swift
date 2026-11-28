@@ -29,7 +29,7 @@ actor TTSHost {
     enum State: Equatable { case notLoaded, loading, ready, failed(String) }
 
     /// Roughly how much free memory each engine needs to load and run safely.
-    static let memoryNeededMB: [TTSEngine: Int] = [.kokoro: 700, .qwen3: 2600]   // first guess; replaced by the real file sizes once downloaded
+    static let memoryNeededMB: [TTSEngine: Int] = [.kokoro: 700, .qwen3: 2600, .custom: 2600, .design: 2800]   // first guess; replaced by the real file sizes once downloaded
 
     private var models: [String: SpeechGenerationModel] = [:]     // by model repo
     private(set) var states: [TTSEngine: State] = [:]
@@ -59,7 +59,7 @@ actor TTSHost {
 
     /// Records what the voice engine is doing right now, with free memory, so a crash can be traced.
     nonisolated static func step(_ e: TTSEngine, _ what: String) {
-        let name = e == .qwen3 ? "Qwen3-TTS" : "Kokoro"
+        let name = e.displayName
         UserDefaults.standard.set("\(name): \(what) (\(availableMemoryMB()) MB free)", forKey: stepKey)
     }
 
@@ -81,7 +81,7 @@ actor TTSHost {
         }
         guard let raw = d.string(forKey: loadingMarker), let engine = TTSEngine(rawValue: raw) else { return nil }
         d.removeObject(forKey: loadingMarker)
-        let name = engine == .qwen3 ? "Qwen3-TTS" : "Kokoro"
+        let name = engine.displayName
         let strikes = d.integer(forKey: strikesKey(engine)) + 1
         d.set(strikes, forKey: strikesKey(engine))
         if strikes < 2 {
@@ -218,9 +218,12 @@ actor TTSHost {
         var bytes = weights(in: dir)
         guard bytes > 0 else { throw broken("no model weights") }
 
-        if e == .qwen3 {
-            if let type = config["tts_model_type"] as? String, type != "custom_voice" {
-                throw ImageError(message: "This Qwen3-TTS model is a \"\(type)\" model. The app needs a CustomVoice model (its name has CustomVoice in it).")
+        let qwenTypes: [TTSEngine: (type: String, name: String)] = [
+            .qwen3: ("custom_voice", "CustomVoice"), .custom: ("base", "Base"), .design: ("voice_design", "VoiceDesign"),
+        ]
+        if let want = qwenTypes[e] {
+            if let type = config["tts_model_type"] as? String, type != want.type {
+                throw ImageError(message: "This Qwen3-TTS model is a \"\(type)\" model. \(e.displayName) needs a \(want.name) model (its name has \(want.name) in it).")
             }
             guard config["talker_config"] != nil else { throw broken("config.json has no talker settings") }
             let hasFastTokenizer = fm.fileExists(atPath: dir.appendingPathComponent("tokenizer.json").path)
@@ -239,7 +242,7 @@ actor TTSHost {
         }
         // Weights, plus room for the text tokenizer, generation and audio decoding.
         let weightsMB = bytes / 1_048_576
-        return weightsMB + (e == .qwen3 ? 600 : 300)
+        return weightsMB + (qwenTypes[e] != nil ? 600 : 300)
     }
 
     /// Loads a model without handing it out (for callers outside this actor).
@@ -289,6 +292,7 @@ actor TTSHost {
     private var modelWaiters: [CheckedContinuation<Void, Never>] = []
     private var loadingNow = false
     private var cacheLimitSet = false
+    private var references: [String: MaterializedArray] = [:]
 
     private func acquireModel() async {
         if !modelBusy { modelBusy = true; return }
@@ -297,6 +301,29 @@ actor TTSHost {
 
     private func releaseModel() {
         if modelWaiters.isEmpty { modelBusy = false } else { modelWaiters.removeFirst().resume() }
+    }
+
+    // Gate access and loading for the designer extension.
+    fileprivate func acquireModelForDesign() async { await acquireModel() }
+    fileprivate func releaseModelForDesign() { releaseModel() }
+    fileprivate func loadForDesign(repo: String) async throws -> SpeechGenerationModel {
+        loadingNow = true
+        defer { loadingNow = false }
+        return try await load(.design, repo: repo, evict: true)
+    }
+
+    /// Each saved voice's reference clip, read once, resampled for the model, and reused so Qwen3 can
+    /// cache its encoding. Re-saving a voice changes the file date, which makes a fresh copy.
+    fileprivate func reference(for v: CustomVoice, sampleRate: Int) -> MaterializedArray? {
+        let url = CustomVoices.sampleURL(v.id)
+        let date = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+        let key = "\(v.id.uuidString)-\(date.timeIntervalSince1970)-\(sampleRate)"
+        if let r = references[key] { return r }
+        guard let loaded = try? loadAudioArray(from: url, sampleRate: sampleRate) else { return nil }
+        let array = loaded.1
+        references = references.filter { !$0.key.hasPrefix(v.id.uuidString) }
+        references[key] = array
+        return array
     }
 
     // MARK: Speaking
@@ -318,6 +345,9 @@ actor TTSHost {
             guard (try? await load(profile.engine, repo: repo, evict: true)) != nil else { return nil }
         }
         guard let model = models[repo] else { return nil }
+        if profile.engine == .custom {
+            return await speakInCustomVoice(text, voiceID: profile.voice, model: model)
+        }
         var voice = profile.voice
         if profile.engine == .qwen3 {
             // CustomVoice checkpoints take "Speaker, how it should sound" in the voice string.
@@ -342,6 +372,60 @@ actor TTSHost {
         } catch {
             return nil
         }
+    }
+}
+
+// MARK: - Designed and cloned voices
+
+extension TTSHost {
+    /// Speaks a line in a saved voice: the Base model continues from the voice's reference clip and transcript.
+    /// (In this mode Qwen3 copies the clip's delivery, so per-line moods don't change it.)
+    fileprivate func speakInCustomVoice(_ text: String, voiceID: String, model: SpeechGenerationModel) async -> Audio? {
+        guard let voice = CustomVoices.voice(voiceID), let ref = reference(for: voice, sampleRate: model.sampleRate) else { return nil }
+        do {
+            var samples: [Float] = []
+            Self.step(.custom, "speaking a line")
+            for try await chunk in model.generateSamplesStream(
+                text: text, voice: nil, refAudio: ref, refText: voice.transcript, language: "English"
+            ) {
+                samples += chunk
+            }
+            UserDefaults.standard.removeObject(forKey: Self.loadingMarker)
+            Self.clearStrikes(.custom)
+            Self.stepDone()
+            return samples.isEmpty ? nil : Audio(samples: samples, sampleRate: model.sampleRate)
+        } catch {
+            return nil
+        }
+    }
+
+    /// Makes a sample voice from a description with the VoiceDesign model. Every other model is unloaded
+    /// first, since the designer is big. Call `finishDesigning()` when done to free it again.
+    func design(description: String, line: String, repo: String) async throws -> Audio {
+        await acquireModelForDesign()
+        defer { releaseModelForDesign() }
+        if models[repo] == nil { unloadAll() }
+        let model = try await loadForDesign(repo: repo)
+        defer { Memory.clearCache() }
+        var samples: [Float] = []
+        Self.step(.design, "designing a voice")
+        for try await chunk in model.generateSamplesStream(
+            text: line, voice: description, refAudio: nil, refText: nil, language: "English"
+        ) {
+            samples += chunk
+        }
+        UserDefaults.standard.removeObject(forKey: Self.loadingMarker)
+        Self.clearStrikes(.design)
+        Self.stepDone()
+        guard !samples.isEmpty else { throw ImageError(message: "The designer produced no audio. Try again or change the description.") }
+        return Audio(samples: samples, sampleRate: model.sampleRate)
+    }
+
+    /// Frees the voice designer's memory.
+    func finishDesigning(repo: String) async {
+        await acquireModelForDesign()
+        defer { releaseModelForDesign() }
+        if models[repo] != nil { unloadAll() }
     }
 }
 

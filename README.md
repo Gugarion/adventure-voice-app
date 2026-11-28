@@ -70,6 +70,8 @@ Story bibles never go in the repository: they're personal and full of spoilers. 
 
 ## On-device voices: what to expect
 
+- **My voices** (Settings > My voices): design a voice by describing it (Qwen3-TTS 1.7B VoiceDesign, 4-bit, about 2 GB, loaded only while designing), or clone one from a 5 to 15 second recording. Saved voices can be picked for the narrator or any character, re-rolled, renamed and deleted, and the play menu's Character voices can design a voice for every character from the DM's descriptions. Lines are then spoken by the Qwen3-TTS 0.6B Base model from the saved clip. A cloned voice keeps the delivery of its clip, so per-line moods don't change it. Clone only your own voice or a voice whose owner agreed; the app asks you to confirm that. Voices stay on the phone and in story backups.
+
 - Kokoro (about 350 MB) and Qwen3-TTS (0.6B, 8-bit, about 2 GB, since its audio decoder stays full size) download from Hugging Face inside the app the first time they're used. Nothing is bundled, so the app stays small. Apple voices read until a model is ready.
 - Free sideloading gives the app the normal iOS memory allowance. The app checks free memory before loading a model, and if iOS closes the app twice in a row while a model loads, that engine is switched off (and says so), using Apple voices instead. Each new build clears that, so a fixed crash does not keep an engine off. Settings > Test voice engines downloads each engine, shows the memory it used and how fast it speaks, and turns a switched-off engine back on.
 - iOS doesn't let apps use the GPU in the background, so with the app in the background or the screen locked, new lines are read by Apple voices.

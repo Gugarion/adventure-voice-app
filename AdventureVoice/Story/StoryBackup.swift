@@ -17,6 +17,7 @@ enum StoryBackup {
     struct ImportResult {
         var stories = 0
         var universes = 0
+        var voices = 0
         var skipped = 0                    // already on this phone, left as they are
     }
 
@@ -33,8 +34,12 @@ enum StoryBackup {
         if let story {
             folders.append(store.dir(story))
             if let u = store.universe(story.universeID) { folders.append(store.dir(u)) }
+            // The designed or cloned voices this story's characters use.
+            for p in store.voices(for: story).values where p.engine == .custom {
+                if let id = UUID(uuidString: p.voice) { folders.append(CustomVoices.dir(id)) }
+            }
         } else {
-            folders = [store.root, store.universeRoot]
+            folders = [store.root, store.universeRoot, CustomVoices.root]
             single = []
         }
         var files: [String: Data] = [:]
@@ -86,7 +91,7 @@ enum StoryBackup {
         for (path, contents) in archive.files {
             let parts = path.split(separator: "/").map(String.init)
             guard parts.count >= 2, !parts.contains(".."), !parts.contains("."),
-                  ["Stories", "Universes"].contains(parts[0]) else { continue }
+                  ["Stories", "Universes", "Voices"].contains(parts[0]) else { continue }
             if parts == ["Stories", "framework-notes.md"] { notes = contents; continue }
             guard parts.count >= 3, UUID(uuidString: parts[1]) != nil else { continue }
             groups[parts[0] + "/" + parts[1], default: []].append((path, contents))
@@ -101,7 +106,9 @@ enum StoryBackup {
                 try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try contents.write(to: url, options: .atomic)
             }
-            if folder.hasPrefix("Stories/") { result.stories += 1 } else { result.universes += 1 }
+            if folder.hasPrefix("Stories/") { result.stories += 1 }
+            else if folder.hasPrefix("Universes/") { result.universes += 1 }
+            else { result.voices += 1 }
         }
         if let notes { mergeNotes(notes) }
         return result

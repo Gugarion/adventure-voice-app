@@ -2,15 +2,30 @@ import AVFoundation
 
 /// Which speech engine voices a line.
 enum TTSEngine: String, Codable, CaseIterable, Identifiable {
-    case kokoro, apple, qwen3
+    /// `custom` speaks in a designed or cloned voice from My voices (Qwen3-TTS Base model).
+    /// `design` is the Qwen3 VoiceDesign model, used only while making a voice; it never reads the story.
+    case kokoro, apple, qwen3, custom, design
     var id: String { rawValue }
     var label: String {
         switch self {
         case .kokoro: return "Kokoro (on-device, natural)"
         case .apple: return "Apple voices (built in)"
         case .qwen3: return "Qwen3-TTS (on-device, expressive)"
+        case .custom: return "My voices (designed or cloned)"
+        case .design: return "Qwen3 voice designer"
         }
     }
+    var displayName: String {
+        switch self {
+        case .kokoro: return "Kokoro"
+        case .apple: return "Apple"
+        case .qwen3: return "Qwen3-TTS"
+        case .custom: return "Qwen3 voice clone"
+        case .design: return "Qwen3 voice designer"
+        }
+    }
+    /// Engines that can read lines (the designer only makes voices).
+    static let speaking: [TTSEngine] = [.kokoro, .apple, .qwen3, .custom]
     var isNeural: Bool { self != .apple }
 }
 
@@ -23,8 +38,13 @@ struct VoiceProfile: Codable, Hashable {
     var style: String = ""       // Qwen3 only: how the voice should sound, e.g. "low, gravelly, weary"
 
     var summary: String {
-        let name = engine == .apple ? (AVSpeechSynthesisVoice(identifier: voice)?.name ?? "Apple voice") : voice
-        return "\(name) · \(engine == .apple ? "Apple" : engine == .kokoro ? "Kokoro" : "Qwen3")"
+        let name: String
+        switch engine {
+        case .apple: name = AVSpeechSynthesisVoice(identifier: voice)?.name ?? "Apple voice"
+        case .custom: name = CustomVoices.voice(voice)?.name ?? "Missing voice"
+        default: name = voice
+        }
+        return "\(name) · \(engine == .custom ? "My voices" : engine.displayName)"
     }
 }
 
@@ -65,6 +85,11 @@ enum VoiceCatalog {
         switch engine {
         case .kokoro: return kokoro
         case .qwen3: return qwen3
+        case .design: return []
+        case .custom:
+            return CustomVoices.all().map {
+                Option(id: $0.id.uuidString, label: $0.name, female: $0.female ?? false, british: false)
+            }
         case .apple:
             return appleVoices().map {
                 Option(id: $0.identifier, label: "\($0.name) (\(qualityLabel($0.quality)), \($0.language))",
@@ -85,6 +110,8 @@ enum VoiceCatalog {
         switch engine {
         case .kokoro: return "af_heart"
         case .qwen3: return "Ryan"
+        case .custom: return CustomVoices.all().first?.id.uuidString ?? ""
+        case .design: return ""
         case .apple:
             return (appleVoices().first { $0.quality == .premium } ?? appleVoices().first)?.identifier ?? ""
         }
@@ -92,7 +119,10 @@ enum VoiceCatalog {
 
     /// Picks a voice for a new character from the DM's description ("female, 40s, gravelly, Scottish"),
     /// avoiding voices already in use where possible. Deterministic, so the same character gets the same voice.
-    static func cast(key: String, description: String, engine: TTSEngine, avoid: Set<String>) -> VoiceProfile {
+    static func cast(key: String, description: String, engine requested: TTSEngine, avoid: Set<String>) -> VoiceProfile {
+        // With no saved voices yet, "My voices" casts like Qwen3 (same family, styled from the description).
+        var engine = requested == .design ? .qwen3 : requested
+        if engine == .custom && CustomVoices.all().isEmpty { engine = .qwen3 }
         let d = " " + description.lowercased() + " "
         let female = [" female", "woman", " girl", " she ", " her ", "lady", "feminine"].contains { d.contains($0) }
         let male = !female && [" male", " man", " boy", " he ", " his ", "masculine"].contains { d.contains($0) }

@@ -43,7 +43,7 @@ struct SettingsView: View {
 
                 Section {
                     Picker("New characters use", selection: $s.characterEngine) {
-                        ForEach(TTSEngine.allCases) { Text($0.label).tag($0) }
+                        ForEach(TTSEngine.speaking) { Text($0.label).tag($0) }
                     }
                 } header: { Text("Character voices") } footer: {
                     Text("Each character gets their own voice the first time they speak, picked from how the DM describes them. Change any of them during a story from the menu > Character voices.")
@@ -66,15 +66,22 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    NavigationLink("My voices: design or clone") { MyVoicesView() }
                     NavigationLink("Test voice engines") { VoiceEngineTestView() }
                     DisclosureGroup("Model downloads (advanced)") {
                         TextField("Kokoro model", text: $s.kokoroRepo)
                             .textInputAutocapitalization(.never).autocorrectionDisabled().font(.caption.monospaced())
                         TextField("Qwen3-TTS model", text: $s.qwenRepo)
                             .textInputAutocapitalization(.never).autocorrectionDisabled().font(.caption.monospaced())
+                        TextField("Voice clone model", text: $s.cloneRepo)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled().font(.caption.monospaced())
+                        TextField("Voice designer model", text: $s.designRepo)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled().font(.caption.monospaced())
                         Button("Reset to defaults") {
                             s.kokoroRepo = AppSettings.defaultKokoroRepo
                             s.qwenRepo = AppSettings.defaultQwenRepo
+                            s.cloneRepo = AppSettings.defaultCloneRepo
+                            s.designRepo = AppSettings.defaultDesignRepo
                         }
                     }
                 } footer: {

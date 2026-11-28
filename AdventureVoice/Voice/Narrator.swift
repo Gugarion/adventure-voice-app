@@ -231,7 +231,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         guard UIApplication.shared.applicationState != .background else { return nil }
         if !(await TTSHost.shared.isReady(engine, repo: repo)) {
             if seg.waitForModel {
-                onNotice?("Getting the \(engine == .qwen3 ? "Qwen3-TTS" : "Kokoro") voice ready. The first time, it downloads the model.")
+                onNotice?("Getting the \(engine.displayName) voice ready. The first time, it downloads the model.")
             } else {
                 prepareInBackground(engine, repo: repo)
                 return nil
@@ -245,7 +245,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     func prepareInBackground(_ engine: TTSEngine, repo: String) {
         guard !preparing.contains(engine), !TTSHost.isDisabled(engine) else { return }
         preparing.insert(engine)
-        let name = engine == .qwen3 ? "Qwen3-TTS" : "Kokoro"
+        let name = engine.displayName
         onNotice?("Downloading the \(name) voice. Apple voices read until it's ready.")
         Task {
             do {

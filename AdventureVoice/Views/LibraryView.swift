@@ -79,7 +79,7 @@ struct LibraryView: View {
                     Button("Import a story backup", systemImage: "arrow.down.doc") { importingBackup = true }
                     if let m = backupMessage { Text(m).font(.footnote).foregroundStyle(.secondary) }
                 } header: { Text("Backups") } footer: {
-                    Text("A backup is one file with your stories, their chapters, pictures, looks and voices, your universes and framework notes. Save it to Files, then import it into another copy of the app. Stories already on this phone are left as they are. Spoilers stay sealed: the file isn't readable at a glance, so don't go digging in it.")
+                    Text("A backup is one file with your stories, their chapters, pictures, looks and voices, your universes, the voices you designed or recorded, and framework notes. Save it to Files, then import it into another copy of the app. Stories already on this phone are left as they are. Spoilers stay sealed: the file isn't readable at a glance, so don't go digging in it.")
                 }
 
             }
@@ -125,6 +125,7 @@ struct LibraryView: View {
                         let r = try StoryBackup.restore(try Data(contentsOf: url))
                         var parts = ["Restored \(r.stories) \(r.stories == 1 ? "story" : "stories")"]
                         if r.universes > 0 { parts.append("\(r.universes) \(r.universes == 1 ? "universe" : "universes")") }
+                        if r.voices > 0 { parts.append("\(r.voices) \(r.voices == 1 ? "voice" : "voices")") }
                         backupMessage = parts.joined(separator: " and ") + "."
                             + (r.skipped > 0 ? " \(r.skipped) already on this phone were left as they are." : "")
                     } catch {

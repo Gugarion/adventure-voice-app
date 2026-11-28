@@ -6,7 +6,7 @@ struct VoiceEditor: View {
 
     var body: some View {
         Picker("Engine", selection: $profile.engine) {
-            ForEach(TTSEngine.allCases) { Text($0.label).tag($0) }
+            ForEach(TTSEngine.speaking) { Text($0.label).tag($0) }
         }
         .onChange(of: profile.engine) { _, engine in
             if !VoiceCatalog.options(for: engine).contains(where: { $0.id == profile.voice }) {
@@ -29,6 +29,14 @@ struct VoiceEditor: View {
             TextField("How it sounds, e.g. low, gravelly, weary", text: $profile.style, axis: .vertical)
                 .lineLimit(1...3)
         }
+        if profile.engine == .custom {
+            if CustomVoices.all().isEmpty {
+                Text("No voices yet. Design or record one in Settings > My voices.").font(.caption).foregroundStyle(.secondary)
+            } else {
+                Text("A designed or cloned voice keeps the delivery of its sample, so the DM's moods don't change it.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
         if TTSHost.isDisabled(profile.engine) {
             Text("This engine is switched off because the app ran out of memory loading it. Apple voices read instead. Turn it back on in Settings > Test voice engines.")
                 .font(.caption).foregroundStyle(.orange)
@@ -44,6 +52,8 @@ struct VoiceEditor: View {
 struct CastVoicesView: View {
     @ObservedObject var session: GameSession
     @Environment(\.dismiss) private var dismiss
+    @State private var designing: String?          // progress text while designing everyone
+    @State private var designTask: Task<Void, Never>?
 
     var body: some View {
         NavigationStack {
@@ -64,9 +74,30 @@ struct CastVoicesView: View {
                     }
                 }
             }
+            .safeAreaInset(edge: .bottom) {
+                VStack(spacing: 6) {
+                    if let designing {
+                        ProgressView()
+                        Text(designing).font(.caption).foregroundStyle(.secondary)
+                        Button("Stop") { designTask?.cancel() }
+                    } else if session.speakers.contains(where: needsDesign) {
+                        Button("Design a voice for every character", systemImage: "wand.and.stars") { designAll() }
+                            .buttonStyle(.borderedProminent)
+                        Text("Uses the DM's description of each character. You can re-roll any of them after.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    VoiceDownloadBars()
+                }
+                .padding().frame(maxWidth: .infinity).background(.bar)
+            }
             .navigationTitle("Character voices")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
+            .onDisappear {
+                designTask?.cancel()
+                let repo = AppSettings.savedRepos[.design] ?? AppSettings.defaultDesignRepo
+                Task { await TTSHost.shared.finishDesigning(repo: repo) }
+            }
         }
     }
 }
@@ -91,8 +122,13 @@ private struct CharacterVoiceEditor: View {
             Section { VoiceEditor(profile: $profile) }
             Section {
                 Button("Hear it", systemImage: "play.circle") { session.previewVoice(profile, name: speaker.name) }
+                NavigationLink {
+                    VoiceDesignerView(name: speaker.name, description: speaker.description ?? "") { v in
+                        profile = VoiceProfile(engine: .custom, voice: v.id.uuidString)
+                    }
+                } label: { Label("Design a voice for \(speaker.name)", systemImage: "waveform.badge.plus") }
                 Menu("Pick a new voice automatically", systemImage: "wand.and.stars") {
-                    ForEach(TTSEngine.allCases) { e in
+                    ForEach(TTSEngine.speaking) { e in
                         Button(e.label) {
                             session.recast(speaker.key, engine: e)
                             if let p = session.voices[speaker.key] { profile = p }
@@ -109,6 +145,38 @@ private struct CharacterVoiceEditor: View {
     }
 }
 
+extension CastVoicesView {
+    private func needsDesign(_ sp: GameSession.Speaker) -> Bool {
+        session.voices[sp.key]?.engine != .custom && !(sp.description ?? "").isEmpty
+    }
+
+    /// Designs a voice for each character with a voice description that doesn't have a designed one yet.
+    private func designAll() {
+        let todo = session.speakers.filter(needsDesign)
+        let repo = AppSettings.savedRepos[.design] ?? AppSettings.defaultDesignRepo
+        designTask = Task {
+            var failed: [String] = []
+            for (i, sp) in todo.enumerated() {
+                if Task.isCancelled { break }
+                designing = "Designing \(sp.name)'s voice (\(i + 1) of \(todo.count))..."
+                let line = "My name is \(sp.name). Listen closely, because I won't say this twice."
+                do {
+                    let audio = try await TTSHost.shared.design(description: sp.description ?? "", line: line, repo: repo)
+                    let v = CustomVoice(name: sp.name, kind: .designed, description: sp.description ?? "", transcript: line,
+                                        female: VoiceDesignerView.guessFemale(sp.description ?? ""))
+                    try CustomVoices.save(v, samples: audio.samples, sampleRate: audio.sampleRate)
+                    session.setVoice(VoiceProfile(engine: .custom, voice: v.id.uuidString), for: sp.key)
+                } catch {
+                    failed.append(sp.name)
+                }
+            }
+            await TTSHost.shared.finishDesigning(repo: repo)
+            designing = nil
+            if !failed.isEmpty { session.notice = "Couldn't design a voice for \(failed.joined(separator: ", "))." }
+        }
+    }
+}
+
 /// A progress bar for each voice model that is downloading right now. Shows nothing otherwise.
 struct VoiceDownloadBars: View {
     @ObservedObject private var downloads = VoiceDownloads.shared
@@ -118,7 +186,7 @@ struct VoiceDownloadBars: View {
             let p = downloads.progress[e] ?? 0
             VStack(alignment: .leading, spacing: 2) {
                 ProgressView(value: p)
-                Text("Downloading the \(e == .qwen3 ? "Qwen3-TTS" : "Kokoro") voice: \(Int(p * 100))%")
+                Text("Downloading the \(e.displayName) voice: \(Int(p * 100))%")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
