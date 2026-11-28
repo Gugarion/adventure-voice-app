@@ -52,6 +52,10 @@ Building and installing are free. The Claude API is billed per use (it isn't par
 3. Open the app, tap the gear, paste your Anthropic API key (console.anthropic.com), and pick your voice.
 4. Tap your story (or "Start a brand-new story" for a session zero), allow the microphone, and play.
 
+## Moving stories to another copy of the app
+
+In the Library, "Back up all stories" saves one file (stories, chapters, pictures, looks, voices, universes and framework notes) to Files; "Import a story backup" restores it in another copy, for example one installed with a different sideloading tool. Press and hold a story to export just that one. Stories already present are left untouched.
+
 ## Adding a story bible
 
 Story bibles never go in the repository: they're personal and full of spoilers. Instead, get the bible file onto the iPhone (for example save it to iCloud Drive or the Files app) and use "Import a story bible file" on the library screen. Its first heading becomes the title, and the app never displays it. Or tap "Start a brand-new story" and the DM writes the bible with you in a session zero.
