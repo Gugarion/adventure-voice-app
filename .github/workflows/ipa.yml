@@ -35,6 +35,12 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/ipa/Payload"
           cp -R "$RUNNER_TEMP/AdventureVoice.xcarchive/Products/Applications/AdventureVoice.app" "$RUNNER_TEMP/ipa/Payload/"
+          # Ad-hoc sign so the app carries its entitlements (the increased memory limit).
+          # Sideloadly/AltStore replace this signature with your Apple ID's when installing.
+          APP="$RUNNER_TEMP/ipa/Payload/AdventureVoice.app"
+          for f in "$APP"/Frameworks/*; do [ -e "$f" ] && codesign --force --sign - "$f"; done
+          codesign --force --sign - --entitlements AdventureVoice/AdventureVoice.entitlements "$APP"
+          codesign -d --entitlements :- "$APP"
           cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/AdventureVoice.ipa" Payload
           ls -la "$GITHUB_WORKSPACE/AdventureVoice.ipa"
       - uses: actions/upload-artifact@v4
