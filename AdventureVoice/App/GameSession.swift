@@ -2,6 +2,7 @@ import Foundation
 import SwiftUI
 import Combine
 import AudioToolbox
+import UIKit
 
 /// Runs one story: the conversation with Claude, narration, hands-free listening and illustrations.
 @MainActor
@@ -265,6 +266,9 @@ final class GameSession: ObservableObject {
             rebuildEntries()
             if phase == .thinking { phase = .speaking }
             narrator.finishTurn()
+            if party.isMultiplayer, let body = latestDMTurn?.parsed?.body {
+                StayActive.alert(story.title, body.split(separator: "\n").first.map(String.init) ?? body, id: "host-turn")
+            }
             if let turn = latestDMTurn, settings.autoIllustrate, settings.backendKind.isAutomatic, turn.parsed?.scene != nil,
                !illustrations.contains(where: { $0.chapter == story.chapter && $0.turn == turn.dmTurn }) {
                 illustrate(turn)
@@ -297,6 +301,8 @@ final class GameSession: ObservableObject {
     /// Opens the mic after a short pause and a tone, so it's clear when it starts hearing the room.
     func listenAutomatically() {
         cancelAutoListen()
+        // Never open the mic by itself while the player is in another app.
+        guard UIApplication.shared.applicationState == .active else { return }
         listenSoon = true
         autoListenTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 900_000_000)
@@ -556,6 +562,7 @@ final class GameSession: ObservableObject {
     /// Between turns, locks the Qwen3 voices this story uses that aren't locked yet (see VoiceAnchors),
     /// so their next lines already sound like they always will.
     func prepareLockedVoices() {
+        guard UIApplication.shared.applicationState != .background else { return }   // no GPU in the background
         guard VoiceAnchors.enabled, let q = settings.ttsRepos[.qwen3], let c = settings.ttsRepos[.custom],
               TTSHost.wasDownloaded(q), !TTSHost.isDisabled(.qwen3), !TTSHost.isDisabled(.custom) else { return }
         var sources = voices.values.filter { $0.engine == .qwen3 }

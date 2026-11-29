@@ -7,6 +7,7 @@ struct SettingsView: View {
     @State private var voices = Narrator.availableVoices()
     @StateObject private var previewNarrator = Narrator()
     @State private var previewNote: String?
+    @State private var stayActive = StayActive.enabled
     @State private var pcCheck: String?
     @State private var checkingPC = false
 
@@ -110,6 +111,13 @@ struct SettingsView: View {
                     Text("Listening")
                 } footer: {
                     Text("When listening is automatic, a short tone plays just before the mic opens. While it listens you can cancel or send early, and while the DM is thinking you can cancel the turn to get your words back.")
+                }
+
+                Section {
+                    Toggle("Stay active in the background", isOn: $stayActive)
+                        .onChange(of: stayActive) { _, on in StayActive.enabled = on }
+                } header: { Text("Tables") } footer: {
+                    Text("While you host or join a table, switching to the camera or another app keeps you at the table. Narration switches to Apple voices until you come back, and a banner tells you when the DM answers. If a phone drops off anyway, it rejoins by itself when you return.")
                 }
 
                 Section {

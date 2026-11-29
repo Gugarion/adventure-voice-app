@@ -155,6 +155,7 @@ final class DropHost: ObservableObject {
         self.drop = drop
         self.name = name
         self.release = release
+        if live { StayActive.shared.hold("relay-host") }
         loop = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 await self?.check()
@@ -170,6 +171,7 @@ final class DropHost: ObservableObject {
         release?()
         release = nil
         name = nil
+        if live { StayActive.shared.release("relay-host") }
     }
 
     func checkNow() { Task { await check() } }
@@ -374,6 +376,7 @@ extension TableGuest {
         drop = d
         dropLive = live
         dropRelease = release
+        if live { StayActive.shared.hold("guest") }
         Task {
             var found: [DropFound] = []
             for story in await d.stories() {
@@ -421,7 +424,7 @@ extension TableGuest {
             s.yourMove = state?.yourMove
         }
         if !dropLive { s.busy = false }        // moves on own time are collected, never refused
-        state = s
+        applyState(s)
     }
 
     func sendThroughDrop(_ m: TableMessage, drop: TableDrop, story: String) {

@@ -54,6 +54,7 @@ struct TableState: Codable {
     var you: PartyPlayer?        // only this phone's own player, with their private messages
     var yourMove: String?        // encounter mode: their declared move this round
     var skipVote: SkipVote?      // an open vote to skip the current moment
+    var rejoinToken: String? = nil   // lets this phone come straight back after a dropped connection
 }
 
 enum TableMessage: Codable {
@@ -99,6 +100,34 @@ final class TableHost: NSObject, ObservableObject {
     private var mc: MCSession?
     private var advertiser: MCNearbyServiceAdvertiser?
     private var pushScheduled = false
+    /// Each seated phone gets a secret token, so after switching apps or a dropped connection it rejoins
+    /// without the host having to let it in again.
+    private var tokens: [String: UUID] = [:]
+    private var rejoining: [MCPeerID: UUID] = [:]
+    private var awayTimers: [UUID: Task<Void, Never>] = [:]
+    private var foreground: NSObjectProtocol?
+
+    override init() {
+        super.init()
+        foreground = NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification,
+                                                            object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.resume() }
+        }
+    }
+
+    /// iOS can stop advertising while the app is in the background; start again on the way back.
+    func resume() {
+        guard isOpen, let advertiser else { return }
+        advertiser.stopAdvertisingPeer()
+        advertiser.startAdvertisingPeer()
+    }
+
+    private func token(for id: UUID) -> String {
+        if let t = tokens.first(where: { $0.value == id })?.key { return t }
+        let t = UUID().uuidString + UUID().uuidString
+        tokens[t] = id
+        return t
+    }
 
     func hasPhone(_ playerID: UUID) -> Bool { phones.contains { $0.playerID == playerID } }
 
@@ -116,6 +145,7 @@ final class TableHost: NSObject, ObservableObject {
         advertiser = adv
         isOpen = true
         problem = nil
+        StayActive.shared.hold("host")
     }
 
     func close() {
@@ -128,6 +158,10 @@ final class TableHost: NSObject, ObservableObject {
         for p in phones { if let id = p.playerID { session?.setPresent(id, false) } }
         phones = []
         isOpen = false
+        for t in awayTimers.values { t.cancel() }
+        awayTimers = [:]
+        rejoining = [:]
+        StayActive.shared.release("host")
     }
 
     func answer(_ r: Request, allow: Bool) {
@@ -153,7 +187,9 @@ final class TableHost: NSObject, ObservableObject {
     private func push(to phone: Phone) {
         guard let s = session else { return }
         let others = phones.filter { $0.peer != phone.peer }.compactMap(\.playerID)
-        send(.state(s.tableState(for: phone.playerID, taken: { others.contains($0) })), to: phone.peer)
+        var state = s.tableState(for: phone.playerID, taken: { others.contains($0) })
+        state.rejoinToken = phone.playerID.map { token(for: $0) }
+        send(.state(state), to: phone.peer)
     }
 
     private func send(_ m: TableMessage, to peer: MCPeerID) {
@@ -228,12 +264,27 @@ final class TableHost: NSObject, ObservableObject {
 
     private func connected(_ peer: MCPeerID) {
         if !phones.contains(where: { $0.peer == peer }) { phones.append(Phone(peer: peer)) }
+        if let id = rejoining.removeValue(forKey: peer), let i = phones.firstIndex(where: { $0.peer == peer }),
+           !phones.contains(where: { $0.playerID == id }) {
+            phones[i].playerID = id
+            awayTimers.removeValue(forKey: id)?.cancel()
+            session?.setPresent(id, true)
+        }
         session?.objectWillChange.send()
         if let p = phones.first(where: { $0.peer == peer }) { push(to: p) }
     }
 
     private func disconnected(_ peer: MCPeerID) {
-        if let p = phones.first(where: { $0.peer == peer }), let id = p.playerID { session?.setPresent(id, false) }
+        // Give them two minutes to come back (an app switch, a locked phone) before their character goes on autopilot.
+        if let p = phones.first(where: { $0.peer == peer }), let id = p.playerID {
+            awayTimers[id]?.cancel()
+            awayTimers[id] = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 120_000_000_000)
+                guard let self, !Task.isCancelled, !self.hasPhone(id) else { return }
+                self.awayTimers[id] = nil
+                self.session?.setPresent(id, false)
+            }
+        }
         phones.removeAll { $0.peer == peer }
         requests.removeAll { $0.peer == peer }
         session?.objectWillChange.send()
@@ -243,9 +294,16 @@ final class TableHost: NSObject, ObservableObject {
 extension TableHost: MCNearbyServiceAdvertiserDelegate, MCSessionDelegate {
     nonisolated func advertiser(_ advertiser: MCNearbyServiceAdvertiser, didReceiveInvitationFromPeer peerID: MCPeerID,
                                 withContext context: Data?, invitationHandler: @escaping (Bool, MCSession?) -> Void) {
+        let token = context.flatMap { String(data: $0, encoding: .utf8) }
         Task { @MainActor in
             guard let mc = self.mc else { invitationHandler(false, nil); return }
+            if let token, let id = self.tokens[token] {
+                self.rejoining[peerID] = id          // a phone that was already seated, coming back
+                invitationHandler(true, mc)
+                return
+            }
             self.requests.append(Request(peer: peerID) { ok in invitationHandler(ok, ok ? mc : nil) })
+            StayActive.alert("\(peerID.displayName) wants to join", "Open Adventure Voice to let them in.")
         }
     }
 
@@ -313,6 +371,61 @@ final class TableGuest: NSObject, ObservableObject {
     private var mc: MCSession?
     private var browser: MCNearbyServiceBrowser?
     private var host: MCPeerID?
+    /// The host's name and this phone's token, to come straight back after a dropped connection.
+    private var rejoin: (host: String, token: String)?
+    private var rejoinDeadline: Task<Void, Never>?
+    @Published private(set) var reconnecting = false
+    private var foreground: NSObjectProtocol?
+    private var lastAlerted = 0
+
+    override init() {
+        super.init()
+        foreground = NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification,
+                                                            object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.cameBack() }
+        }
+    }
+
+    /// Back from another app: if the host's phone dropped meanwhile, find it again.
+    private func cameBack() {
+        guard status == .connected, !usesDrop, let mc else { return }
+        if mc.connectedPeers.isEmpty { reconnect() }
+    }
+
+    private func reconnect() {
+        guard let rejoin, let me else { return }
+        reconnecting = true
+        browser?.stopBrowsingForPeers()
+        let b = MCNearbyServiceBrowser(peer: me, serviceType: TableWire.service)
+        b.delegate = self
+        b.startBrowsingForPeers()
+        browser = b
+        rejoinDeadline?.cancel()
+        rejoinDeadline = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 180_000_000_000)
+            guard let self, !Task.isCancelled, self.reconnecting else { return }
+            self.reconnecting = false
+            self.status = .ended("Couldn't find \(rejoin.host) again. Look for the table to rejoin.")
+            self.state = nil
+        }
+    }
+
+    fileprivate func foundAgain(_ peer: MCPeerID) {
+        guard reconnecting, let rejoin, peer.displayName == rejoin.host, let mc, let browser else { return }
+        host = peer
+        browser.invitePeer(peer, to: mc, withContext: Data(rejoin.token.utf8), timeout: 30)
+    }
+
+    /// Shows a new table state, with a banner when the DM answered while this app was in the background.
+    func applyState(_ s: TableState) {
+        if let t = s.rejoinToken, let h = host { rejoin = (h.displayName, t) }
+        if let last = s.entries.last, last.dm, last.id > lastAlerted, state != nil {
+            let body = last.text.split(separator: "\n").first.map(String.init) ?? last.text
+            StayActive.alert(s.title, body, id: "table-turn")
+        }
+        lastAlerted = s.entries.last?.id ?? lastAlerted
+        state = s
+    }
 
     func browse(as name: String) {
         stop()
@@ -368,6 +481,11 @@ final class TableGuest: NSObject, ObservableObject {
         found = []
         state = nil
         status = .idle
+        rejoin = nil
+        rejoinDeadline?.cancel()
+        reconnecting = false
+        lastAlerted = 0
+        StayActive.shared.release("guest")
     }
 
     fileprivate func lost(_ peer: MCPeerID) {
@@ -380,6 +498,7 @@ extension TableGuest: MCNearbyServiceBrowserDelegate, MCSessionDelegate {
         let story = info?["story"] ?? ""
         Task { @MainActor in
             if !self.found.contains(where: { $0.peer == peerID }) { self.found.append(Found(peer: peerID, story: story)) }
+            self.foundAgain(peerID)
         }
     }
 
@@ -399,9 +518,22 @@ extension TableGuest: MCNearbyServiceBrowserDelegate, MCSessionDelegate {
             switch state {
             case .connected:
                 self.status = .connected
+                self.reconnecting = false
+                self.rejoinDeadline?.cancel()
                 self.browser?.stopBrowsingForPeers()
+                StayActive.shared.hold("guest")
             case .notConnected:
-                if self.status == .connected {
+                if self.status == .connected, self.rejoin != nil {
+                    self.reconnect()               // keep the table on screen while it finds the host again
+                    return
+                } else if self.reconnecting {
+                    // A rejoin attempt that didn't take: try again shortly while there's time left.
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 3_000_000_000)
+                        self.foundAgain(peerID)
+                    }
+                    return
+                } else if self.status == .connected {
                     self.status = .ended("The connection to the host's phone dropped. Look for the table again to rejoin.")
                 } else if case .asking = self.status {
                     self.status = .ended("The host didn't let you in, or their table closed.")
@@ -416,7 +548,7 @@ extension TableGuest: MCNearbyServiceBrowserDelegate, MCSessionDelegate {
         guard let m = TableWire.decode(data) else { return }
         Task { @MainActor in
             switch m {
-            case .state(let s): self.state = s
+            case .state(let s): self.applyState(s)
             case .notice(let n): self.notice = n
             default: break
             }

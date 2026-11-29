@@ -256,6 +256,13 @@ private struct GuestPlayView: View {
 
     private var controls: some View {
         VStack(spacing: 8) {
+            if guest.reconnecting {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.small)
+                    Text("Reconnecting to the host's phone...").font(.caption)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
             banner
             if listener.isListening {
                 Text(listener.transcript.isEmpty ? "Listening..." : listener.transcript)

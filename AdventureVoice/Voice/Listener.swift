@@ -149,9 +149,11 @@ final class Listener: ObservableObject {
 
 /// Audio session shared by speaking and listening.
 enum AudioSessionSetup {
-    static func configure() {
+    /// `mixing` plays alongside other apps without lowering them (used in the background at a table).
+    static func configure(mixing: Bool = false) {
         let s = AVAudioSession.sharedInstance()
-        try? s.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothA2DP, .duckOthers])
+        let shared: AVAudioSession.CategoryOptions = mixing ? .mixWithOthers : .duckOthers
+        try? s.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothA2DP, shared])
         try? s.setActive(true)
     }
 }
