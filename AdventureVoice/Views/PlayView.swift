@@ -71,7 +71,7 @@ struct PlayView: View {
         .sheet(isPresented: $showNotes) { StoryNotesView(story: session.story) }
         .sheet(isPresented: $showVoices) { CastVoicesView(session: session) }
         .sheet(isPresented: $showParty, onDismiss: { session.offerPrivateScreen() }) { PartyView(session: session) }
-        .fullScreenCover(item: $session.privateScreen) { PrivateScreenView(session: session, screen: $0) }
+        .sheet(item: $session.privateScreen) { PrivateScreenView(session: session, screen: $0).presentationDetents([.large]) }
         .modifier(AppleImageSheet(session: session))
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true   // keep the screen on while playing
