@@ -55,6 +55,7 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIBackgroundModes: [audio]
         ITSAppUsesNonExemptEncryption: false
+        NSPhotoLibraryAddUsageDescription: Adventure Voice saves story pictures to your Photos when you ask it to.
         NSMicrophoneUsageDescription: Adventure Voice listens so you can answer the story by speaking.
         NSSpeechRecognitionUsageDescription: Your spoken replies are turned into text on your iPhone and sent to the story.
         NSLocalNetworkUsageDescription: Adventure Voice finds phones nearby for shared games, and can ask your PC to draw scene illustrations.

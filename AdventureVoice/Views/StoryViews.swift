@@ -101,7 +101,7 @@ private struct LookEditor: View {
                 if session.canMakeSheets || current?.referenceImage != nil {
                     Section {
                         if let ref = current?.referenceImage {
-                            StoredImage(url: StoryStore.shared.imageURL(ref, story: session.story))
+                            StoredImage(url: StoryStore.shared.imageURL(ref, story: session.story), fit: true, viewable: true)
                                 .frame(maxWidth: .infinity).frame(height: 220)
                         }
                         if session.paintingSheets.contains(entry.key) {
@@ -165,7 +165,7 @@ struct MemoriesView: View {
                         Text("Chapter \(ch)").font(.title2.bold())
                         ForEach(chosen.filter { $0.chapter == ch }) { p in
                             VStack(alignment: .leading, spacing: 6) {
-                                StoredImage(url: session.imageURL(p)).frame(height: 260)
+                                StoredImage(url: session.imageURL(p), fit: true, viewable: true).frame(height: 260)
                                 Text(p.scene).font(.callout)
                                 Text(p.created, style: .date).font(.caption2).foregroundStyle(.secondary)
                             }

@@ -307,12 +307,12 @@ private struct IllustrationStrip: View {
                 TabView(selection: Binding(get: { chosen?.id }, set: { id in
                     if let p = pics.first(where: { $0.id == id }) { session.choose(p) }
                 })) {
-                    ForEach(pics) { p in StoredImage(url: session.imageURL(p)).tag(Optional(p.id)) }
+                    ForEach(pics) { p in StoredImage(url: session.imageURL(p), fit: true, viewable: true).tag(Optional(p.id)) }
                 }
                 .tabViewStyle(.page)
                 .frame(height: 280)
             } else if let p = chosen {
-                StoredImage(url: session.imageURL(p)).frame(height: 280)
+                StoredImage(url: session.imageURL(p), fit: true, viewable: true).frame(height: 280)
             }
             if entry.parsed?.scene != nil {
                 HStack {
@@ -339,14 +339,86 @@ private struct IllustrationStrip: View {
 
 struct StoredImage: View {
     let url: URL
+    /// Show the whole picture (letterboxed) rather than filling the frame.
+    var fit = false
+    /// Tap to open it full screen, with zoom and Share (which has Save Image).
+    var viewable = false
+    @State private var viewing = false
+
     var body: some View {
         if let ui = UIImage(contentsOfFile: url.path) {
-            Image(uiImage: ui).resizable().scaledToFill()
+            let picture = Image(uiImage: ui).resizable()
+                .aspectRatio(contentMode: fit ? .fit : .fill)
                 .frame(maxWidth: .infinity)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
+            if viewable {
+                picture
+                    .contentShape(Rectangle())
+                    .onTapGesture { viewing = true }
+                    // A sheet rather than a full-screen cover: a cover can end the play screen's narration.
+                    .sheet(isPresented: $viewing) { PictureViewer(image: ui) }
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityHint("Opens the picture full screen")
+            } else {
+                picture
+            }
         } else {
             Color.secondary.opacity(0.2).clipShape(RoundedRectangle(cornerRadius: 12))
         }
+    }
+}
+
+/// One picture on black: pinch or double-tap to zoom, drag to look around, Share to save or send it.
+struct PictureViewer: View {
+    let image: UIImage
+    @Environment(\.dismiss) private var dismiss
+    @State private var scale: CGFloat = 1
+    @State private var settled: CGFloat = 1
+    @State private var offset: CGSize = .zero
+    @State private var lastOffset: CGSize = .zero
+
+    var body: some View {
+        NavigationStack {
+            GeometryReader { geo in
+                Image(uiImage: image).resizable().scaledToFit()
+                    .frame(width: geo.size.width, height: geo.size.height)
+                    .scaleEffect(scale)
+                    .offset(offset)
+                    .gesture(MagnifyGesture()
+                        .onChanged { scale = min(6, max(1, settled * $0.magnification)) }
+                        .onEnded { _ in
+                            settled = scale
+                            if scale <= 1 { reset() }
+                        })
+                    .gesture(DragGesture()
+                        .onChanged { v in
+                            offset = CGSize(width: lastOffset.width + v.translation.width,
+                                            height: lastOffset.height + v.translation.height)
+                        }
+                        .onEnded { _ in lastOffset = offset },
+                             including: scale > 1 ? .all : .none)       // unzoomed, a swipe down closes it
+                    .onTapGesture(count: 2) {
+                        withAnimation(.spring(duration: 0.3)) {
+                            if scale > 1 { reset() } else { scale = 2.5; settled = 2.5 }
+                        }
+                    }
+            }
+            .background(Color.black.ignoresSafeArea())
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .primaryAction) {
+                    let picture = Image(uiImage: image)
+                    ShareLink(item: picture, preview: SharePreview("Story picture", image: picture))
+                }
+            }
+            .toolbarBackground(.black, for: .navigationBar)
+        }
+        .presentationDetents([.large])
+        .presentationBackground(.black)
+    }
+
+    private func reset() {
+        scale = 1; settled = 1; offset = .zero; lastOffset = .zero
     }
 }
 

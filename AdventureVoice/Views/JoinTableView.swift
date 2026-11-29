@@ -189,7 +189,7 @@ private struct GuestPlayView: View {
                             if e.dm {
                                 VStack(alignment: .leading, spacing: 8) {
                                     if let url = pictureURL(for: e.id) {
-                                        StoredImage(url: url).frame(height: 240)
+                                        StoredImage(url: url, fit: true, viewable: true).frame(height: 240)
                                     }
                                     Text(e.text)
                                     ForEach(e.options, id: \.letter) { o in
@@ -537,7 +537,7 @@ private struct GuestPicturesView: View {
                         Text("Characters and places").font(.title3.bold())
                         ForEach(sheets) { p in
                             VStack(alignment: .leading, spacing: 4) {
-                                StoredImage(url: TablePictures.url(p.id, story: story)).frame(height: 200)
+                                StoredImage(url: TablePictures.url(p.id, story: story), fit: true, viewable: true).frame(height: 200)
                                 if let n = p.name { Text(n).font(.headline) }
                             }
                         }
@@ -546,7 +546,7 @@ private struct GuestPicturesView: View {
                         Text("Scenes").font(.title3.bold())
                         ForEach(scenes) { p in
                             VStack(alignment: .leading, spacing: 4) {
-                                StoredImage(url: TablePictures.url(p.id, story: story)).frame(height: 240)
+                                StoredImage(url: TablePictures.url(p.id, story: story), fit: true, viewable: true).frame(height: 240)
                                 if let c = p.caption { Text(c).font(.caption).foregroundStyle(.secondary).lineLimit(3) }
                             }
                         }
