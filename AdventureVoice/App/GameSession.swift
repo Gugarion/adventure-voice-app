@@ -63,6 +63,7 @@ final class GameSession: ObservableObject {
     private var turnTask: Task<Void, Never>?
     private var listenerSink: AnyCancellable?
     private var tableSink: AnyCancellable?
+    private var foregroundSink: AnyCancellable?
 
     init(story: StoryMeta, settings: AppSettings) {
         self.story = story
@@ -91,6 +92,10 @@ final class GameSession: ObservableObject {
             self?.folder.storyChanged()
             self?.relay.storyChanged()
         }
+        // Coming back to the app: collect pictures the PC finished meanwhile.
+        foregroundSink = NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.collectFinishedPictures() }
     }
 
     var latestDMTurn: Entry? { entries.last { $0.role == .dm } }
@@ -140,6 +145,7 @@ final class GameSession: ObservableObject {
         }
         listener.silenceTimeout = settings.silenceSeconds
         narrator.readOptions = settings.readOptions
+        collectFinishedPictures()
         makeMissingSheets()
         if party.skipVote != nil { updateParty { $0.skipVote = nil } }   // a vote left open when the story closed
         resumeDrops()
@@ -641,7 +647,7 @@ final class GameSession: ObservableObject {
             error = "Add your PC's address in Settings > Illustrations first."
             return
         }
-        enqueueArt(.scene(chapter: chapter, turn: turn, scene: scene))
+        queueScene(chapter: chapter, turn: turn, scene: scene)
     }
 
     /// The visual guide entries in view: the cast in the DM's order (most important first), then the place.
@@ -668,17 +674,14 @@ final class GameSession: ObservableObject {
 
     // MARK: Painting queue
     //
-    // Pictures from the PC take a minute or two each, so they're painted one at a time in the background
-    // and never hold up the story. A newer scene replaces an older one that is still waiting, and
-    // reference sheets go first so the scenes after them can use them.
+    // Pictures from the PC take a minute or two each. Every request is kept (nothing is replaced) and saved
+    // with the story, so the story goes on and pictures fill in as they finish, even after the app was
+    // closed or in the background. With the PC, jobs go straight into ComfyUI's own queue, which paints them
+    // in order; a scene only waits for reference sheets of its cast that are still being drawn.
 
-    private enum ArtJob {
-        case scene(chapter: Int, turn: Int, scene: SceneLine)
-        case sheet(key: String)
-        var isScene: Bool { if case .scene = self { return true }; return false }
-    }
-    private var artQueue: [ArtJob] = []
-    private var artWorker: Task<Void, Never>?
+    @Published private(set) var artJobs: [PendingArt] = []     // requested and not in yet, in order
+    private var artTasks: [UUID: Task<Void, Never>] = [:]      // jobs being sent to the PC or waited on
+    private var stalled: Set<UUID> = []                       // lost touch with the PC; tried again on return
     private var sheetsTried: Set<String> = []          // drawn automatically once per session at most
     private var staleSheets: Set<String> = []          // sheets of a look that has since changed
     @Published private(set) var paintingSheets: Set<String> = []
@@ -687,67 +690,185 @@ final class GameSession: ObservableObject {
     var jpegCache: [String: Data] = [:] { didSet { if jpegCache.count > 40 { jpegCache = [:] } } }
 
     var canMakeSheets: Bool { settings.usesReferenceSheets }
+    private var onPC: Bool { settings.backendKind == .comfyUI }
+    private var pendingURL: URL { store.dir(story).appendingPathComponent("pending-pictures.json") }
 
-    private func enqueueArt(_ job: ArtJob) {
-        switch job {
-        case .scene(_, let turn, _):
-            for case .scene(_, let waiting, _) in artQueue { illustrating.remove(waiting) }
-            artQueue.removeAll(where: \.isScene)
-            illustrating.insert(turn)
-            artQueue.append(job)
-        case .sheet(let key):
-            guard !paintingSheets.contains(key) else { return }
-            paintingSheets.insert(key)
-            artQueue.insert(job, at: artQueue.firstIndex(where: \.isScene) ?? artQueue.endIndex)
+    private func queueScene(chapter: Int, turn: Int, scene: SceneLine) {
+        addArt(PendingArt(chapter: chapter, turn: turn, scene: scene.scene, cast: scene.cast, place: scene.place))
+    }
+
+    private func queueSheet(_ key: String) {
+        guard !artJobs.contains(where: { $0.key == key && $0.promptID == nil }) else { return }
+        // Sheets go before scenes that haven't gone to the PC yet, so those scenes can use them.
+        let job = PendingArt(key: key, look: visualGuide.entry(key)?.look)
+        let at = artJobs.firstIndex { $0.key == nil && $0.promptID == nil && artTasks[$0.id] == nil } ?? artJobs.endIndex
+        artJobs.insert(job, at: at)
+        artChanged()
+    }
+
+    private func addArt(_ job: PendingArt) {
+        artJobs.append(job)
+        artChanged()
+    }
+
+    /// Saves the list, updates what the story shows as painting, and starts whatever can start.
+    private func artChanged() {
+        if artJobs.isEmpty { try? FileManager.default.removeItem(at: pendingURL) }
+        else if let d = try? JSONEncoder().encode(artJobs) { try? d.write(to: pendingURL, options: .atomic) }
+        illustrating = Set(artJobs.filter { $0.chapter == story.chapter }.compactMap(\.turn))
+        paintingSheets = Set(artJobs.compactMap(\.key))
+        if onPC, !artJobs.isEmpty { Task { await PCHelper.touch("comfy", near: settings.comfyBaseURL) } }
+        pumpArt()
+    }
+
+    /// Loads pictures still owed from earlier and checks on them (story opened, or back in the app).
+    func collectFinishedPictures() {
+        if artJobs.isEmpty, let d = try? Data(contentsOf: pendingURL),
+           let saved = try? JSONDecoder().decode([PendingArt].self, from: d) {
+            artJobs = saved.filter { Date().timeIntervalSince($0.created) < 86_400 }
         }
-        guard artWorker == nil else { return }
-        artWorker = Task { [weak self] in
-            while let job = self?.nextArtJob() { await self?.paint(job) }
-            self?.artWorker = nil
+        stalled = []
+        artChanged()
+    }
+
+    private func pumpArt() {
+        let limit = onPC ? 8 : 1                     // the web generator gets one at a time
+        let sheetKeys = Set(artJobs.compactMap(\.key))
+        for job in artJobs where artTasks[job.id] == nil && !stalled.contains(job.id) {
+            guard artTasks.count < limit else { return }
+            // A scene that hasn't gone yet waits for the sheets of anyone in it.
+            if job.key == nil, job.promptID == nil,
+               !sheetKeys.isDisjoint(with: (job.cast ?? []) + [job.place].compactMap { $0 }) { continue }
+            let id = job.id
+            artTasks[id] = Task { [weak self] in
+                await self?.runArt(job)
+                self?.artTasks[id] = nil
+                self?.pumpArt()
+            }
         }
     }
 
-    private func nextArtJob() -> ArtJob? { artQueue.isEmpty ? nil : artQueue.removeFirst() }
-
-    private func paint(_ job: ArtJob) async {
-        switch job {
-        case .scene(let chapter, let turn, let scene):
-            defer { illustrating.remove(turn) }
-            guard let backend = settings.backend else { return }
-            do {
-                let (image, by) = try await draw(scenePrompt(scene, turn: turn), with: backend, fallback: true)
-                try keepPicture(image, chapter: chapter, turn: turn, scene: scene, backend: by)
-            } catch {
-                report(error, what: "that scene")
+    private func runArt(_ job: PendingArt) async {
+        guard let backend = settings.backend else { return }
+        do {
+            if let promptID = job.promptID {
+                // Sent to the PC earlier: collect it.
+                if let image = await collect(promptID, tag: job.tag) {
+                    attach(image, to: job, by: "PC")
+                    if Date().timeIntervalSince(job.created) > 120 { notice = "A picture your PC finished is in the story now." }
+                } else {
+                    finishArt(job.id)            // the PC no longer has it
+                }
+                return
             }
-        case .sheet(let key):
-            defer { paintingSheets.remove(key) }
-            guard let backend = settings.backend, canMakeSheets, let e = visualGuide.entry(key) else { return }
-            let prompt = ImagePrompt(scene: e.name, style: visualGuide.style, looks: [(e.name, e.look)], references: [], seed: 0,
+            var prompt: ImagePrompt
+            if let key = job.key {
+                guard canMakeSheets, let e = visualGuide.entry(key) else { finishArt(job.id); return }
+                prompt = ImagePrompt(scene: e.name, style: visualGuide.style, looks: [(e.name, e.look)], references: [], seed: 0,
                                      kind: e.kind == "character" ? .characterSheet : .placeSheet)
-            do {
-                let (image, _) = try await draw(prompt, with: backend, fallback: false)
-                try keepSheet(image, key: key, look: e.look)
-            } catch {
-                report(error, what: "the reference sheet for \(e.name)")
+            } else {
+                prompt = scenePrompt(SceneLine(scene: job.scene ?? "", cast: job.cast ?? [], place: job.place), turn: job.turn ?? 0)
+            }
+            prompt.jobTag = job.tag
+            let jobID = job.id
+            prompt.onQueued = { [weak self] promptID in
+                Task { @MainActor in self?.sentToPC(jobID, promptID: promptID) }
+            }
+            let (image, by) = try await draw(prompt, with: backend, fallback: job.key == nil)
+            attach(image, to: job, by: by)
+        } catch {
+            let sent = artJobs.first { $0.id == job.id }?.promptID != nil
+            if sent && Self.isConnectionError(error) {
+                stalled.insert(job.id)             // the PC has it: collect it when the app comes back
+            } else {
+                finishArt(job.id)
+                report(error, what: job.key == nil ? "that scene" : "a reference sheet")
             }
         }
+    }
+
+    /// Waits for a job the PC already has: from its history while ComfyUI runs, or from its output folder
+    /// through the PC helper after ComfyUI was stopped. nil when the PC has lost it.
+    private func collect(_ promptID: String, tag: String) async -> CGImage? {
+        guard let url = settings.comfyBaseURL else { return nil }
+        if let image = await PCHelper.picture(tagged: tag, near: url) { return image }
+        let comfy = ComfyClient(baseURL: url)
+        do {
+            switch try await comfy.check(promptID) {
+            case .done(let image): return image
+            case .gone: return nil
+            case .waiting: return try await comfy.wait(for: promptID)
+            }
+        } catch {
+            if Self.isConnectionError(error) { return await PCHelper.picture(tagged: tag, near: url) }
+            return nil
+        }
+    }
+
+    private func sentToPC(_ id: UUID, promptID: String) {
+        guard let i = artJobs.firstIndex(where: { $0.id == id }) else { return }
+        artJobs[i].promptID = promptID
+        if let d = try? JSONEncoder().encode(artJobs) { try? d.write(to: pendingURL, options: .atomic) }
+    }
+
+    private func attach(_ image: CGImage, to job: PendingArt, by: String) {
+        defer { finishArt(job.id) }
+        if let key = job.key {
+            do { try keepSheet(image, key: key, look: job.look ?? visualGuide.entry(key)?.look ?? "") }
+            catch { self.error = "Couldn't save that reference sheet: \(error.localizedDescription)" }
+        } else if let chapter = job.chapter, let turn = job.turn {
+            let scene = SceneLine(scene: job.scene ?? "", cast: job.cast ?? [], place: job.place)
+            do { try keepPicture(image, chapter: chapter, turn: turn, scene: scene, backend: by) }
+            catch { self.error = "Couldn't save that picture: \(error.localizedDescription)" }
+        }
+    }
+
+    private func finishArt(_ id: UUID) {
+        artJobs.removeAll { $0.id == id }
+        stalled.remove(id)
+        artChanged()
+    }
+
+    /// Takes a picture off the list, and off the PC's queue if it's there.
+    func cancelArt(_ job: PendingArt) {
+        artTasks.removeValue(forKey: job.id)?.cancel()
+        if let promptID = job.promptID, let url = settings.comfyBaseURL {
+            Task { await ComfyClient(baseURL: url).cancel(promptID) }
+        }
+        finishArt(job.id)
+    }
+
+    /// What a scene shows while its picture is on the way.
+    func paintStatus(chapter: Int, turn: Int) -> String {
+        if wakingPC { return "Waking your PC..." }
+        guard let i = artJobs.firstIndex(where: { $0.chapter == chapter && $0.turn == turn }) else { return "Painting the scene..." }
+        if !onPC || i == 0 { return "Painting the scene..." }
+        return "Queued (\(Self.ordinal(i + 1)))"
+    }
+
+    nonisolated static func ordinal(_ n: Int) -> String {
+        let tens = n % 100
+        let suffix = (11...13).contains(tens) ? "th" : [1: "st", 2: "nd", 3: "rd"][n % 10] ?? "th"
+        return "\(n)\(suffix)"
     }
 
     private func draw(_ p: ImagePrompt, with backend: ImageBackend, fallback: Bool) async throws -> (CGImage, String) {
         do {
-            if settings.backendKind == .comfyUI {
+            if onPC {
                 let up = await PCHelper.wake("comfy", near: settings.comfyBaseURL) { [weak self] in self?.wakingPC = true }
                 wakingPC = false
                 // The helper couldn't start ComfyUI: handled like a PC that's off.
                 guard up else { throw URLError(.cannotConnectToHost) }
             }
             return (try await backend.generate(p), backend.name)
-        } catch let e as URLError where Self.unreachable(e) && fallback
-                    && settings.backendKind == .comfyUI && settings.comfyFallbackWeb {
+        } catch let e as URLError where Self.unreachable(e) && fallback && onPC && settings.comfyFallbackWeb {
             let web = PollinationsBackend()
             return (try await web.generate(p), web.name)
         }
+    }
+
+    private static func isConnectionError(_ error: Error) -> Bool {
+        error is CancellationError || (error as? URLError).map(unreachable) == true
     }
 
     private static func unreachable(_ e: URLError) -> Bool {
@@ -765,10 +886,29 @@ final class GameSession: ObservableObject {
         }
     }
 
+    // MARK: Pictures on the PC
+
+    var picturesFromPC: Bool { onPC && settings.comfyBaseURL != nil }
+
+    func pcPictures() async -> [PCHelper.PCPicture] { await PCHelper.pictures(near: settings.comfyBaseURL) }
+
+    func pcPictureURL(_ name: String) -> URL? { PCHelper.pictureURL(name, near: settings.comfyBaseURL) }
+
+    /// Puts a picture from the PC's output folder on a scene.
+    func attachPCPicture(_ name: String, to entry: Entry) async {
+        guard let turn = entry.dmTurn, let scene = entry.parsed?.scene else { return }
+        guard let image = await PCHelper.picture(name, near: settings.comfyBaseURL) else {
+            error = "Couldn't get that picture from your PC."
+            return
+        }
+        do { try keepPicture(image, chapter: story.chapter, turn: turn, scene: scene, backend: "PC") }
+        catch { self.error = "Couldn't save that picture: \(error.localizedDescription)" }
+    }
+
     /// Draws a reference sheet for a character, place or vehicle (again, if it has one).
     func makeSheet(for key: String) {
         guard canMakeSheets, visualGuide.entry(key) != nil else { return }
-        enqueueArt(.sheet(key: key))
+        queueSheet(key)
     }
 
     /// Characters without a reference picture get a sheet, once, when the PC draws the pictures.

@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 /// Talks to the small helper on the player's PC (tools/pc-helper in the repository), which starts ComfyUI
 /// and the table relay only when the app asks, and stops them after they sit idle. Without a helper, or
@@ -47,6 +48,49 @@ enum PCHelper {
     static func touch(_ what: String, near service: URL?) async {
         guard let helper = base(near: service) else { return }
         _ = await call(helper, "touch", what)
+    }
+
+    struct PCPicture: Identifiable, Hashable {
+        var name: String
+        var modified: Date
+        var id: String { name }
+    }
+
+    /// The newest pictures in ComfyUI's output folder on the PC, newest first (from the helper).
+    static func pictures(near service: URL?) async -> [PCPicture] {
+        guard let helper = base(near: service) else { return [] }
+        var req = URLRequest(url: helper.appendingPathComponent("pictures"))
+        req.timeoutInterval = 10
+        guard let reply = try? await URLSession.shared.data(for: req), let list = JSON.parse(reply.0)?["pictures"]?.arrayValue else { return [] }
+        return list.compactMap { p in
+            guard let name = p["name"]?.stringValue else { return nil }
+            let secs: Double
+            if case .number(let n)? = p["modified"] { secs = n } else { secs = 0 }
+            return PCPicture(name: name, modified: Date(timeIntervalSince1970: secs))
+        }
+        .sorted { $0.modified > $1.modified }
+    }
+
+    static func pictureURL(_ name: String, near service: URL?) -> URL? {
+        guard let helper = base(near: service),
+              var c = URLComponents(url: helper.appendingPathComponent("picture"), resolvingAgainstBaseURL: false) else { return nil }
+        c.queryItems = [URLQueryItem(name: "name", value: name)]
+        return c.url
+    }
+
+    static func picture(_ name: String, near service: URL?) async -> CGImage? {
+        guard let url = pictureURL(name, near: service) else { return nil }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 30
+        guard let reply = try? await URLSession.shared.data(for: req),
+              (reply.1 as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return ImageFiles.cgImage(from: reply.0)
+    }
+
+    /// A picture the app asked for, found by the tag in its file name.
+    static func picture(tagged tag: String, near service: URL?) async -> CGImage? {
+        guard let match = await pictures(near: service).first(where: { $0.name.hasPrefix("adventure_\(tag)_") }) else { return nil }
+        return await picture(match.name, near: service)
     }
 
     private static func call(_ helper: URL, _ action: String, _ what: String?) async -> JSON? {

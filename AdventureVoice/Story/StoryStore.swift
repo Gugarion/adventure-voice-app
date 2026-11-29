@@ -35,6 +35,25 @@ struct VisualEntry: Codable, Identifiable, Hashable {
     var id: String { key }
 }
 
+/// A picture asked for and not in yet, kept with the story until it arrives.
+struct PendingArt: Codable, Hashable, Identifiable {
+    var id = UUID()
+    var promptID: String?         // ComfyUI's job id, once the PC has it
+    var tag = String(UUID().uuidString.prefix(8)).lowercased()   // part of the picture's file name on the PC
+    var created = Date()
+    // A scene's picture
+    var chapter: Int?
+    var turn: Int?
+    var scene: String?
+    var cast: [String]?
+    var place: String?
+    // Or a reference sheet
+    var key: String?
+    var look: String?
+
+    var label: String { key != nil ? "Reference sheet" : (scene ?? "A scene") }
+}
+
 struct VisualGuide: Codable, Hashable {
     var style = ""
     var entries: [VisualEntry] = []

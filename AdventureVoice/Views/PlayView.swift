@@ -4,6 +4,7 @@ import ImagePlayground
 struct PlayView: View {
     @StateObject var session: GameSession
     @State private var atBottom = true
+    @State private var showPaintQueue = false
     @State private var countWhenLeft = 0
     @State private var showVisuals = false
     @State private var showMemories = false
@@ -87,6 +88,7 @@ struct PlayView: View {
             } label: { Image(systemName: "ellipsis.circle") }
         }
         .sheet(isPresented: $showVisuals) { VisualGuideView(session: session) }
+        .sheet(isPresented: $showPaintQueue) { PaintQueueView(session: session) }
         .sheet(isPresented: $showMemories) { MemoriesView(session: session) }
         .sheet(isPresented: $showNotes) { StoryNotesView(story: session.story) }
         .sheet(isPresented: $showVoices) { CastVoicesView(session: session) }
@@ -113,6 +115,16 @@ struct PlayView: View {
 
     private var controls: some View {
         VStack(spacing: 8) {
+            if !session.artJobs.isEmpty {
+                Button { showPaintQueue = true } label: {
+                    Label(session.artJobs.count == 1 ? "1 picture painting" : "\(session.artJobs.count) pictures painting",
+                          systemImage: "paintbrush")
+                        .font(.caption)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+            }
             if session.party.isMultiplayer { PartyBar(session: session) }
             if session.phase == .listening {
                 HStack(alignment: .top) {
@@ -285,6 +297,7 @@ private struct IllustrationStrip: View {
     @ObservedObject var session: GameSession
     let entry: GameSession.Entry
     let turn: Int
+    @State private var pickingFromPC = false
 
     var body: some View {
         let pics = session.pictures(chapter: session.story.chapter, turn: turn)
@@ -305,15 +318,20 @@ private struct IllustrationStrip: View {
                 HStack {
                     if session.illustrating.contains(turn) {
                         ProgressView().controlSize(.small)
-                        Text(session.wakingPC ? "Waking your PC..." : "Painting the scene...").font(.caption)
+                        Text(session.paintStatus(chapter: session.story.chapter, turn: turn)).font(.caption)
                     } else {
                         Button(pics.isEmpty ? "Illustrate" : "Re-illustrate", systemImage: "paintbrush") {
                             session.illustrate(entry)
                         }
                         .font(.caption)
+                        if session.picturesFromPC {
+                            Button("From my PC", systemImage: "desktopcomputer") { pickingFromPC = true }
+                                .font(.caption)
+                        }
                     }
                     if pics.count > 1 { Spacer(); Text("Swipe to pick · \(pics.count) versions").font(.caption2).foregroundStyle(.secondary) }
                 }
+                .sheet(isPresented: $pickingFromPC) { PCPicturesView(session: session, entry: entry) }
             }
         }
     }
@@ -351,5 +369,91 @@ struct JumpToLatestButton: View {
         .buttonStyle(.plain)
         .padding(12)
         .accessibilityLabel("Jump to the latest part of the story")
+    }
+}
+
+/// Pictures in ComfyUI's output folder on the PC, newest first, to put on a scene by hand
+/// (for example one the PC finished long after the app stopped waiting).
+private struct PCPicturesView: View {
+    @ObservedObject var session: GameSession
+    let entry: GameSession.Entry
+    @State private var pictures: [PCHelper.PCPicture]?
+    @State private var attaching: String?
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let pictures {
+                    if pictures.isEmpty {
+                        Text("No pictures found. This needs the PC helper running on your PC.")
+                            .foregroundStyle(.secondary).multilineTextAlignment(.center).padding()
+                    } else {
+                        ScrollView {
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 10)], spacing: 10) {
+                                ForEach(pictures) { p in
+                                    Button {
+                                        attaching = p.name
+                                        Task {
+                                            await session.attachPCPicture(p.name, to: entry)
+                                            attaching = nil
+                                            dismiss()
+                                        }
+                                    } label: {
+                                        VStack(spacing: 4) {
+                                            AsyncImage(url: session.pcPictureURL(p.name)) { img in
+                                                img.resizable().scaledToFill()
+                                            } placeholder: { Color.secondary.opacity(0.2) }
+                                            .frame(height: 110).clipShape(RoundedRectangle(cornerRadius: 8))
+                                            .overlay { if attaching == p.name { ProgressView() } }
+                                            Text(p.modified, style: .relative).font(.caption2).foregroundStyle(.secondary)
+                                        }
+                                    }
+                                    .buttonStyle(.plain)
+                                    .disabled(attaching != nil)
+                                }
+                            }
+                            .padding()
+                        }
+                    }
+                } else {
+                    ProgressView("Asking your PC...")
+                }
+            }
+            .navigationTitle("Pictures on my PC")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Cancel") { dismiss() } }
+            .task { pictures = await session.pcPictures() }
+        }
+    }
+}
+
+/// The pictures on their way, in the order the PC paints them, each with Cancel.
+private struct PaintQueueView: View {
+    @ObservedObject var session: GameSession
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if session.artJobs.isEmpty { Text("Nothing is being painted.").foregroundStyle(.secondary) }
+                ForEach(Array(session.artJobs.enumerated()), id: \.element.id) { i, job in
+                    HStack(alignment: .top) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(job.key.flatMap { session.visualGuide.entry($0)?.name }.map { "Reference sheet: \($0)" } ?? job.label)
+                                .font(.callout).lineLimit(2)
+                            Text(i == 0 ? "Painting" : "Queued (\(GameSession.ordinal(i + 1)))")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("Cancel", role: .destructive) { session.cancelArt(job) }
+                            .buttonStyle(.bordered).font(.caption)
+                    }
+                }
+            }
+            .navigationTitle("Pictures painting")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Done") { dismiss() } }
+        }
     }
 }

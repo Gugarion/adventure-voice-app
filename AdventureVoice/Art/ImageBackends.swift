@@ -14,6 +14,12 @@ struct ImagePrompt {
     var kind: Kind = .scene
     /// Who or what each reference picture shows, in the same order as `references`.
     var referenceLooks: [(name: String, look: String)] = []
+    /// Called with ComfyUI's job id once the PC has taken the job, so the app can collect it later
+    /// even if it stops waiting (closed, or in the background).
+    var onQueued: ((String) -> Void)? = nil
+    /// Goes in the PC's file name ("adventure_<tag>_00001_.png"), so the picture can be found on the PC
+    /// even after ComfyUI has restarted and forgotten the job.
+    var jobTag = String(UUID().uuidString.prefix(8)).lowercased()
 
     /// Used when the story has no art style yet.
     static let defaultStyle = "Epic cinematic concept art, richly detailed oil painting, dramatic volumetric light, painterly brushwork like a high-budget fantasy art book"
@@ -121,7 +127,7 @@ struct ComfyUIBackend: ImageBackend {
             workflow = workflow.replacingOccurrences(of: "%REF_IMAGE%", with: uploaded)
         }
         guard let graph = JSON.parse(workflow) else { throw ImageError(message: "The ComfyUI workflow isn't valid JSON.") }
-        return try await ComfyClient(baseURL: baseURL).run(graph)
+        return try await ComfyClient(baseURL: baseURL).run(graph, onQueued: p.onQueued)
     }
 
     private func upload(_ image: CGImage) async throws -> String {
@@ -182,8 +188,8 @@ struct QwenEditBackend: ImageBackend {
             "sampler_name": "euler", "scheduler": "simple", "denoise": .number(1.0),
         ])
         let decoded = node("VAEDecode", ["samples": out(sampler), "vae": out(vae)])
-        _ = node("SaveImage", ["images": out(decoded), "filename_prefix": "adventure"])
-        return try await comfy.run(.object(graph))
+        _ = node("SaveImage", ["images": out(decoded), "filename_prefix": .string("adventure_\(p.jobTag)")])
+        return try await comfy.run(.object(graph), onQueued: p.onQueued)
     }
 
     /// Pictures are named in order ("the Captain from picture 1"), which is how the edit model links them.
@@ -277,8 +283,9 @@ struct ComfyClient {
         return JSON.parse(data)?["name"]?.stringValue ?? name
     }
 
-    /// Queues a graph and waits for its first picture (up to about 8 minutes, since other jobs may be ahead).
-    func run(_ graph: JSON, waitSeconds: Int = 480) async throws -> CGImage {
+    /// Queues a graph and waits for its picture. It keeps waiting while the PC still has the job queued or
+    /// running (up to 30 minutes), and stops only if the PC no longer knows about it.
+    func run(_ graph: JSON, onQueued: ((String) -> Void)? = nil) async throws -> CGImage {
         var req = URLRequest(url: baseURL.appendingPathComponent("prompt"))
         req.httpMethod = "POST"
         req.timeoutInterval = 30
@@ -288,28 +295,91 @@ struct ComfyClient {
         guard let id = JSON.parse(data)?["prompt_id"]?.stringValue else {
             throw ImageError(message: "ComfyUI didn't accept the job: \(String(decoding: data, as: UTF8.self).prefix(300))")
         }
-        for _ in 0..<(waitSeconds / 2) {
-            try await Task.sleep(nanoseconds: 2_000_000_000)
-            let (h, _) = try await URLSession.shared.data(from: baseURL.appendingPathComponent("history/\(id)"))
-            guard let job = JSON.parse(h)?[id] else { continue }
+        onQueued?(id)
+        return try await wait(for: id)
+    }
+
+    enum JobState { case done(CGImage), waiting, gone }
+
+    /// Where a job stands: finished (with its picture), still queued or running, or unknown to the PC
+    /// (ComfyUI forgets finished jobs when it restarts).
+    func check(_ id: String) async throws -> JobState {
+        var req = URLRequest(url: baseURL.appendingPathComponent("history/\(id)"))
+        req.timeoutInterval = 20
+        let (h, _) = try await URLSession.shared.data(for: req)
+        if let job = JSON.parse(h)?[id] {
             if job["status"]?["status_str"]?.stringValue == "error" {
                 throw ImageError(message: "ComfyUI stopped with an error on the PC. Its console shows the details.")
             }
-            guard let outputs = job["outputs"]?.objectValue else { continue }
-            for node in outputs.values {
-                guard let img = node["images"]?.arrayValue?.first,
-                      let filename = img["filename"]?.stringValue else { continue }
-                var c = URLComponents(url: baseURL.appendingPathComponent("view"), resolvingAgainstBaseURL: false)!
-                c.queryItems = [
-                    URLQueryItem(name: "filename", value: filename),
-                    URLQueryItem(name: "subfolder", value: img["subfolder"]?.stringValue ?? ""),
-                    URLQueryItem(name: "type", value: img["type"]?.stringValue ?? "output"),
-                ]
-                let (bytes, _) = try await URLSession.shared.data(from: c.url!)
-                if let cg = ImageFiles.cgImage(from: bytes) { return cg }
+            if let image = try await firstImage(job) { return .done(image) }
+            return .waiting
+        }
+        return try await isQueued(id) ? .waiting : .gone
+    }
+
+    func wait(for id: String) async throws -> CGImage {
+        let started = Date()
+        var unknown = 0
+        while Date().timeIntervalSince(started) < 1800 {
+            try await Task.sleep(nanoseconds: 2_000_000_000)
+            switch try await check(id) {
+            case .done(let image): return image
+            case .waiting: unknown = 0
+            case .gone:
+                // Right after queueing, the job can be missing from both lists for a moment.
+                unknown += 1
+                if unknown >= 5 { throw ImageError(message: "The PC lost track of that picture (ComfyUI may have restarted).") }
             }
         }
         throw ImageError(message: "The PC took too long to finish the picture.")
+    }
+
+    /// Takes a job off the PC's queue, or stops it if it's being painted right now.
+    func cancel(_ id: String) async {
+        var del = URLRequest(url: baseURL.appendingPathComponent("queue"))
+        del.httpMethod = "POST"
+        del.timeoutInterval = 10
+        del.setValue("application/json", forHTTPHeaderField: "content-type")
+        del.httpBody = try? JSON.encoder.encode(JSON.object(["delete": .array([.string(id)])]))
+        _ = try? await URLSession.shared.data(for: del)
+        if (try? await isRunning(id)) == true {
+            var stop = URLRequest(url: baseURL.appendingPathComponent("interrupt"))
+            stop.httpMethod = "POST"
+            stop.timeoutInterval = 10
+            _ = try? await URLSession.shared.data(for: stop)
+        }
+    }
+
+    private func isRunning(_ id: String) async throws -> Bool {
+        let (q, _) = try await URLSession.shared.data(from: baseURL.appendingPathComponent("queue"))
+        return (JSON.parse(q)?["queue_running"]?.arrayValue ?? []).contains { $0.arrayValue?.dropFirst().first?.stringValue == id }
+    }
+
+    private func isQueued(_ id: String) async throws -> Bool {
+        var req = URLRequest(url: baseURL.appendingPathComponent("queue"))
+        req.timeoutInterval = 20
+        let (q, _) = try await URLSession.shared.data(for: req)
+        guard let queue = JSON.parse(q) else { return false }
+        // Each entry is [number, prompt_id, graph, ...].
+        let entries = (queue["queue_running"]?.arrayValue ?? []) + (queue["queue_pending"]?.arrayValue ?? [])
+        return entries.contains { $0.arrayValue?.dropFirst().first?.stringValue == id }
+    }
+
+    private func firstImage(_ job: JSON) async throws -> CGImage? {
+        guard let outputs = job["outputs"]?.objectValue else { return nil }
+        for node in outputs.values {
+            guard let img = node["images"]?.arrayValue?.first,
+                  let filename = img["filename"]?.stringValue else { continue }
+            var c = URLComponents(url: baseURL.appendingPathComponent("view"), resolvingAgainstBaseURL: false)!
+            c.queryItems = [
+                URLQueryItem(name: "filename", value: filename),
+                URLQueryItem(name: "subfolder", value: img["subfolder"]?.stringValue ?? ""),
+                URLQueryItem(name: "type", value: img["type"]?.stringValue ?? "output"),
+            ]
+            let (bytes, _) = try await URLSession.shared.data(from: c.url!)
+            if let cg = ImageFiles.cgImage(from: bytes) { return cg }
+        }
+        return nil
     }
 }
 
