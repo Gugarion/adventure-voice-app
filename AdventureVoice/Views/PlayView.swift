@@ -3,6 +3,8 @@ import ImagePlayground
 
 struct PlayView: View {
     @StateObject var session: GameSession
+    @State private var atBottom = true
+    @State private var countWhenLeft = 0
     @State private var showVisuals = false
     @State private var showMemories = false
     @State private var showNotes = false
@@ -31,11 +33,29 @@ struct PlayView: View {
                                 .buttonStyle(.borderedProminent)
                                 .frame(maxWidth: .infinity)
                         }
+                        Color.clear.frame(height: 1).id("bottom")
+                            .onAppear { atBottom = true }
+                            .onDisappear { atBottom = false; countWhenLeft = session.entries.count }
                     }
                     .padding()
                 }
-                .onChange(of: session.entries.count) { _, _ in withAnimation { proxy.scrollTo(session.entries.last?.id, anchor: .top) } }
-                .onChange(of: session.liveText.count / 200) { _, _ in proxy.scrollTo("live", anchor: .bottom) }
+                .overlay(alignment: .bottomTrailing) {
+                    if !atBottom {
+                        JumpToLatestButton(newCount: max(0, session.entries.count - countWhenLeft)) {
+                            withAnimation { proxy.scrollTo("bottom", anchor: .bottom) }
+                        }
+                    }
+                }
+                .task {
+                    // Open at the latest part of the story.
+                    try? await Task.sleep(nanoseconds: 150_000_000)
+                    proxy.scrollTo("bottom", anchor: .bottom)
+                }
+                // Follow the story only while the player is at the bottom, so reading back isn't interrupted.
+                .onChange(of: session.entries.count) { _, _ in
+                    if atBottom { withAnimation { proxy.scrollTo(session.entries.last?.id, anchor: .top) } }
+                }
+                .onChange(of: session.liveText.count / 200) { _, _ in if atBottom { proxy.scrollTo("live", anchor: .bottom) } }
             }
 
             VoiceDownloadBars().padding(.horizontal).padding(.top, 4)
@@ -309,5 +329,27 @@ struct StoredImage: View {
         } else {
             Color.secondary.opacity(0.2).clipShape(RoundedRectangle(cornerRadius: 12))
         }
+    }
+}
+
+/// Shown over a story that's scrolled up: jumps back to the latest part, with a count of turns that
+/// came in meanwhile.
+struct JumpToLatestButton: View {
+    let newCount: Int
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Image(systemName: "chevron.down")
+                Text(newCount > 0 ? "\(newCount) new" : "Latest")
+            }
+            .font(.footnote.bold())
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .background(.thinMaterial, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .padding(12)
+        .accessibilityLabel("Jump to the latest part of the story")
     }
 }

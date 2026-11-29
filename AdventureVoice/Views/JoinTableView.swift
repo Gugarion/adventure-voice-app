@@ -168,6 +168,8 @@ private struct GuestPlayView: View {
     @State private var showSecret = false
     @State private var showLimits = false
     @State private var showPictures = false
+    @State private var atBottom = true
+    @State private var lastWhenLeft = 0
     @State private var lastSeen: Int?          // the last entry they saw, for "new since you last looked"
 
     private var me: PartyPlayer? { state.you }
@@ -215,11 +217,29 @@ private struct GuestPlayView: View {
                         }
                         if !state.live.isEmpty { Text(state.live).id("live") }
                         else if state.busy { ProgressView("The DM is thinking...").id("live") }
+                        Color.clear.frame(height: 1).id("bottom")
+                            .onAppear { atBottom = true }
+                            .onDisappear { atBottom = false; lastWhenLeft = state.entries.last?.id ?? 0 }
                     }
                     .padding()
                 }
-                .onChange(of: state.entries.last?.id) { _, id in withAnimation { proxy.scrollTo(id, anchor: .top) } }
-                .onChange(of: state.live.count / 200) { _, _ in proxy.scrollTo("live", anchor: .bottom) }
+                .overlay(alignment: .bottomTrailing) {
+                    if !atBottom {
+                        JumpToLatestButton(newCount: state.entries.filter { $0.id > lastWhenLeft }.count) {
+                            withAnimation { proxy.scrollTo("bottom", anchor: .bottom) }
+                        }
+                    }
+                }
+                .task {
+                    // Joining or coming back opens at the latest part; the "new since you last looked"
+                    // marker is still there when scrolling up.
+                    try? await Task.sleep(nanoseconds: 150_000_000)
+                    proxy.scrollTo("bottom", anchor: .bottom)
+                }
+                .onChange(of: state.entries.last?.id) { _, id in
+                    if atBottom { withAnimation { proxy.scrollTo(id, anchor: .top) } }
+                }
+                .onChange(of: state.live.count / 200) { _, _ in if atBottom { proxy.scrollTo("live", anchor: .bottom) } }
             }
             controls
         }
