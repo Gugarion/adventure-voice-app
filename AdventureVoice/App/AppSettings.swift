@@ -47,6 +47,11 @@ final class AppSettings: ObservableObject {
     @Published var autoIllustrate: Bool { didSet { d.set(autoIllustrate, forKey: "autoIllustrate") } }
     @Published var comfyURL: String { didSet { d.set(comfyURL, forKey: "comfyURL") } }
     @Published var comfyWorkflow: String { didSet { d.set(comfyWorkflow, forKey: "comfyWorkflow") } }
+    @Published var comfyPreset: ComfyPreset { didSet { d.set(comfyPreset.rawValue, forKey: "comfyPreset") } }
+    /// Draw characters' reference sheets on the PC by themselves, once each.
+    @Published var autoSheets: Bool { didSet { d.set(autoSheets, forKey: "autoSheets") } }
+    /// When the PC can't be reached, draw with the free web generator instead of skipping the picture.
+    @Published var comfyFallbackWeb: Bool { didSet { d.set(comfyFallbackWeb, forKey: "comfyFallbackWeb") } }
 
     private let d = UserDefaults.standard
 
@@ -76,8 +81,11 @@ final class AppSettings: ObservableObject {
         let savedBackend = d.string(forKey: "imageBackend") ?? ""
         imageBackend = ImageBackendKind(rawValue: savedBackend)?.rawValue ?? ImageBackendKind.apple.rawValue
         autoIllustrate = d.object(forKey: "autoIllustrate") as? Bool ?? true
-        comfyURL = d.string(forKey: "comfyURL") ?? "http://192.168.1.50:8188"
+        comfyURL = d.string(forKey: "comfyURL") ?? ""
         comfyWorkflow = d.string(forKey: "comfyWorkflow") ?? ""
+        comfyPreset = ComfyPreset(rawValue: d.string(forKey: "comfyPreset") ?? "") ?? .qwenEdit
+        autoSheets = d.object(forKey: "autoSheets") as? Bool ?? true
+        comfyFallbackWeb = d.bool(forKey: "comfyFallbackWeb")
     }
 
     var client: ClaudeClient {
@@ -95,6 +103,15 @@ final class AppSettings: ObservableObject {
 
     var ttsRepos: [TTSEngine: String] { [.kokoro: kokoroRepo, .qwen3: qwenRepo, .custom: cloneRepo, .design: designRepo] }
 
+    var comfyBaseURL: URL? {
+        let t = comfyURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return nil }
+        return URL(string: t.contains("://") ? t : "https://" + t)
+    }
+
+    /// The built-in PC graph keeps characters consistent from their reference sheets.
+    var usesReferenceSheets: Bool { backendKind == .comfyUI && comfyPreset == .qwenEdit && comfyBaseURL != nil }
+
     var backendKind: ImageBackendKind { ImageBackendKind(rawValue: imageBackend) ?? .apple }
 
     /// The automatic image engine, or nil when pictures come from Apple's sheet (or are off).
@@ -102,8 +119,11 @@ final class AppSettings: ObservableObject {
         switch backendKind {
         case .web: return PollinationsBackend()
         case .comfyUI:
-            guard let url = URL(string: comfyURL) else { return nil }
-            return ComfyUIBackend(baseURL: url, workflowTemplate: comfyWorkflow)
+            guard let url = comfyBaseURL else { return nil }
+            switch comfyPreset {
+            case .qwenEdit: return QwenEditBackend(baseURL: url)
+            case .custom: return ComfyUIBackend(baseURL: url, workflowTemplate: comfyWorkflow)
+            }
         case .apple, .off: return nil
         }
     }
@@ -138,6 +158,18 @@ enum HeardSendMode: String, CaseIterable, Identifiable {
         case .now: "Send right away"
         case .hold: "Wait a moment so I can cancel"
         case .review: "Put it in the text box to check"
+        }
+    }
+}
+
+/// How pictures are made on the PC.
+enum ComfyPreset: String, CaseIterable, Identifiable {
+    case qwenEdit, custom
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .qwenEdit: "Consistent characters (Qwen Image Edit)"
+        case .custom: "Custom workflow"
         }
     }
 }

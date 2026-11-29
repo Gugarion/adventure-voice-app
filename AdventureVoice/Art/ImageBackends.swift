@@ -5,11 +5,18 @@ import UniformTypeIdentifiers
 
 /// Everything needed to draw one scene consistently.
 struct ImagePrompt {
+    enum Kind { case scene, characterSheet, placeSheet }
     var scene: String                       // what is happening right now
     var style: String                       // the story's fixed art direction
     var looks: [(name: String, look: String)]   // fixed looks of the cast, place and objects in view
     var references: [CGImage]               // reference pictures the player picked for those entries
     var seed: Int
+    var kind: Kind = .scene
+    /// Who or what each reference picture shows, in the same order as `references`.
+    var referenceLooks: [(name: String, look: String)] = []
+
+    /// Used when the story has no art style yet.
+    static let defaultStyle = "Epic cinematic concept art, richly detailed oil painting, dramatic volumetric light, painterly brushwork like a high-budget fantasy art book"
 
     /// A shorter version for Apple's sheet, which takes several short concepts.
     var conceptTexts: [String] {
@@ -114,22 +121,181 @@ struct ComfyUIBackend: ImageBackend {
             workflow = workflow.replacingOccurrences(of: "%REF_IMAGE%", with: uploaded)
         }
         guard let graph = JSON.parse(workflow) else { throw ImageError(message: "The ComfyUI workflow isn't valid JSON.") }
+        return try await ComfyClient(baseURL: baseURL).run(graph)
+    }
 
-        // Queue it.
+    private func upload(_ image: CGImage) async throws -> String {
+        try await ComfyClient(baseURL: baseURL).upload(image)
+    }
+}
+
+// MARK: - Consistent characters on the PC (ComfyUI with Qwen Image Edit)
+
+/// A built-in ComfyUI graph for Qwen-Image-Edit-2511 (GGUF) with the 4-step Lightning LoRA. It takes up to
+/// three reference pictures, so a character drawn once on a reference sheet looks the same in every scene.
+/// The model files are found by name on the PC, so nothing about the PC is stored in the app.
+struct QwenEditBackend: ImageBackend {
+    var baseURL: URL
+    var name: String { "PC" }
+
+    func generate(_ p: ImagePrompt) async throws -> CGImage {
+        let comfy = ComfyClient(baseURL: baseURL)
+        let models = try await comfy.qwenEditModels()
+        var refNames: [String] = []
+        for ref in p.references.prefix(3) { refNames.append(try await comfy.upload(ref)) }
+
+        var graph: [String: JSON] = [:]
+        var next = 1
+        func node(_ type: String, _ inputs: [String: JSON]) -> String {
+            let id = String(next); next += 1
+            graph[id] = .object(["class_type": .string(type), "inputs": .object(inputs)])
+            return id
+        }
+        func out(_ id: String, _ index: Int = 0) -> JSON { .array([.string(id), .number(Double(index))]) }
+
+        let unet = node("UnetLoaderGGUF", ["unet_name": .string(models.unet)])
+        let lora = node("LoraLoaderModelOnly", ["model": out(unet), "lora_name": .string(models.lora), "strength_model": .number(1.0)])
+        let shift = node("ModelSamplingAuraFlow", ["model": out(lora), "shift": .number(3.1)])
+        let norm = node("CFGNorm", ["model": out(shift), "strength": .number(1.0)])
+        let clip = node("CLIPLoader", ["clip_name": .string(models.clip), "type": "qwen_image"])
+        let vae = node("VAELoader", ["vae_name": .string(models.vae)])
+        var images: [String: JSON] = [:]
+        for (i, file) in refNames.enumerated() {
+            let load = node("LoadImage", ["image": .string(file)])
+            let scaled = node("ImageScaleToTotalPixels", ["image": out(load), "upscale_method": "lanczos",
+                                                         "megapixels": .number(0.5), "resolution_steps": 8])
+            images["image\(i + 1)"] = out(scaled)
+        }
+        func encode(_ text: String) -> String {
+            var inputs: [String: JSON] = ["clip": out(clip), "vae": out(vae), "prompt": .string(text)]
+            inputs.merge(images) { a, _ in a }
+            return node("TextEncodeQwenImageEditPlus", inputs)
+        }
+        let pos = encode(Self.prompt(for: p))
+        let neg = encode("")
+        let sheet = p.kind != .scene
+        let latent = node("EmptySD3LatentImage", ["width": .number(sheet ? 1024 : 1344), "height": .number(sheet ? 1024 : 768),
+                                                  "batch_size": 1])
+        let sampler = node("KSampler", [
+            "model": out(norm), "positive": out(pos), "negative": out(neg), "latent_image": out(latent),
+            "seed": .number(Double(Int.random(in: 0..<2_000_000_000))), "steps": 5, "cfg": .number(1.0),
+            "sampler_name": "euler", "scheduler": "simple", "denoise": .number(1.0),
+        ])
+        let decoded = node("VAEDecode", ["samples": out(sampler), "vae": out(vae)])
+        _ = node("SaveImage", ["images": out(decoded), "filename_prefix": "adventure"])
+        return try await comfy.run(.object(graph))
+    }
+
+    /// Pictures are named in order ("the Captain from picture 1"), which is how the edit model links them.
+    static func prompt(for p: ImagePrompt) -> String {
+        let style = p.style.isEmpty ? ImagePrompt.defaultStyle : p.style
+        switch p.kind {
+        case .characterSheet:
+            let who = p.looks.first.map { "\($0.name), \($0.look)" } ?? p.scene
+            return "\(style). Character sheet: \(who). Three views side by side: front, three-quarter, profile, full body, neutral grey background, consistent design. No text."
+        case .placeSheet:
+            let what = p.looks.first.map { "\($0.name), \($0.look)" } ?? p.scene
+            return "\(style). Reference sheet: \(what). A wide establishing view and a closer detail view side by side, consistent design. No text."
+        case .scene:
+            var parts = ["\(style), richly detailed."]
+            let pictured = p.referenceLooks.prefix(p.references.count).prefix(3)
+            let named = pictured.enumerated().map { i, l in "the \(l.name) from picture \(i + 1) (\(l.look))" }
+            if !named.isEmpty {
+                let line = named.joined(separator: ", ")
+                parts.append(line.prefix(1).uppercased() + String(line.dropFirst()) + ".")
+            }
+            let others = p.looks.filter { l in !pictured.contains { $0.name == l.name } }
+            parts += others.map { "\($0.name): \($0.look)." }
+            parts.append(p.scene.hasSuffix(".") ? p.scene : p.scene + ".")
+            parts.append("No text.")
+            return parts.joined(separator: " ")
+        }
+    }
+}
+
+/// The ComfyUI HTTP API: upload pictures, queue a graph, wait for it, fetch the result.
+struct ComfyClient {
+    var baseURL: URL
+
+    struct QwenModels { var unet, lora, clip, vae: String }
+
+    /// What the PC says about itself, for Settings > Test connection.
+    func systemStats() async throws -> String {
+        var req = URLRequest(url: baseURL.appendingPathComponent("system_stats"))
+        req.timeoutInterval = 10
+        let (data, response) = try await URLSession.shared.data(for: req)
+        guard (response as? HTTPURLResponse)?.statusCode == 200, let stats = JSON.parse(data) else {
+            throw ImageError(message: "The PC answered, but not like ComfyUI does.")
+        }
+        let version = stats["system"]?["comfyui_version"]?.stringValue.map { "ComfyUI \($0)" } ?? "ComfyUI"
+        let gpu = stats["devices"]?.arrayValue?.first?["name"]?.stringValue
+        return [version, gpu].compactMap { $0 }.joined(separator: " on ")
+    }
+
+    /// Finds the Qwen Image Edit model files on the PC by name.
+    func qwenEditModels() async throws -> QwenModels {
+        func pick(_ node: String, _ field: String, _ hint: String, _ label: String) async throws -> String {
+            let names = try await choices(node, field)
+            guard let found = names.first(where: { $0.lowercased().contains(hint.lowercased()) }) else {
+                throw ImageError(message: "The PC is missing the \(label) (looked for a \(node) file with \"\(hint)\" in its name).")
+            }
+            return found
+        }
+        let unet = try await pick("UnetLoaderGGUF", "unet_name", "edit-2511", "Qwen Image Edit 2511 model")
+        let lora = try await pick("LoraLoaderModelOnly", "lora_name", "Lightning-4steps", "Lightning 4-step LoRA")
+        let clip = try await pick("CLIPLoader", "clip_name", "qwen_2.5_vl", "Qwen 2.5 VL text encoder")
+        let vae = try await pick("VAELoader", "vae_name", "qwen_image_vae", "Qwen Image VAE")
+        return QwenModels(unet: unet, lora: lora, clip: clip, vae: vae)
+    }
+
+    private func choices(_ node: String, _ field: String) async throws -> [String] {
+        var req = URLRequest(url: baseURL.appendingPathComponent("object_info/\(node)"))
+        req.timeoutInterval = 20
+        let (data, _) = try await URLSession.shared.data(for: req)
+        guard let info = JSON.parse(data)?[node] else {
+            throw ImageError(message: "The PC's ComfyUI doesn't have the \(node) node. Is the GGUF custom node installed?")
+        }
+        let spec = info["input"]?["required"]?[field]?.arrayValue?.first
+        // Older ComfyUI lists the choices directly; newer versions wrap them as ["COMBO", {"options": [...]}].
+        let list = spec?.arrayValue ?? info["input"]?["required"]?[field]?.arrayValue?.dropFirst().first?["options"]?.arrayValue ?? []
+        return list.compactMap(\.stringValue)
+    }
+
+    func upload(_ image: CGImage) async throws -> String {
+        let boundary = "AV-\(UUID().uuidString)"
+        let name = "adventure-ref-\(UUID().uuidString.prefix(8)).png"
+        var body = Data()
+        body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"image\"; filename=\"\(name)\"\r\nContent-Type: image/png\r\n\r\n".utf8))
+        body.append(ImageFiles.png(image) ?? Data())
+        body.append(Data("\r\n--\(boundary)\r\nContent-Disposition: form-data; name=\"overwrite\"\r\n\r\ntrue\r\n--\(boundary)--\r\n".utf8))
+        var req = URLRequest(url: baseURL.appendingPathComponent("upload/image"))
+        req.httpMethod = "POST"
+        req.timeoutInterval = 60
+        req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "content-type")
+        req.httpBody = body
+        let (data, _) = try await URLSession.shared.data(for: req)
+        return JSON.parse(data)?["name"]?.stringValue ?? name
+    }
+
+    /// Queues a graph and waits for its first picture (up to about 8 minutes, since other jobs may be ahead).
+    func run(_ graph: JSON, waitSeconds: Int = 480) async throws -> CGImage {
         var req = URLRequest(url: baseURL.appendingPathComponent("prompt"))
         req.httpMethod = "POST"
+        req.timeoutInterval = 30
         req.setValue("application/json", forHTTPHeaderField: "content-type")
         req.httpBody = try JSON.encoder.encode(JSON.object(["prompt": graph, "client_id": .string(UUID().uuidString)]))
         let (data, _) = try await URLSession.shared.data(for: req)
         guard let id = JSON.parse(data)?["prompt_id"]?.stringValue else {
-            throw ImageError(message: "ComfyUI didn't accept the job: \(String(decoding: data, as: UTF8.self).prefix(200))")
+            throw ImageError(message: "ComfyUI didn't accept the job: \(String(decoding: data, as: UTF8.self).prefix(300))")
         }
-
-        // Wait for it (up to about 3 minutes).
-        for _ in 0..<180 {
-            try await Task.sleep(nanoseconds: 1_000_000_000)
+        for _ in 0..<(waitSeconds / 2) {
+            try await Task.sleep(nanoseconds: 2_000_000_000)
             let (h, _) = try await URLSession.shared.data(from: baseURL.appendingPathComponent("history/\(id)"))
-            guard let outputs = JSON.parse(h)?[id]?["outputs"]?.objectValue else { continue }
+            guard let job = JSON.parse(h)?[id] else { continue }
+            if job["status"]?["status_str"]?.stringValue == "error" {
+                throw ImageError(message: "ComfyUI stopped with an error on the PC. Its console shows the details.")
+            }
+            guard let outputs = job["outputs"]?.objectValue else { continue }
             for node in outputs.values {
                 guard let img = node["images"]?.arrayValue?.first,
                       let filename = img["filename"]?.stringValue else { continue }
@@ -143,22 +309,7 @@ struct ComfyUIBackend: ImageBackend {
                 if let cg = ImageFiles.cgImage(from: bytes) { return cg }
             }
         }
-        throw ImageError(message: "ComfyUI took too long to finish the picture.")
-    }
-
-    private func upload(_ image: CGImage) async throws -> String {
-        let boundary = "AV-\(UUID().uuidString)"
-        let name = "adventure-ref-\(UUID().uuidString.prefix(8)).png"
-        var body = Data()
-        body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"image\"; filename=\"\(name)\"\r\nContent-Type: image/png\r\n\r\n".utf8))
-        body.append(ImageFiles.png(image) ?? Data())
-        body.append(Data("\r\n--\(boundary)\r\nContent-Disposition: form-data; name=\"overwrite\"\r\n\r\ntrue\r\n--\(boundary)--\r\n".utf8))
-        var req = URLRequest(url: baseURL.appendingPathComponent("upload/image"))
-        req.httpMethod = "POST"
-        req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "content-type")
-        req.httpBody = body
-        let (data, _) = try await URLSession.shared.data(for: req)
-        return JSON.parse(data)?["name"]?.stringValue ?? name
+        throw ImageError(message: "The PC took too long to finish the picture.")
     }
 }
 

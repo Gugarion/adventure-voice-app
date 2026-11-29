@@ -7,6 +7,8 @@ struct SettingsView: View {
     @State private var voices = Narrator.availableVoices()
     @StateObject private var previewNarrator = Narrator()
     @State private var previewNote: String?
+    @State private var pcCheck: String?
+    @State private var checkingPC = false
 
     var body: some View {
         NavigationStack {
@@ -118,10 +120,28 @@ struct SettingsView: View {
                         Toggle("Illustrate every turn", isOn: $s.autoIllustrate)
                     }
                     if s.imageBackend == ImageBackendKind.comfyUI.rawValue {
-                        TextField("http://your-pc:8188", text: $s.comfyURL)
+                        TextField("PC address, like https://my-pc.tailnet.ts.net", text: $s.comfyURL)
                             .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-                        TextField("Paste the ComfyUI workflow (Export API)", text: $s.comfyWorkflow, axis: .vertical)
-                            .lineLimit(3...8).font(.caption.monospaced())
+                        Picker("Pictures made with", selection: $s.comfyPreset) {
+                            ForEach(ComfyPreset.allCases) { Text($0.label).tag($0) }
+                        }
+                        if s.comfyPreset == .custom {
+                            TextField("Paste the ComfyUI workflow (Export API)", text: $s.comfyWorkflow, axis: .vertical)
+                                .lineLimit(3...8).font(.caption.monospaced())
+                        } else {
+                            Toggle("Draw character reference sheets automatically", isOn: $s.autoSheets)
+                        }
+                        Toggle("Use the free web generator when the PC is off", isOn: $s.comfyFallbackWeb)
+                        Button {
+                            testPC()
+                        } label: {
+                            HStack {
+                                Text("Test connection")
+                                if checkingPC { Spacer(); ProgressView() }
+                            }
+                        }
+                        .disabled(checkingPC || s.comfyBaseURL == nil)
+                        if let pcCheck { Text(pcCheck).font(.caption).foregroundStyle(.secondary) }
                     }
                 } header: { Text("Illustrations") } footer: {
                     Text(illustrationFooter)
@@ -140,9 +160,34 @@ struct SettingsView: View {
         case .web:
             return "Free and automatic, with no account. The scene description (never names or story text) is sent to pollinations.ai, a third-party service. Consistency comes from the fixed style and looks; it can't use reference pictures."
         case .comfyUI:
-            return "Best consistency. Run ComfyUI on your PC and paste a workflow (Export API) with \"%PROMPT%\", \"%SEED%\" and optionally %REF_IMAGE% placeholders. Use a character LoRA or IP-Adapter for faces that stay the same."
+            return s.comfyPreset == .qwenEdit
+                ? "Best consistency. Your PC draws each character once on a reference sheet (front, three-quarter and profile), then paints every scene from those sheets, so faces and outfits stay the same. Each picture takes a minute or two, so they paint in the background while the story goes on. Re-roll or replace a sheet in the Visual guide."
+                : "Run ComfyUI on your PC and paste a workflow (Export API) with \"%PROMPT%\", \"%SEED%\" and optionally %REF_IMAGE% placeholders."
         case .off:
             return "No pictures."
+        }
+    }
+
+    /// Asks the PC what it is and, for the built-in pictures, whether the model files are there.
+    private func testPC() {
+        guard let url = s.comfyBaseURL else { return }
+        checkingPC = true
+        pcCheck = nil
+        let preset = s.comfyPreset
+        Task {
+            defer { checkingPC = false }
+            let comfy = ComfyClient(baseURL: url)
+            do {
+                let about = try await comfy.systemStats()
+                if preset == .qwenEdit {
+                    _ = try await comfy.qwenEditModels()
+                    pcCheck = "Connected: \(about). The Qwen Image Edit models are all there."
+                } else {
+                    pcCheck = "Connected: \(about)."
+                }
+            } catch {
+                pcCheck = "Couldn't use the PC: \(error.localizedDescription)"
+            }
         }
     }
 

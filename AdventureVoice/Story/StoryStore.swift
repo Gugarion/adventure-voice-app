@@ -30,6 +30,8 @@ struct VisualEntry: Codable, Identifiable, Hashable {
     var referenceImage: String?
     /// How a speaking character sounds, from the DM ("female, 40s, low and gravelly, Scottish").
     var voice: String?
+    /// True when the reference picture is a reference sheet drawn on the PC (rather than a picked scene).
+    var sheet: Bool? = nil
     var id: String { key }
 }
 

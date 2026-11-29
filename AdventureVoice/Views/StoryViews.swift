@@ -65,6 +65,10 @@ struct VisualGuideView: View {
                                         VStack(alignment: .leading) {
                                             Text(e.name).font(.headline)
                                             Text(e.look).font(.caption).foregroundStyle(.secondary)
+                                            if session.paintingSheets.contains(e.key) {
+                                                Label("Painting a reference sheet...", systemImage: "paintbrush")
+                                                    .font(.caption2).foregroundStyle(.secondary)
+                                            }
                                         }
                                     }
                                 }
@@ -93,7 +97,31 @@ private struct LookEditor: View {
                 Section("Fixed look") {
                     TextField("Look", text: $look, axis: .vertical).lineLimit(3...8)
                 }
-                Section("Reference picture") {
+                let current = session.visualGuide.entry(entry.key)
+                if session.canMakeSheets || current?.referenceImage != nil {
+                    Section {
+                        if let ref = current?.referenceImage {
+                            StoredImage(url: StoryStore.shared.imageURL(ref, story: session.story))
+                                .frame(maxWidth: .infinity).frame(height: 220)
+                        }
+                        if session.paintingSheets.contains(entry.key) {
+                            HStack { ProgressView().controlSize(.small); Text("Your PC is painting the sheet...").font(.caption) }
+                        } else if session.canMakeSheets {
+                            Button(current?.sheet == true ? "Re-roll the reference sheet" : "Draw a reference sheet",
+                                   systemImage: "paintbrush") {
+                                session.updateLook(key: entry.key, look: look)
+                                session.makeSheet(for: entry.key)
+                            }
+                        }
+                    } header: {
+                        Text(current?.sheet == true ? "Reference sheet" : "Reference")
+                    } footer: {
+                        Text(session.canMakeSheets
+                             ? "Scenes are painted from this picture, so \(entry.name) looks the same every time. To replace it, re-roll, or tap a picture below."
+                             : "Scenes are drawn to match this picture.")
+                    }
+                }
+                Section("Use a scene as the reference") {
                     let pics = session.illustrations.filter { $0.cast.contains(entry.key) || $0.place == entry.key }
                     if pics.isEmpty { Text("Pictures with \(entry.name) in them will show up here.").font(.caption) }
                     ScrollView(.horizontal) {

@@ -139,6 +139,7 @@ final class GameSession: ObservableObject {
         }
         listener.silenceTimeout = settings.silenceSeconds
         narrator.readOptions = settings.readOptions
+        makeMissingSheets()
         if party.skipVote != nil { updateParty { $0.skipVote = nil } }   // a vote left open when the story closed
         resumeDrops()
         AudioSessionSetup.configure()
@@ -483,12 +484,16 @@ final class GameSession: ObservableObject {
             for e in raw {
                 guard let key = e["key"]?.stringValue?.lowercased(), let look = e["look"]?.stringValue else { continue }
                 let voice = e["voice"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 } ?? visualGuide.entry(key)?.voice
+                let old = visualGuide.entry(key)
                 guide.entries.append(VisualEntry(
                     key: key, kind: e["kind"]?.stringValue ?? "object", name: e["name"]?.stringValue ?? key, look: look,
-                    referenceImage: visualGuide.entry(key)?.referenceImage, voice: voice))
+                    referenceImage: old?.referenceImage, voice: voice, sheet: old?.sheet))
+                // A drawn sheet of an old look would pull scenes back to it, so draw a new one.
+                if old?.sheet == true, old?.look != look { sheetsTried.remove(key); staleSheets.insert(key) }
             }
             visualGuide = guide
             store.saveVisualGuide(guide, for: story)
+            makeMissingSheets()
             return result("Saved \(guide.entries.count) entries.")
 
         case "save_universe_bible":
@@ -612,40 +617,166 @@ final class GameSession: ObservableObject {
 
     func illustrate(_ entry: Entry) {
         guard let turn = entry.dmTurn, let scene = entry.parsed?.scene else { return }
-        let guide = visualGuide
-        let keys = scene.cast + [scene.place].compactMap { $0 }
-        let entriesInView = keys.compactMap { guide.entry($0) }
-        let refFiles = entriesInView.compactMap(\.referenceImage)
-        // A stable seed per story keeps the web generator's look steady; each re-illustrate nudges it.
-        let storySeed = story.id.uuidString.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) % 900_000_000 }
-        let attempt = pictures(chapter: story.chapter, turn: turn).count
-        var prompt = ImagePrompt(scene: scene.scene, style: guide.style,
-                                 looks: entriesInView.map { ($0.name, $0.look) },
-                                 references: [], seed: storySeed + attempt + 1)
         let chapter = story.chapter
-
         switch settings.backendKind {
         case .off:
             return
         case .apple:
+            let prompt = scenePrompt(scene, turn: turn)
+            let refFile = sceneEntries(scene).compactMap(\.referenceImage).first
             appleSheet = AppleSheetRequest(chapter: chapter, turn: turn, scene: scene, concepts: prompt.conceptTexts,
-                                           referenceURL: refFiles.first.map { store.imageURL($0, story: story) })
+                                           referenceURL: refFile.map { store.imageURL($0, story: story) })
             return
         case .web, .comfyUI:
             break
         }
-        guard let backend = settings.backend else { return }
-        prompt.references = refFiles.compactMap { ImageFiles.cgImage(at: store.imageURL($0, story: story)) }
-        illustrating.insert(turn)
-        Task {
+        guard settings.backend != nil else {
+            error = "Add your PC's address in Settings > Illustrations first."
+            return
+        }
+        enqueueArt(.scene(chapter: chapter, turn: turn, scene: scene))
+    }
+
+    /// The visual guide entries in view: the cast in the DM's order (most important first), then the place.
+    private func sceneEntries(_ scene: SceneLine) -> [VisualEntry] {
+        (scene.cast + [scene.place].compactMap { $0 }).compactMap { visualGuide.entry($0) }
+    }
+
+    /// Built when the picture is about to be painted, so it uses any reference sheet finished since.
+    private func scenePrompt(_ scene: SceneLine, turn: Int) -> ImagePrompt {
+        let inView = sceneEntries(scene)
+        // A stable seed per story keeps the web generator's look steady; each re-illustrate nudges it.
+        let storySeed = story.id.uuidString.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) % 900_000_000 }
+        let attempt = pictures(chapter: story.chapter, turn: turn).count
+        var prompt = ImagePrompt(scene: scene.scene, style: visualGuide.style,
+                                 looks: inView.map { ($0.name, $0.look) },
+                                 references: [], seed: storySeed + attempt + 1)
+        for e in inView where prompt.references.count < 3 {
+            guard let file = e.referenceImage, let image = ImageFiles.cgImage(at: store.imageURL(file, story: story)) else { continue }
+            prompt.references.append(image)
+            prompt.referenceLooks.append((e.name, e.look))
+        }
+        return prompt
+    }
+
+    // MARK: Painting queue
+    //
+    // Pictures from the PC take a minute or two each, so they're painted one at a time in the background
+    // and never hold up the story. A newer scene replaces an older one that is still waiting, and
+    // reference sheets go first so the scenes after them can use them.
+
+    private enum ArtJob {
+        case scene(chapter: Int, turn: Int, scene: SceneLine)
+        case sheet(key: String)
+        var isScene: Bool { if case .scene = self { return true }; return false }
+    }
+    private var artQueue: [ArtJob] = []
+    private var artWorker: Task<Void, Never>?
+    private var sheetsTried: Set<String> = []          // drawn automatically once per session at most
+    private var staleSheets: Set<String> = []          // sheets of a look that has since changed
+    @Published private(set) var paintingSheets: Set<String> = []
+
+    var canMakeSheets: Bool { settings.usesReferenceSheets }
+
+    private func enqueueArt(_ job: ArtJob) {
+        switch job {
+        case .scene(_, let turn, _):
+            for case .scene(_, let waiting, _) in artQueue { illustrating.remove(waiting) }
+            artQueue.removeAll(where: \.isScene)
+            illustrating.insert(turn)
+            artQueue.append(job)
+        case .sheet(let key):
+            guard !paintingSheets.contains(key) else { return }
+            paintingSheets.insert(key)
+            artQueue.insert(job, at: artQueue.firstIndex(where: \.isScene) ?? artQueue.endIndex)
+        }
+        guard artWorker == nil else { return }
+        artWorker = Task { [weak self] in
+            while let job = self?.nextArtJob() { await self?.paint(job) }
+            self?.artWorker = nil
+        }
+    }
+
+    private func nextArtJob() -> ArtJob? { artQueue.isEmpty ? nil : artQueue.removeFirst() }
+
+    private func paint(_ job: ArtJob) async {
+        switch job {
+        case .scene(let chapter, let turn, let scene):
             defer { illustrating.remove(turn) }
+            guard let backend = settings.backend else { return }
             do {
-                let image = try await backend.generate(prompt)
-                try keepPicture(image, chapter: chapter, turn: turn, scene: scene, backend: backend.name)
+                let (image, by) = try await draw(scenePrompt(scene, turn: turn), with: backend, fallback: true)
+                try keepPicture(image, chapter: chapter, turn: turn, scene: scene, backend: by)
             } catch {
-                self.error = "Couldn't draw that scene: \(error.localizedDescription)"
+                report(error, what: "that scene")
+            }
+        case .sheet(let key):
+            defer { paintingSheets.remove(key) }
+            guard let backend = settings.backend, canMakeSheets, let e = visualGuide.entry(key) else { return }
+            let prompt = ImagePrompt(scene: e.name, style: visualGuide.style, looks: [(e.name, e.look)], references: [], seed: 0,
+                                     kind: e.kind == "character" ? .characterSheet : .placeSheet)
+            do {
+                let (image, _) = try await draw(prompt, with: backend, fallback: false)
+                try keepSheet(image, key: key, look: e.look)
+            } catch {
+                report(error, what: "the reference sheet for \(e.name)")
             }
         }
+    }
+
+    private func draw(_ p: ImagePrompt, with backend: ImageBackend, fallback: Bool) async throws -> (CGImage, String) {
+        do {
+            return (try await backend.generate(p), backend.name)
+        } catch let e as URLError where Self.unreachable(e) && fallback
+                    && settings.backendKind == .comfyUI && settings.comfyFallbackWeb {
+            let web = PollinationsBackend()
+            return (try await web.generate(p), web.name)
+        }
+    }
+
+    private static func unreachable(_ e: URLError) -> Bool {
+        let codes: [URLError.Code] = [.cannotConnectToHost, .cannotFindHost, .timedOut, .notConnectedToInternet,
+                                      .networkConnectionLost, .dnsLookupFailed, .secureConnectionFailed]
+        return codes.contains(e.code)
+    }
+
+    private func report(_ error: Error, what: String) {
+        if error is CancellationError { return }
+        if let e = error as? URLError, Self.unreachable(e) {
+            notice = "Your PC isn't reachable, so \(what) wasn't painted."
+        } else {
+            self.error = "Couldn't paint \(what): \(error.localizedDescription)"
+        }
+    }
+
+    /// Draws a reference sheet for a character, place or vehicle (again, if it has one).
+    func makeSheet(for key: String) {
+        guard canMakeSheets, visualGuide.entry(key) != nil else { return }
+        enqueueArt(.sheet(key: key))
+    }
+
+    /// Characters without a reference picture get a sheet, once, when the PC draws the pictures.
+    private func makeMissingSheets() {
+        guard canMakeSheets, settings.autoSheets else { return }
+        for e in visualGuide.entries where e.kind == "character" && (e.referenceImage == nil || staleSheets.contains(e.key))
+            && !sheetsTried.contains(e.key) {
+            sheetsTried.insert(e.key)
+            makeSheet(for: e.key)
+        }
+    }
+
+    private func keepSheet(_ image: CGImage, key: String, look: String) throws {
+        guard let png = ImageFiles.png(image) else { throw DMError(message: "Couldn't encode the picture.") }
+        let file = "sheet-\(UUID().uuidString).png"
+        try png.write(to: store.imageURL(file, story: story))
+        guard let i = visualGuide.entries.firstIndex(where: { $0.key == key }) else { return }
+        if let old = visualGuide.entries[i].referenceImage, old.hasPrefix("sheet-") {
+            try? FileManager.default.removeItem(at: store.imageURL(old, story: story))
+        }
+        visualGuide.entries[i].referenceImage = file
+        visualGuide.entries[i].sheet = true
+        if visualGuide.entries[i].look == look { staleSheets.remove(key) }
+        store.saveVisualGuide(visualGuide, for: story)
     }
 
     /// Called when Apple's Image Playground sheet hands back a picture.
@@ -686,6 +817,8 @@ final class GameSession: ObservableObject {
     func useAsReference(_ picture: Illustration, for key: String) {
         guard let i = visualGuide.entries.firstIndex(where: { $0.key == key }) else { return }
         visualGuide.entries[i].referenceImage = picture.file
+        visualGuide.entries[i].sheet = false
+        staleSheets.remove(key)
         store.saveVisualGuide(visualGuide, for: story)
     }
 
