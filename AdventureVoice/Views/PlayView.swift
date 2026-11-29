@@ -81,6 +81,7 @@ struct PlayView: View {
             UIApplication.shared.isIdleTimerDisabled = false
             session.stopAll()
             session.table.close()
+            session.closeDrops()
         }
     }
 

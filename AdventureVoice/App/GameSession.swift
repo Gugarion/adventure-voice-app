@@ -42,6 +42,7 @@ final class GameSession: ObservableObject {
     let narrator = Narrator()
     let listener = Listener()
     let table = TableHost()                                  // other phones in the room, when the host opens the table
+    let folder = DropHost(kind: .folder)                     // players on their own time, through a shared folder
     private let settings: AppSettings
     private let store = StoryStore.shared
     private var messages: [JSON] = []
@@ -70,7 +71,11 @@ final class GameSession: ObservableObject {
         // Show the live transcript while listening.
         listenerSink = listener.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         table.session = self
-        tableSink = objectWillChange.sink { [weak self] _ in self?.table.storyChanged() }
+        folder.session = self
+        tableSink = objectWillChange.sink { [weak self] _ in
+            self?.table.storyChanged()
+            self?.folder.storyChanged()
+        }
     }
 
     var latestDMTurn: Entry? { entries.last { $0.role == .dm } }
@@ -119,6 +124,7 @@ final class GameSession: ObservableObject {
             if let repo = settings.ttsRepos[engine] { narrator.prepareInBackground(engine, repo: repo) }
         }
         listener.silenceTimeout = settings.silenceSeconds
+        resumeDrops()
         AudioSessionSetup.configure()
         if messages.isEmpty && !story.chapterComplete {
             let note = story.chapter == 1 ? (story.openingNote ?? "") : ""
@@ -181,6 +187,9 @@ final class GameSession: ObservableObject {
             for id in actors { party.update(id) { $0.turns += 1 } }
             party.notes = []
             party.reaction = nil
+            party.ownTimeMoves = [:]
+            party.ownTimeSecrets = [:]
+            party.skipRequested = false
             saveParty()
         } else {
             messages.append(["role": "user", "content": .string(text)])
@@ -227,6 +236,7 @@ final class GameSession: ObservableObject {
             }
             store.saveMessages(messages, for: story, chapter: story.chapter)
             store.save(story)
+            if party.isMultiplayer { party.roundStarted = Date(); saveParty() }
             liveText = ""
             rebuildEntries()
             if phase == .thinking { phase = .speaking }
@@ -599,6 +609,17 @@ extension GameSession {
     private func saveParty() { store.saveParty(party, for: story) }
 
     var isBusy: Bool { phase == .thinking }
+
+    /// Changes the party from other files (the setter is private to keep every change saved).
+    func updateParty(_ change: (inout Party) -> Void) {
+        change(&party)
+        saveParty()
+    }
+
+    /// Sends the moves that players on their own time made this round (they ride along in the table note).
+    func sendOwnTimeRound(actors: [UUID]) {
+        post("The players on their own time have moved.", actors: actors)
+    }
 
     /// A move from a player on their own phone. Returns false if the DM is busy and it wasn't taken.
     @discardableResult

@@ -1,0 +1,439 @@
+import Foundation
+
+/// A place both the host's phone and players' phones can reach, used to play when not in the same room:
+/// a shared iCloud Drive folder (players on their own time) or the relay on the host's computer (live).
+/// The host's phone still runs the story. Each story has its own folder inside:
+///   <story id>/table.json              written by the host: the shared story and who plays from which phone
+///   <story id>/players/<id>.json       written by the host: one player's record, with their private messages
+///   <story id>/moves/<phone>-<n>.json  written by players' phones, read and removed by the host
+protocol TableDrop: Sendable {
+    func read(_ path: String) async -> Data?
+    func write(_ path: String, _ data: Data) async
+    func remove(_ path: String) async
+    /// Names of the .json files in a folder.
+    func list(_ dir: String) async -> [String]
+    /// The story folders at the top.
+    func stories() async -> [String]
+}
+
+struct FolderTable: Codable {
+    var state: TableState
+    var claims: [String: UUID]          // phone id -> player id
+    var deadline: Date?
+    var updated = Date()
+}
+
+struct FolderSeat: Codable {
+    var player: PartyPlayer
+    var move: String?
+}
+
+struct FolderMove: Codable {
+    var phone: String
+    var name: String
+    var message: TableMessage
+    var created = Date()
+}
+
+struct DropFound: Identifiable, Hashable {
+    var story: String
+    var title: String
+    var id: String { story }
+}
+
+enum TableCodec {
+    static func encode<T: Encodable>(_ v: T) -> Data? {
+        let e = JSONEncoder(); e.dateEncodingStrategy = .iso8601; e.outputFormatting = [.sortedKeys]
+        return try? e.encode(v)
+    }
+
+    static func decode<T: Decodable>(_ t: T.Type, _ data: Data?) -> T? {
+        guard let data else { return nil }
+        let d = JSONDecoder(); d.dateDecodingStrategy = .iso8601
+        return try? d.decode(T.self, from: data)
+    }
+
+    /// This phone's id for remote play (random, not tied to the person or the device).
+    static var phoneID: String {
+        if let id = UserDefaults.standard.string(forKey: "table.phoneID") { return id }
+        let id = UUID().uuidString
+        UserDefaults.standard.set(id, forKey: "table.phoneID")
+        return id
+    }
+}
+
+// MARK: Shared iCloud Drive folder
+
+struct FolderDrop: TableDrop {
+    let root: URL
+
+    static func bookmark(_ url: URL) -> Data? {
+        try? url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
+    }
+
+    /// Opens a saved folder and starts security-scoped access to it.
+    static func resolve(_ data: Data) -> URL? {
+        var stale = false
+        guard let url = try? URL(resolvingBookmarkData: data, options: [], relativeTo: nil, bookmarkDataIsStale: &stale) else { return nil }
+        _ = url.startAccessingSecurityScopedResource()
+        return url
+    }
+
+    private func url(_ path: String) -> URL { root.appendingPathComponent(path) }
+
+    func read(_ path: String) async -> Data? {
+        let u = url(path)
+        try? FileManager.default.startDownloadingUbiquitousItem(at: u)
+        var out: Data?
+        var err: NSError?
+        NSFileCoordinator().coordinate(readingItemAt: u, options: [], error: &err) { out = try? Data(contentsOf: $0) }
+        return out
+    }
+
+    func write(_ path: String, _ data: Data) async {
+        let u = url(path)
+        try? FileManager.default.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
+        var err: NSError?
+        NSFileCoordinator().coordinate(writingItemAt: u, options: .forReplacing, error: &err) { try? data.write(to: $0, options: .atomic) }
+    }
+
+    func remove(_ path: String) async {
+        var err: NSError?
+        NSFileCoordinator().coordinate(writingItemAt: url(path), options: .forDeleting, error: &err) { try? FileManager.default.removeItem(at: $0) }
+    }
+
+    func list(_ dir: String) async -> [String] {
+        let d = url(dir)
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        var out: [String] = []
+        for u in (try? FileManager.default.contentsOfDirectory(at: d, includingPropertiesForKeys: nil)) ?? [] {
+            let name = u.lastPathComponent
+            if name.hasPrefix("."), name.hasSuffix(".icloud") {          // a file iCloud hasn't downloaded yet
+                try? FileManager.default.startDownloadingUbiquitousItem(at: d.appendingPathComponent(String(name.dropFirst().dropLast(7))))
+            } else if name.hasSuffix(".json") {
+                out.append(name)
+            }
+        }
+        return out.sorted()
+    }
+
+    func stories() async -> [String] {
+        ((try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey])) ?? [])
+            .filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true }
+            .map(\.lastPathComponent)
+    }
+}
+
+// MARK: Host
+
+/// Runs on the host's phone while a story is open: publishes the story to a drop, picks up players' moves,
+/// and (for players on their own time) moves the story on when the round is complete.
+@MainActor
+final class DropHost: ObservableObject {
+    enum Kind { case folder, relay }
+    let kind: Kind
+    @Published private(set) var name: String?            // the folder's name, or the relay's address
+    @Published private(set) var lastChecked: Date?
+    @Published private(set) var problem: String?
+    weak var session: GameSession?
+
+    private var drop: TableDrop?
+    private var release: (() -> Void)?
+    private var loop: Task<Void, Never>?
+    private var writeScheduled = false
+    private var checking = false
+
+    init(kind: Kind) { self.kind = kind }
+
+    var isConnected: Bool { drop != nil }
+    private var live: Bool { kind == .relay }
+    private var interval: UInt64 { live ? 2_500_000_000 : 20_000_000_000 }
+    private var story: String? { session?.story.id.uuidString }
+
+    func connect(_ drop: TableDrop, name: String, release: (() -> Void)? = nil) {
+        disconnect()
+        self.drop = drop
+        self.name = name
+        self.release = release
+        loop = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                await self?.check()
+                try? await Task.sleep(nanoseconds: self?.interval ?? 20_000_000_000)
+            }
+        }
+    }
+
+    func disconnect() {
+        loop?.cancel()
+        loop = nil
+        drop = nil
+        release?()
+        release = nil
+        name = nil
+    }
+
+    func checkNow() { Task { await check() } }
+
+    func storyChanged() {
+        guard drop != nil, !writeScheduled else { return }
+        writeScheduled = true
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: live ? 600_000_000 : 2_000_000_000)
+            writeScheduled = false
+            await publish()
+        }
+    }
+
+    private func check() async {
+        guard !checking, drop != nil else { return }
+        checking = true
+        defer { checking = false }
+        await pickUpMoves()
+        await publish()
+        if !live { session?.runOwnTimeRoundIfReady() }
+        lastChecked = Date()
+    }
+
+    private func publish() async {
+        guard let s = session, let drop, let story, s.party.isMultiplayer else { return }
+        var claims: [String: UUID] = [:]
+        for p in s.party.players { if let d = p.deviceID { claims[d] = p.id } }
+        let table = FolderTable(state: s.tableState(for: nil, taken: { id in s.party.player(id)?.deviceID != nil }),
+                                claims: claims, deadline: s.party.onOwnTime.isEmpty ? nil : s.party.deadline)
+        guard let data = TableCodec.encode(table) else { return }
+        await drop.write("\(story)/table.json", data)
+        for p in s.party.players where p.deviceID != nil {
+            if let seat = TableCodec.encode(FolderSeat(player: p, move: s.declarations[p.id] ?? s.party.ownTimeMoves[p.id.uuidString])) {
+                await drop.write("\(story)/players/\(p.id.uuidString).json", seat)
+            }
+        }
+        problem = nil
+    }
+
+    private func pickUpMoves() async {
+        guard let s = session, let drop, let story else { return }
+        for name in await drop.list("\(story)/moves") {
+            let path = "\(story)/moves/\(name)"
+            let data = await drop.read(path)
+            guard let move = TableCodec.decode(FolderMove.self, data) else { continue }  // not fully there yet
+            if s.applyRemoteMove(move, live: live) { await drop.remove(path) }
+            else { break }                         // the DM is busy: keep this and later moves, in order, for next time
+        }
+    }
+}
+
+extension GameSession {
+    func setFolder(_ bookmark: Data?) {
+        updateParty { $0.folderBookmark = bookmark }
+    }
+
+    func setTurnHours(_ hours: Int) {
+        updateParty { $0.turnHours = max(1, min(hours, 168)) }
+    }
+
+    /// Starts sharing this story through a folder the host just picked.
+    func useFolder(_ url: URL) {
+        guard url.startAccessingSecurityScopedResource() || FileManager.default.isReadableFile(atPath: url.path),
+              let data = FolderDrop.bookmark(url) else {
+            notice = "Couldn't use that folder. Pick a folder in iCloud Drive."
+            return
+        }
+        setFolder(data)
+        folder.connect(FolderDrop(root: url), name: url.lastPathComponent) { url.stopAccessingSecurityScopedResource() }
+    }
+
+    func forgetFolder() {
+        folder.disconnect()
+        setFolder(nil)
+    }
+
+    /// Picks the saved folder (and relay) back up when the story opens.
+    func resumeDrops() {
+        if !folder.isConnected, let data = party.folderBookmark, let url = FolderDrop.resolve(data) {
+            folder.connect(FolderDrop(root: url), name: url.lastPathComponent) { url.stopAccessingSecurityScopedResource() }
+        }
+    }
+
+    func closeDrops() {
+        folder.disconnect()
+    }
+
+    /// A move a player made on their own phone, through the folder or the relay. Returns false when it has to
+    /// wait (the DM is busy), so it's kept and tried again.
+    func applyRemoteMove(_ m: FolderMove, live: Bool) -> Bool {
+        let mine = party.players.first { $0.deviceID == m.phone }
+        switch m.message {
+        case .claim(let id):
+            guard let p = party.player(id), id != party.hostID, p.deviceID == nil || p.deviceID == m.phone else { return true }
+            for other in party.players where other.deviceID == m.phone && other.id != id {
+                updateParty { party in party.update(other.id) { pl in pl.deviceID = nil; pl.ownTime = false } }
+            }
+            updateParty { party in
+                party.update(id) { pl in pl.deviceID = m.phone; pl.ownTime = !live }
+                if !live { party.update(id) { pl in pl.present = false } }
+                party.notes.append(live ? "\(p.name) is now playing live from their own phone."
+                                        : "\(p.name) now plays on their own time from their phone. Their moves arrive between turns.")
+            }
+            if live { setPresent(id, true) }
+        case .newPlayer(let name):
+            let n = name.trimmingCharacters(in: .whitespaces)
+            guard mine == nil, !n.isEmpty, party.find(n)?.name.lowercased() != n.lowercased() else { return true }
+            addPlayer(PartyPlayer(name: n, present: live, ownTime: !live, deviceID: m.phone))
+        case .say(let text):
+            guard let p = mine else { return true }
+            if live { return act(as: p.id, text) }
+            updateParty { $0.ownTimeMoves[p.id.uuidString] = text }
+        case .secret(let text):
+            guard let p = mine else { return true }
+            if live {
+                guard !isBusy else { return false }
+                sendSecret(from: p.id, text)
+            } else {
+                updateParty { $0.ownTimeSecrets[p.id.uuidString] = text }
+            }
+        case .react(let answer):
+            if let p = mine { react(p.id, answer) }
+        case .skip:
+            if live {
+                guard !isBusy else { return false }
+                skipMoment()
+            } else {
+                updateParty { $0.skipRequested = true }
+            }
+        case .readInbox:
+            if let p = mine { markRead(p.id) }
+        case .present(let here):
+            guard let p = mine else { return true }
+            if live { setPresent(p.id, here) }
+            else {
+                updateParty { party in
+                    party.update(p.id) { pl in pl.ownTime = here }
+                    party.notes.append(here ? "\(p.name) is playing on their own time again."
+                                            : "\(p.name) is taking a break. Keep their character with the group on autopilot.")
+                }
+            }
+        case .limits(let dials, let hardLines, let autopilot):
+            guard let p = mine else { return true }
+            updateParty { party in party.update(p.id) { pl in pl.dials = dials; pl.hardLines = hardLines; pl.autopilot = autopilot } }
+        case .leave:
+            guard let p = mine else { return true }
+            if live { setPresent(p.id, false) }
+            updateParty { party in party.update(p.id) { pl in pl.deviceID = nil; pl.ownTime = false } }
+        case .state, .notice:
+            break
+        }
+        return true
+    }
+
+    /// When everyone on their own time has moved, or the round's time is up and someone has, the DM resolves
+    /// those moves, as long as nobody is in the middle of something on this phone.
+    func runOwnTimeRoundIfReady() {
+        let waiting = party.onOwnTime
+        guard party.isMultiplayer, !waiting.isEmpty, phase == .idle, draft.isEmpty, privateScreen == nil,
+              !story.chapterComplete else { return }
+        let moved = waiting.filter { party.ownTimeMoves[$0.id.uuidString] != nil || party.ownTimeSecrets[$0.id.uuidString] != nil }
+        guard !moved.isEmpty || party.skipRequested else { return }
+        let timeUp = party.deadline.map { $0 < Date() } ?? true
+        guard moved.count == waiting.count || timeUp else { return }
+        sendOwnTimeRound(actors: moved.map(\.id))
+    }
+}
+
+// MARK: Joining from another phone
+
+extension TableGuest {
+    static var savedFolder: Data? {
+        get { UserDefaults.standard.data(forKey: "table.folderBookmark") }
+        set { UserDefaults.standard.set(newValue, forKey: "table.folderBookmark") }
+    }
+
+    /// Looks for stories in a shared folder the player picked (or the one picked last time).
+    func openFolder(_ picked: URL? = nil) {
+        var url = picked
+        if let picked {
+            _ = picked.startAccessingSecurityScopedResource()
+            Self.savedFolder = FolderDrop.bookmark(picked)
+        } else if let data = Self.savedFolder {
+            url = FolderDrop.resolve(data)
+        }
+        guard let url else { return }
+        open(FolderDrop(root: url), live: false) { url.stopAccessingSecurityScopedResource() }
+    }
+
+    /// Lists the stories in a drop.
+    func open(_ d: TableDrop, live: Bool, release: (() -> Void)? = nil) {
+        stop()
+        drop = d
+        dropLive = live
+        dropRelease = release
+        Task {
+            var found: [DropFound] = []
+            for story in await d.stories() {
+                let data = await d.read("\(story)/table.json")
+                if let t = TableCodec.decode(FolderTable.self, data) {
+                    found.append(DropFound(story: story, title: t.state.title))
+                }
+            }
+            dropTables = found
+            if found.isEmpty {
+                notice = live
+                    ? "No stories on the host's relay yet. The host opens the story with the relay switched on. Check the address and table code too."
+                    : "No stories in that folder yet. The host picks the same folder in Players > Play over the day, with the story open. If they just did, give iCloud a minute and try again."
+            }
+        }
+    }
+
+    func join(_ f: DropFound) {
+        dropStory = f.story
+        status = .connected
+        let every: UInt64 = dropLive ? 2_500_000_000 : 10_000_000_000
+        dropTask = Task { @MainActor [weak self] in
+            if self?.dropLive == true { self?.send(.present(true)) }
+            while !Task.isCancelled {
+                await self?.refreshFromDrop()
+                try? await Task.sleep(nanoseconds: every)
+            }
+        }
+    }
+
+    func refreshFromDrop() async {
+        guard let drop, let story = dropStory else { return }
+        let tableData = await drop.read("\(story)/table.json")
+        guard let table = TableCodec.decode(FolderTable.self, tableData) else { return }
+        var s = table.state
+        let mine = table.claims[TableCodec.phoneID]
+        var seatData: Data?
+        if let mine { seatData = await drop.read("\(story)/players/\(mine.uuidString).json") }
+        if let mine, let seat = TableCodec.decode(FolderSeat.self, seatData) {
+            s.you = seat.player
+            s.yourMove = seat.move ?? (state?.you?.id == mine ? state?.yourMove : nil)
+            waitingToBeAdded = false
+        } else if state?.you != nil {
+            s.you = state?.you                 // keep showing them until the host's file catches up
+            s.yourMove = state?.yourMove
+        }
+        if !dropLive { s.busy = false }        // moves on own time are collected, never refused
+        state = s
+    }
+
+    func sendThroughDrop(_ m: TableMessage, drop: TableDrop, story: String) {
+        let move = FolderMove(phone: TableCodec.phoneID, name: Self.savedName.isEmpty ? "Player" : Self.savedName, message: m)
+        let file = "\(TableCodec.phoneID)-\(Int(Date().timeIntervalSince1970 * 1000)).json"
+        guard let data = TableCodec.encode(move) else { return }
+        Task { await drop.write("\(story)/moves/\(file)", data) }
+        switch m {
+        case .claim, .newPlayer:
+            waitingToBeAdded = true
+            if !dropLive {
+                notice = "Sent. The host's phone adds you the next time it has the story open, usually within a minute while they're playing."
+            }
+        case .say(let text):
+            state?.yourMove = text
+            if !dropLive { notice = "Your move is in. The story moves on when everyone has moved, or when the round's time runs out." }
+        case .secret:
+            if !dropLive { notice = "Your secret move is in." }
+        default:
+            break
+        }
+    }
+}

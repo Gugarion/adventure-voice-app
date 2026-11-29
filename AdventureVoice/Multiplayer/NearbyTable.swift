@@ -41,6 +41,7 @@ struct TableSeat: Codable, Identifiable, Hashable {
 
 /// Everything one joined phone needs to show the table. Built separately for each phone.
 struct TableState: Codable {
+    var storyID: UUID?
     var title: String
     var chapter: Int
     var entries: [TableEntry]
@@ -147,30 +148,13 @@ final class TableHost: NSObject, ObservableObject {
 
     private func push(to phone: Phone) {
         guard let s = session else { return }
-        send(.state(state(for: phone.playerID, s)), to: phone.peer)
+        let others = phones.filter { $0.peer != phone.peer }.compactMap(\.playerID)
+        send(.state(s.tableState(for: phone.playerID, taken: { others.contains($0) })), to: phone.peer)
     }
 
     private func send(_ m: TableMessage, to peer: MCPeerID) {
         guard let mc, let data = TableWire.encode(m) else { return }
         try? mc.send(data, toPeers: [peer], with: .reliable)
-    }
-
-    private func state(for playerID: UUID?, _ s: GameSession) -> TableState {
-        let party = s.party
-        let latest = s.latestDMTurn?.id
-        let entries = s.entries.suffix(40).map { e in
-            TableEntry(id: e.id, dm: e.role == .dm, text: e.role == .dm ? (e.parsed?.body ?? e.text) : e.text,
-                       options: e.id == latest ? (e.parsed?.options ?? []).map { TableOption(letter: $0.letter, text: $0.text) } : [])
-        }
-        let seats = party.players.map { p in
-            TableSeat(id: p.id, name: p.name, character: p.character, present: p.present,
-                      active: p.id == party.active?.id, declared: s.declarations[p.id] != nil,
-                      taken: p.id == party.hostID || phones.contains { $0.playerID == p.id && $0.playerID != playerID })
-        }
-        return TableState(title: s.story.title, chapter: s.story.chapter, entries: entries,
-                          live: Self.liveView(s.liveText), busy: s.phase == .thinking, seats: seats,
-                          mode: party.mode, spotlight: party.spotlightID, reaction: party.reaction,
-                          you: party.player(playerID), yourMove: playerID.flatMap { s.declarations[$0] })
     }
 
     /// The streaming reply as the player sees it: no speaker tags, options or scene line.
@@ -292,9 +276,19 @@ final class TableGuest: NSObject, ObservableObject {
     enum Status: Equatable { case idle, browsing, asking(String), connected, ended(String) }
 
     @Published private(set) var found: [Found] = []
-    @Published private(set) var status: Status = .idle
-    @Published private(set) var state: TableState?
+    @Published var status: Status = .idle
+    @Published var state: TableState?
     @Published var notice: String?
+    // Playing through a shared folder or the relay instead (see TableDrop.swift)
+    @Published var dropTables: [DropFound] = []
+    var drop: TableDrop?
+    var dropStory: String?
+    var dropLive = false
+    var dropTask: Task<Void, Never>?
+    var dropRelease: (() -> Void)?
+    @Published var waitingToBeAdded = false
+
+    var usesDrop: Bool { dropStory != nil }
 
     static var savedName: String {
         get { UserDefaults.standard.string(forKey: "table.myName") ?? "" }
@@ -329,17 +323,29 @@ final class TableGuest: NSObject, ObservableObject {
     }
 
     func send(_ m: TableMessage) {
+        if let drop, let dropStory { sendThroughDrop(m, drop: drop, story: dropStory); return }
         guard let mc, let host, let data = TableWire.encode(m) else { return }
         do { try mc.send(data, toPeers: [host], with: .reliable) }
         catch { notice = "Couldn't reach the host's phone." }
     }
 
+    /// Leaves a nearby table. Through a shared folder they keep their seat, so they can come back any time.
     func leave() {
-        send(.leave)
+        if !usesDrop { send(.leave) }
+        else if dropLive { send(.present(false)) }       // keeps their seat; their character goes on autopilot
         stop()
     }
 
     func stop() {
+        dropTask?.cancel()
+        dropTask = nil
+        drop = nil
+        dropStory = nil
+        dropLive = false
+        dropTables = []
+        dropRelease?()
+        dropRelease = nil
+        waitingToBeAdded = false
         browser?.stopBrowsingForPeers()
         browser = nil
         mc?.disconnect()
@@ -406,4 +412,26 @@ extension TableGuest: MCNearbyServiceBrowserDelegate, MCSessionDelegate {
     nonisolated func session(_ session: MCSession, didReceive stream: InputStream, withName streamName: String, fromPeer peerID: MCPeerID) {}
     nonisolated func session(_ session: MCSession, didStartReceivingResourceWithName resourceName: String, fromPeer peerID: MCPeerID, with progress: Progress) {}
     nonisolated func session(_ session: MCSession, didFinishReceivingResourceWithName resourceName: String, fromPeer peerID: MCPeerID, at localURL: URL?, withError error: Error?) {}
+}
+
+extension GameSession {
+    /// The table as another phone sees it. `you` is filled in only for that phone's own player.
+    func tableState(for playerID: UUID?, taken: (UUID) -> Bool) -> TableState {
+        let latest = latestDMTurn?.id
+        let shown = entries.suffix(40).map { e in
+            TableEntry(id: e.id, dm: e.role == .dm, text: e.role == .dm ? (e.parsed?.body ?? e.text) : e.text,
+                       options: e.id == latest ? (e.parsed?.options ?? []).map { TableOption(letter: $0.letter, text: $0.text) } : [])
+        }
+        let seats = party.players.map { p in
+            TableSeat(id: p.id, name: p.name, character: p.character, present: p.present || p.ownTime,
+                      active: p.id == party.active?.id,
+                      declared: declarations[p.id] != nil || party.ownTimeMoves[p.id.uuidString] != nil,
+                      taken: p.id == party.hostID || taken(p.id))
+        }
+        return TableState(storyID: story.id, title: story.title, chapter: story.chapter, entries: shown,
+                          live: TableHost.liveView(liveText), busy: phase == .thinking, seats: seats,
+                          mode: party.mode, spotlight: party.spotlightID, reaction: party.reaction,
+                          you: party.player(playerID),
+                          yourMove: playerID.flatMap { declarations[$0] ?? party.ownTimeMoves[$0.uuidString] })
+    }
 }

@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Everyone playing this story on this phone. Opened from the play screen's menu.
 struct PartyView: View {
@@ -37,6 +38,7 @@ struct PartyView: View {
                 }
 
                 NearbyPhonesSection(table: session.table, session: session)
+                OwnTimeSection(folder: session.folder, session: session)
 
                 if session.party.isMultiplayer {
                     Section {
@@ -382,6 +384,41 @@ private struct NearbyPhonesSection: View {
             Text(session.party.players.isEmpty
                  ? "Add yourself as a player first."
                  : "Friends in the same room open Adventure Voice, tap Join a table nearby, and you let them in here. They see the story and play their own character on their phone, and their private messages go only to them. No internet or accounts needed between phones, but your phone still runs the story. The table closes when you leave this story.")
+        }
+    }
+}
+
+/// Friends who play on their own time, through a shared iCloud Drive folder.
+private struct OwnTimeSection: View {
+    @ObservedObject var folder: DropHost
+    @ObservedObject var session: GameSession
+    @State private var picking = false
+
+    var body: some View {
+        Section {
+            if let name = folder.name {
+                LabeledContent("Shared folder", value: name)
+                Stepper("Each round: \(session.party.turnHours) hours", value: Binding(
+                    get: { session.party.turnHours }, set: { session.setTurnHours($0) }), in: 1...168)
+                ForEach(session.party.onOwnTime) { p in
+                    LabeledContent(p.name, value: session.party.ownTimeMoves[p.id.uuidString] == nil ? "no move yet" : "moved")
+                }
+                if let d = session.party.deadline, !session.party.onOwnTime.isEmpty {
+                    LabeledContent("This round ends", value: d.formatted(date: .abbreviated, time: .shortened))
+                }
+                Button("Check for moves now", systemImage: "arrow.clockwise") { folder.checkNow() }
+                Button("Stop using the folder", role: .destructive) { session.forgetFolder() }
+            } else {
+                Button("Choose a shared folder", systemImage: "folder.badge.person.crop") { picking = true }
+                    .disabled(session.party.players.isEmpty)
+                    .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
+                        if case .success(let url) = result { session.useFolder(url) }
+                    }
+            }
+        } header: {
+            Text("Play over the day")
+        } footer: {
+            Text("In the Files app, make a folder in iCloud Drive and share it with your friends (Share > Collaborate), then pick it here. Friends pick the same folder from Join a table. Their moves arrive whenever they play, and the story moves on once everyone on their own time has moved, or when the round ends, the next time your phone has this story open. You can keep playing live meanwhile: their moves join your next turn. Anyone with access to the folder could open its files, so share it only with the players.")
         }
     }
 }

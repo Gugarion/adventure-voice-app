@@ -1,10 +1,12 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// On a friend's phone: find a story table nearby, pick who you play, and play along.
 struct JoinTableView: View {
     @StateObject private var guest = TableGuest()
     @Environment(\.dismiss) private var dismiss
     @State private var name = TableGuest.savedName
+    @State private var pickingFolder = false
 
     var body: some View {
         NavigationStack {
@@ -12,10 +14,17 @@ struct JoinTableView: View {
                 switch guest.status {
                 case .connected:
                     if let state = guest.state {
-                        if state.you == nil { SeatPicker(guest: guest, state: state, name: name) }
+                        if state.you == nil && guest.waitingToBeAdded {
+                            VStack(spacing: 12) {
+                                ProgressView()
+                                Text("Waiting for the host's phone to add you. It does this the next time it has the story open.")
+                                    .multilineTextAlignment(.center)
+                            }
+                            .padding()
+                        } else if state.you == nil { SeatPicker(guest: guest, state: state, name: name) }
                         else { GuestPlayView(guest: guest, state: state) }
                     } else {
-                        ProgressView("Joining...")
+                        ProgressView(guest.usesDrop ? "Reading the shared folder..." : "Joining...")
                     }
                 case .asking(let host):
                     VStack(spacing: 12) {
@@ -45,6 +54,12 @@ struct JoinTableView: View {
             } message: { Text(guest.notice ?? "") }
         }
         .onDisappear { guest.leave() }
+        .fileImporter(isPresented: $pickingFolder, allowedContentTypes: [.folder]) { result in
+            if case .success(let url) = result {
+                TableGuest.savedName = name.trimmingCharacters(in: .whitespaces)
+                guest.openFolder(url)
+            }
+        }
     }
 
     private var finder: some View {
@@ -57,6 +72,24 @@ struct JoinTableView: View {
                 .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
             } footer: {
                 Text("The host opens their story, then Players > Let phones nearby join. Both phones need Wi-Fi or Bluetooth on, and iPhone may ask to allow Local Network.")
+            }
+            Section {
+                Button("Choose the shared folder", systemImage: "folder.badge.person.crop") { pickingFolder = true }
+                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                if TableGuest.savedFolder != nil && guest.dropTables.isEmpty {
+                    Button("Open the folder I used last time", systemImage: "folder") {
+                        TableGuest.savedName = name.trimmingCharacters(in: .whitespaces)
+                        guest.openFolder()
+                    }
+                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+                ForEach(guest.dropTables) { f in
+                    Button(f.title) { guest.join(f) }
+                }
+            } header: {
+                Text("Play on your own time")
+            } footer: {
+                Text("If the host shared an iCloud Drive folder with you, accept it in the Files app, then choose it here. You can make your move whenever you like.")
             }
             if guest.status == .browsing {
                 Section("Tables nearby") {
@@ -109,6 +142,7 @@ private struct GuestPlayView: View {
     @State private var showInbox = false
     @State private var showSecret = false
     @State private var showLimits = false
+    @State private var lastSeen: Int?          // the last entry they saw, for "new since you last looked"
 
     private var me: PartyPlayer? { state.you }
 
@@ -118,6 +152,12 @@ private struct GuestPlayView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 14) {
                         ForEach(state.entries) { e in
+                            if let seen = lastSeen, e.id == seen + 1 {
+                                Label("New since you last looked", systemImage: "sparkles")
+                                    .font(.caption).foregroundStyle(.orange)
+                                    .frame(maxWidth: .infinity)
+                                    .id("new")
+                            }
                             if e.dm {
                                 VStack(alignment: .leading, spacing: 8) {
                                     Text(e.text)
@@ -159,8 +199,9 @@ private struct GuestPlayView: View {
                 Button("Private messages", systemImage: "lock") { showInbox = true }
                 Button("Do something in secret", systemImage: "eye.slash") { showSecret = true }
                 Button("My limits and autopilot", systemImage: "slider.horizontal.3") { showLimits = true }
-                Button((me?.present ?? true) ? "Step away (autopilot)" : "I'm back", systemImage: "figure.walk") {
-                    guest.send(.present(!(me?.present ?? true)))
+                let here = me.map { $0.present || $0.ownTime } ?? true
+                Button(here ? "Step away (autopilot)" : "I'm back", systemImage: "figure.walk") {
+                    guest.send(.present(!here))
                 }
             } label: { Image(systemName: "ellipsis.circle") }
         }
@@ -175,8 +216,17 @@ private struct GuestPlayView: View {
                 g.send(.say(Self.letter(heard, options: options) ?? heard))
             }
             if (me?.unread.count ?? 0) > 0 { showInbox = true }
+            if let id = state.storyID, let seen = UserDefaults.standard.object(forKey: "table.seen.\(id)") as? Int,
+               seen < (state.entries.last?.id ?? 0) {
+                lastSeen = seen
+            }
         }
-        .onDisappear { listener.stop() }
+        .onDisappear {
+            listener.stop()
+            if let id = state.storyID, let last = guest.state?.entries.last?.id {
+                UserDefaults.standard.set(last, forKey: "table.seen.\(id)")
+            }
+        }
     }
 
     private var controls: some View {
@@ -250,7 +300,7 @@ private struct GuestPlayView: View {
     }
 
     private func say(_ text: String) {
-        if state.busy && state.mode != .encounter { guest.notice = "The DM is still telling the story. Try again in a moment."; draft = text; return }
+        if state.busy && state.mode != .encounter && !guest.usesDrop { guest.notice = "The DM is still telling the story. Try again in a moment."; draft = text; return }
         guest.send(.say(text))
     }
 

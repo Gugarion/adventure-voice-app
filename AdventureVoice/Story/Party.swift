@@ -31,6 +31,8 @@ struct PartyPlayer: Codable, Identifiable, Hashable {
     var dials: [String: Int] = [:]  // ContentDial raw value -> level index; missing means story default
     var held: [String] = []         // big personal choices waiting for them to come back
     var turns = 0                   // how many times they've acted, for spotlight balance
+    var ownTime = false             // plays on their own time through the shared folder
+    var deviceID: String?           // the phone they play from through the shared folder
     var inbox: [PrivateBeat] = []
 
     var label: String { character.isEmpty ? name : "\(name) (\(character))" }
@@ -67,10 +69,20 @@ struct Party: Codable, Hashable {
     var ceiling: [String: Int] = [:]      // the host's limits for the whole table
     var reaction: ReactionBeat?
     var notes: [String] = []              // table changes to tell the DM with the next message
+    // Playing over the day through a shared folder
+    var folderBookmark: Data?             // the shared iCloud Drive folder, on the host's phone
+    var turnHours = 24                    // how long players on their own time get for each round
+    var roundStarted: Date?               // when the last DM turn ended
+    var ownTimeMoves: [String: String] = [:]     // player id -> their move this round
+    var ownTimeSecrets: [String: String] = [:]   // player id -> their secret move this round
+    var skipRequested = false
 
     /// Multiplayer features turn on once a second person joins.
     var isMultiplayer: Bool { players.count >= 2 }
     var present: [PartyPlayer] { players.filter(\.present) }
+    /// Players taking part from the shared folder, on their own time.
+    var onOwnTime: [PartyPlayer] { players.filter(\.ownTime) }
+    var deadline: Date? { roundStarted.map { $0.addingTimeInterval(Double(turnHours) * 3600) } }
     var active: PartyPlayer? { players.first { $0.id == activeID } ?? present.first ?? players.first }
     var hostID: UUID? { players.first?.id }
 
@@ -92,7 +104,8 @@ struct Party: Codable, Hashable {
     /// The strictest level for each dial among the players who are here, capped by the host's ceiling.
     func limits() -> [(ContentDial, Int)] {
         ContentDial.allCases.compactMap { d in
-            let levels = present.compactMap { $0.dials[d.rawValue] } + [ceiling[d.rawValue]].compactMap { $0 }
+            let reading = players.filter { $0.present || $0.ownTime }      // everyone who will read this turn
+            let levels = reading.compactMap { $0.dials[d.rawValue] } + [ceiling[d.rawValue]].compactMap { $0 }
             return levels.min().map { (d, $0) }
         }
     }
@@ -102,7 +115,10 @@ struct Party: Codable, Hashable {
         var parts: [String] = []
         let table = players.map { p -> String in
             var s = p.character.isEmpty ? "\(p.name) (character not chosen yet)" : "\(p.name) playing \(p.character)"
-            if !p.present {
+            if p.ownTime && !p.present {
+                s += ", playing on their own time" + (ownTimeMoves[p.id.uuidString] == nil
+                    ? " (no move yet this round" + (p.autopilot.isEmpty ? "" : "; autopilot: \(p.autopilot)") + ")" : "")
+            } else if !p.present {
                 s += ", away" + (p.autopilot.isEmpty ? " (autopilot: stay in character, keep out of trouble)" : " (autopilot: \(p.autopilot))")
             } else if p.id == speaker?.id {
                 s += ", speaking now"
@@ -131,8 +147,59 @@ struct Party: Codable, Hashable {
             }
             parts.append("Reactions to \"\(r.proposal)\": " + answered.joined(separator: "; ") + ".")
         }
+        let moves = players.compactMap { p in ownTimeMoves[p.id.uuidString].map { "\(p.label): \($0)" } }
+        if !moves.isEmpty { parts.append("Moves from players on their own time: " + moves.joined(separator: "; ") + ".") }
+        let secrets = players.compactMap { p in ownTimeSecrets[p.id.uuidString].map { "\(p.label): \($0)" } }
+        if !secrets.isEmpty {
+            parts.append("Secret moves (only the DM and that player know; answer each with private_beat): " + secrets.joined(separator: "; ") + ".")
+        }
+        if skipRequested { parts.append("Someone on their own time asked to skip the current moment: move past it, without asking who or why.") }
+        if !onOwnTime.isEmpty, let d = deadline {
+            parts.append("Players on their own time have until \(d.formatted(date: .abbreviated, time: .shortened)) for this round.")
+        }
         if !notes.isEmpty { parts.append("Table notes: " + notes.joined(separator: " ")) }
         return "[[party]] " + parts.joined(separator: " ")
+    }
+}
+
+// Saved parties load even after new fields are added: anything missing takes its default.
+extension PartyPlayer {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(name: try c.decode(String.self, forKey: .name))
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? id
+        character = try c.decodeIfPresent(String.self, forKey: .character) ?? ""
+        characterKey = try c.decodeIfPresent(String.self, forKey: .characterKey) ?? ""
+        present = try c.decodeIfPresent(Bool.self, forKey: .present) ?? true
+        autopilot = try c.decodeIfPresent(String.self, forKey: .autopilot) ?? ""
+        profile = try c.decodeIfPresent(String.self, forKey: .profile) ?? ""
+        hardLines = try c.decodeIfPresent(String.self, forKey: .hardLines) ?? ""
+        dials = try c.decodeIfPresent([String: Int].self, forKey: .dials) ?? [:]
+        held = try c.decodeIfPresent([String].self, forKey: .held) ?? []
+        turns = try c.decodeIfPresent(Int.self, forKey: .turns) ?? 0
+        ownTime = try c.decodeIfPresent(Bool.self, forKey: .ownTime) ?? false
+        deviceID = try c.decodeIfPresent(String.self, forKey: .deviceID)
+        inbox = try c.decodeIfPresent([PrivateBeat].self, forKey: .inbox) ?? []
+    }
+}
+
+extension Party {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init()
+        players = try c.decodeIfPresent([PartyPlayer].self, forKey: .players) ?? []
+        activeID = try c.decodeIfPresent(UUID.self, forKey: .activeID)
+        mode = (try? c.decodeIfPresent(Mode.self, forKey: .mode)) ?? .narrative
+        spotlightID = try c.decodeIfPresent(UUID.self, forKey: .spotlightID)
+        ceiling = try c.decodeIfPresent([String: Int].self, forKey: .ceiling) ?? [:]
+        reaction = try? c.decodeIfPresent(ReactionBeat.self, forKey: .reaction)
+        notes = try c.decodeIfPresent([String].self, forKey: .notes) ?? []
+        folderBookmark = try c.decodeIfPresent(Data.self, forKey: .folderBookmark)
+        turnHours = try c.decodeIfPresent(Int.self, forKey: .turnHours) ?? 24
+        roundStarted = try c.decodeIfPresent(Date.self, forKey: .roundStarted)
+        ownTimeMoves = try c.decodeIfPresent([String: String].self, forKey: .ownTimeMoves) ?? [:]
+        ownTimeSecrets = try c.decodeIfPresent([String: String].self, forKey: .ownTimeSecrets) ?? [:]
+        skipRequested = try c.decodeIfPresent(Bool.self, forKey: .skipRequested) ?? false
     }
 }
 
