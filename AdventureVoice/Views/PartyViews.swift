@@ -26,15 +26,30 @@ struct PartyView: View {
                         }
                         .swipeActions {
                             Button(p.present ? "Away" : "Back") { session.setPresent(p.id, !p.present) }.tint(.orange)
+                            if p.id != session.party.hostID {
+                                Button("Make host") { session.makeHost(p.id, withMainCharacter: false) }.tint(.blue)
+                            }
                         }
                     }
                     Button("Add a player", systemImage: "person.badge.plus") { adding = true }
                 } header: {
                     Text("Players")
                 } footer: {
-                    Text(session.party.players.isEmpty
-                         ? "Add yourself first, then everyone else sharing this phone. With two or more players, the DM runs the story for the whole table and gives each new player a short session zero."
-                         : "Swipe a player to mark them away. Their character stays with the group on autopilot, and big personal choices wait until they're back.")
+                    Text("The host is this phone's owner and starts out playing the story's main character. Add everyone else sharing this phone: each gets a new character and a short session zero from the DM. Swipe a player to mark them away (their character stays with the group on autopilot, and big personal choices wait) or to make them host.")
+                }
+
+                if let main = session.mainCharacter, !session.party.players.contains(where: { $0.character == main.name }) {
+                    Section {
+                        LabeledContent("Main character", value: main.name)
+                        Menu("Who plays \(main.name)?") {
+                            Button("Me, on this phone (new player)") { session.addHost(named: GameSession.hostName) }
+                            ForEach(session.party.players) { p in
+                                Button(p.name) { session.makeHost(p.id, withMainCharacter: true) }
+                            }
+                        }
+                    } footer: {
+                        Text("Pick who has been playing \(main.name). That player becomes the host.")
+                    }
                 }
 
                 NearbyPhonesSection(table: session.table, session: session)
@@ -81,6 +96,7 @@ struct PartyView: View {
                 }
             }
             .navigationTitle("Players")
+            .onAppear { session.ensureHost() }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
             .navigationDestination(isPresented: $adding) {
@@ -110,7 +126,18 @@ private struct PlayerEditor: View {
         Form {
             Section {
                 TextField("Name", text: $player.name)
-                TextField("Character (the DM can fill this in)", text: $player.character)
+                HStack {
+                    TextField(player.id == session.party.hostID ? "The story's main character" : "Character (the DM can fill this in)",
+                              text: $player.character)
+                    Menu {
+                        if let main = session.mainCharacter {
+                            Button("\(main.name) (main character)") { player.character = main.name; player.characterKey = main.key }
+                        }
+                        ForEach(session.visualGuide.entries.filter { $0.kind == "character" }) { e in
+                            Button(e.name) { player.character = e.name; player.characterKey = e.key }
+                        }
+                    } label: { Image(systemName: "person.crop.circle.badge.questionmark") }
+                }
                 Toggle("Here now", isOn: $player.present)
             }
             Section {

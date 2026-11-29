@@ -117,7 +117,9 @@ struct Party: Codable, Hashable {
     func header(speaker: PartyPlayer?) -> String {
         var parts: [String] = []
         let table = players.map { p -> String in
-            var s = p.character.isEmpty ? "\(p.name) (character not chosen yet)" : "\(p.name) playing \(p.character)"
+            var s = !p.character.isEmpty ? "\(p.name) playing \(p.character)"
+                : p.id == hostID ? "\(p.name) playing the story's main character (the one played so far)"
+                : "\(p.name) (character not chosen yet)"
             if p.ownTime && !p.present {
                 s += ", playing on their own time" + (ownTimeMoves[p.id.uuidString] == nil
                     ? " (no move yet this round" + (p.autopilot.isEmpty ? "" : "; autopilot: \(p.autopilot)") + ")" : "")
@@ -209,6 +211,38 @@ extension Party {
 }
 
 extension StoryStore {
+    /// The player character's name from the bible's "Player character" section (never the DM Vault).
+    static func mainCharacter(in bible: String) -> String? {
+        let lines = playerView(of: bible).split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+        guard let start = lines.firstIndex(where: { l in
+            let low = l.lowercased()
+            return (l.hasPrefix("#") || l.first?.isNumber == true || l.hasPrefix("**")) && low.contains("player character")
+        }) else { return nil }
+        var section: [String] = []
+        // A "2. Player character: Name, ..." line can hold the name itself.
+        if let colon = lines[start].firstIndex(of: ":") { section.append(String(lines[start][lines[start].index(after: colon)...])) }
+        for l in lines[(start + 1)...] {
+            if l.hasPrefix("#") { break }
+            section.append(l)
+            if section.count > 12 { break }
+        }
+        let text = section.joined(separator: "\n")
+        func clean(_ s: Substring) -> String? {
+            let t = s.replacingOccurrences(of: "*", with: "").replacingOccurrences(of: "_", with: "")
+                .trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: "-:")))
+            let name = t.split(whereSeparator: { ",.;(\n".contains($0) }).first.map(String.init)?
+                .components(separatedBy: " - ")[0].components(separatedBy: " \u{2014} ")[0]
+                .trimmingCharacters(in: .whitespaces)
+            guard let name, !name.isEmpty, name.count <= 40, name.split(separator: " ").count <= 5 else { return nil }
+            return name
+        }
+        if let m = text.firstMatch(of: #/(?i)\bname\**\s*[:\-]\s*([^\n]+)/#), let n = clean(m.1) { return n }
+        if let first = section.first(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }) {
+            return clean(Substring(first.drop { $0 == "-" || $0 == " " }))
+        }
+        return nil
+    }
+
     func party(for s: StoryMeta) -> Party {
         guard let data = try? Data(contentsOf: dir(s).appendingPathComponent("party.json")) else { return Party() }
         let d = JSONDecoder(); d.dateDecodingStrategy = .iso8601

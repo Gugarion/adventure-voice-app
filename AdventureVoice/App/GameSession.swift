@@ -654,7 +654,67 @@ extension GameSession {
         saveParty()
     }
 
+    /// The story's player character: their name from the bible and, if they have one, their visual guide key.
+    var mainCharacter: (name: String, key: String)? {
+        guard let name = StoryStore.mainCharacter(in: store.bible(for: story)) else { return nil }
+        let first = name.split(separator: " ").first.map(String.init)?.lowercased() ?? ""
+        let entry = visualGuide.entries.first { $0.kind == "character" && ($0.name.lowercased() == name.lowercased() || $0.key == first) }
+        return (entry?.name ?? name, entry?.key ?? "")
+    }
+
+    static var hostName: String {
+        get { UserDefaults.standard.string(forKey: "table.hostName") ?? "Me" }
+        set { UserDefaults.standard.set(newValue, forKey: "table.hostName") }
+    }
+
+    /// A story with no party yet starts with the host (this phone) playing the main character.
+    func ensureHost() {
+        guard party.players.isEmpty else { return }
+        let main = mainCharacter
+        party.players = [PartyPlayer(name: Self.hostName, character: main?.name ?? "", characterKey: main?.key ?? "")]
+        party.activeID = party.players.first?.id
+        saveParty()
+    }
+
+    /// "This is me": that player plays the main character and becomes the host.
+    func makeHost(_ id: UUID, withMainCharacter: Bool) {
+        guard let i = party.players.firstIndex(where: { $0.id == id }) else { return }
+        var p = party.players.remove(at: i)
+        if withMainCharacter {
+            let main = mainCharacter
+            for j in party.players.indices where party.players[j].character == main?.name {
+                party.players[j].character = ""
+                party.players[j].characterKey = ""
+            }
+            p.character = main?.name ?? p.character
+            p.characterKey = main?.key ?? p.characterKey
+            party.notes.append("\(p.name) plays \(p.character.isEmpty ? "the story's main character" : p.character), the character played so far.")
+        }
+        party.players.insert(p, at: 0)
+        if party.isMultiplayer { party.notes.append("\(p.name)'s phone is the host.") }
+        Self.hostName = p.name
+        saveParty()
+    }
+
+    /// The host wasn't in the list yet: add them, playing the main character, at the top.
+    func addHost(named name: String) {
+        let main = mainCharacter
+        for j in party.players.indices where party.players[j].character == main?.name {
+            party.players[j].character = ""
+            party.players[j].characterKey = ""
+        }
+        let p = PartyPlayer(name: name, character: main?.name ?? "", characterKey: main?.key ?? "")
+        party.players.insert(p, at: 0)
+        if party.isMultiplayer {
+            party.notes.append("\(name) plays \(p.character.isEmpty ? "the story's main character" : p.character), the character played so far, from the host phone. Anyone else who was listed as playing that character needs a character of their own.")
+        }
+        if party.activeID == nil { party.activeID = p.id }
+        Self.hostName = name
+        saveParty()
+    }
+
     func updatePlayer(_ p: PartyPlayer) {
+        if p.id == party.hostID, !p.name.isEmpty { Self.hostName = p.name }
         party.update(p.id) { $0 = p }
         saveParty()
     }
