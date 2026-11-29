@@ -351,6 +351,8 @@ extension GameSession {
             }
         case .readInbox:
             if let p = mine { markRead(p.id) }
+        case .ask(let question, let term):
+            if let p = mine { answerQuestion(from: p.id, question, term: term) }
         case .present(let here):
             guard let p = mine else { return true }
             if live { setPresent(p.id, here) }
@@ -487,6 +489,8 @@ extension TableGuest {
             if !dropLive { notice = "Your move is in. The story moves on when everyone has moved, or when the round's time runs out." }
         case .secret:
             if !dropLive { notice = "Your secret move is in." }
+        case .ask:
+            if !dropLive { notice = "Your question is in. The answer comes to you the next time the host's phone has the story open." }
         default:
             break
         }

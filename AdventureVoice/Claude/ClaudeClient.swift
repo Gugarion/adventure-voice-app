@@ -38,18 +38,18 @@ struct ClaudeClient {
         return .array(blocks)
     }
 
-    func body(system: JSON, messages: [JSON], tools: JSON) -> JSON {
+    func body(system: JSON, messages: [JSON], tools: JSON, maxTokens: Int = 32000) -> JSON {
         var b: [String: JSON] = [
             "model": .string(model),
-            "max_tokens": 32000,
+            "max_tokens": .number(Double(maxTokens)),
             "stream": true,
             "system": system,
             "messages": .array(messages),
-            "tools": tools,
             "output_config": ["effort": .string(effort)],
             // Automatic caching of the growing conversation (5 minute TTL, after the 1h system breakpoint).
             "cache_control": ["type": "ephemeral"],
         ]
+        if case .array(let list) = tools, list.isEmpty {} else { b["tools"] = tools }   // no tools: a plain answer
         // If a safety classifier declines a turn, retry it on a suitable fallback model (not offered for Haiku).
         if model != "claude-haiku-5-5" { b["fallbacks"] = "default" }
         if fastMode && model == "claude-opus-5-5" {
@@ -59,7 +59,7 @@ struct ClaudeClient {
     }
 
     /// Sends one request and streams the reply. `onText` gets each narration text delta as it arrives.
-    func stream(system: JSON, messages: [JSON], tools: JSON,
+    func stream(system: JSON, messages: [JSON], tools: JSON, maxTokens: Int = 32000,
                 onText: @escaping @MainActor (String) -> Void) async throws -> Reply {
         var request = URLRequest(url: Self.endpoint)
         request.httpMethod = "POST"
@@ -70,7 +70,7 @@ struct ClaudeClient {
         if model != "claude-haiku-5-5" {
             request.setValue("server-side-fallback-2026-07-01", forHTTPHeaderField: "anthropic-beta")
         }
-        request.httpBody = try JSON.encoder.encode(body(system: system, messages: messages, tools: tools))
+        request.httpBody = try JSON.encoder.encode(body(system: system, messages: messages, tools: tools, maxTokens: maxTokens))
 
         // Retry overloads/rate limits a couple of times, but only before any output has arrived.
         var attempt = 0

@@ -11,7 +11,12 @@ struct PlayView: View {
     @State private var showNotes = false
     @State private var showVoices = false
     @State private var showParty = false
+    @State private var asking: AskRequest?
+    @State private var showLore = false
+    @State private var loreShown: LoreLink?
     @FocusState private var typing: Bool
+
+    struct LoreLink: Identifiable { let id: UUID }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -20,7 +25,8 @@ struct PlayView: View {
                     LazyVStack(alignment: .leading, spacing: 16) {
                         ForEach(session.entries) { entry in
                             EntryView(entry: entry, session: session,
-                                      isLatest: entry.id == session.latestDMTurn?.id)
+                                      isLatest: entry.id == session.latestDMTurn?.id,
+                                      ask: { asking = AskRequest(about: $0) })
                                 .id(entry.id)
                         }
                         if !session.liveText.isEmpty {
@@ -40,6 +46,12 @@ struct PlayView: View {
                     }
                     .padding()
                 }
+                // Lore terms in the story are links that open their entry.
+                .environment(\.openURL, OpenURLAction { url in
+                    guard let id = GameSession.loreID(url) else { return .systemAction }
+                    loreShown = LoreLink(id: id)
+                    return .handled
+                })
                 .overlay(alignment: .bottomTrailing) {
                     if !atBottom {
                         JumpToLatestButton(newCount: max(0, session.entries.count - countWhenLeft)) {
@@ -79,6 +91,8 @@ struct PlayView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             Menu {
+                Button("Ask the DM", systemImage: "questionmark.bubble") { asking = AskRequest() }
+                Button("Lore", systemImage: "character.book.closed") { showLore = true }
                 Button("Story notes (no spoilers)", systemImage: "book") { showNotes = true }
                 Button("Visual guide", systemImage: "paintpalette") { showVisuals = true }
                 Button("Character voices", systemImage: "person.wave.2") { showVoices = true }
@@ -87,6 +101,9 @@ struct PlayView: View {
                 Toggle("Hands-free", isOn: $session.handsFreeActive)
             } label: { Image(systemName: "ellipsis.circle") }
         }
+        .sheet(item: $asking) { AskDMView(session: session, request: $0) }
+        .sheet(isPresented: $showLore) { LoreListView(session: session) }
+        .sheet(item: $loreShown) { LoreSheet(session: session, id: $0.id) }
         .sheet(isPresented: $showVisuals) { VisualGuideView(session: session) }
         .sheet(isPresented: $showPaintQueue) { PaintQueueView(session: session) }
         .sheet(isPresented: $showMemories) { MemoriesView(session: session) }
@@ -230,6 +247,7 @@ private struct EntryView: View {
     let entry: GameSession.Entry
     @ObservedObject var session: GameSession
     let isLatest: Bool
+    var ask: (String) -> Void = { _ in }
 
     var body: some View {
         switch entry.role {
@@ -241,7 +259,12 @@ private struct EntryView: View {
         case .dm:
             VStack(alignment: .leading, spacing: 10) {
                 if let turn = entry.dmTurn { IllustrationStrip(session: session, entry: entry, turn: turn) }
-                Text(entry.parsed?.body ?? entry.text)
+                let passage = entry.parsed?.body ?? entry.text
+                Text(GameSession.linked(passage, lore: session.lore))
+                    .contextMenu {
+                        Button("Ask about this", systemImage: "questionmark.bubble") { ask(passage) }
+                        Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = passage }
+                    }
                 if let options = entry.parsed?.options, !options.isEmpty {
                     ForEach(options, id: \.letter) { o in
                         Button { session.choose(o) } label: {

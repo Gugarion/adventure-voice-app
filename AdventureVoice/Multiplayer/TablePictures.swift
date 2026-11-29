@@ -97,6 +97,9 @@ extension GameSession {
         for v in visualGuide.entries {
             if let file = v.referenceImage { out.append(TablePicture(id: Self.pictureID(file), key: v.key, name: v.name)) }
         }
+        for l in lore {
+            if let file = l.picture { out.append(TablePicture(id: Self.pictureID(file), key: "lore:" + l.id.uuidString, name: l.term)) }
+        }
         return out
     }
 
@@ -104,7 +107,7 @@ extension GameSession {
 
     /// The JPEG to send for a picture id, or nil when it isn't one of this table's pictures.
     func tablePictureData(_ id: String) -> Data? {
-        let files = illustrations.map(\.file) + visualGuide.entries.compactMap(\.referenceImage)
+        let files = illustrations.map(\.file) + visualGuide.entries.compactMap(\.referenceImage) + lore.compactMap(\.picture)
         guard let file = files.first(where: { Self.pictureID($0) == id }) else { return nil }
         if let cached = jpegCache[id] { return cached }
         let data = TablePictures.jpeg(from: imageURL(file: file))

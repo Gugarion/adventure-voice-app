@@ -30,8 +30,11 @@ struct SettingsView: View {
                         ForEach(AppSettings.efforts, id: \.self) { Text($0.capitalized) }
                     }
                     Toggle("Fast mode (about 2x the price)", isOn: $s.fastMode)
+                    Picker("Questions and lore", selection: $s.askModel) {
+                        ForEach(AppSettings.models, id: \.self) { Text($0) }
+                    }
                 } header: { Text("Dungeon Master") } footer: {
-                    Text("Low effort answers fastest. Medium is a good default for storytelling.")
+                    Text("Low effort answers fastest. Medium is a good default for storytelling. \"Questions and lore\" answers Ask the DM and look-ups, which can't change the story; Haiku costs the least.")
                 }
 
                 Section {

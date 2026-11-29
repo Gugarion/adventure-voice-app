@@ -63,6 +63,31 @@ enum DMTools {
             ],
         ],
         [
+            "name": "save_lore",
+            "description": "Add or update entries in the lore glossary, which the player can read: names and terms from the world (places, factions, people, creatures, ships, artifacts, customs, slang). Each entry says only what the player has learned so far, never anything from the DM Vault. Entries with the same term are replaced; others are kept.",
+            "input_schema": [
+                "type": "object",
+                "properties": [
+                    "entries": [
+                        "type": "array",
+                        "items": [
+                            "type": "object",
+                            "properties": [
+                                "term": ["type": "string", "description": "The name exactly as the story writes it, like Mercy of Tolland."],
+                                "description": ["type": "string", "description": "What the player knows about it, 1 to 3 plain sentences, in-world."],
+                                "aliases": ["type": "array", "items": ["type": "string"], "description": "Other names the story uses for it, if any."],
+                                "key": ["type": "string", "description": "Its visual guide key, if it has one."],
+                            ],
+                            "required": ["term", "description"],
+                            "additionalProperties": false,
+                        ],
+                    ],
+                ],
+                "required": ["entries"],
+                "additionalProperties": false,
+            ],
+        ],
+        [
             "name": "save_framework_note",
             "description": "Record a framework change the player asked for with 'framework note:'. Write it as one clear rule.",
             "input_schema": [

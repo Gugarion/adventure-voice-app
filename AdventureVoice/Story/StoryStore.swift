@@ -50,8 +50,28 @@ struct PendingArt: Codable, Hashable, Identifiable {
     // Or a reference sheet
     var key: String?
     var look: String?
+    // Or the picture for a lore entry (`scene` holds its term)
+    var lore: UUID? = nil
 
-    var label: String { key != nil ? "Reference sheet" : (scene ?? "A scene") }
+    var label: String { key != nil ? "Reference sheet" : lore != nil ? "Lore: \(scene ?? "")" : (scene ?? "A scene") }
+}
+
+/// One entry in the story's lore glossary: a name or term from the world, with what the player has
+/// learned about it. It never holds anything from the DM Vault, so everyone at the table can read it.
+struct LoreEntry: Codable, Identifiable, Hashable {
+    var id = UUID()
+    var term: String
+    var aliases: [String]? = nil          // other ways the story refers to it ("the Reach")
+    var description: String
+    var key: String? = nil                // its visual guide entry, when it has one
+    var picture: String? = nil            // a picture painted for it (file in the story's art folder)
+    var updated = Date()
+
+    /// Every name it's linked by in the story text, longest first.
+    var names: [String] {
+        ([term] + (aliases ?? [])).map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { $0.count >= 3 }.sorted { $0.count > $1.count }
+    }
 }
 
 struct VisualGuide: Codable, Hashable {
@@ -253,6 +273,25 @@ final class StoryStore {
 
     func saveVisualGuide(_ g: VisualGuide, for s: StoryMeta) {
         write(g, dir(s).appendingPathComponent("visual.json"))
+    }
+
+    // MARK: Lore glossary (no spoilers) and the host's notes for the DM
+
+    func lore(for s: StoryMeta) -> [LoreEntry] {
+        read([LoreEntry].self, dir(s).appendingPathComponent("lore.json")) ?? []
+    }
+
+    func saveLore(_ l: [LoreEntry], for s: StoryMeta) {
+        write(l, dir(s).appendingPathComponent("lore.json"))
+    }
+
+    /// Out-of-game changes the host asked for, waiting to go to the DM with the next turn.
+    func hostNotes(for s: StoryMeta) -> [String] {
+        read([String].self, dir(s).appendingPathComponent("host-notes.json")) ?? []
+    }
+
+    func saveHostNotes(_ n: [String], for s: StoryMeta) {
+        write(n, dir(s).appendingPathComponent("host-notes.json"))
     }
 
     // MARK: Character voices

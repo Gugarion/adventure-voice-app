@@ -12,6 +12,9 @@ final class AppSettings: ObservableObject {
     @Published var model: String { didSet { d.set(model, forKey: "model") } }
     @Published var effort: String { didSet { d.set(effort, forKey: "effort") } }
     @Published var fastMode: Bool { didSet { d.set(fastMode, forKey: "fastMode") } }
+    /// Who answers "Ask the DM" questions and lore look-ups. They're short and can't change the story,
+    /// so the smallest model does them well for a fraction of the price.
+    @Published var askModel: String { didSet { d.set(askModel, forKey: "askModel") } }
 
     @Published var voiceID: String { didSet { d.set(voiceID, forKey: "voiceID") } }
     @Published var speechRate: Double { didSet { d.set(speechRate, forKey: "speechRate") } }
@@ -60,6 +63,7 @@ final class AppSettings: ObservableObject {
         model = d.string(forKey: "model") ?? "claude-opus-5-5"
         effort = d.string(forKey: "effort") ?? "medium"     // GUESS: medium balances speed and story quality
         fastMode = d.bool(forKey: "fastMode")
+        askModel = d.string(forKey: "askModel") ?? "claude-haiku-5-5"
         voiceID = d.string(forKey: "voiceID") ?? (Narrator.bestDefaultVoice()?.identifier ?? "")
         speechRate = d.object(forKey: "speechRate") as? Double ?? Double(AVSpeechUtteranceDefaultSpeechRate)
         narratorProfile = d.data(forKey: "narratorProfile").flatMap { try? JSONDecoder().decode(VoiceProfile.self, from: $0) }
@@ -90,6 +94,10 @@ final class AppSettings: ObservableObject {
 
     var client: ClaudeClient {
         ClaudeClient(apiKey: apiKey, model: model, effort: effort, fastMode: fastMode)
+    }
+
+    var askClient: ClaudeClient {
+        ClaudeClient(apiKey: apiKey, model: askModel, effort: "low", fastMode: false)
     }
 
     /// The saved model names, readable from anywhere (screens opened from a story don't carry the settings).

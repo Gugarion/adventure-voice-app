@@ -168,6 +168,9 @@ private struct GuestPlayView: View {
     @State private var showSecret = false
     @State private var showLimits = false
     @State private var showPictures = false
+    @State private var asking: AskRequest?
+    @State private var showLore = false
+    @State private var loreShown: PlayView.LoreLink?
     @State private var atBottom = true
     @State private var lastWhenLeft = 0
     @State private var lastSeen: Int?          // the last entry they saw, for "new since you last looked"
@@ -191,7 +194,11 @@ private struct GuestPlayView: View {
                                     if let url = pictureURL(for: e.id) {
                                         StoredImage(url: url, fit: true, viewable: true).frame(height: 240)
                                     }
-                                    Text(e.text)
+                                    Text(GameSession.linked(e.text, lore: state.lore ?? []))
+                                        .contextMenu {
+                                            Button("Ask about this", systemImage: "questionmark.bubble") { asking = AskRequest(about: e.text) }
+                                            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = e.text }
+                                        }
                                     ForEach(e.options, id: \.letter) { o in
                                         Button { say("\(o.letter)) \(o.text)") } label: {
                                             HStack(alignment: .top) {
@@ -223,6 +230,11 @@ private struct GuestPlayView: View {
                     }
                     .padding()
                 }
+                .environment(\.openURL, OpenURLAction { url in
+                    guard let id = GameSession.loreID(url) else { return .systemAction }
+                    loreShown = PlayView.LoreLink(id: id)
+                    return .handled
+                })
                 .overlay(alignment: .bottomTrailing) {
                     if !atBottom {
                         JumpToLatestButton(newCount: state.entries.filter { $0.id > lastWhenLeft }.count) {
@@ -245,6 +257,8 @@ private struct GuestPlayView: View {
         }
         .toolbar {
             Menu {
+                Button("Ask the DM", systemImage: "questionmark.bubble") { asking = AskRequest() }
+                Button("Lore", systemImage: "character.book.closed") { showLore = true }
                 Button("Private messages", systemImage: "lock") { showInbox = true }
                 Button("Do something in secret", systemImage: "eye.slash") { showSecret = true }
                 Button("My limits and autopilot", systemImage: "slider.horizontal.3") { showLimits = true }
@@ -256,6 +270,9 @@ private struct GuestPlayView: View {
         }
         .sheet(isPresented: $showInbox) { GuestInbox(guest: guest, player: me) }
         .sheet(isPresented: $showSecret) { SecretMove(guest: guest) }
+        .sheet(item: $asking) { GuestAskView(guest: guest, request: $0) }
+        .sheet(isPresented: $showLore) { GuestLoreView(guest: guest) }
+        .sheet(item: $loreShown) { GuestLoreView(guest: guest, open: $0.id) }
         .sheet(isPresented: $showLimits) { if let me { GuestLimits(guest: guest, player: me) } }
         .sheet(isPresented: $showPictures) {
             if let story = state.storyID { GuestPicturesView(story: story, tick: guest.pictureTick) }
@@ -425,7 +442,7 @@ private struct GuestInbox: View {
     var body: some View {
         NavigationStack {
             Form {
-                let inbox = guest.state?.you?.inbox ?? player?.inbox ?? []
+                let inbox = guest.state?.you?.privateBeats ?? player?.privateBeats ?? []
                 if inbox.isEmpty { Text("Nothing private yet. When something is for you alone, it shows up here.").foregroundStyle(.secondary) }
                 ForEach(inbox.reversed()) { beat in
                     Section(beat.read ? "Earlier" : "New") {

@@ -56,6 +56,7 @@ struct TableState: Codable {
     var skipVote: SkipVote?      // an open vote to skip the current moment
     var rejoinToken: String? = nil   // lets this phone come straight back after a dropped connection
     var pictures: [TablePicture] = []  // the scene pictures and reference sheets to show
+    var lore: [LoreEntry]? = nil       // the story's lore glossary (nothing from the DM Vault)
 }
 
 enum TableMessage: Codable {
@@ -72,6 +73,7 @@ enum TableMessage: Codable {
     case skip
     case skipVote(Bool)
     case wantPictures([String])
+    case ask(question: String, term: String?)   // a question for the DM (or a lore look-up), answered privately
     case readInbox
     case present(Bool)
     case limits(dials: [String: Int], hardLines: String, autopilot: String)
@@ -258,6 +260,10 @@ final class TableHost: NSObject, ObservableObject {
         case .leave:
             if let pid { s.setPresent(pid, false) }
             phones[i].playerID = nil
+        case .ask(let question, let term):
+            guard let pid else { break }
+            s.answerQuestion(from: pid, question, term: term)
+            return
         case .wantPictures(let ids):
             // Pictures go only to a phone at the table, and only ones this table shows.
             for id in ids.prefix(6) {
@@ -618,6 +624,7 @@ extension GameSession {
                           yourMove: playerID.flatMap { declarations[$0] ?? party.ownTimeMoves[$0.uuidString] },
                           skipVote: party.skipVote)
         state.pictures = tablePictures(for: Array(entries.suffix(40)))
+        state.lore = lore.isEmpty ? nil : lore
         return state
     }
 }

@@ -386,10 +386,10 @@ struct PrivateScreenView: View {
                 } else {
                     Form {
                         if !screen.composing, let player {
-                            ForEach(player.inbox.reversed()) { beat in
+                            ForEach(player.privateBeats.reversed()) { beat in
                                 Section(beat.read ? "Earlier" : "New") {
                                     Text(beat.text)
-                                    if !beat.read || beat.id == player.inbox.last?.id {
+                                    if !beat.read || beat.id == player.privateBeats.last?.id {
                                         ForEach(beat.options, id: \.self) { o in
                                             Button(o) { session.markRead(screen.playerID); session.sendSecret(from: screen.playerID, o) }
                                                 .disabled(session.phase == .thinking)

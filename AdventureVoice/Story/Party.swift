@@ -16,6 +16,7 @@ struct PrivateBeat: Codable, Identifiable, Hashable {
     var options: [String] = []
     var read = false
     var created = Date()
+    var question: String? = nil     // set when this is the DM's answer to the player's own question
 }
 
 /// One person at the table and the character they play.
@@ -37,6 +38,8 @@ struct PartyPlayer: Codable, Identifiable, Hashable {
 
     var label: String { character.isEmpty ? name : "\(name) (\(character))" }
     var unread: [PrivateBeat] { inbox.filter { !$0.read } }
+    /// What the DM told them alone, without their answered questions (those show in Ask the DM).
+    var privateBeats: [PrivateBeat] { inbox.filter { $0.question == nil } }
 }
 
 /// A moment where one player's plan affects others, who each get to go along, object or do something else.
