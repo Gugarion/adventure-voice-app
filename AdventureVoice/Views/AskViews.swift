@@ -351,3 +351,125 @@ private struct GuestLoreCard: View {
         return TablePictures.url(p.id, story: story)
     }
 }
+
+// MARK: Voices on a joined phone
+
+/// Stop or repeat the story's voice on a joined phone.
+struct GuestReadAloudButton: View {
+    @ObservedObject var guest: TableGuest
+    @ObservedObject var narrator: Narrator
+
+    var body: some View {
+        if narrator.isSpeaking {
+            Button("Stop", systemImage: "speaker.slash") { narrator.stop() }
+        } else if let last = guest.state?.entries.last(where: \.dm) {
+            Button("Read", systemImage: "speaker.wave.2") {
+                guest.prepareNarrator()
+                narrator.speakAll(last.spoken ?? last.text)
+            }
+        }
+    }
+}
+
+/// The story's voices on a joined phone: the host's, locked, or this player's own picks when the host allows it.
+struct GuestVoicesView: View {
+    @ObservedObject var guest: TableGuest
+    @Environment(\.dismiss) private var dismiss
+    @State private var readAloud = TableVoices.readAloud
+    @State private var mine = VoiceOverrides()
+
+    var body: some View {
+        let set = guest.state?.voices
+        let locked = set?.locked ?? true
+        let keys = (set?.characters.keys).map { Array($0) } ?? []
+        let sorted = keys.sorted { (set?.names[$0] ?? $0) < (set?.names[$1] ?? $1) }
+        NavigationStack {
+            Form {
+                Section {
+                    Toggle("Read the story aloud", isOn: $readAloud)
+                        .onChange(of: readAloud) { _, on in
+                            TableVoices.readAloud = on
+                            if !on { guest.narrator.stop() }
+                        }
+                } footer: {
+                    Text(locked
+                         ? "The host has locked voices for this story, so you hear them the way the host set them up."
+                         : "The host lets you choose your own voices. Any you don't change follow the host's.")
+                }
+                if set == nil {
+                    Text("The host's phone hasn't sent its voices yet.").foregroundStyle(.secondary)
+                } else {
+                    Section("Narrator") { row(nil, name: "Narrator", locked: locked) }
+                    if !sorted.isEmpty {
+                        Section("Characters") {
+                            ForEach(sorted, id: \.self) { key in row(key, name: set?.names[key] ?? key, locked: locked) }
+                        }
+                    }
+                    if !locked && !mine.isEmpty {
+                        Section {
+                            Button("Reset to the host's voices", systemImage: "arrow.uturn.backward") {
+                                mine = VoiceOverrides()
+                                save()
+                            }
+                        }
+                    }
+                }
+                if !guest.missingVoices.isEmpty {
+                    Section { Label("Getting \(guest.missingVoices.count) of the host's voices...", systemImage: "arrow.down.circle") }
+                }
+            }
+            .navigationTitle("Voices")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Done") { dismiss() } }
+            .onAppear { if let story = guest.state?.storyID { mine = TableVoices.overrides(story) } }
+        }
+    }
+
+    @ViewBuilder private func row(_ key: String?, name: String, locked: Bool) -> some View {
+        let profile = guest.voice(for: key)
+        if locked {
+            VStack(alignment: .leading) {
+                Text(name)
+                Text(profile.summary).font(.caption).foregroundStyle(.secondary)
+            }
+        } else {
+            NavigationLink {
+                Form {
+                    Section { VoiceEditor(profile: binding(key)) }
+                    Section {
+                        Button("Hear it", systemImage: "play.circle") {
+                            guest.prepareNarrator()
+                            guest.narrator.preview("The hull groans as the ship turns into the wind.", profile: guest.voice(for: key))
+                        }
+                        if key == nil ? mine.narrator != nil : mine.characters[key ?? ""] != nil {
+                            Button("Use the host's voice", systemImage: "arrow.uturn.backward") {
+                                if let key { mine.characters[key] = nil } else { mine.narrator = nil }
+                                save()
+                            }
+                        }
+                    }
+                }
+                .navigationTitle(name)
+            } label: {
+                VStack(alignment: .leading) {
+                    Text(name)
+                    Text(profile.summary + ((key == nil ? mine.narrator : mine.characters[key ?? ""]) != nil ? " · yours" : ""))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private func binding(_ key: String?) -> Binding<VoiceProfile> {
+        Binding(get: { guest.voice(for: key) }, set: { p in
+            if let key { mine.characters[key] = p } else { mine.narrator = p }
+            save()
+        })
+    }
+
+    private func save() {
+        guard let story = guest.state?.storyID else { return }
+        TableVoices.saveOverrides(mine, story: story)
+        guest.objectWillChange.send()
+    }
+}

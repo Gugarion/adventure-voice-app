@@ -40,6 +40,7 @@ final class GameSession: ObservableObject {
     @Published private(set) var lore: [LoreEntry]             // the glossary of names and terms the player has met
     @Published private(set) var hostNotes: [String]           // the host's changes, going to the DM with the next turn
     private var answering: Set<UUID> = []                    // players whose question is being answered now
+    private var voiceSetCache: (set: TableVoiceSet, key: Int)?
     private var pendingAction: (() -> Void)?
     private var pendingDraft = ""
     private var pendingTask: Task<Void, Never>?
@@ -1468,6 +1469,23 @@ extension GameSession {
             return "\(name) did something in secret."
         }
         return text
+    }
+}
+
+// MARK: Voices for joined phones
+
+extension GameSession {
+    /// The host's voices as other phones get them, worked out again only when something changed
+    /// (or every half minute, to pick up newly locked Qwen3 clips).
+    var tableVoices: TableVoiceSet {
+        var h = Hasher()
+        h.combine(voices); h.combine(settings.narratorProfile); h.combine(party.voicesLocked)
+        h.combine(Int(Date().timeIntervalSince1970 / 30))
+        let key = h.finalize()
+        if let c = voiceSetCache, c.key == key { return c.set }
+        let set = makeTableVoices(narrator: settings.narratorProfile)
+        voiceSetCache = (set, key)
+        return set
     }
 }
 

@@ -1,0 +1,200 @@
+import AVFoundation
+import Foundation
+
+/// The host's voices for a story, as joined phones get them: who reads the narration, each character's
+/// voice, and whether players may change them on their own phone (locked by default).
+struct TableVoiceSet: Codable, Hashable {
+    var locked: Bool
+    var narrator: VoiceProfile
+    var characters: [String: VoiceProfile]     // by visual guide key
+    var names: [String: String]                // those characters' names, for the voice settings
+    var clips: [String]                        // the host's own voices these use (designed, cloned, locked Qwen3)
+}
+
+/// One of the host's own voices for a joined phone: its details and a compressed copy of its clip,
+/// so the phone speaks it exactly as the host's does.
+struct TableVoiceClip: Codable {
+    var voice: CustomVoice
+    var audio: Data                            // AAC in an .m4a file, small enough for the relay
+}
+
+/// A player's own voice choices for one story, used only when the host has unlocked voices.
+struct VoiceOverrides: Codable {
+    var narrator: VoiceProfile?
+    var characters: [String: VoiceProfile] = [:]
+    var isEmpty: Bool { narrator == nil && characters.isEmpty }
+}
+
+enum TableVoices {
+    private static let fm = FileManager.default
+
+    // MARK: Host side
+
+    static func clip(_ id: String) -> TableVoiceClip? {
+        guard let v = CustomVoices.voice(id), let uuid = UUID(uuidString: id), let audio = CustomVoices.load(uuid),
+              let data = compressed(audio) else { return nil }
+        return TableVoiceClip(voice: v, audio: data)
+    }
+
+    private static func compressed(_ a: TTSHost.Audio) -> Data? {
+        let url = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".m4a")
+        defer { try? fm.removeItem(at: url) }
+        guard !a.samples.isEmpty,
+              let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Double(a.sampleRate), channels: 1, interleaved: false),
+              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(a.samples.count)) else { return nil }
+        buffer.frameLength = AVAudioFrameCount(a.samples.count)
+        a.samples.withUnsafeBufferPointer { src in
+            if let base = src.baseAddress { buffer.floatChannelData![0].update(from: base, count: a.samples.count) }
+        }
+        let settings: [String: Any] = [
+            AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: Double(a.sampleRate),
+            AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 96_000,
+        ]
+        do {
+            // The file is finished when it goes out of scope, so it's written in its own block.
+            let file = try AVAudioFile(forWriting: url, settings: settings, commonFormat: .pcmFormatFloat32, interleaved: false)
+            try file.write(from: buffer)
+        } catch {
+            return nil
+        }
+        return try? Data(contentsOf: url)
+    }
+
+    // MARK: Joined phones
+
+    /// Voices from a table are kept only for that table: hidden from this phone's My voices, and deleted
+    /// when the player leaves.
+    static func has(_ id: String) -> Bool { CustomVoices.voice(id) != nil }
+
+    static func keep(_ c: TableVoiceClip, story: UUID) {
+        let id = c.voice.id.uuidString
+        guard !has(id) else { return }
+        let url = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".m4a")
+        defer { try? fm.removeItem(at: url) }
+        guard (try? c.audio.write(to: url)) != nil, let a = try? CustomVoices.readMono(url, maxSeconds: 30) else { return }
+        var v = c.voice
+        v.kind = .anchor              // hidden from the voice library
+        guard (try? CustomVoices.save(v, samples: a.samples, sampleRate: a.sampleRate)) != nil else { return }
+        UserDefaults.standard.set(owned(story) + [id], forKey: ownedKey(story))
+    }
+
+    static func forget(_ story: UUID) {
+        for id in owned(story) { if let u = UUID(uuidString: id) { CustomVoices.delete(u) } }
+        UserDefaults.standard.removeObject(forKey: ownedKey(story))
+    }
+
+    private static func ownedKey(_ story: UUID) -> String { "table.voices.\(story.uuidString)" }
+    private static func owned(_ story: UUID) -> [String] { UserDefaults.standard.stringArray(forKey: ownedKey(story)) ?? [] }
+
+    static func overrides(_ story: UUID) -> VoiceOverrides {
+        guard let d = UserDefaults.standard.data(forKey: "table.voiceOverrides.\(story.uuidString)") else { return VoiceOverrides() }
+        return (try? JSONDecoder().decode(VoiceOverrides.self, from: d)) ?? VoiceOverrides()
+    }
+
+    static func saveOverrides(_ o: VoiceOverrides, story: UUID) {
+        UserDefaults.standard.set(o.isEmpty ? nil : try? JSONEncoder().encode(o), forKey: "table.voiceOverrides.\(story.uuidString)")
+    }
+
+    /// "Read the story aloud" on a joined phone.
+    static var readAloud: Bool {
+        get { UserDefaults.standard.object(forKey: "table.readAloud") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "table.readAloud") }
+    }
+}
+
+// MARK: Host
+
+extension GameSession {
+    /// A Qwen3 voice the host's phone speaks through its locked clip goes to other phones as that clip,
+    /// so it sounds the same there.
+    static func shareable(_ p: VoiceProfile) -> VoiceProfile {
+        guard p.engine == .qwen3, VoiceAnchors.enabled, VoiceAnchors.exists(p) else { return p }
+        return VoiceProfile(engine: .custom, voice: VoiceAnchors.id(p).uuidString, speed: p.speed, pitch: p.pitch)
+    }
+
+    func makeTableVoices(narrator hostNarrator: VoiceProfile) -> TableVoiceSet {
+        var chars: [String: VoiceProfile] = [:], names: [String: String] = [:]
+        for (key, p) in voices {
+            chars[key] = Self.shareable(p)
+            names[key] = visualGuide.entry(key)?.name ?? key
+        }
+        let narrator = Self.shareable(hostNarrator)
+        let clips = Set(([narrator] + Array(chars.values)).filter { $0.engine == .custom }.map(\.voice))
+            .filter { TableVoices.has($0) }
+        return TableVoiceSet(locked: party.voicesLocked, narrator: narrator, characters: chars, names: names, clips: clips.sorted())
+    }
+
+    /// A voice clip for a joined phone, only when this table's voices use it.
+    func tableVoiceClip(_ id: String) -> TableVoiceClip? {
+        guard tableVoices.clips.contains(id), let c = TableVoices.clip(id) else { return nil }
+        if c.voice.kind == .recorded, !UserDefaults.standard.bool(forKey: "voiceShared.\(id)") {
+            UserDefaults.standard.set(true, forKey: "voiceShared.\(id)")
+            notice = "Players' phones received the voice sample for \(c.voice.name), so they hear it too. They delete it when they leave the table."
+        }
+        return c
+    }
+
+    func setVoicesLocked(_ locked: Bool) {
+        updateParty { $0.voicesLocked = locked }
+    }
+}
+
+// MARK: Joined phones
+
+extension TableGuest {
+    /// The host's voices this phone doesn't have yet.
+    var missingVoices: [String] {
+        (state?.voices?.clips ?? []).filter { !TableVoices.has($0) }
+    }
+
+    func keepVoice(_ c: TableVoiceClip) {
+        guard let story = state?.storyID, state?.voices?.clips.contains(c.voice.id.uuidString) == true else { return }
+        TableVoices.keep(c, story: story)
+        voicesAsked.remove(c.voice.id.uuidString)
+        if !usesDrop { askForVoices() }
+    }
+
+    func askForVoices() {
+        let ids = missingVoices.filter { !voicesAsked.contains($0) }.prefix(2)
+        guard !ids.isEmpty else { return }
+        voicesAsked.formUnion(ids)
+        send(.wantVoices(Array(ids)))
+    }
+
+    /// The voice this phone uses for a speaker: the host's, or this player's own when the host allows it.
+    func voice(for key: String?) -> VoiceProfile {
+        let set = state?.voices
+        let mine = (set?.locked ?? true) ? nil : state?.storyID.map(TableVoices.overrides)
+        guard let key else { return mine?.narrator ?? set?.narrator ?? VoiceProfile(engine: .apple, voice: "") }
+        return mine?.characters[key] ?? set?.characters[key] ?? voice(for: nil)
+    }
+
+    /// Reads a finished DM turn aloud (not the turns already there on joining).
+    func readNewTurn(_ s: TableState) {
+        guard !s.busy, let last = s.entries.last(where: \.dm) else { return }
+        let mark = "\(s.chapter):\(last.id)"
+        defer { lastRead = mark }
+        guard let before = lastRead, before != mark, TableVoices.readAloud else { return }
+        if let b = before.split(separator: ":").first.flatMap({ Int($0) }), b == s.chapter,
+           let id = before.split(separator: ":").last.flatMap({ Int($0) }), id > last.id { return }
+        prepareNarrator()
+        narrator.speakAll(last.spoken ?? last.text)
+    }
+
+    func prepareNarrator() {
+        let d = UserDefaults.standard
+        narrator.narratorProfile = voice(for: nil)
+        narrator.resolveVoice = { [weak self] key in self?.voice(for: key) ?? VoiceProfile(engine: .apple, voice: "") }
+        narrator.repos = AppSettings.savedRepos
+        let id = d.string(forKey: "voiceID") ?? ""
+        narrator.voiceIdentifier = id.isEmpty ? nil : id
+        if let rate = d.object(forKey: "speechRate") as? Double { narrator.rate = Float(rate) }
+        narrator.readOptions = d.object(forKey: "readOptions") as? Bool ?? true
+        AudioSessionSetup.configure()
+        var engines: Set<TTSEngine> = [narrator.narratorProfile.engine]
+        for p in (state?.voices?.characters ?? [:]).values { engines.insert(p.engine) }
+        for engine in engines where engine.isNeural {
+            if let repo = narrator.repos[engine] { narrator.prepareInBackground(engine, repo: repo) }
+        }
+    }
+}

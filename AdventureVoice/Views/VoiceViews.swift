@@ -64,6 +64,16 @@ struct CastVoicesView: View {
     var body: some View {
         NavigationStack {
             List {
+                if session.party.isMultiplayer {
+                    Section {
+                        Toggle("Lock voices for joined phones", isOn: Binding(get: { session.party.voicesLocked },
+                                                                              set: { session.setVoicesLocked($0) }))
+                    } footer: {
+                        Text(session.party.voicesLocked
+                             ? "Joined phones read the story in these voices and your narrator, including voices from My voices (they get a copy of the clip while they're at the table)."
+                             : "Players can pick their own voices on their phone. Any voice they don't change still follows yours.")
+                    }
+                }
                 if session.speakers.isEmpty {
                     Text("Characters get a voice the first time they speak. They'll appear here so you can change how they sound.")
                         .foregroundStyle(.secondary)

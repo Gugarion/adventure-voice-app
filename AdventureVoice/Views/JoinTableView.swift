@@ -169,6 +169,7 @@ private struct GuestPlayView: View {
     @State private var showLimits = false
     @State private var showPictures = false
     @State private var asking: AskRequest?
+    @State private var showVoices = false
     @State private var showLore = false
     @State private var loreShown: PlayView.LoreLink?
     @State private var atBottom = true
@@ -258,6 +259,7 @@ private struct GuestPlayView: View {
         .toolbar {
             Menu {
                 Button("Ask the DM", systemImage: "questionmark.bubble") { asking = AskRequest() }
+                Button("Voices", systemImage: "person.wave.2") { showVoices = true }
                 Button("Lore", systemImage: "character.book.closed") { showLore = true }
                 Button("Private messages", systemImage: "lock") { showInbox = true }
                 Button("Do something in secret", systemImage: "eye.slash") { showSecret = true }
@@ -271,6 +273,7 @@ private struct GuestPlayView: View {
         .sheet(isPresented: $showInbox) { GuestInbox(guest: guest, player: me) }
         .sheet(isPresented: $showSecret) { SecretMove(guest: guest) }
         .sheet(item: $asking) { GuestAskView(guest: guest, request: $0) }
+        .sheet(isPresented: $showVoices) { GuestVoicesView(guest: guest) }
         .sheet(isPresented: $showLore) { GuestLoreView(guest: guest) }
         .sheet(item: $loreShown) { GuestLoreView(guest: guest, open: $0.id) }
         .sheet(isPresented: $showLimits) { if let me { GuestLimits(guest: guest, player: me) } }
@@ -330,6 +333,7 @@ private struct GuestPlayView: View {
             }
             HStack {
                 Button("Skip", systemImage: "forward") { guest.send(.skip) }
+                GuestReadAloudButton(guest: guest, narrator: guest.narrator)
                 if !state.pictures.isEmpty {
                     Button("Pictures", systemImage: "photo.stack") { showPictures = true }
                 }
@@ -416,6 +420,7 @@ private struct GuestPlayView: View {
                 guest.notice = "Allow the microphone and speech recognition in Settings to speak your moves."
                 return
             }
+            guest.narrator.stop()            // don't let the story's voice talk over the mic
             AudioSessionSetup.configure()
             do { try listener.start() } catch { guest.notice = error.localizedDescription }
         }

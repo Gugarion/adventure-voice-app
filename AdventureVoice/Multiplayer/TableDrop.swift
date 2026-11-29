@@ -144,6 +144,7 @@ final class DropHost: ObservableObject {
     private var writeScheduled = false
     private var checking = false
     private var sharedPictures: Set<String>?        // pictures already in the drop's images folder
+    private var sharedVoices: Set<String>?          // voice clips already in the drop's voices folder
 
     init(kind: Kind) { self.kind = kind }
 
@@ -182,6 +183,7 @@ final class DropHost: ObservableObject {
         loop?.cancel()
         loop = nil
         sharedPictures = nil
+        sharedVoices = nil
         drop = nil
         release?()
         release = nil
@@ -227,7 +229,26 @@ final class DropHost: ObservableObject {
             }
         }
         await sharePictures(table.state.pictures, drop: drop, story: story, session: s)
+        await shareVoices(table.state.voices?.clips ?? [], drop: drop, story: story, session: s)
         problem = nil
+    }
+
+    /// Puts the voice clips the table's voices use in the drop, one at a time, and removes ones no longer used.
+    private func shareVoices(_ clips: [String], drop: TableDrop, story: String, session s: GameSession) async {
+        if sharedVoices == nil {
+            sharedVoices = Set(await drop.list("\(story)/voices").map { ($0 as NSString).deletingPathExtension })
+        }
+        var shared = sharedVoices ?? []
+        if let id = clips.first(where: { !shared.contains($0) }),
+           let clip = s.tableVoiceClip(id), let data = TableCodec.encode(clip) {
+            await drop.write("\(story)/voices/\(id).json", data)
+            shared.insert(id)
+        }
+        for old in shared.subtracting(clips) {
+            await drop.remove("\(story)/voices/\(old).json")
+            shared.remove(old)
+        }
+        sharedVoices = shared
     }
 
     /// Puts the table's pictures in the drop (a few each time, so moves keep flowing) and removes old ones.
@@ -370,7 +391,7 @@ extension GameSession {
             guard let p = mine else { return true }
             if live { setPresent(p.id, false) }
             updateParty { party in party.update(p.id) { pl in pl.deviceID = nil; pl.ownTime = false } }
-        case .state, .notice, .picture, .wantPictures:
+        case .state, .notice, .picture, .wantPictures, .wantVoices, .voiceClip:
             break                                  // pictures go through the drop's images folder instead
         }
         return true
@@ -466,6 +487,11 @@ extension TableGuest {
         }
         if !dropLive { s.busy = false }        // moves on own time are collected, never refused
         applyState(s)
+        // The host's voices this phone doesn't have yet, one at a time.
+        if let id = missingVoices.first {
+            let data = await drop.read("\(story)/voices/\(id).json")
+            if let clip = TableCodec.decode(TableVoiceClip.self, data) { keepVoice(clip) }
+        }
         // Fetch a few of the pictures this phone doesn't have yet.
         for p in missingPictures.prefix(3) {
             let data = await drop.read("\(story)/images/\(p.id).json")

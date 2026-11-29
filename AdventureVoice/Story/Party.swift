@@ -105,6 +105,8 @@ struct Party: Codable, Hashable {
     // Playing live from anywhere through the relay on the host's computer
     var relayAddress: String?
     var relayCode: String?
+    /// Joined phones use the host's voices (locked), or each player may pick their own.
+    var voicesLocked = true
 
     /// Multiplayer features turn on once a second person joins.
     var isMultiplayer: Bool { players.count >= 2 }
@@ -244,6 +246,7 @@ extension Party {
         skipVote = try? c.decodeIfPresent(SkipVote.self, forKey: .skipVote)
         relayAddress = try c.decodeIfPresent(String.self, forKey: .relayAddress)
         relayCode = try c.decodeIfPresent(String.self, forKey: .relayCode)
+        voicesLocked = try c.decodeIfPresent(Bool.self, forKey: .voicesLocked) ?? true
     }
 }
 

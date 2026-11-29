@@ -26,6 +26,7 @@ struct TableEntry: Codable, Identifiable, Hashable {
     var dm: Bool
     var text: String
     var options: [TableOption] = []
+    var spoken: String? = nil      // the latest DM turn with its speaker tags, for reading it aloud in each voice
 }
 
 /// A place at the table, as other phones see it.
@@ -57,6 +58,7 @@ struct TableState: Codable {
     var rejoinToken: String? = nil   // lets this phone come straight back after a dropped connection
     var pictures: [TablePicture] = []  // the scene pictures and reference sheets to show
     var lore: [LoreEntry]? = nil       // the story's lore glossary (nothing from the DM Vault)
+    var voices: TableVoiceSet? = nil   // the host's voices, and whether players may change them
 }
 
 enum TableMessage: Codable {
@@ -64,6 +66,7 @@ enum TableMessage: Codable {
     case state(TableState)
     case notice(String)
     case picture(id: String, jpeg: Data)
+    case voiceClip(TableVoiceClip)
     // phone -> host
     case claim(UUID)
     case newPlayer(String)
@@ -73,6 +76,7 @@ enum TableMessage: Codable {
     case skip
     case skipVote(Bool)
     case wantPictures([String])
+    case wantVoices([String])
     case ask(question: String, term: String?)   // a question for the DM (or a lore look-up), answered privately
     case readInbox
     case present(Bool)
@@ -270,7 +274,12 @@ final class TableHost: NSObject, ObservableObject {
                 if let data = s.tablePictureData(id) { send(.picture(id: id, jpeg: data), to: peer) }
             }
             return
-        case .state, .notice, .picture:
+        case .wantVoices(let ids):
+            for id in ids.prefix(3) {
+                if let c = s.tableVoiceClip(id) { send(.voiceClip(c), to: peer) }
+            }
+            return
+        case .state, .notice, .picture, .voiceClip:
             break
         }
         push(to: phones[i])
@@ -392,6 +401,9 @@ final class TableGuest: NSObject, ObservableObject {
     @Published private(set) var reconnecting = false
     @Published private(set) var pictureTick = 0          // bumps when a shared picture arrives
     private var picturesAsked: Set<String> = []
+    let narrator = Narrator()                             // reads the story aloud on this phone
+    var voicesAsked: Set<String> = []
+    var lastRead: String?                                 // "chapter:entry" of the last DM turn read aloud
     private var foreground: NSObjectProtocol?
     private var lastAlerted = 0
 
@@ -442,7 +454,8 @@ final class TableGuest: NSObject, ObservableObject {
         }
         lastAlerted = s.entries.last?.id ?? lastAlerted
         state = s
-        if !usesDrop { askForPictures() }
+        if !usesDrop { askForPictures(); askForVoices() }
+        readNewTurn(s)
     }
 
     /// The table's pictures this phone doesn't have yet.
@@ -499,6 +512,7 @@ final class TableGuest: NSObject, ObservableObject {
 
     /// Leaves a nearby table. Through a shared folder they keep their seat, so they can come back any time.
     func leave() {
+        if let story = state?.storyID { TableVoices.forget(story) }   // the host's voices stay with the table
         if !usesDrop { send(.leave) }
         else if dropLive { send(.present(false)) }       // keeps their seat; their character goes on autopilot
         stop()
@@ -524,6 +538,9 @@ final class TableGuest: NSObject, ObservableObject {
         status = .idle
         rejoin = nil
         picturesAsked = []
+        voicesAsked = []
+        lastRead = nil
+        narrator.stop()
         rejoinDeadline?.cancel()
         reconnecting = false
         lastAlerted = 0
@@ -593,6 +610,7 @@ extension TableGuest: MCNearbyServiceBrowserDelegate, MCSessionDelegate {
             case .state(let s): self.applyState(s)
             case .notice(let n): self.notice = n
             case .picture(let id, let jpeg): self.keepPicture(id, jpeg: jpeg)
+            case .voiceClip(let c): self.keepVoice(c)
             default: break
             }
         }
@@ -609,7 +627,8 @@ extension GameSession {
         let latest = latestDMTurn?.id
         let shown = entries.suffix(40).map { e in
             TableEntry(id: e.id, dm: e.role == .dm, text: e.role == .dm ? (e.parsed?.body ?? e.text) : e.text,
-                       options: e.id == latest ? (e.parsed?.options ?? []).map { TableOption(letter: $0.letter, text: $0.text) } : [])
+                       options: e.id == latest ? (e.parsed?.options ?? []).map { TableOption(letter: $0.letter, text: $0.text) } : [],
+                       spoken: e.id == latest ? e.text : nil)
         }
         let seats = party.players.map { p in
             TableSeat(id: p.id, name: p.name, character: p.character, present: p.present || p.ownTime,
@@ -625,6 +644,7 @@ extension GameSession {
                           skipVote: party.skipVote)
         state.pictures = tablePictures(for: Array(entries.suffix(40)))
         state.lore = lore.isEmpty ? nil : lore
+        state.voices = tableVoices
         return state
     }
 }
