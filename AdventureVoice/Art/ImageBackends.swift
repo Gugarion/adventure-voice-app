@@ -240,6 +240,7 @@ struct ComfyClient {
 
     /// Finds the Qwen Image Edit model files on the PC by name.
     func qwenEditModels() async throws -> QwenModels {
+        try await waitUntilReady()
         func pick(_ node: String, _ field: String, _ hint: String, _ label: String) async throws -> String {
             let names = try await choices(node, field)
             guard let found = names.first(where: { $0.lowercased().contains(hint.lowercased()) }) else {
@@ -254,12 +255,30 @@ struct ComfyClient {
         return QwenModels(unet: unet, lora: lora, clip: clip, vae: vae)
     }
 
+    /// Waits up to a minute for ComfyUI to answer, since it may just be starting (the PC helper starts it
+    /// on request). Throws a connection error if it never does, which the app treats as "PC not ready".
+    func waitUntilReady(seconds: Int = 60) async throws {
+        var req = URLRequest(url: baseURL.appendingPathComponent("system_stats"))
+        req.timeoutInterval = 8
+        let deadline = Date().addingTimeInterval(Double(seconds))
+        while true {
+            if let reply = try? await URLSession.shared.data(for: req),
+               (reply.1 as? HTTPURLResponse)?.statusCode == 200, JSON.parse(reply.0)?["system"] != nil { return }
+            if Date() >= deadline { throw URLError(.cannotConnectToHost) }
+            try await Task.sleep(nanoseconds: 3_000_000_000)
+        }
+    }
+
     private func choices(_ node: String, _ field: String) async throws -> [String] {
         var req = URLRequest(url: baseURL.appendingPathComponent("object_info/\(node)"))
         req.timeoutInterval = 20
-        let (data, _) = try await URLSession.shared.data(for: req)
-        guard let info = JSON.parse(data)?[node] else {
-            throw ImageError(message: "The PC's ComfyUI doesn't have the \(node) node. Is the GGUF custom node installed?")
+        let (data, response) = try await URLSession.shared.data(for: req)
+        // Anything but a proper answer means ComfyUI isn't up yet (for example a proxy error while it starts).
+        guard (response as? HTTPURLResponse)?.statusCode == 200, let all = JSON.parse(data), all.objectValue != nil else {
+            throw URLError(.cannotConnectToHost)
+        }
+        guard let info = all[node] else {
+            throw ImageError(message: "The PC's ComfyUI doesn't have the \(node) node. Is the ComfyUI-GGUF custom node installed?")
         }
         let spec = info["input"]?["required"]?[field]?.arrayValue?.first
         // Older ComfyUI lists the choices directly; newer versions wrap them as ["COMBO", {"options": [...]}].
@@ -286,6 +305,7 @@ struct ComfyClient {
     /// Queues a graph and waits for its picture. It keeps waiting while the PC still has the job queued or
     /// running (up to 30 minutes), and stops only if the PC no longer knows about it.
     func run(_ graph: JSON, onQueued: ((String) -> Void)? = nil) async throws -> CGImage {
+        try await waitUntilReady()
         var req = URLRequest(url: baseURL.appendingPathComponent("prompt"))
         req.httpMethod = "POST"
         req.timeoutInterval = 30

@@ -194,6 +194,7 @@ struct SettingsView: View {
                 return
             }
             do {
+                try await comfy.waitUntilReady()
                 let about = try await comfy.systemStats()
                 if preset == .qwenEdit {
                     _ = try await comfy.qwenEditModels()
@@ -201,6 +202,8 @@ struct SettingsView: View {
                 } else {
                     pcCheck = "Connected: \(about)."
                 }
+            } catch let e as URLError where e.code == .cannotConnectToHost {
+                pcCheck = "Your PC didn't answer yet. If it was just starting, try again in a minute."
             } catch {
                 pcCheck = "Couldn't use the PC: \(error.localizedDescription)"
             }
