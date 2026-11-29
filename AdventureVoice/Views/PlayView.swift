@@ -285,7 +285,7 @@ private struct IllustrationStrip: View {
                 HStack {
                     if session.illustrating.contains(turn) {
                         ProgressView().controlSize(.small)
-                        Text("Painting the scene...").font(.caption)
+                        Text(session.wakingPC ? "Waking your PC..." : "Painting the scene...").font(.caption)
                     } else {
                         Button(pics.isEmpty ? "Illustrate" : "Re-illustrate", systemImage: "paintbrush") {
                             session.illustrate(entry)

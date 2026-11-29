@@ -682,6 +682,7 @@ final class GameSession: ObservableObject {
     private var sheetsTried: Set<String> = []          // drawn automatically once per session at most
     private var staleSheets: Set<String> = []          // sheets of a look that has since changed
     @Published private(set) var paintingSheets: Set<String> = []
+    @Published private(set) var wakingPC = false           // the PC helper is starting ComfyUI
 
     var canMakeSheets: Bool { settings.usesReferenceSheets }
 
@@ -733,6 +734,12 @@ final class GameSession: ObservableObject {
 
     private func draw(_ p: ImagePrompt, with backend: ImageBackend, fallback: Bool) async throws -> (CGImage, String) {
         do {
+            if settings.backendKind == .comfyUI {
+                let up = await PCHelper.wake("comfy", near: settings.comfyBaseURL) { [weak self] in self?.wakingPC = true }
+                wakingPC = false
+                // The helper couldn't start ComfyUI: handled like a PC that's off.
+                guard up else { throw URLError(.cannotConnectToHost) }
+            }
             return (try await backend.generate(p), backend.name)
         } catch let e as URLError where Self.unreachable(e) && fallback
                     && settings.backendKind == .comfyUI && settings.comfyFallbackWeb {

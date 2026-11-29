@@ -140,6 +140,7 @@ final class DropHost: ObservableObject {
     private var drop: TableDrop?
     private var release: (() -> Void)?
     private var loop: Task<Void, Never>?
+    private var touchLoop: Task<Void, Never>?
     private var writeScheduled = false
     private var checking = false
 
@@ -155,7 +156,19 @@ final class DropHost: ObservableObject {
         self.drop = drop
         self.name = name
         self.release = release
-        if live { StayActive.shared.hold("relay-host") }
+        if live {
+            StayActive.shared.hold("relay-host")
+            // Keep the PC helper from stopping the relay while the table is open.
+            if let base = (drop as? RelayDrop)?.base {
+                touchLoop = Task {
+                    while !Task.isCancelled {
+                        try? await Task.sleep(nanoseconds: 300_000_000_000)
+                        if Task.isCancelled { break }
+                        await PCHelper.touch("relay", near: base)
+                    }
+                }
+            }
+        }
         loop = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 await self?.check()
@@ -171,6 +184,8 @@ final class DropHost: ObservableObject {
         release?()
         release = nil
         name = nil
+        touchLoop?.cancel()
+        touchLoop = nil
         if live { StayActive.shared.release("relay-host") }
     }
 

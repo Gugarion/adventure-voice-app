@@ -73,6 +73,9 @@ extension GameSession {
         guard let r = RelayDrop(address: address, code: code) else {
             return "That address or code doesn't look right. The code needs at least 12 letters, numbers or dashes."
         }
+        guard await PCHelper.wake("relay", near: r.base) else {
+            return "The PC helper couldn't start the relay within two minutes. Its log on the computer says why."
+        }
         guard await r.reachable() else {
             return "Couldn't reach the relay at \(r.base.absoluteString). Check that relay.py and Tailscale are running on the computer."
         }
@@ -89,6 +92,7 @@ extension GameSession {
     func resumeRelay() {
         guard !relay.isConnected, let a = party.relayAddress, let c = party.relayCode, let r = RelayDrop(address: a, code: c) else { return }
         relay.connect(r, name: r.base.host ?? a)
+        Task { _ = await PCHelper.wake("relay", near: r.base) }      // the helper may have stopped it while nobody played
     }
 }
 

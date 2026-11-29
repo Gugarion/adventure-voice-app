@@ -9,6 +9,7 @@ struct SettingsView: View {
     @State private var previewNote: String?
     @State private var stayActive = StayActive.enabled
     @State private var pcCheck: String?
+    @State private var helperAddress = PCHelper.address
     @State private var checkingPC = false
 
     var body: some View {
@@ -139,6 +140,9 @@ struct SettingsView: View {
                         } else {
                             Toggle("Draw character reference sheets automatically", isOn: $s.autoSheets)
                         }
+                        TextField("PC helper (optional, same PC on port 8444)", text: $helperAddress)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                            .onChange(of: helperAddress) { _, a in PCHelper.address = a }
                         Toggle("Use the free web generator when the PC is off", isOn: $s.comfyFallbackWeb)
                         Button {
                             testPC()
@@ -169,7 +173,7 @@ struct SettingsView: View {
             return "Free and automatic, with no account. The scene description (never names or story text) is sent to pollinations.ai, a third-party service. Consistency comes from the fixed style and looks; it can't use reference pictures."
         case .comfyUI:
             return s.comfyPreset == .qwenEdit
-                ? "Best consistency. Your PC draws each character once on a reference sheet (front, three-quarter and profile), then paints every scene from those sheets, so faces and outfits stay the same. Each picture takes a minute or two, so they paint in the background while the story goes on. Re-roll or replace a sheet in the Visual guide."
+                ? "The PC helper, if you run it, starts ComfyUI when a picture is needed and stops it after it sits idle. Best consistency. Your PC draws each character once on a reference sheet (front, three-quarter and profile), then paints every scene from those sheets, so faces and outfits stay the same. Each picture takes a minute or two, so they paint in the background while the story goes on. Re-roll or replace a sheet in the Visual guide."
                 : "Run ComfyUI on your PC and paste a workflow (Export API) with \"%PROMPT%\", \"%SEED%\" and optionally %REF_IMAGE% placeholders."
         case .off:
             return "No pictures."
@@ -185,6 +189,10 @@ struct SettingsView: View {
         Task {
             defer { checkingPC = false }
             let comfy = ComfyClient(baseURL: url)
+            guard await PCHelper.wake("comfy", near: url, waiting: { pcCheck = "Waking your PC..." }) else {
+                pcCheck = "The PC helper answered, but ComfyUI didn't start within two minutes. Its log on the PC says why."
+                return
+            }
             do {
                 let about = try await comfy.systemStats()
                 if preset == .qwenEdit {

@@ -503,6 +503,7 @@ private struct RelaySection: View {
     @State private var code = ""
     @State private var connecting = false
     @State private var problem: String?
+    @State private var helper = PCHelper.address
 
     var body: some View {
         Section {
@@ -530,11 +531,14 @@ private struct RelaySection: View {
                 }
                 .disabled(connecting || address.isEmpty || code.count < 12 || session.party.players.isEmpty)
                 if let problem { Text(problem).font(.caption).foregroundStyle(.red) }
+                TextField("PC helper (optional, same computer on port 8444)", text: $helper)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                    .onChange(of: helper) { _, a in PCHelper.address = a }
             }
         } header: {
             Text("Friends elsewhere, live")
         } footer: {
-            Text("Run the table relay (relay.py, in the app's repository under tools) on a computer that stays on, and make it reachable with Tailscale, for example with tailscale funnel 8765. Friends anywhere then join with the address and code and play live on their own phone. Anyone with both could read this table's files on the relay, so share them only with the players.")
+            Text("Run the table relay (relay.py, in the app's repository under tools) on a computer that stays on, and make it reachable with Tailscale, for example with tailscale serve. With the PC helper running there, the relay starts when you connect and stops after it sits idle. Friends anywhere then join with the address and code and play live on their own phone. Anyone with both could read this table's files on the relay, so share them only with the players.")
         }
         .onAppear {
             if address.isEmpty { address = session.party.relayAddress ?? "" }
