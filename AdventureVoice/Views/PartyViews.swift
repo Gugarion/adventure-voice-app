@@ -157,7 +157,7 @@ private struct PlayerEditor: View {
             } header: {
                 Text("Their limits")
             } footer: {
-                Text("While they're here, the story stays within these. Hard lines always apply. Anyone can also say or tap \"skip\" to move past a moment, without saying why.")
+                Text("While they're here, the story stays within these. Hard lines always apply. Anyone can also say or tap \"skip\" to ask to move past a moment, without saying why. The players here vote on it, and nobody sees who asked.")
             }
             Section {
                 TextField("How they like to play, and how their character tends to act", text: $player.profile, axis: .vertical)
@@ -230,6 +230,7 @@ struct PartyBar: View {
     var body: some View {
         let party = session.party
         VStack(alignment: .leading, spacing: 8) {
+            if let v = party.skipVote { SkipVoteCard(session: session, vote: v) }
             if let r = party.reaction {
                 ReactionCard(session: session, beat: r)
             } else if party.mode == .encounter {
@@ -277,9 +278,9 @@ struct PartyBar: View {
                             }
                         }
                     }
-                    Button("Skip", systemImage: "forward") { session.skipMoment() }
+                    Button("Skip", systemImage: "forward") { session.requestSkip(by: party.active?.id) }
                         .font(.caption).buttonStyle(.bordered)
-                        .disabled(session.phase == .thinking)
+                        .disabled(party.skipVote != nil)
                 }
             }
             if party.mode == .encounter && !session.declarations.isEmpty {
@@ -288,6 +289,45 @@ struct PartyBar: View {
                 }
             }
         }
+    }
+}
+
+/// "Someone wants to skip this moment." Each player on this phone votes; players on their own phones vote there.
+private struct SkipVoteCard: View {
+    @ObservedObject var session: GameSession
+    let vote: SkipVote
+
+    var body: some View {
+        let here = session.party.players.filter { p in
+            vote.voters.contains(p.id) && !session.table.hasPhone(p.id) && p.deviceID == nil
+        }
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Someone wants to skip this moment").font(.caption).bold()
+                Spacer()
+                TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                    Text("\(max(0, Int(vote.ends.timeIntervalSince(ctx.date).rounded())))s")
+                        .font(.caption2).monospacedDigit().foregroundStyle(.secondary)
+                }
+            }
+            Text("\(vote.yes) to skip, \(vote.no) to keep going, \(vote.voters.count - vote.votes.count) still to vote")
+                .font(.caption2).foregroundStyle(.secondary)
+            ForEach(here) { p in
+                let mine = vote.votes[p.id.uuidString]
+                HStack {
+                    Text(p.name).font(.caption)
+                    Spacer()
+                    Button("Skip") { session.voteSkip(p.id, true) }
+                        .tint(mine == true ? Color.accentColor : Color.secondary)
+                    Button("Keep going") { session.voteSkip(p.id, false) }
+                        .tint(mine == false ? Color.accentColor : Color.secondary)
+                }
+                .buttonStyle(.bordered)
+                .font(.caption)
+            }
+        }
+        .padding(8)
+        .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
     }
 }
 

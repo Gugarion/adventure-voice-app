@@ -46,6 +46,28 @@ struct ReactionBeat: Codable, Hashable {
     var answers: [String: String] = [:]   // player id -> answer
 }
 
+/// A request to move past a moment, decided by the players who are here live. Who asked is never shown.
+struct SkipVote: Codable, Hashable {
+    static let seconds: TimeInterval = 60
+    var voters: [UUID]
+    var votes: [String: Bool] = [:]       // player id -> true to skip, false to keep going
+    var started = Date()
+
+    var yes: Int { votes.values.filter { $0 }.count }
+    var no: Int { votes.values.filter { !$0 }.count }
+    var ends: Date { started.addingTimeInterval(Self.seconds) }
+
+    /// true: skip. false: keep going. nil: still open. More than half of the voters decides it early;
+    /// when time runs out, those who voted decide, and a tie keeps going.
+    func outcome(timeUp: Bool) -> Bool? {
+        let half = Double(voters.count) / 2
+        if Double(yes) > half { return true }
+        if Double(no) >= half { return false }
+        if timeUp || votes.count >= voters.count { return yes > no }
+        return nil
+    }
+}
+
 /// Everyone playing one story on this phone, plus how the table is running right now.
 /// Saved as party.json in the story's folder, so story backups include it.
 struct Party: Codable, Hashable {
@@ -75,7 +97,8 @@ struct Party: Codable, Hashable {
     var roundStarted: Date?               // when the last DM turn ended
     var ownTimeMoves: [String: String] = [:]     // player id -> their move this round
     var ownTimeSecrets: [String: String] = [:]   // player id -> their secret move this round
-    var skipRequested = false
+    var ownTimeSkips: [String] = []       // ids of players on their own time who voted to skip this round
+    var skipVote: SkipVote?               // a live vote to skip, while it's open
     // Playing live from anywhere through the relay on the host's computer
     var relayAddress: String?
     var relayCode: String?
@@ -90,6 +113,16 @@ struct Party: Codable, Hashable {
     var hostID: UUID? { players.first?.id }
 
     func player(_ id: UUID?) -> PartyPlayer? { players.first { $0.id == id } }
+
+    /// Players on their own time who did anything this round: a move, a secret move or a skip vote.
+    var ownTimeMovers: [PartyPlayer] {
+        onOwnTime.filter { p in
+            let k = p.id.uuidString
+            return ownTimeMoves[k] != nil || ownTimeSecrets[k] != nil || ownTimeSkips.contains(k)
+        }
+    }
+    /// On their own time, a skip goes ahead when more than half of the players who took part this round asked for it.
+    var ownTimeSkipPasses: Bool { !ownTimeSkips.isEmpty && ownTimeSkips.count * 2 > ownTimeMovers.count }
 
     /// Finds a player by their name or their character's name, ignoring case.
     func find(_ name: String) -> PartyPlayer? {
@@ -158,7 +191,7 @@ struct Party: Codable, Hashable {
         if !secrets.isEmpty {
             parts.append("Secret moves (only the DM and that player know; answer each with private_beat): " + secrets.joined(separator: "; ") + ".")
         }
-        if skipRequested { parts.append("Someone on their own time asked to skip the current moment: move past it, without asking who or why.") }
+        if ownTimeSkipPasses { parts.append("The players on their own time voted to skip the current moment: move past it, without asking who or why.") }
         if !onOwnTime.isEmpty, let d = deadline {
             parts.append("Players on their own time have until \(d.formatted(date: .abbreviated, time: .shortened)) for this round.")
         }
@@ -204,7 +237,8 @@ extension Party {
         roundStarted = try c.decodeIfPresent(Date.self, forKey: .roundStarted)
         ownTimeMoves = try c.decodeIfPresent([String: String].self, forKey: .ownTimeMoves) ?? [:]
         ownTimeSecrets = try c.decodeIfPresent([String: String].self, forKey: .ownTimeSecrets) ?? [:]
-        skipRequested = try c.decodeIfPresent(Bool.self, forKey: .skipRequested) ?? false
+        ownTimeSkips = try c.decodeIfPresent([String].self, forKey: .ownTimeSkips) ?? []
+        skipVote = try? c.decodeIfPresent(SkipVote.self, forKey: .skipVote)
         relayAddress = try c.decodeIfPresent(String.self, forKey: .relayAddress)
         relayCode = try c.decodeIfPresent(String.self, forKey: .relayCode)
     }

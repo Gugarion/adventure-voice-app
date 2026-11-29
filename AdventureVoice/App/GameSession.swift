@@ -40,6 +40,8 @@ final class GameSession: ObservableObject {
     private var pendingDraft = ""
     private var pendingTask: Task<Void, Never>?
     private var autoListenTask: Task<Void, Never>?
+    private var skipTimer: Task<Void, Never>?
+    private var skipAfterTurn = false          // the table voted to skip while the DM was busy
 
     /// A screen only one player should look at: their private messages, or a secret move.
     struct PrivateScreen: Identifiable, Hashable {
@@ -137,6 +139,7 @@ final class GameSession: ObservableObject {
         }
         listener.silenceTimeout = settings.silenceSeconds
         narrator.readOptions = settings.readOptions
+        if party.skipVote != nil { updateParty { $0.skipVote = nil } }   // a vote left open when the story closed
         resumeDrops()
         AudioSessionSetup.configure()
         if messages.isEmpty && !story.chapterComplete {
@@ -206,7 +209,7 @@ final class GameSession: ObservableObject {
             party.reaction = nil
             party.ownTimeMoves = [:]
             party.ownTimeSecrets = [:]
-            party.skipRequested = false
+            party.ownTimeSkips = []
             saveParty()
         } else {
             messages.append(["role": "user", "content": .string(text)])
@@ -285,6 +288,7 @@ final class GameSession: ObservableObject {
         guard phase == .speaking else { return }
         phase = .idle
         prepareLockedVoices()
+        if skipAfterTurn { skipNow(); return }
         if offerPrivateScreen() { return }
         if handsFreeActive && !story.chapterComplete { listenAutomatically() }
     }
@@ -423,7 +427,7 @@ final class GameSession: ObservableObject {
         ]
         if ["repeat", "repeat that", "say that again", "again"].contains(t) { repeatLast(); return }
         if ["stop listening", "hands free off", "go quiet"].contains(t) { handsFreeActive = false; return }
-        if ["skip", "skip this", "skip it", "skip this scene"].contains(t) { skipMoment(); return }
+        if ["skip", "skip this", "skip it", "skip this scene"].contains(t) { requestSkip(by: party.active?.id); return }
         if party.isMultiplayer && !named {
             if party.mode == .encounter, ["resolve", "resolve now", "resolve it"].contains(t) { resolveEncounter(); return }
             // "Ana: I open the door", "Ana, B", "this is Ana, ..." switches to that player first.
@@ -935,8 +939,63 @@ extension GameSession {
 
     // MARK: Skip and secrets
 
-    /// Lets anyone at the table move past a moment without saying who asked or why.
-    func skipMoment() {
+    /// Asks to move past a moment. Alone, or with only one person here live, it skips right away.
+    /// Otherwise the players who are here vote, and who asked stays hidden.
+    func requestSkip(by id: UUID?) {
+        let voters = party.present.map(\.id)
+        guard party.isMultiplayer, voters.count > 1 else { skipNow(); return }
+        if party.skipVote != nil {
+            if let id { voteSkip(id, true) }
+            return
+        }
+        var vote = SkipVote(voters: voters)
+        if let id, voters.contains(id) { vote.votes[id.uuidString] = true }
+        updateParty { $0.skipVote = vote }
+        skipTimer?.cancel()
+        skipTimer = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(SkipVote.seconds * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            self?.settleSkipVote(timeUp: true)
+        }
+        settleSkipVote(timeUp: false)
+    }
+
+    func voteSkip(_ id: UUID, _ yes: Bool) {
+        guard var v = party.skipVote, v.voters.contains(id) else { return }
+        v.votes[id.uuidString] = yes
+        updateParty { $0.skipVote = v }
+        settleSkipVote(timeUp: false)
+    }
+
+    /// Decides the vote once enough players have answered or the time is up.
+    func settleSkipVote(timeUp: Bool) {
+        guard let v = party.skipVote else { return }
+        // A player who left stops counting, so the vote never waits on someone who isn't here.
+        let here = Set(party.present.map(\.id))
+        var vote = v
+        vote.voters = v.voters.filter { here.contains($0) }
+        let keep = Set(vote.voters.map(\.uuidString))
+        vote.votes = v.votes.filter { entry in keep.contains(entry.key) }
+        guard let skip = vote.outcome(timeUp: timeUp || vote.ends <= Date()) else {
+            if vote != v { updateParty { $0.skipVote = vote } }
+            return
+        }
+        skipTimer?.cancel()
+        skipTimer = nil
+        updateParty { $0.skipVote = nil }
+        guard skip else { notice = "The table voted to keep going."; return }
+        if isBusy {
+            skipAfterTurn = true
+            notice = "The table voted to skip. It happens after this turn."
+        } else {
+            notice = "The table voted to skip."
+            skipNow()
+        }
+    }
+
+    /// Moves past the moment, without saying who asked or why.
+    private func skipNow() {
+        skipAfterTurn = false
         post("[[skip]] Someone at the table wants to skip this moment. Move past it or fade out now, without asking who or why, and keep it out of the story from here on.")
     }
 

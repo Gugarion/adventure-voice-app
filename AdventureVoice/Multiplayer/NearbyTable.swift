@@ -53,6 +53,7 @@ struct TableState: Codable {
     var reaction: ReactionBeat?
     var you: PartyPlayer?        // only this phone's own player, with their private messages
     var yourMove: String?        // encounter mode: their declared move this round
+    var skipVote: SkipVote?      // an open vote to skip the current moment
 }
 
 enum TableMessage: Codable {
@@ -66,6 +67,7 @@ enum TableMessage: Codable {
     case secret(String)
     case react(String)
     case skip
+    case skipVote(Bool)
     case readInbox
     case present(Bool)
     case limits(dials: [String: Int], hardLines: String, autopilot: String)
@@ -200,7 +202,9 @@ final class TableHost: NSObject, ObservableObject {
         case .react(let answer):
             if let pid { s.react(pid, answer) }
         case .skip:
-            if s.isBusy { tell("The DM is still busy. Try again in a moment.") } else { s.skipMoment() }
+            if let pid { s.requestSkip(by: pid) }
+        case .skipVote(let yes):
+            if let pid { s.voteSkip(pid, yes) }
         case .readInbox:
             if let pid { s.markRead(pid) }
         case .present(let here):
@@ -442,6 +446,7 @@ extension GameSession {
                           live: TableHost.liveView(liveText), busy: phase == .thinking, seats: seats,
                           mode: party.mode, spotlight: party.spotlightID, reaction: party.reaction,
                           you: party.player(playerID),
-                          yourMove: playerID.flatMap { declarations[$0] ?? party.ownTimeMoves[$0.uuidString] })
+                          yourMove: playerID.flatMap { declarations[$0] ?? party.ownTimeMoves[$0.uuidString] },
+                          skipVote: party.skipVote)
     }
 }

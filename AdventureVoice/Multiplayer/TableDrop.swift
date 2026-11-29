@@ -296,11 +296,17 @@ extension GameSession {
         case .react(let answer):
             if let p = mine { react(p.id, answer) }
         case .skip:
-            if live {
-                guard !isBusy else { return false }
-                skipMoment()
-            } else {
-                updateParty { $0.skipRequested = true }
+            guard let p = mine else { return true }
+            if live { requestSkip(by: p.id) }
+            else if !party.ownTimeSkips.contains(p.id.uuidString) { updateParty { $0.ownTimeSkips.append(p.id.uuidString) } }
+        case .skipVote(let yes):
+            guard let p = mine else { return true }
+            if live { voteSkip(p.id, yes) }
+            else {
+                updateParty { party in
+                    party.ownTimeSkips.removeAll { $0 == p.id.uuidString }
+                    if yes { party.ownTimeSkips.append(p.id.uuidString) }
+                }
             }
         case .readInbox:
             if let p = mine { markRead(p.id) }
@@ -333,8 +339,8 @@ extension GameSession {
         let waiting = party.onOwnTime
         guard party.isMultiplayer, !waiting.isEmpty, phase == .idle, draft.isEmpty, privateScreen == nil,
               !story.chapterComplete else { return }
-        let moved = waiting.filter { party.ownTimeMoves[$0.id.uuidString] != nil || party.ownTimeSecrets[$0.id.uuidString] != nil }
-        guard !moved.isEmpty || party.skipRequested else { return }
+        let moved = party.ownTimeMovers
+        guard !moved.isEmpty else { return }
         let timeUp = party.deadline.map { $0 < Date() } ?? true
         guard moved.count == waiting.count || timeUp else { return }
         sendOwnTimeRound(actors: moved.map(\.id))

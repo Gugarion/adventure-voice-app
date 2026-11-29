@@ -291,6 +291,25 @@ private struct GuestPlayView: View {
     }
 
     @ViewBuilder private var banner: some View {
+        if let v = state.skipVote {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Someone wants to skip this moment").font(.callout).bold()
+                Text("\(v.yes) to skip, \(v.no) to keep going, \(v.voters.count - v.votes.count) still to vote")
+                    .font(.caption2).foregroundStyle(.secondary)
+                if let me, v.voters.contains(me.id) {
+                    let mine = v.votes[me.id.uuidString]
+                    HStack {
+                        Button("Skip") { guest.send(.skipVote(true)) }
+                            .tint(mine == true ? Color.accentColor : Color.secondary)
+                        Button("Keep going") { guest.send(.skipVote(false)) }
+                            .tint(mine == false ? Color.accentColor : Color.secondary)
+                    }
+                    .buttonStyle(.bordered)
+                    .font(.caption)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
         if let r = state.reaction, let me, r.players.contains(me.id) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("The plan: \(r.proposal)").font(.callout).bold()
