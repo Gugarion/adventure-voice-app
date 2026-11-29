@@ -89,6 +89,7 @@ final class TableHost: NSObject, ObservableObject {
     }
 
     @Published private(set) var isOpen = false
+    @Published private(set) var problem: String?
     @Published private(set) var requests: [Request] = []
     @Published private(set) var phones: [Phone] = []
 
@@ -112,6 +113,7 @@ final class TableHost: NSObject, ObservableObject {
         self.mc = mc
         advertiser = adv
         isOpen = true
+        problem = nil
     }
 
     func close() {
@@ -240,6 +242,14 @@ extension TableHost: MCNearbyServiceAdvertiserDelegate, MCSessionDelegate {
         Task { @MainActor in
             guard let mc = self.mc else { invitationHandler(false, nil); return }
             self.requests.append(Request(peer: peerID) { ok in invitationHandler(ok, ok ? mc : nil) })
+        }
+    }
+
+    nonisolated func advertiser(_ advertiser: MCNearbyServiceAdvertiser, didNotStartAdvertisingPeer error: Error) {
+        let text = error.localizedDescription
+        Task { @MainActor in
+            self.problem = "Other phones can't see this table: \(text). Allow Local Network for Adventure Voice in iPhone Settings > Privacy & Security > Local Network, then turn this off and on."
+            self.close()
         }
     }
 

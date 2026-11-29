@@ -402,6 +402,10 @@ private struct NearbyPhonesSection: View {
                     Button("No") { table.answer(r, allow: false) }.buttonStyle(.bordered)
                 }
             }
+            if let problem = table.problem { Text(problem).font(.caption).foregroundStyle(.red) }
+            if table.isOpen && table.phones.isEmpty && table.requests.isEmpty {
+                Text("Waiting for phones. Keep this phone on the story, unlocked.").font(.caption).foregroundStyle(.secondary)
+            }
             ForEach(table.phones) { phone in
                 LabeledContent(phone.peer.displayName,
                                value: session.party.player(phone.playerID)?.name ?? "choosing a player")
