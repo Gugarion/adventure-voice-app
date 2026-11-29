@@ -173,6 +173,7 @@ private struct GuestPlayView: View {
     @State private var showLore = false
     @State private var loreShown: PlayView.LoreLink?
     @State private var atBottom = true
+    @State private var followingTurn = false       // a turn started streaming while the reader was at the latest
     @State private var lastWhenLeft = 0
     @State private var lastSeen: Int?          // the last entry they saw, for "new since you last looked"
 
@@ -239,7 +240,11 @@ private struct GuestPlayView: View {
                 .overlay(alignment: .bottomTrailing) {
                     if !atBottom {
                         JumpToLatestButton(newCount: state.entries.filter { $0.id > lastWhenLeft }.count) {
-                            withAnimation { proxy.scrollTo("bottom", anchor: .bottom) }
+                            // The start of the DM's latest turn, so it reads from the top.
+                            withAnimation {
+                                if let id = state.entries.last(where: \.dm)?.id { proxy.scrollTo(id, anchor: .top) }
+                                else { proxy.scrollTo("bottom", anchor: .bottom) }
+                            }
                         }
                     }
                 }
@@ -247,12 +252,22 @@ private struct GuestPlayView: View {
                     // Joining or coming back opens at the latest part; the "new since you last looked"
                     // marker is still there when scrolling up.
                     try? await Task.sleep(nanoseconds: 150_000_000)
-                    proxy.scrollTo("bottom", anchor: .bottom)
+                    if let id = state.entries.last(where: \.dm)?.id { proxy.scrollTo(id, anchor: .top) }
+                    else { proxy.scrollTo("bottom", anchor: .bottom) }
                 }
                 .onChange(of: state.entries.last?.id) { _, id in
-                    if atBottom { withAnimation { proxy.scrollTo(id, anchor: .top) } }
+                    guard atBottom || followingTurn, let last = state.entries.last else { return }
+                    if last.dm { followingTurn = false }
+                    // A new DM turn opens at its start. A player's message just keeps the bottom in view:
+                    // putting it at the top would leave the screen empty while the DM thinks.
+                    withAnimation {
+                        if last.dm { proxy.scrollTo(last.id, anchor: .top) } else { proxy.scrollTo("bottom", anchor: .bottom) }
+                    }
                 }
-                .onChange(of: state.live.count / 200) { _, _ in if atBottom { proxy.scrollTo("live", anchor: .bottom) } }
+                // A turn streaming in shows from its start; the reader scrolls on from there.
+                .onChange(of: state.live.isEmpty) { _, empty in
+                    if !empty && atBottom { followingTurn = true; withAnimation { proxy.scrollTo("live", anchor: .top) } }
+                }
             }
             controls
         }

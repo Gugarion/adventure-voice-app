@@ -446,7 +446,18 @@ final class TableGuest: NSObject, ObservableObject {
     }
 
     /// Shows a new table state, with a banner when the DM answered while this app was in the background.
-    func applyState(_ s: TableState) {
+    func applyState(_ incoming: TableState) {
+        // The host sends the latest 40 turns. Keep the earlier ones already here, so the story doesn't
+        // shift up under the reader each time a turn is added.
+        var s = incoming
+        if let old = state, old.storyID == s.storyID, old.chapter == s.chapter, let first = s.entries.first?.id {
+            let earlier = old.entries.filter { $0.id < first }.map { e -> TableEntry in
+                var e = e; e.options = []; e.spoken = nil; return e
+            }
+            s.entries = Array((earlier + s.entries).suffix(400))
+            let kept = Set(s.entries.map(\.id))
+            s.pictures += old.pictures.filter { p in p.entry.map { $0 < first && kept.contains($0) } ?? false }
+        }
         if let t = s.rejoinToken, let h = host { rejoin = (h.displayName, t) }
         if let last = s.entries.last, last.dm, last.id > lastAlerted, state != nil {
             let body = last.text.split(separator: "\n").first.map(String.init) ?? last.text

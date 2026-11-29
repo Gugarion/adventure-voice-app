@@ -4,6 +4,7 @@ import ImagePlayground
 struct PlayView: View {
     @StateObject var session: GameSession
     @State private var atBottom = true
+    @State private var followingTurn = false       // a turn started streaming while the reader was at the latest
     @State private var showPaintQueue = false
     @State private var countWhenLeft = 0
     @State private var showVisuals = false
@@ -55,20 +56,33 @@ struct PlayView: View {
                 .overlay(alignment: .bottomTrailing) {
                     if !atBottom {
                         JumpToLatestButton(newCount: max(0, session.entries.count - countWhenLeft)) {
-                            withAnimation { proxy.scrollTo("bottom", anchor: .bottom) }
+                            // The start of the DM's latest turn, so it reads from the top.
+                            withAnimation {
+                                if let id = session.latestDMTurn?.id { proxy.scrollTo(id, anchor: .top) }
+                                else { proxy.scrollTo("bottom", anchor: .bottom) }
+                            }
                         }
                     }
                 }
                 .task {
                     // Open at the latest part of the story.
                     try? await Task.sleep(nanoseconds: 150_000_000)
-                    proxy.scrollTo("bottom", anchor: .bottom)
+                    if let id = session.latestDMTurn?.id { proxy.scrollTo(id, anchor: .top) }
+                    else { proxy.scrollTo("bottom", anchor: .bottom) }
                 }
                 // Follow the story only while the player is at the bottom, so reading back isn't interrupted.
                 .onChange(of: session.entries.count) { _, _ in
-                    if atBottom { withAnimation { proxy.scrollTo(session.entries.last?.id, anchor: .top) } }
+                    guard atBottom || followingTurn, let last = session.entries.last else { return }
+                    if last.role == .dm { followingTurn = false }
+                    // A new DM turn opens at its start; a player's message just keeps the bottom in view.
+                    withAnimation {
+                        if last.role == .dm { proxy.scrollTo(last.id, anchor: .top) } else { proxy.scrollTo("bottom", anchor: .bottom) }
+                    }
                 }
-                .onChange(of: session.liveText.count / 200) { _, _ in if atBottom { proxy.scrollTo("live", anchor: .bottom) } }
+                // A turn streaming in shows from its start; the reader scrolls on from there.
+                .onChange(of: session.liveText.isEmpty) { _, empty in
+                    if !empty && atBottom { followingTurn = true; withAnimation { proxy.scrollTo("live", anchor: .top) } }
+                }
             }
 
             VoiceDownloadBars().padding(.horizontal).padding(.top, 4)
