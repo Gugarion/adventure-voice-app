@@ -252,10 +252,12 @@ extension GameSession {
         if !folder.isConnected, let data = party.folderBookmark, let url = FolderDrop.resolve(data) {
             folder.connect(FolderDrop(root: url), name: url.lastPathComponent) { url.stopAccessingSecurityScopedResource() }
         }
+        resumeRelay()
     }
 
     func closeDrops() {
         folder.disconnect()
+        relay.disconnect()
     }
 
     /// A move a player made on their own phone, through the folder or the relay. Returns false when it has to

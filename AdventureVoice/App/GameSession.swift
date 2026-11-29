@@ -43,6 +43,7 @@ final class GameSession: ObservableObject {
     let listener = Listener()
     let table = TableHost()                                  // other phones in the room, when the host opens the table
     let folder = DropHost(kind: .folder)                     // players on their own time, through a shared folder
+    let relay = DropHost(kind: .relay)                       // players live from anywhere, through the host's computer
     private let settings: AppSettings
     private let store = StoryStore.shared
     private var messages: [JSON] = []
@@ -72,9 +73,11 @@ final class GameSession: ObservableObject {
         listenerSink = listener.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         table.session = self
         folder.session = self
+        relay.session = self
         tableSink = objectWillChange.sink { [weak self] _ in
             self?.table.storyChanged()
             self?.folder.storyChanged()
+            self?.relay.storyChanged()
         }
     }
 
@@ -768,7 +771,7 @@ extension GameSession {
     @discardableResult
     func offerPrivateScreen() -> Bool {
         guard party.isMultiplayer, privateScreen == nil,
-              let p = party.present.first(where: { !$0.unread.isEmpty && !table.hasPhone($0.id) }) else { return false }
+              let p = party.present.first(where: { !$0.unread.isEmpty && !table.hasPhone($0.id) && $0.deviceID == nil }) else { return false }
         privateScreen = PrivateScreen(playerID: p.id)
         return true
     }

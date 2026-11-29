@@ -76,6 +76,9 @@ struct Party: Codable, Hashable {
     var ownTimeMoves: [String: String] = [:]     // player id -> their move this round
     var ownTimeSecrets: [String: String] = [:]   // player id -> their secret move this round
     var skipRequested = false
+    // Playing live from anywhere through the relay on the host's computer
+    var relayAddress: String?
+    var relayCode: String?
 
     /// Multiplayer features turn on once a second person joins.
     var isMultiplayer: Bool { players.count >= 2 }
@@ -200,6 +203,8 @@ extension Party {
         ownTimeMoves = try c.decodeIfPresent([String: String].self, forKey: .ownTimeMoves) ?? [:]
         ownTimeSecrets = try c.decodeIfPresent([String: String].self, forKey: .ownTimeSecrets) ?? [:]
         skipRequested = try c.decodeIfPresent(Bool.self, forKey: .skipRequested) ?? false
+        relayAddress = try c.decodeIfPresent(String.self, forKey: .relayAddress)
+        relayCode = try c.decodeIfPresent(String.self, forKey: .relayCode)
     }
 }
 

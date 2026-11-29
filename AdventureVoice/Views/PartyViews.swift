@@ -39,6 +39,7 @@ struct PartyView: View {
 
                 NearbyPhonesSection(table: session.table, session: session)
                 OwnTimeSection(folder: session.folder, session: session)
+                RelaySection(relay: session.relay, session: session)
 
                 if session.party.isMultiplayer {
                     Section {
@@ -419,6 +420,54 @@ private struct OwnTimeSection: View {
             Text("Play over the day")
         } footer: {
             Text("In the Files app, make a folder in iCloud Drive and share it with your friends (Share > Collaborate), then pick it here. Friends pick the same folder from Join a table. Their moves arrive whenever they play, and the story moves on once everyone on their own time has moved, or when the round ends, the next time your phone has this story open. You can keep playing live meanwhile: their moves join your next turn. Anyone with access to the folder could open its files, so share it only with the players.")
+        }
+    }
+}
+
+/// Friends playing live from somewhere else, through the table relay on the host's computer.
+private struct RelaySection: View {
+    @ObservedObject var relay: DropHost
+    @ObservedObject var session: GameSession
+    @State private var address = ""
+    @State private var code = ""
+    @State private var connecting = false
+    @State private var problem: String?
+
+    var body: some View {
+        Section {
+            if relay.isConnected, let a = session.party.relayAddress, let c = session.party.relayCode {
+                LabeledContent("Relay", value: relay.name ?? a)
+                LabeledContent("Table code", value: c).textSelection(.enabled)
+                ShareLink(item: "Join my Adventure Voice story: open the app, tap Join a table nearby, then under Play live from anywhere enter\nRelay address: \(a)\nTable code: \(c)") {
+                    Label("Share the address and code", systemImage: "square.and.arrow.up")
+                }
+                Button("Stop using the relay", role: .destructive) { session.forgetRelay() }
+            } else {
+                TextField("Relay address, like my-pc.tailnet.ts.net", text: $address)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                HStack {
+                    TextField("Table code", text: $code)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    Button("New code") { code = RelayDrop.newCode() }.buttonStyle(.bordered)
+                }
+                Button(connecting ? "Connecting..." : "Connect", systemImage: "network") {
+                    connecting = true
+                    Task {
+                        problem = await session.useRelay(address: address, code: code)
+                        connecting = false
+                    }
+                }
+                .disabled(connecting || address.isEmpty || code.count < 12 || session.party.players.isEmpty)
+                if let problem { Text(problem).font(.caption).foregroundStyle(.red) }
+            }
+        } header: {
+            Text("Friends elsewhere, live")
+        } footer: {
+            Text("Run the table relay (relay.py, in the app's repository under tools) on a computer that stays on, and make it reachable with Tailscale, for example with tailscale funnel 8765. Friends anywhere then join with the address and code and play live on their own phone. Anyone with both could read this table's files on the relay, so share them only with the players.")
+        }
+        .onAppear {
+            if address.isEmpty { address = session.party.relayAddress ?? "" }
+            if code.isEmpty { code = session.party.relayCode ?? RelayDrop.newCode() }
         }
     }
 }

@@ -7,6 +7,8 @@ struct JoinTableView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var name = TableGuest.savedName
     @State private var pickingFolder = false
+    @State private var relayAddress = TableGuest.savedRelay.address
+    @State private var relayCode = TableGuest.savedRelay.code
 
     var body: some View {
         NavigationStack {
@@ -83,13 +85,32 @@ struct JoinTableView: View {
                     }
                     .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
-                ForEach(guest.dropTables) { f in
-                    Button(f.title) { guest.join(f) }
-                }
             } header: {
                 Text("Play on your own time")
             } footer: {
                 Text("If the host shared an iCloud Drive folder with you, accept it in the Files app, then choose it here. You can make your move whenever you like.")
+            }
+            Section {
+                TextField("Relay address, like my-pc.tailnet.ts.net", text: $relayAddress)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                TextField("Table code", text: $relayCode)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                Button("Find the story", systemImage: "network") {
+                    TableGuest.savedName = name.trimmingCharacters(in: .whitespaces)
+                    guest.openRelay(address: relayAddress, code: relayCode)
+                }
+                .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || relayAddress.isEmpty || relayCode.isEmpty)
+            } header: {
+                Text("Play live from anywhere")
+            } footer: {
+                Text("If the host runs the table relay on their computer, they can share its address and a table code with you.")
+            }
+            if !guest.dropTables.isEmpty {
+                Section("Stories found") {
+                    ForEach(guest.dropTables) { f in
+                        Button(f.title) { guest.join(f) }
+                    }
+                }
             }
             if guest.status == .browsing {
                 Section("Tables nearby") {
