@@ -1,0 +1,381 @@
+import SwiftUI
+
+/// On a friend's phone: find a story table nearby, pick who you play, and play along.
+struct JoinTableView: View {
+    @StateObject private var guest = TableGuest()
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = TableGuest.savedName
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                switch guest.status {
+                case .connected:
+                    if let state = guest.state {
+                        if state.you == nil { SeatPicker(guest: guest, state: state, name: name) }
+                        else { GuestPlayView(guest: guest, state: state) }
+                    } else {
+                        ProgressView("Joining...")
+                    }
+                case .asking(let host):
+                    VStack(spacing: 12) {
+                        ProgressView()
+                        Text("Waiting for \(host) to let you in...")
+                        Button("Cancel") { guest.stop() }
+                    }
+                case .ended(let why):
+                    VStack(spacing: 12) {
+                        Text(why).multilineTextAlignment(.center)
+                        Button("Look again") { guest.browse(as: name) }.buttonStyle(.borderedProminent)
+                    }
+                    .padding()
+                case .idle, .browsing:
+                    finder
+                }
+            }
+            .navigationTitle(guest.state?.title ?? "Join a table")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(guest.status == .connected ? "Leave" : "Close") { guest.leave(); dismiss() }
+                }
+            }
+            .alert("From the host", isPresented: Binding(get: { guest.notice != nil }, set: { if !$0 { guest.notice = nil } })) {
+                Button("OK") { guest.notice = nil }
+            } message: { Text(guest.notice ?? "") }
+        }
+        .onDisappear { guest.leave() }
+    }
+
+    private var finder: some View {
+        Form {
+            Section {
+                TextField("Your name", text: $name)
+                Button(guest.status == .browsing ? "Looking for tables..." : "Look for tables nearby") {
+                    guest.browse(as: name.trimmingCharacters(in: .whitespaces))
+                }
+                .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+            } footer: {
+                Text("The host opens their story, then Players > Let phones nearby join. Both phones need Wi-Fi or Bluetooth on, and iPhone may ask to allow Local Network.")
+            }
+            if guest.status == .browsing {
+                Section("Tables nearby") {
+                    if guest.found.isEmpty { Text("None yet. Keep this screen open.").foregroundStyle(.secondary) }
+                    ForEach(guest.found) { f in
+                        Button { guest.join(f) } label: {
+                            VStack(alignment: .leading) {
+                                Text(f.peer.displayName).font(.headline)
+                                if !f.story.isEmpty { Text(f.story).font(.caption).foregroundStyle(.secondary) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// "Who are you playing?"
+private struct SeatPicker: View {
+    @ObservedObject var guest: TableGuest
+    let state: TableState
+    let name: String
+
+    var body: some View {
+        List {
+            Section("Who are you playing?") {
+                ForEach(state.seats.filter { !$0.taken }) { seat in
+                    Button {
+                        guest.send(.claim(seat.id))
+                    } label: {
+                        VStack(alignment: .leading) {
+                            Text(seat.name).font(.headline)
+                            if !seat.character.isEmpty { Text(seat.character).font(.caption).foregroundStyle(.secondary) }
+                        }
+                    }
+                }
+                Button("I'm new: join as \(name)", systemImage: "person.badge.plus") { guest.send(.newPlayer(name)) }
+            }
+        }
+    }
+}
+
+/// The story on a joined phone: the shared text, this player's options and moves, and their private messages.
+private struct GuestPlayView: View {
+    @ObservedObject var guest: TableGuest
+    let state: TableState
+    @StateObject private var listener = Listener()
+    @State private var draft = ""
+    @State private var showInbox = false
+    @State private var showSecret = false
+    @State private var showLimits = false
+
+    private var me: PartyPlayer? { state.you }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 14) {
+                        ForEach(state.entries) { e in
+                            if e.dm {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Text(e.text)
+                                    ForEach(e.options, id: \.letter) { o in
+                                        Button { say("\(o.letter)) \(o.text)") } label: {
+                                            HStack(alignment: .top) {
+                                                Text(o.letter).bold().frame(width: 22)
+                                                Text(o.text).multilineTextAlignment(.leading)
+                                                Spacer()
+                                            }
+                                            .padding(10)
+                                            .background(Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 10))
+                                        }
+                                        .buttonStyle(.plain)
+                                        .disabled(state.busy)
+                                    }
+                                }
+                                .id(e.id)
+                            } else {
+                                Text(e.text)
+                                    .padding(10)
+                                    .background(Color.orange.opacity(0.18), in: RoundedRectangle(cornerRadius: 12))
+                                    .frame(maxWidth: .infinity, alignment: .trailing)
+                                    .id(e.id)
+                            }
+                        }
+                        if !state.live.isEmpty { Text(state.live).id("live") }
+                        else if state.busy { ProgressView("The DM is thinking...").id("live") }
+                    }
+                    .padding()
+                }
+                .onChange(of: state.entries.last?.id) { _, id in withAnimation { proxy.scrollTo(id, anchor: .top) } }
+                .onChange(of: state.live.count / 200) { _, _ in proxy.scrollTo("live", anchor: .bottom) }
+            }
+            controls
+        }
+        .toolbar {
+            Menu {
+                Button("Private messages", systemImage: "lock") { showInbox = true }
+                Button("Do something in secret", systemImage: "eye.slash") { showSecret = true }
+                Button("My limits and autopilot", systemImage: "slider.horizontal.3") { showLimits = true }
+                Button((me?.present ?? true) ? "Step away (autopilot)" : "I'm back", systemImage: "figure.walk") {
+                    guest.send(.present(!(me?.present ?? true)))
+                }
+            } label: { Image(systemName: "ellipsis.circle") }
+        }
+        .sheet(isPresented: $showInbox) { GuestInbox(guest: guest, player: me) }
+        .sheet(isPresented: $showSecret) { SecretMove(guest: guest) }
+        .sheet(isPresented: $showLimits) { if let me { GuestLimits(guest: guest, player: me) } }
+        .onChange(of: me?.unread.count ?? 0) { old, new in if new > old { showInbox = true } }
+        .onAppear {
+            let g = guest
+            listener.onFinal = { heard in
+                let options = g.state?.entries.last?.options ?? []
+                g.send(.say(Self.letter(heard, options: options) ?? heard))
+            }
+            if (me?.unread.count ?? 0) > 0 { showInbox = true }
+        }
+        .onDisappear { listener.stop() }
+    }
+
+    private var controls: some View {
+        VStack(spacing: 8) {
+            banner
+            if listener.isListening {
+                Text(listener.transcript.isEmpty ? "Listening..." : listener.transcript)
+                    .font(.callout).foregroundStyle(.secondary).lineLimit(3)
+            }
+            HStack(spacing: 10) {
+                TextField(state.mode == .encounter ? "Your move" : "Type anything, or tap the mic", text: $draft, axis: .vertical)
+                    .textFieldStyle(.roundedBorder)
+                    .lineLimit(1...4)
+                    .onSubmit(sendDraft)
+                if !draft.isEmpty {
+                    Button(action: sendDraft) { Image(systemName: "arrow.up.circle.fill").font(.title) }
+                }
+                Button {
+                    if listener.isListening { listener.finish() } else { startListening() }
+                } label: {
+                    Image(systemName: listener.isListening ? "waveform.circle.fill" : "mic.circle.fill")
+                        .font(.system(size: 40))
+                        .symbolEffect(.pulse, isActive: listener.isListening)
+                }
+            }
+            HStack {
+                Button("Skip", systemImage: "forward") { guest.send(.skip) }
+                Spacer()
+                if let me, !me.unread.isEmpty {
+                    Button("\(me.unread.count) private", systemImage: "lock.fill") { showInbox = true }
+                }
+            }
+            .font(.footnote)
+        }
+        .padding()
+        .background(.bar)
+    }
+
+    @ViewBuilder private var banner: some View {
+        if let r = state.reaction, let me, r.players.contains(me.id) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("The plan: \(r.proposal)").font(.callout).bold()
+                HStack {
+                    ForEach(0..<3, id: \.self) { i in
+                        let answer = GameSession.reactionAnswers[i]
+                        Button(["Go along", "Object", "Something else"][i]) { guest.send(.react(answer)) }
+                            .buttonStyle(.bordered)
+                            .tint(r.answers[me.id.uuidString] == answer ? Color.accentColor : Color.secondary)
+                    }
+                }
+                .font(.caption)
+            }
+        } else if state.mode == .encounter {
+            let waiting = state.seats.filter { $0.present && !$0.declared }.map(\.name)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(state.yourMove.map { "Your move: \($0)" } ?? "Encounter: declare your move").font(.caption).bold()
+                if !waiting.isEmpty { Text("Waiting for " + waiting.joined(separator: ", ")).font(.caption2).foregroundStyle(.secondary) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else if state.mode == .spotlight, let s = state.seats.first(where: { $0.id == state.spotlight }) {
+            Text(s.id == me?.id ? "The spotlight is on you" : "Spotlight on \(s.name)").font(.caption).bold()
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func sendDraft() {
+        let t = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        draft = ""
+        say(t)
+    }
+
+    private func say(_ text: String) {
+        if state.busy && state.mode != .encounter { guest.notice = "The DM is still telling the story. Try again in a moment."; draft = text; return }
+        guest.send(.say(text))
+    }
+
+    private func startListening() {
+        Task {
+            guard await Listener.requestPermissions() else {
+                guest.notice = "Allow the microphone and speech recognition in Settings to speak your moves."
+                return
+            }
+            AudioSessionSetup.configure()
+            do { try listener.start() } catch { guest.notice = error.localizedDescription }
+        }
+    }
+
+    /// "B", "bee", "option B" -> that option's line.
+    static func letter(_ heard: String, options: [TableOption]) -> String? {
+        let t = heard.lowercased().trimmingCharacters(in: .punctuationCharacters.union(.whitespaces))
+            .replacingOccurrences(of: "option ", with: "")
+        let sounds: [String: [String]] = ["A": ["a", "hey", "eh", "ay", "aye"], "B": ["b", "bee", "be"], "C": ["c", "see", "sea", "si"]]
+        for (letter, s) in sounds where s.contains(t) {
+            if let o = options.first(where: { $0.letter == letter }) { return "\(o.letter)) \(o.text)" }
+        }
+        return nil
+    }
+}
+
+private struct GuestInbox: View {
+    @ObservedObject var guest: TableGuest
+    let player: PartyPlayer?
+    @Environment(\.dismiss) private var dismiss
+    @State private var reply = ""
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                let inbox = guest.state?.you?.inbox ?? player?.inbox ?? []
+                if inbox.isEmpty { Text("Nothing private yet. When something is for you alone, it shows up here.").foregroundStyle(.secondary) }
+                ForEach(inbox.reversed()) { beat in
+                    Section(beat.read ? "Earlier" : "New") {
+                        Text(beat.text)
+                        if beat.id == inbox.last?.id {
+                            ForEach(beat.options, id: \.self) { o in
+                                Button(o) { guest.send(.secret(o)); dismiss() }
+                            }
+                        }
+                    }
+                }
+                Section {
+                    TextField("Reply in secret (optional)", text: $reply, axis: .vertical).lineLimit(2...5)
+                    Button("Send in secret", systemImage: "eye.slash") {
+                        guest.send(.secret(reply.trimmingCharacters(in: .whitespacesAndNewlines)))
+                        dismiss()
+                    }
+                    .disabled(reply.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+            .navigationTitle("For you only")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Done") { dismiss() } }
+            .onAppear { guest.send(.readInbox) }
+        }
+    }
+}
+
+private struct SecretMove: View {
+    @ObservedObject var guest: TableGuest
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("What do you do, in secret?", text: $text, axis: .vertical).lineLimit(2...6)
+                Text("The others only see that you did something in secret, plus whatever their characters could notice.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            .navigationTitle("Secret move")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Send") { guest.send(.secret(text)); dismiss() }
+                        .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+        }
+    }
+}
+
+private struct GuestLimits: View {
+    @ObservedObject var guest: TableGuest
+    @State var player: PartyPlayer
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    ForEach(ContentDial.allCases) { d in
+                        Picker(d.label, selection: $player.dials[d.rawValue]) {
+                            Text("Story default").tag(Int?.none)
+                            ForEach(ContentDial.levels.indices, id: \.self) { i in Text(ContentDial.levels[i].capitalized).tag(Int?.some(i)) }
+                        }
+                    }
+                    TextField("Leave out entirely", text: $player.hardLines, axis: .vertical).lineLimit(1...3)
+                } header: { Text("My limits") } footer: {
+                    Text("While you're here, the story stays within the strictest limits of everyone at the table.")
+                }
+                Section {
+                    TextField("e.g. stays close to the group, avoids fights", text: $player.autopilot, axis: .vertical).lineLimit(1...4)
+                } header: { Text("While I'm away, my character...") } footer: {
+                    Text("Your character can't die or make a big personal choice while you're away. Those wait for you.")
+                }
+            }
+            .navigationTitle("My limits")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        guest.send(.limits(dials: player.dials, hardLines: player.hardLines, autopilot: player.autopilot))
+                        dismiss()
+                    }
+                }
+            }
+        }
+    }
+}

@@ -36,6 +36,8 @@ struct PartyView: View {
                          : "Swipe a player to mark them away. Their character stays with the group on autopilot, and big personal choices wait until they're back.")
                 }
 
+                NearbyPhonesSection(table: session.table, session: session)
+
                 if session.party.isMultiplayer {
                     Section {
                         Picker("Mode", selection: Binding(get: { session.party.mode }, set: { session.setMode($0) })) {
@@ -220,7 +222,8 @@ struct PartyBar: View {
                                 if party.mode == .encounter && session.declarations[p.id] != nil {
                                     Image(systemName: "checkmark.circle.fill")
                                 }
-                                if !p.unread.isEmpty { Image(systemName: "lock.fill") }
+                                if session.table.hasPhone(p.id) { Image(systemName: "iphone") }
+                                else if !p.unread.isEmpty { Image(systemName: "lock.fill") }
                                 Text(p.name)
                             }
                             .font(.callout)
@@ -349,5 +352,36 @@ struct PrivateScreenView: View {
             }
         }
         .interactiveDismissDisabled()
+    }
+}
+
+/// Lets other phones in the room join this story, each playing their own character.
+private struct NearbyPhonesSection: View {
+    @ObservedObject var table: TableHost
+    @ObservedObject var session: GameSession
+
+    var body: some View {
+        Section {
+            Toggle("Let phones nearby join", isOn: Binding(get: { table.isOpen }, set: { $0 ? table.open() : table.close() }))
+                .disabled(session.party.players.isEmpty)
+            ForEach(table.requests) { r in
+                HStack {
+                    Text("\(r.peer.displayName) wants to join")
+                    Spacer()
+                    Button("Allow") { table.answer(r, allow: true) }.buttonStyle(.borderedProminent)
+                    Button("No") { table.answer(r, allow: false) }.buttonStyle(.bordered)
+                }
+            }
+            ForEach(table.phones) { phone in
+                LabeledContent(phone.peer.displayName,
+                               value: session.party.player(phone.playerID)?.name ?? "choosing a player")
+            }
+        } header: {
+            Text("Players' own phones")
+        } footer: {
+            Text(session.party.players.isEmpty
+                 ? "Add yourself as a player first."
+                 : "Friends in the same room open Adventure Voice, tap Join a table nearby, and you let them in here. They see the story and play their own character on their phone, and their private messages go only to them. No internet or accounts needed between phones, but your phone still runs the story. The table closes when you leave this story.")
+        }
     }
 }

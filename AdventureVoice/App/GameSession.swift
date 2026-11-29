@@ -41,12 +41,14 @@ final class GameSession: ObservableObject {
 
     let narrator = Narrator()
     let listener = Listener()
+    let table = TableHost()                                  // other phones in the room, when the host opens the table
     private let settings: AppSettings
     private let store = StoryStore.shared
     private var messages: [JSON] = []
     private var system: JSON = .null
     private var turnTask: Task<Void, Never>?
     private var listenerSink: AnyCancellable?
+    private var tableSink: AnyCancellable?
 
     init(story: StoryMeta, settings: AppSettings) {
         self.story = story
@@ -67,6 +69,8 @@ final class GameSession: ObservableObject {
         listener.onGaveUp = { [weak self] in self?.phase = .idle }
         // Show the live transcript while listening.
         listenerSink = listener.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+        table.session = self
+        tableSink = objectWillChange.sink { [weak self] _ in self?.table.storyChanged() }
     }
 
     var latestDMTurn: Entry? { entries.last { $0.role == .dm } }
@@ -387,7 +391,7 @@ final class GameSession: ObservableObject {
             party.update(p.id) { $0.inbox.append(PrivateBeat(text: text, options: Array(options))) }
             saveParty()
             return result(p.present
-                ? "Queued for \(p.name). The app will ask the table to pass them the phone after this turn is read out."
+                ? "Delivered privately to \(p.name), on their own phone or a pass-the-phone screen after this turn is read out."
                 : "\(p.name) is away, so it waits until they're back.")
 
         case "save_framework_note":
@@ -594,6 +598,18 @@ struct DMError: LocalizedError {
 extension GameSession {
     private func saveParty() { store.saveParty(party, for: story) }
 
+    var isBusy: Bool { phase == .thinking }
+
+    /// A move from a player on their own phone. Returns false if the DM is busy and it wasn't taken.
+    @discardableResult
+    func act(as id: UUID, _ text: String) -> Bool {
+        guard let p = party.player(id) else { return false }
+        if party.mode == .encounter && party.reaction == nil { declare(id, text); return true }
+        guard !isBusy else { return false }
+        post(text, speaker: p, actors: [id])
+        return true
+    }
+
     func setActive(_ id: UUID) {
         party.activeID = id
         saveParty()
@@ -731,7 +747,7 @@ extension GameSession {
     @discardableResult
     func offerPrivateScreen() -> Bool {
         guard party.isMultiplayer, privateScreen == nil,
-              let p = party.present.first(where: { !$0.unread.isEmpty }) else { return false }
+              let p = party.present.first(where: { !$0.unread.isEmpty && !table.hasPhone($0.id) }) else { return false }
         privateScreen = PrivateScreen(playerID: p.id)
         return true
     }

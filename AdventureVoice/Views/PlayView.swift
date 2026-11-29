@@ -70,7 +70,7 @@ struct PlayView: View {
         .sheet(isPresented: $showMemories) { MemoriesView(session: session) }
         .sheet(isPresented: $showNotes) { StoryNotesView(story: session.story) }
         .sheet(isPresented: $showVoices) { CastVoicesView(session: session) }
-        .sheet(isPresented: $showParty, onDismiss: { session.offerPrivateScreen() }) { PartyView(session: session) }
+        .sheet(isPresented: $showParty, onDismiss: reofferPrivateScreen) { PartyView(session: session) }
         .sheet(item: $session.privateScreen) { PrivateScreenView(session: session, screen: $0).presentationDetents([.large]) }
         .modifier(AppleImageSheet(session: session))
         .onAppear {
@@ -80,6 +80,7 @@ struct PlayView: View {
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
             session.stopAll()
+            session.table.close()
         }
     }
 
@@ -120,6 +121,16 @@ struct PlayView: View {
         }
         .padding()
         .background(.bar)
+    }
+
+    /// A private screen that came up while another sheet was open couldn't show, so offer it again.
+    private func reofferPrivateScreen() {
+        guard let waiting = session.privateScreen else { session.offerPrivateScreen(); return }
+        session.privateScreen = nil
+        Task {
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            session.privateScreen = waiting
+        }
     }
 
     private var placeholder: String {

@@ -1,0 +1,409 @@
+import Foundation
+import MultipeerConnectivity
+import UIKit
+
+/// Same-room play on everyone's own phone. The host's phone runs the story (and talks to Claude); other
+/// phones nearby join over MultipeerConnectivity (Wi-Fi or Bluetooth, no internet or accounts needed),
+/// show the story, and send their player's moves. Each phone only ever receives its own player's secrets.
+enum TableWire {
+    static let service = "adv-table"           // also listed under NSBonjourServices in project.yml
+
+    static func encode(_ m: TableMessage) -> Data? {
+        let e = JSONEncoder(); e.dateEncodingStrategy = .iso8601
+        return try? e.encode(m)
+    }
+
+    static func decode(_ d: Data) -> TableMessage? {
+        let dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601
+        return try? dec.decode(TableMessage.self, from: d)
+    }
+}
+
+struct TableOption: Codable, Hashable { var letter: String; var text: String }
+
+struct TableEntry: Codable, Identifiable, Hashable {
+    var id: Int
+    var dm: Bool
+    var text: String
+    var options: [TableOption] = []
+}
+
+/// A place at the table, as other phones see it.
+struct TableSeat: Codable, Identifiable, Hashable {
+    var id: UUID
+    var name: String
+    var character: String
+    var present: Bool
+    var active: Bool
+    var declared: Bool
+    var taken: Bool              // the host or another phone is playing them
+}
+
+/// Everything one joined phone needs to show the table. Built separately for each phone.
+struct TableState: Codable {
+    var title: String
+    var chapter: Int
+    var entries: [TableEntry]
+    var live: String
+    var busy: Bool
+    var seats: [TableSeat]
+    var mode: Party.Mode
+    var spotlight: UUID?
+    var reaction: ReactionBeat?
+    var you: PartyPlayer?        // only this phone's own player, with their private messages
+    var yourMove: String?        // encounter mode: their declared move this round
+}
+
+enum TableMessage: Codable {
+    // host -> phone
+    case state(TableState)
+    case notice(String)
+    // phone -> host
+    case claim(UUID)
+    case newPlayer(String)
+    case say(String)
+    case secret(String)
+    case react(String)
+    case skip
+    case readInbox
+    case present(Bool)
+    case limits(dials: [String: Int], hardLines: String, autopilot: String)
+    case leave
+}
+
+// MARK: Host
+
+/// Runs on the host's phone while a story is open: lets nearby phones join and keeps them up to date.
+@MainActor
+final class TableHost: NSObject, ObservableObject {
+    struct Request: Identifiable {
+        let id = UUID()
+        let peer: MCPeerID
+        let answer: (Bool) -> Void
+    }
+    struct Phone: Identifiable {
+        let peer: MCPeerID
+        var playerID: UUID?
+        var id: String { peer.displayName + "\(peer.hash)" }
+    }
+
+    @Published private(set) var isOpen = false
+    @Published private(set) var requests: [Request] = []
+    @Published private(set) var phones: [Phone] = []
+
+    weak var session: GameSession?
+    private var mc: MCSession?
+    private var advertiser: MCNearbyServiceAdvertiser?
+    private var pushScheduled = false
+
+    func hasPhone(_ playerID: UUID) -> Bool { phones.contains { $0.playerID == playerID } }
+
+    func open() {
+        guard !isOpen, let s = session else { return }
+        let host = s.party.players.first?.name ?? "Host"
+        let me = MCPeerID(displayName: String("\(host)'s table".prefix(60)))
+        let mc = MCSession(peer: me, securityIdentity: nil, encryptionPreference: .required)
+        mc.delegate = self
+        let adv = MCNearbyServiceAdvertiser(peer: me, discoveryInfo: ["story": String(s.story.title.prefix(60))],
+                                            serviceType: TableWire.service)
+        adv.delegate = self
+        adv.startAdvertisingPeer()
+        self.mc = mc
+        advertiser = adv
+        isOpen = true
+    }
+
+    func close() {
+        advertiser?.stopAdvertisingPeer()
+        advertiser = nil
+        for r in requests { r.answer(false) }
+        requests = []
+        mc?.disconnect()
+        mc = nil
+        for p in phones { if let id = p.playerID { session?.setPresent(id, false) } }
+        phones = []
+        isOpen = false
+    }
+
+    func answer(_ r: Request, allow: Bool) {
+        requests.removeAll { $0.id == r.id }
+        r.answer(allow)
+    }
+
+    /// Called whenever the story changes. Sends are bunched up so a streaming reply doesn't flood the phones.
+    func storyChanged() {
+        guard isOpen, !phones.isEmpty, !pushScheduled else { return }
+        pushScheduled = true
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            pushScheduled = false
+            pushAll()
+        }
+    }
+
+    private func pushAll() {
+        for p in phones { push(to: p) }
+    }
+
+    private func push(to phone: Phone) {
+        guard let s = session else { return }
+        send(.state(state(for: phone.playerID, s)), to: phone.peer)
+    }
+
+    private func send(_ m: TableMessage, to peer: MCPeerID) {
+        guard let mc, let data = TableWire.encode(m) else { return }
+        try? mc.send(data, toPeers: [peer], with: .reliable)
+    }
+
+    private func state(for playerID: UUID?, _ s: GameSession) -> TableState {
+        let party = s.party
+        let latest = s.latestDMTurn?.id
+        let entries = s.entries.suffix(40).map { e in
+            TableEntry(id: e.id, dm: e.role == .dm, text: e.role == .dm ? (e.parsed?.body ?? e.text) : e.text,
+                       options: e.id == latest ? (e.parsed?.options ?? []).map { TableOption(letter: $0.letter, text: $0.text) } : [])
+        }
+        let seats = party.players.map { p in
+            TableSeat(id: p.id, name: p.name, character: p.character, present: p.present,
+                      active: p.id == party.active?.id, declared: s.declarations[p.id] != nil,
+                      taken: p.id == party.hostID || phones.contains { $0.playerID == p.id && $0.playerID != playerID })
+        }
+        return TableState(title: s.story.title, chapter: s.story.chapter, entries: entries,
+                          live: Self.liveView(s.liveText), busy: s.phase == .thinking, seats: seats,
+                          mode: party.mode, spotlight: party.spotlightID, reaction: party.reaction,
+                          you: party.player(playerID), yourMove: playerID.flatMap { s.declarations[$0] })
+    }
+
+    /// The streaming reply as the player sees it: no speaker tags, options or scene line.
+    nonisolated static func liveView(_ raw: String) -> String {
+        var s = raw.components(separatedBy: "[[")[0]
+        if let open = s.lastIndex(of: "{"), !s[open...].contains("}") { s = String(s[..<open]) }
+        return TurnParser.parse(s).body
+    }
+
+    // MARK: Messages from phones
+
+    private func received(_ m: TableMessage, from peer: MCPeerID) {
+        guard let s = session, let i = phones.firstIndex(where: { $0.peer == peer }) else { return }
+        let pid = phones[i].playerID
+        func tell(_ text: String) { send(.notice(text), to: peer) }
+        switch m {
+        case .claim(let id):
+            if s.party.player(id) == nil || id == s.party.hostID || phones.contains(where: { $0.playerID == id && $0.peer != peer }) {
+                tell("Someone else is already playing them.")
+            } else {
+                phones[i].playerID = id
+                s.setPresent(id, true)
+            }
+        case .newPlayer(let name):
+            let n = name.trimmingCharacters(in: .whitespaces)
+            guard !n.isEmpty else { break }
+            if let existing = s.party.find(n), existing.name.lowercased() == n.lowercased() {
+                tell("There's already a player called \(existing.name). If that's you, pick them from the list.")
+            } else {
+                let p = PartyPlayer(name: n)
+                s.addPlayer(p)
+                phones[i].playerID = p.id
+            }
+        case .say(let text):
+            guard let pid else { break }
+            if !s.act(as: pid, text) { tell("The DM is still busy. Try again in a moment.") }
+        case .secret(let text):
+            guard let pid else { break }
+            if s.isBusy { tell("The DM is still busy. Try your secret move again in a moment.") }
+            else { s.sendSecret(from: pid, text) }
+        case .react(let answer):
+            if let pid { s.react(pid, answer) }
+        case .skip:
+            if s.isBusy { tell("The DM is still busy. Try again in a moment.") } else { s.skipMoment() }
+        case .readInbox:
+            if let pid { s.markRead(pid) }
+        case .present(let here):
+            if let pid { s.setPresent(pid, here) }
+        case .limits(let dials, let hardLines, let autopilot):
+            if let pid, var p = s.party.player(pid) {
+                p.dials = dials
+                p.hardLines = hardLines
+                p.autopilot = autopilot
+                s.updatePlayer(p)
+            }
+        case .leave:
+            if let pid { s.setPresent(pid, false) }
+            phones[i].playerID = nil
+        case .state, .notice:
+            break
+        }
+        push(to: phones[i])
+        storyChanged()
+    }
+
+    private func connected(_ peer: MCPeerID) {
+        if !phones.contains(where: { $0.peer == peer }) { phones.append(Phone(peer: peer)) }
+        session?.objectWillChange.send()
+        if let p = phones.first(where: { $0.peer == peer }) { push(to: p) }
+    }
+
+    private func disconnected(_ peer: MCPeerID) {
+        if let p = phones.first(where: { $0.peer == peer }), let id = p.playerID { session?.setPresent(id, false) }
+        phones.removeAll { $0.peer == peer }
+        requests.removeAll { $0.peer == peer }
+        session?.objectWillChange.send()
+    }
+}
+
+extension TableHost: MCNearbyServiceAdvertiserDelegate, MCSessionDelegate {
+    nonisolated func advertiser(_ advertiser: MCNearbyServiceAdvertiser, didReceiveInvitationFromPeer peerID: MCPeerID,
+                                withContext context: Data?, invitationHandler: @escaping (Bool, MCSession?) -> Void) {
+        Task { @MainActor in
+            guard let mc = self.mc else { invitationHandler(false, nil); return }
+            self.requests.append(Request(peer: peerID) { ok in invitationHandler(ok, ok ? mc : nil) })
+        }
+    }
+
+    nonisolated func session(_ session: MCSession, peer peerID: MCPeerID, didChange state: MCSessionState) {
+        Task { @MainActor in
+            switch state {
+            case .connected: self.connected(peerID)
+            case .notConnected: self.disconnected(peerID)
+            default: break
+            }
+        }
+    }
+
+    nonisolated func session(_ session: MCSession, didReceive data: Data, fromPeer peerID: MCPeerID) {
+        guard let m = TableWire.decode(data) else { return }
+        Task { @MainActor in self.received(m, from: peerID) }
+    }
+
+    nonisolated func session(_ session: MCSession, didReceive stream: InputStream, withName streamName: String, fromPeer peerID: MCPeerID) {}
+    nonisolated func session(_ session: MCSession, didStartReceivingResourceWithName resourceName: String, fromPeer peerID: MCPeerID, with progress: Progress) {}
+    nonisolated func session(_ session: MCSession, didFinishReceivingResourceWithName resourceName: String, fromPeer peerID: MCPeerID, at localURL: URL?, withError error: Error?) {}
+}
+
+// MARK: Joining from another phone
+
+/// Runs on a joining phone: finds tables nearby, joins one, and sends this player's moves to the host.
+@MainActor
+final class TableGuest: NSObject, ObservableObject {
+    struct Found: Identifiable, Hashable {
+        let peer: MCPeerID
+        let story: String
+        var id: String { peer.displayName + "\(peer.hash)" }
+    }
+    enum Status: Equatable { case idle, browsing, asking(String), connected, ended(String) }
+
+    @Published private(set) var found: [Found] = []
+    @Published private(set) var status: Status = .idle
+    @Published private(set) var state: TableState?
+    @Published var notice: String?
+
+    static var savedName: String {
+        get { UserDefaults.standard.string(forKey: "table.myName") ?? "" }
+        set { UserDefaults.standard.set(newValue, forKey: "table.myName") }
+    }
+
+    private var me: MCPeerID?
+    private var mc: MCSession?
+    private var browser: MCNearbyServiceBrowser?
+    private var host: MCPeerID?
+
+    func browse(as name: String) {
+        stop()
+        Self.savedName = name
+        let me = MCPeerID(displayName: String(name.prefix(60)))
+        let mc = MCSession(peer: me, securityIdentity: nil, encryptionPreference: .required)
+        mc.delegate = self
+        let b = MCNearbyServiceBrowser(peer: me, serviceType: TableWire.service)
+        b.delegate = self
+        b.startBrowsingForPeers()
+        self.me = me
+        self.mc = mc
+        browser = b
+        status = .browsing
+    }
+
+    func join(_ f: Found) {
+        guard let mc, let browser else { return }
+        host = f.peer
+        status = .asking(f.peer.displayName)
+        browser.invitePeer(f.peer, to: mc, withContext: nil, timeout: 90)
+    }
+
+    func send(_ m: TableMessage) {
+        guard let mc, let host, let data = TableWire.encode(m) else { return }
+        do { try mc.send(data, toPeers: [host], with: .reliable) }
+        catch { notice = "Couldn't reach the host's phone." }
+    }
+
+    func leave() {
+        send(.leave)
+        stop()
+    }
+
+    func stop() {
+        browser?.stopBrowsingForPeers()
+        browser = nil
+        mc?.disconnect()
+        mc = nil
+        host = nil
+        found = []
+        state = nil
+        status = .idle
+    }
+
+    fileprivate func lost(_ peer: MCPeerID) {
+        found.removeAll { $0.peer == peer }
+    }
+}
+
+extension TableGuest: MCNearbyServiceBrowserDelegate, MCSessionDelegate {
+    nonisolated func browser(_ browser: MCNearbyServiceBrowser, foundPeer peerID: MCPeerID, withDiscoveryInfo info: [String: String]?) {
+        let story = info?["story"] ?? ""
+        Task { @MainActor in
+            if !self.found.contains(where: { $0.peer == peerID }) { self.found.append(Found(peer: peerID, story: story)) }
+        }
+    }
+
+    nonisolated func browser(_ browser: MCNearbyServiceBrowser, lostPeer peerID: MCPeerID) {
+        Task { @MainActor in self.lost(peerID) }
+    }
+
+    nonisolated func browser(_ browser: MCNearbyServiceBrowser, didNotStartBrowsingForPeers error: Error) {
+        Task { @MainActor in
+            self.status = .ended("Couldn't look for tables nearby. Allow Local Network for Adventure Voice in iPhone Settings > Privacy & Security.")
+        }
+    }
+
+    nonisolated func session(_ session: MCSession, peer peerID: MCPeerID, didChange state: MCSessionState) {
+        Task { @MainActor in
+            guard peerID == self.host else { return }
+            switch state {
+            case .connected:
+                self.status = .connected
+                self.browser?.stopBrowsingForPeers()
+            case .notConnected:
+                if self.status == .connected {
+                    self.status = .ended("The connection to the host's phone dropped. Look for the table again to rejoin.")
+                } else if case .asking = self.status {
+                    self.status = .ended("The host didn't let you in, or their table closed.")
+                }
+                self.state = nil
+            default: break
+            }
+        }
+    }
+
+    nonisolated func session(_ session: MCSession, didReceive data: Data, fromPeer peerID: MCPeerID) {
+        guard let m = TableWire.decode(data) else { return }
+        Task { @MainActor in
+            switch m {
+            case .state(let s): self.state = s
+            case .notice(let n): self.notice = n
+            default: break
+            }
+        }
+    }
+
+    nonisolated func session(_ session: MCSession, didReceive stream: InputStream, withName streamName: String, fromPeer peerID: MCPeerID) {}
+    nonisolated func session(_ session: MCSession, didStartReceivingResourceWithName resourceName: String, fromPeer peerID: MCPeerID, with progress: Progress) {}
+    nonisolated func session(_ session: MCSession, didFinishReceivingResourceWithName resourceName: String, fromPeer peerID: MCPeerID, at localURL: URL?, withError error: Error?) {}
+}

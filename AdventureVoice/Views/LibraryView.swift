@@ -17,6 +17,7 @@ struct LibraryView: View {
     @State private var pendingDelete: StoryMeta?
     @State private var pendingUniverseDelete: UniverseMeta?
     @State private var notesFor: UniverseMeta?
+    @State private var joiningTable = false
 
     /// Which universe a new story starts in (nil universe = standalone or pick in the sheet).
     struct NewStoryTarget: Identifiable {
@@ -74,6 +75,12 @@ struct LibraryView: View {
                 }
 
                 Section {
+                    Button("Join a table nearby", systemImage: "person.3") { joiningTable = true }
+                } header: { Text("Play with friends") } footer: {
+                    Text("Join a friend's story from this phone when you're in the same room. To host, open a story, then Players.")
+                }
+
+                Section {
                     Button("Back up all stories", systemImage: "externaldrive") { export(nil) }
                         .disabled(stories.isEmpty && universes.isEmpty)
                     Button("Import a story backup", systemImage: "arrow.down.doc") { importingBackup = true }
@@ -92,6 +99,7 @@ struct LibraryView: View {
                 Button { showSettings = true } label: { Image(systemName: "gearshape") }
             }
             .sheet(isPresented: $showSettings) { SettingsView() }
+            .fullScreenCover(isPresented: $joiningTable) { JoinTableView() }
             .fileExporter(isPresented: Binding(get: { exportDoc != nil }, set: { if !$0 { exportDoc = nil } }),
                           document: exportDoc, contentType: .json, defaultFilename: exportName) { result in
                 if case .failure(let e) = result { backupMessage = "Couldn't save the backup: \(e.localizedDescription)" }
