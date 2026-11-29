@@ -9,6 +9,8 @@ Endpoints (listens on 127.0.0.1; put it behind `tailscale serve` so only your ta
     GET  /status            -> {"comfy": "stopped|starting|running", "relay": "...", "idle_minutes": N}
     POST /start?what=comfy  -> starts ComfyUI if needed (also what=relay, what=all); returns status at once
     POST /stop?what=comfy   -> stops it now
+    GET  /pictures          -> recent app pictures in ComfyUI's output folder, newest first
+    GET  /picture?name=...  -> one of those pictures (PNG)
 """
 import argparse
 import json
@@ -96,6 +98,7 @@ def main():
     ap.add_argument("--relay-port", type=int, default=8790)
     ap.add_argument("--idle-minutes", type=float, default=20, help="stop a service after this long unused")
     ap.add_argument("--log-dir", default=HERE)
+    ap.add_argument("--picture-prefix", default="adventure", help="file name prefix of the app's pictures in ComfyUI's output folder")
     a = ap.parse_args()
 
     py_embedded = os.path.join(a.comfy_dir, "python_embeded", "python.exe")
@@ -144,8 +147,27 @@ def main():
             return list(services.values()) if what == "all" else [services[what]] if what in services else None
 
         def do_GET(self):
-            if urlsplit(self.path).path == "/status":
+            path = urlsplit(self.path).path
+            if path == "/status":
                 return self.reply(200, self.status())
+            out_dir = os.path.join(a.comfy_dir, "ComfyUI", "output")
+            if path == "/pictures":
+                # Recent app pictures, newest first, even after ComfyUI restarted and forgot its history.
+                files = [f for f in os.listdir(out_dir) if f.startswith(a.picture_prefix) and f.lower().endswith(".png")] if os.path.isdir(out_dir) else []
+                files.sort(key=lambda f: os.path.getmtime(os.path.join(out_dir, f)), reverse=True)
+                return self.reply(200, {"pictures": [{"name": f, "modified": os.path.getmtime(os.path.join(out_dir, f))} for f in files[:100]]})
+            if path == "/picture":
+                name = os.path.basename(parse_qs(urlsplit(self.path).query).get("name", [""])[0])
+                full = os.path.join(out_dir, name)
+                if not name.startswith(a.picture_prefix) or not os.path.isfile(full):
+                    return self.reply(404, {"error": "no such picture"})
+                data = open(full, "rb").read()
+                self.send_response(200)
+                self.send_header("Content-Type", "image/png")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+                return
             self.reply(404, {"error": "not found"})
 
         def do_POST(self):
