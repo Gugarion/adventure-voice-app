@@ -225,6 +225,7 @@ struct VoiceEngineTestView: View {
             } footer: {
                 Text("Kokoro needs about \(TTSHost.memoryNeededMB[.kokoro] ?? 0) MB and Qwen3-TTS about \(TTSHost.memoryNeededMB[.qwen3] ?? 0) MB. Models download once from Hugging Face (Kokoro about 350 MB, Qwen3-TTS about 2 GB), so use Wi-Fi. Qwen3 fits best on its own: use it for both narrator and characters, or Kokoro for both.")
             }
+            DownloadedModelsSection()
             ForEach([TTSEngine.kokoro, .qwen3]) { e in
                 Section(e == .kokoro ? "Kokoro" : "Qwen3-TTS") {
                     if disabled.contains(e) {
@@ -273,5 +274,71 @@ struct VoiceEngineTestView: View {
         return fast
             ? "Works, and faster than real time (\(String(format: "%.1f", seconds)) s of speech). Good for narration."
             : "Works, but slower than real time (\(String(format: "%.1f", seconds)) s of speech), so there may be pauses between lines."
+    }
+}
+
+/// The voice models on this phone, with their sizes, and a way to delete them to free space.
+struct DownloadedModelsSection: View {
+    @State private var items: [ModelStorage.Item] = []
+    @State private var clips: (anchors: Int64, mine: Int64) = (0, 0)
+    @State private var pending: ModelStorage.Item?
+    @State private var problem: String?
+    @State private var loaded = false
+
+    var body: some View {
+        Section {
+            if !loaded {
+                ProgressView()
+            } else if items.isEmpty {
+                Text("No voice models are downloaded.").foregroundStyle(.secondary)
+            }
+            ForEach(items) { item in
+                HStack {
+                    VStack(alignment: .leading) {
+                        Text(item.repo.components(separatedBy: "/").last ?? item.repo)
+                        Text(ModelStorage.label(item.bytes)).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Delete", role: .destructive) { pending = item }.buttonStyle(.borderless)
+                }
+            }
+            if loaded && !items.isEmpty {
+                LabeledContent("Total", value: ModelStorage.label(items.reduce(0) { $0 + $1.bytes }))
+            }
+            if clips.anchors > 0 { LabeledContent("Locked Qwen3 voices", value: ModelStorage.label(clips.anchors)) }
+            if clips.mine > 0 { LabeledContent("My voices clips", value: ModelStorage.label(clips.mine)) }
+            if let problem { Text(problem).font(.caption).foregroundStyle(.red) }
+        } header: {
+            Text("Downloaded models")
+        } footer: {
+            Text("Delete a model to free space. It downloads again (on Wi-Fi, ideally) the next time a voice needs it. Locked voices and My voices are small and kept; delete My voices from Settings > My voices. Pictures don't use downloaded models on this phone.")
+        }
+        .task { await refresh() }
+        .confirmationDialog("Delete \(pending?.repo.components(separatedBy: "/").last ?? "this model")?",
+                            isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
+                            titleVisibility: .visible) {
+            Button("Delete \(ModelStorage.label(pending?.bytes ?? 0))", role: .destructive) {
+                if let item = pending { delete(item) }
+            }
+        } message: {
+            Text("Voices that use it read with an Apple voice until it downloads again.")
+        }
+    }
+
+    private func refresh() async {
+        let found = await Task.detached { (ModelStorage.items(), ModelStorage.voiceClips()) }.value
+        items = found.0
+        clips = found.1
+        loaded = true
+    }
+
+    private func delete(_ item: ModelStorage.Item) {
+        pending = nil
+        Task {
+            await TTSHost.shared.unloadAll()           // nothing may be reading the files while they go
+            do { try ModelStorage.delete(item); problem = nil }
+            catch { problem = "Couldn't delete it: \(error.localizedDescription)" }
+            await refresh()
+        }
     }
 }

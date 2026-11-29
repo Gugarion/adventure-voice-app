@@ -203,10 +203,12 @@ actor TTSHost {
         }
         await MainActor.run { VoiceDownloads.shared.progress[e] = 0 }
         defer { Task { @MainActor in VoiceDownloads.shared.progress[e] = nil } }
-        return try await ModelUtils.resolveOrDownloadModel(
+        let dir = try await ModelUtils.resolveOrDownloadModel(
             client: HubClient(cache: .default), cache: .default, repoID: id, requiredExtension: "safetensors",
             progressHandler: { p in VoiceDownloads.shared.progress[e] = p.fractionCompleted }
         )
+        ModelStorage.remember(repo, dir: dir)
+        return dir
     }
 
     private func dropOthers(keeping repo: String) {
