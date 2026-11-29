@@ -683,6 +683,8 @@ final class GameSession: ObservableObject {
     private var staleSheets: Set<String> = []          // sheets of a look that has since changed
     @Published private(set) var paintingSheets: Set<String> = []
     @Published private(set) var wakingPC = false           // the PC helper is starting ComfyUI
+    /// Pictures already turned into JPEGs for other phones at the table, by picture id.
+    var jpegCache: [String: Data] = [:] { didSet { if jpegCache.count > 40 { jpegCache = [:] } } }
 
     var canMakeSheets: Bool { settings.usesReferenceSheets }
 
@@ -843,6 +845,7 @@ final class GameSession: ObservableObject {
     }
 
     func imageURL(_ p: Illustration) -> URL { store.imageURL(p.file, story: story) }
+    func imageURL(file: String) -> URL { store.imageURL(file, story: story) }
 
     // MARK: Display
 

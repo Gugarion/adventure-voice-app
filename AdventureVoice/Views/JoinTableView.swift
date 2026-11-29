@@ -167,6 +167,7 @@ private struct GuestPlayView: View {
     @State private var showInbox = false
     @State private var showSecret = false
     @State private var showLimits = false
+    @State private var showPictures = false
     @State private var lastSeen: Int?          // the last entry they saw, for "new since you last looked"
 
     private var me: PartyPlayer? { state.you }
@@ -185,6 +186,9 @@ private struct GuestPlayView: View {
                             }
                             if e.dm {
                                 VStack(alignment: .leading, spacing: 8) {
+                                    if let url = pictureURL(for: e.id) {
+                                        StoredImage(url: url).frame(height: 240)
+                                    }
                                     Text(e.text)
                                     ForEach(e.options, id: \.letter) { o in
                                         Button { say("\(o.letter)) \(o.text)") } label: {
@@ -233,6 +237,9 @@ private struct GuestPlayView: View {
         .sheet(isPresented: $showInbox) { GuestInbox(guest: guest, player: me) }
         .sheet(isPresented: $showSecret) { SecretMove(guest: guest) }
         .sheet(isPresented: $showLimits) { if let me { GuestLimits(guest: guest, player: me) } }
+        .sheet(isPresented: $showPictures) {
+            if let story = state.storyID { GuestPicturesView(story: story, tick: guest.pictureTick) }
+        }
         .onChange(of: me?.unread.count ?? 0) { old, new in if new > old { showInbox = true } }
         .onAppear {
             let g = guest
@@ -286,6 +293,9 @@ private struct GuestPlayView: View {
             }
             HStack {
                 Button("Skip", systemImage: "forward") { guest.send(.skip) }
+                if !state.pictures.isEmpty {
+                    Button("Pictures", systemImage: "photo.stack") { showPictures = true }
+                }
                 Spacer()
                 if let me, !me.unread.isEmpty {
                     Button("\(me.unread.count) private", systemImage: "lock.fill") { showInbox = true }
@@ -341,6 +351,14 @@ private struct GuestPlayView: View {
             Text(s.id == me?.id ? "The spotlight is on you" : "Spotlight on \(s.name)").font(.caption).bold()
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+
+    /// The scene's picture, once it has arrived from the host's phone.
+    private func pictureURL(for entry: Int) -> URL? {
+        _ = guest.pictureTick
+        guard let story = state.storyID, let p = state.pictures.first(where: { $0.entry == entry }),
+              TablePictures.has(p.id, story: story) else { return nil }
+        return TablePictures.url(p.id, story: story)
     }
 
     private func sendDraft() {
@@ -477,6 +495,47 @@ private struct GuestLimits: View {
                     }
                 }
             }
+        }
+    }
+}
+
+/// The pictures from a table on this phone: the cast's reference sheets and every scene so far.
+private struct GuestPicturesView: View {
+    let story: UUID
+    let tick: Int
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let all = TablePictures.saved(story)
+        let sheets = all.filter { $0.key != nil }
+        let scenes = all.filter { $0.key == nil }.sorted { $0.saved > $1.saved }
+        NavigationStack {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 16) {
+                    if all.isEmpty { Text("Pictures from the host's phone collect here as you play.").foregroundStyle(.secondary) }
+                    if !sheets.isEmpty {
+                        Text("Characters and places").font(.title3.bold())
+                        ForEach(sheets) { p in
+                            VStack(alignment: .leading, spacing: 4) {
+                                StoredImage(url: TablePictures.url(p.id, story: story)).frame(height: 200)
+                                if let n = p.name { Text(n).font(.headline) }
+                            }
+                        }
+                    }
+                    if !scenes.isEmpty {
+                        Text("Scenes").font(.title3.bold())
+                        ForEach(scenes) { p in
+                            VStack(alignment: .leading, spacing: 4) {
+                                StoredImage(url: TablePictures.url(p.id, story: story)).frame(height: 240)
+                                if let c = p.caption { Text(c).font(.caption).foregroundStyle(.secondary).lineLimit(3) }
+                            }
+                        }
+                    }
+                }
+                .padding()
+            }
+            .navigationTitle("Pictures")
+            .toolbar { Button("Done") { dismiss() } }
         }
     }
 }

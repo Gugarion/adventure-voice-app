@@ -55,12 +55,14 @@ struct TableState: Codable {
     var yourMove: String?        // encounter mode: their declared move this round
     var skipVote: SkipVote?      // an open vote to skip the current moment
     var rejoinToken: String? = nil   // lets this phone come straight back after a dropped connection
+    var pictures: [TablePicture] = []  // the scene pictures and reference sheets to show
 }
 
 enum TableMessage: Codable {
     // host -> phone
     case state(TableState)
     case notice(String)
+    case picture(id: String, jpeg: Data)
     // phone -> host
     case claim(UUID)
     case newPlayer(String)
@@ -69,6 +71,7 @@ enum TableMessage: Codable {
     case react(String)
     case skip
     case skipVote(Bool)
+    case wantPictures([String])
     case readInbox
     case present(Bool)
     case limits(dials: [String: Int], hardLines: String, autopilot: String)
@@ -255,7 +258,13 @@ final class TableHost: NSObject, ObservableObject {
         case .leave:
             if let pid { s.setPresent(pid, false) }
             phones[i].playerID = nil
-        case .state, .notice:
+        case .wantPictures(let ids):
+            // Pictures go only to a phone at the table, and only ones this table shows.
+            for id in ids.prefix(6) {
+                if let data = s.tablePictureData(id) { send(.picture(id: id, jpeg: data), to: peer) }
+            }
+            return
+        case .state, .notice, .picture:
             break
         }
         push(to: phones[i])
@@ -375,6 +384,8 @@ final class TableGuest: NSObject, ObservableObject {
     private var rejoin: (host: String, token: String)?
     private var rejoinDeadline: Task<Void, Never>?
     @Published private(set) var reconnecting = false
+    @Published private(set) var pictureTick = 0          // bumps when a shared picture arrives
+    private var picturesAsked: Set<String> = []
     private var foreground: NSObjectProtocol?
     private var lastAlerted = 0
 
@@ -425,6 +436,30 @@ final class TableGuest: NSObject, ObservableObject {
         }
         lastAlerted = s.entries.last?.id ?? lastAlerted
         state = s
+        if !usesDrop { askForPictures() }
+    }
+
+    /// The table's pictures this phone doesn't have yet.
+    var missingPictures: [TablePicture] {
+        guard let s = state, let story = s.storyID else { return [] }
+        return s.pictures.filter { !TablePictures.has($0.id, story: story) }
+    }
+
+    private func askForPictures() {
+        let ids = missingPictures.map(\.id).filter { !picturesAsked.contains($0) }.prefix(4)
+        guard !ids.isEmpty else { return }
+        picturesAsked.formUnion(ids)
+        send(.wantPictures(Array(ids)))
+    }
+
+    /// Keeps a picture from the host in this phone's copy of the story's pictures.
+    func keepPicture(_ id: String, jpeg: Data) {
+        guard let s = state, let story = s.storyID, let p = s.pictures.first(where: { $0.id == id }) else { return }
+        let caption = p.entry.flatMap { e in s.entries.first { $0.id == e }?.text }.map { String($0.prefix(160)) }
+        TablePictures.save(jpeg, for: p, caption: caption, story: story)
+        picturesAsked.remove(id)
+        pictureTick += 1
+        if !usesDrop { askForPictures() }
     }
 
     func browse(as name: String) {
@@ -482,6 +517,7 @@ final class TableGuest: NSObject, ObservableObject {
         state = nil
         status = .idle
         rejoin = nil
+        picturesAsked = []
         rejoinDeadline?.cancel()
         reconnecting = false
         lastAlerted = 0
@@ -550,6 +586,7 @@ extension TableGuest: MCNearbyServiceBrowserDelegate, MCSessionDelegate {
             switch m {
             case .state(let s): self.applyState(s)
             case .notice(let n): self.notice = n
+            case .picture(let id, let jpeg): self.keepPicture(id, jpeg: jpeg)
             default: break
             }
         }
@@ -574,11 +611,13 @@ extension GameSession {
                       declared: declarations[p.id] != nil || party.ownTimeMoves[p.id.uuidString] != nil,
                       taken: p.id == party.hostID || taken(p.id))
         }
-        return TableState(storyID: story.id, title: story.title, chapter: story.chapter, entries: shown,
+        var state = TableState(storyID: story.id, title: story.title, chapter: story.chapter, entries: shown,
                           live: TableHost.liveView(liveText), busy: phase == .thinking, seats: seats,
                           mode: party.mode, spotlight: party.spotlightID, reaction: party.reaction,
                           you: party.player(playerID),
                           yourMove: playerID.flatMap { declarations[$0] ?? party.ownTimeMoves[$0.uuidString] },
                           skipVote: party.skipVote)
+        state.pictures = tablePictures(for: Array(entries.suffix(40)))
+        return state
     }
 }

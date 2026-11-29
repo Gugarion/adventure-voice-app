@@ -143,6 +143,7 @@ final class DropHost: ObservableObject {
     private var touchLoop: Task<Void, Never>?
     private var writeScheduled = false
     private var checking = false
+    private var sharedPictures: Set<String>?        // pictures already in the drop's images folder
 
     init(kind: Kind) { self.kind = kind }
 
@@ -180,6 +181,7 @@ final class DropHost: ObservableObject {
     func disconnect() {
         loop?.cancel()
         loop = nil
+        sharedPictures = nil
         drop = nil
         release?()
         release = nil
@@ -224,7 +226,29 @@ final class DropHost: ObservableObject {
                 await drop.write("\(story)/players/\(p.id.uuidString).json", seat)
             }
         }
+        await sharePictures(table.state.pictures, drop: drop, story: story, session: s)
         problem = nil
+    }
+
+    /// Puts the table's pictures in the drop (a few each time, so moves keep flowing) and removes old ones.
+    private func sharePictures(_ pictures: [TablePicture], drop: TableDrop, story: String, session s: GameSession) async {
+        if sharedPictures == nil {
+            sharedPictures = Set(await drop.list("\(story)/images").map { GameSession.pictureID($0) })
+        }
+        var shared = sharedPictures ?? []
+        var sent = 0
+        for p in pictures where !shared.contains(p.id) && sent < 3 {
+            guard let jpeg = s.tablePictureData(p.id), let data = TableCodec.encode(FolderPicture(jpeg: jpeg)) else { continue }
+            await drop.write("\(story)/images/\(p.id).json", data)
+            shared.insert(p.id)
+            sent += 1
+        }
+        let wanted = Set(pictures.map(\.id))
+        for old in shared.subtracting(wanted) {
+            await drop.remove("\(story)/images/\(old).json")
+            shared.remove(old)
+        }
+        sharedPictures = shared
     }
 
     private func pickUpMoves() async {
@@ -344,8 +368,8 @@ extension GameSession {
             guard let p = mine else { return true }
             if live { setPresent(p.id, false) }
             updateParty { party in party.update(p.id) { pl in pl.deviceID = nil; pl.ownTime = false } }
-        case .state, .notice:
-            break
+        case .state, .notice, .picture, .wantPictures:
+            break                                  // pictures go through the drop's images folder instead
         }
         return true
     }
@@ -440,6 +464,11 @@ extension TableGuest {
         }
         if !dropLive { s.busy = false }        // moves on own time are collected, never refused
         applyState(s)
+        // Fetch a few of the pictures this phone doesn't have yet.
+        for p in missingPictures.prefix(3) {
+            let data = await drop.read("\(story)/images/\(p.id).json")
+            if let pic = TableCodec.decode(FolderPicture.self, data) { keepPicture(p.id, jpeg: pic.jpeg) }
+        }
     }
 
     func sendThroughDrop(_ m: TableMessage, drop: TableDrop, story: String) {
