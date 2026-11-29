@@ -88,12 +88,26 @@ struct SettingsView: View {
                     Text("Hugging Face model names. The defaults are the tested ones.")
                 }
 
-                Section("Listening") {
-                    Toggle("Hands-free (listen after each turn)", isOn: $s.handsFree)
+                Section {
+                    Toggle("Read the A/B/C options aloud", isOn: $s.readOptions)
+                    Toggle("Listen automatically after narration", isOn: $s.handsFree)
                     VStack(alignment: .leading) {
                         Text("Pause before I stop listening: \(s.silenceSeconds, specifier: "%.1f") s")
                         Slider(value: $s.silenceSeconds, in: 0.8...4, step: 0.1)
                     }
+                    Picker("After I stop talking", selection: $s.sendMode) {
+                        ForEach(HeardSendMode.allCases) { Text($0.label).tag($0) }
+                    }
+                    if s.sendMode == .hold {
+                        VStack(alignment: .leading) {
+                            Text("Wait before sending: \(Int(s.sendHoldSeconds)) s")
+                            Slider(value: $s.sendHoldSeconds, in: 2...8, step: 1)
+                        }
+                    }
+                } header: {
+                    Text("Listening")
+                } footer: {
+                    Text("When listening is automatic, a short tone plays just before the mic opens. While it listens you can cancel or send early, and while the DM is thinking you can cancel the turn to get your words back.")
                 }
 
                 Section {

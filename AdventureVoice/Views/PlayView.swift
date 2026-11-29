@@ -95,8 +95,40 @@ struct PlayView: View {
         VStack(spacing: 8) {
             if session.party.isMultiplayer { PartyBar(session: session) }
             if session.phase == .listening {
-                Text(session.listener.transcript.isEmpty ? "Listening..." : session.listener.transcript)
-                    .font(.callout).foregroundStyle(.secondary).lineLimit(3)
+                HStack(alignment: .top) {
+                    Text(session.listener.transcript.isEmpty ? "Listening..." : session.listener.transcript)
+                        .font(.callout).foregroundStyle(.secondary).lineLimit(3)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button("Cancel", role: .cancel) { session.cancelListening() }
+                        .buttonStyle(.bordered)
+                    if !session.listener.transcript.isEmpty {
+                        Button("Send") { session.listener.finish() }
+                            .buttonStyle(.borderedProminent)
+                    }
+                }
+                .font(.footnote)
+            } else if let heard = session.pendingSend {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Sending in \(session.pendingSecondsLeft)...").font(.caption).foregroundStyle(.secondary)
+                    Text(heard).font(.callout).lineLimit(3)
+                    HStack {
+                        Button("Cancel", role: .destructive) { session.cancelPendingSend() }
+                        Button("Edit") { session.editPendingSend(); typing = true }
+                        Spacer()
+                        Button("Send now") { session.sendPendingNow() }.buttonStyle(.borderedProminent)
+                    }
+                    .buttonStyle(.bordered)
+                    .font(.footnote)
+                }
+                .padding(10)
+                .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 10))
+            } else if session.listenSoon {
+                HStack {
+                    Text("Listening in a moment...").font(.callout).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Not now") { session.cancelAutoListen() }.buttonStyle(.bordered)
+                }
+                .font(.footnote)
             }
             HStack(spacing: 10) {
                 TextField(placeholder, text: $session.draft, axis: .vertical)
@@ -104,7 +136,11 @@ struct PlayView: View {
                     .lineLimit(1...4)
                     .focused($typing)
                     .onSubmit(session.sendDraft)
-                    .onChange(of: typing) { _, on in if on { session.stopListening() } }
+                    .onChange(of: typing) { _, on in
+                        guard on else { return }
+                        if session.pendingSend != nil { session.editPendingSend() }
+                        session.stopListening()
+                    }
                 if !session.draft.isEmpty {
                     Button { session.sendDraft() } label: { Image(systemName: "arrow.up.circle.fill").font(.title) }
                         .disabled(session.phase == .thinking)
@@ -114,6 +150,9 @@ struct PlayView: View {
             HStack {
                 Button("Repeat", systemImage: "arrow.counterclockwise") { session.repeatLast() }
                 Spacer()
+                if session.turnRunning {
+                    Button("Cancel turn", systemImage: "xmark.circle", role: .destructive) { session.cancelTurn() }
+                }
                 if session.phase == .speaking {
                     Button("Skip to my turn", systemImage: "forward.end") { session.interrupt() }
                 }

@@ -35,8 +35,13 @@ final class AppSettings: ObservableObject {
     /// The full-precision model: about twice the memory, slightly better sound.
     static let fullQwenRepo = "mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-bf16"
 
-    @Published var handsFree: Bool { didSet { d.set(handsFree, forKey: "handsFree") } }
+    @Published var handsFree: Bool { didSet { d.set(handsFree, forKey: "handsFree.v2") } }
     @Published var silenceSeconds: Double { didSet { d.set(silenceSeconds, forKey: "silenceSeconds") } }
+    /// Whether the narrator reads the A/B/C options aloud (they always show on screen).
+    @Published var readOptions: Bool { didSet { d.set(readOptions, forKey: "readOptions") } }
+    /// What happens once the mic has heard a reply: send it, hold it for a few seconds, or put it in the text box.
+    @Published var sendMode: HeardSendMode { didSet { d.set(sendMode.rawValue, forKey: "sendMode") } }
+    @Published var sendHoldSeconds: Double { didSet { d.set(sendHoldSeconds, forKey: "sendHoldSeconds") } }
 
     @Published var imageBackend: String { didSet { d.set(imageBackend, forKey: "imageBackend") } }
     @Published var autoIllustrate: Bool { didSet { d.set(autoIllustrate, forKey: "autoIllustrate") } }
@@ -62,7 +67,11 @@ final class AppSettings: ObservableObject {
         let savedQwen = d.string(forKey: "qwenRepo")
         qwenRepo = (savedQwen == nil || savedQwen == Self.fullQwenRepo) ? Self.defaultQwenRepo : savedQwen!
         launchNotice = TTSHost.checkLastLaunch()
-        handsFree = d.object(forKey: "handsFree") as? Bool ?? true
+        // Off unless turned on: listening right after narration too easily picked up talk in the room.
+        handsFree = d.object(forKey: "handsFree.v2") as? Bool ?? false
+        readOptions = d.object(forKey: "readOptions") as? Bool ?? true
+        sendMode = HeardSendMode(rawValue: d.string(forKey: "sendMode") ?? "") ?? .hold
+        sendHoldSeconds = d.object(forKey: "sendHoldSeconds") as? Double ?? 3
         silenceSeconds = d.object(forKey: "silenceSeconds") as? Double ?? 2.5
         let savedBackend = d.string(forKey: "imageBackend") ?? ""
         imageBackend = ImageBackendKind(rawValue: savedBackend)?.rawValue ?? ImageBackendKind.apple.rawValue
@@ -117,5 +126,18 @@ enum Keychain {
         var out: AnyObject?
         guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let data = out as? Data else { return nil }
         return String(data: data, encoding: .utf8)
+    }
+}
+
+/// What the app does with a spoken reply once the mic stops.
+enum HeardSendMode: String, CaseIterable, Identifiable {
+    case now, hold, review
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .now: "Send right away"
+        case .hold: "Wait a moment so I can cancel"
+        case .review: "Put it in the text box to check"
+        }
     }
 }

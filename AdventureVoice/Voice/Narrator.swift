@@ -18,6 +18,8 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     var rate: Float = AVSpeechUtteranceDefaultSpeechRate
     /// Called once everything queued has been spoken and `finishTurn()` was called.
     var onFinished: (() -> Void)?
+    /// When false, the A/B/C option lines are left out of the narration.
+    var readOptions = true
     /// Short, readable messages, such as "Downloading the Kokoro voice".
     var onNotice: ((String) -> Void)?
 
@@ -216,6 +218,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     private func enqueue(_ raw: String) {
         guard !Self.speakable(raw).isEmpty else { return }
         let option = Self.isOptionLine(raw)
+        if option && !readOptions { return }        // they still show on screen
         guard !option, let key = speaker, let character = resolveVoice?(key) else {
             add(raw, profile: narratorProfile, mood: option ? nil : mood, narrator: true, pause: option ? 0.35 : 0)
             return

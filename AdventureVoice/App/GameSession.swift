@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import Combine
+import AudioToolbox
 
 /// Runs one story: the conversation with Claude, narration, hands-free listening and illustrations.
 @MainActor
@@ -31,6 +32,14 @@ final class GameSession: ObservableObject {
     @Published private(set) var party: Party                 // the players on this phone (multiplayer from two)
     @Published private(set) var declarations: [UUID: String] = [:]   // encounter mode: this round's moves so far
     @Published var privateScreen: PrivateScreen?             // pass-the-phone screen for one player
+    @Published private(set) var turnRunning = false          // a DM turn is on its way (it can be cancelled)
+    @Published private(set) var pendingSend: String?         // a spoken reply waiting a moment before it goes
+    @Published private(set) var pendingSecondsLeft = 0
+    @Published private(set) var listenSoon = false            // automatic listening is about to start
+    private var pendingAction: (() -> Void)?
+    private var pendingDraft = ""
+    private var pendingTask: Task<Void, Never>?
+    private var autoListenTask: Task<Void, Never>?
 
     /// A screen only one player should look at: their private messages, or a secret move.
     struct PrivateScreen: Identifiable, Hashable {
@@ -127,6 +136,7 @@ final class GameSession: ObservableObject {
             if let repo = settings.ttsRepos[engine] { narrator.prepareInBackground(engine, repo: repo) }
         }
         listener.silenceTimeout = settings.silenceSeconds
+        narrator.readOptions = settings.readOptions
         resumeDrops()
         AudioSessionSetup.configure()
         if messages.isEmpty && !story.chapterComplete {
@@ -138,6 +148,8 @@ final class GameSession: ObservableObject {
     }
 
     func stopAll() {
+        cancelPendingSend()
+        cancelAutoListen()
         turnTask?.cancel()
         narrator.stop()
         listener.stop()
@@ -175,6 +187,8 @@ final class GameSession: ObservableObject {
     /// and the speaker's name in front of their words.
     private func post(_ text: String, speaker: PartyPlayer? = nil, actors: [UUID] = [], onFail: (() -> Void)? = nil) {
         guard phase != .thinking else { return }
+        cancelPendingSend()
+        cancelAutoListen()
         guard !settings.apiKey.isEmpty else { error = "Add your Anthropic API key in Settings first."; return }
         listener.stop()
         narrator.stop()
@@ -208,6 +222,8 @@ final class GameSession: ObservableObject {
     }
 
     private func runTurn(rollbackTo rollback: Int, onFail: @escaping @MainActor () -> Void) async {
+        turnRunning = true
+        defer { turnRunning = false }
         phase = .thinking
         liveText = ""
         narrator.beginTurn()
@@ -223,6 +239,7 @@ final class GameSession: ObservableObject {
                     self.narrator.feed(delta)
                     if self.phase == .thinking { self.phase = .speaking }
                 }
+                try Task.checkCancellation()
                 if reply.stopReason == "refusal" {
                     throw DMError(message: "[The story engine declined that turn. Try putting it another way.]")
                 }
@@ -269,10 +286,34 @@ final class GameSession: ObservableObject {
         phase = .idle
         prepareLockedVoices()
         if offerPrivateScreen() { return }
-        if handsFreeActive && !story.chapterComplete { listen() }
+        if handsFreeActive && !story.chapterComplete { listenAutomatically() }
+    }
+
+    /// Opens the mic after a short pause and a tone, so it's clear when it starts hearing the room.
+    func listenAutomatically() {
+        cancelAutoListen()
+        listenSoon = true
+        autoListenTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 900_000_000)
+            guard let self, !Task.isCancelled, self.listenSoon else { return }
+            self.listenSoon = false
+            guard self.phase == .idle, self.pendingSend == nil, self.privateScreen == nil else { return }
+            AudioServicesPlaySystemSound(1113)     // the system's "begin recording" tone
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            guard !Task.isCancelled, self.phase == .idle else { return }
+            self.listen()
+        }
+    }
+
+    func cancelAutoListen() {
+        autoListenTask?.cancel()
+        autoListenTask = nil
+        listenSoon = false
     }
 
     func listen() {
+        cancelAutoListen()
+        cancelPendingSend()
         narrator.stop()
         Task {
             guard await Listener.requestPermissions() else {
@@ -284,10 +325,75 @@ final class GameSession: ObservableObject {
         }
     }
 
-    func stopListening() { listener.stop(); phase = .idle }
+    func stopListening() { cancelAutoListen(); listener.stop(); if phase != .thinking { phase = .idle } }
+
+    /// Throws away what the mic has heard so far. Nothing is sent.
+    func cancelListening() { stopListening() }
+
+    /// Cancels the DM's turn that's on its way. The conversation goes back to before it, and the
+    /// player's words go back into the text box.
+    func cancelTurn() {
+        guard turnRunning else { return }
+        turnTask?.cancel()
+    }
+
+    // MARK: Spoken replies waiting to go
+
+    /// What to do with a reply the mic heard, by the "After I stop talking" setting.
+    /// `typed` is what goes in the text box if it's held back.
+    private func deliverHeard(_ shown: String, typed: String, _ action: @escaping () -> Void) {
+        switch settings.sendMode {
+        case .now:
+            action()
+        case .review:
+            draft = typed
+        case .hold:
+            cancelPendingSend()
+            pendingSend = shown
+            pendingDraft = typed
+            pendingAction = action
+            let seconds = max(1, Int(settings.sendHoldSeconds.rounded()))
+            pendingSecondsLeft = seconds
+            pendingTask = Task { [weak self] in
+                for left in stride(from: seconds, to: 0, by: -1) {
+                    guard let self, !Task.isCancelled else { return }
+                    self.pendingSecondsLeft = left
+                    try? await Task.sleep(nanoseconds: 1_000_000_000)
+                }
+                guard let self, !Task.isCancelled else { return }
+                self.sendPendingNow()
+            }
+        }
+    }
+
+    func sendPendingNow() {
+        guard let action = pendingAction else { return }
+        clearPending()
+        action()
+    }
+
+    /// Drops the held reply. Nothing is sent.
+    func cancelPendingSend() { clearPending() }
+
+    /// Moves the held reply into the text box to change it.
+    func editPendingSend() {
+        guard pendingAction != nil else { return }
+        draft = pendingDraft
+        clearPending()
+    }
+
+    private func clearPending() {
+        pendingTask?.cancel()
+        pendingTask = nil
+        pendingAction = nil
+        pendingSend = nil
+        pendingDraft = ""
+        pendingSecondsLeft = 0
+    }
 
     /// Skip the rest of the narration and start listening right away.
     func interrupt() {
+        cancelAutoListen()
         narrator.stop()
         phase = .idle
         listen()
@@ -329,10 +435,13 @@ final class GameSession: ObservableObject {
         }
         if let options = latestDMTurn?.parsed?.options, !options.isEmpty {
             for (letter, sounds) in letters where sounds.contains(t) {
-                if let o = options.first(where: { $0.letter == letter }) { choose(o); return }
+                if let o = options.first(where: { $0.letter == letter }) {
+                    deliverHeard("\(o.letter)) \(o.text)", typed: "\(o.letter)) \(o.text)") { [weak self] in self?.choose(o) }
+                    return
+                }
             }
         }
-        send(heard)
+        deliverHeard(heard, typed: heard) { [weak self] in self?.send(heard) }
     }
 
     // MARK: Tools the DM calls
@@ -863,7 +972,7 @@ extension GameSession {
         privateScreen = nil
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 400_000_000)       // let the sheet close first
-            if !offerPrivateScreen(), handsFreeActive, phase == .idle, !story.chapterComplete { listen() }
+            if !offerPrivateScreen(), handsFreeActive, phase == .idle, !story.chapterComplete { listenAutomatically() }
         }
     }
 
