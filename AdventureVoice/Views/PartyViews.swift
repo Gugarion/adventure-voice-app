@@ -1,0 +1,353 @@
+import SwiftUI
+
+/// Everyone playing this story on this phone. Opened from the play screen's menu.
+struct PartyView: View {
+    @ObservedObject var session: GameSession
+    @Environment(\.dismiss) private var dismiss
+    @State private var adding = false
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(session.party.players) { p in
+                        NavigationLink {
+                            PlayerEditor(session: session, player: p, isNew: false)
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading) {
+                                    Text(p.label).font(.headline)
+                                    Text(status(p)).font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                if p.id == session.party.hostID { Text("Host").font(.caption2).foregroundStyle(.secondary) }
+                            }
+                        }
+                        .swipeActions {
+                            Button(p.present ? "Away" : "Back") { session.setPresent(p.id, !p.present) }.tint(.orange)
+                        }
+                    }
+                    Button("Add a player", systemImage: "person.badge.plus") { adding = true }
+                } header: {
+                    Text("Players")
+                } footer: {
+                    Text(session.party.players.isEmpty
+                         ? "Add yourself first, then everyone else sharing this phone. With two or more players, the DM runs the story for the whole table and gives each new player a short session zero."
+                         : "Swipe a player to mark them away. Their character stays with the group on autopilot, and big personal choices wait until they're back.")
+                }
+
+                if session.party.isMultiplayer {
+                    Section {
+                        Picker("Mode", selection: Binding(get: { session.party.mode }, set: { session.setMode($0) })) {
+                            ForEach(Party.Mode.allCases) { Text($0.label).tag($0) }
+                        }
+                    } header: {
+                        Text("How the table plays right now")
+                    } footer: {
+                        Text(session.party.mode.explanation + " The DM switches modes as the story needs and says so in one line.")
+                    }
+
+                    Section {
+                        ForEach(ContentDial.allCases) { d in
+                            DialPicker(title: d.label, level: Binding(
+                                get: { session.party.ceiling[d.rawValue] },
+                                set: { session.setCeiling(d, $0) }),
+                                unsetLabel: "No limit")
+                        }
+                    } header: {
+                        Text("Host limits for the whole table")
+                    } footer: {
+                        Text("The story plays at the strictest setting of these limits and the players who are here.")
+                    }
+
+                    let held = session.party.players.filter { !$0.held.isEmpty }
+                    if !held.isEmpty {
+                        Section("Waiting for players") {
+                            ForEach(held) { p in
+                                ForEach(p.held, id: \.self) { d in
+                                    VStack(alignment: .leading) {
+                                        Text(p.name).font(.caption).foregroundStyle(.secondary)
+                                        Text(d)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Players")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Done") { dismiss() } }
+            .navigationDestination(isPresented: $adding) {
+                PlayerEditor(session: session, player: PartyPlayer(name: ""), isNew: true)
+            }
+        }
+    }
+
+    private func status(_ p: PartyPlayer) -> String {
+        var bits = [p.present ? "Here" : "Away, on autopilot"]
+        bits.append("\(p.turns) turns")
+        if !p.held.isEmpty { bits.append("\(p.held.count) waiting") }
+        if !p.unread.isEmpty { bits.append("\(p.unread.count) private") }
+        return bits.joined(separator: " · ")
+    }
+}
+
+/// One player's name, character, autopilot, limits and profile.
+private struct PlayerEditor: View {
+    @ObservedObject var session: GameSession
+    @State var player: PartyPlayer
+    let isNew: Bool
+    @Environment(\.dismiss) private var dismiss
+    @State private var confirmRemove = false
+
+    var body: some View {
+        Form {
+            Section {
+                TextField("Name", text: $player.name)
+                TextField("Character (the DM can fill this in)", text: $player.character)
+                Toggle("Here now", isOn: $player.present)
+            }
+            Section {
+                TextField("e.g. stays near Mira, avoids fights, never spends money", text: $player.autopilot, axis: .vertical)
+                    .lineLimit(1...4)
+            } header: {
+                Text("While away, their character...")
+            } footer: {
+                Text("On autopilot a character follows these wishes and their profile. They can't die or make an irreversible choice while their player is away.")
+            }
+            Section {
+                ForEach(ContentDial.allCases) { d in
+                    DialPicker(title: d.label, level: $player.dials[d.rawValue], unsetLabel: "Story default")
+                }
+                TextField("Leave out entirely, e.g. spiders, harm to animals", text: $player.hardLines, axis: .vertical)
+                    .lineLimit(1...3)
+            } header: {
+                Text("Their limits")
+            } footer: {
+                Text("While they're here, the story stays within these. Hard lines always apply. Anyone can also say or tap \"skip\" to move past a moment, without saying why.")
+            }
+            Section {
+                TextField("How they like to play, and how their character tends to act", text: $player.profile, axis: .vertical)
+                    .lineLimit(2...6)
+            } header: {
+                Text("Personality profile")
+            } footer: {
+                Text("The DM writes and updates this as it gets to know them. Edit it any time.")
+            }
+            if !player.held.isEmpty {
+                Section("Waiting for them") {
+                    ForEach(player.held, id: \.self) { Text($0) }
+                        .onDelete { player.held.remove(atOffsets: $0) }
+                }
+            }
+            if !isNew {
+                Section {
+                    Button("Remove from this story", role: .destructive) { confirmRemove = true }
+                } footer: {
+                    Text("To read their private messages, touch and hold their name above the reply box.")
+                }
+            }
+        }
+        .navigationTitle(isNew ? "New player" : player.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if isNew {
+                Button("Add") {
+                    player.name = player.name.trimmingCharacters(in: .whitespaces)
+                    session.addPlayer(player)
+                    dismiss()
+                }
+                .disabled(player.name.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+        }
+        .onDisappear {
+            guard !isNew, session.party.player(player.id) != nil else { return }
+            let before = session.party.player(player.id)
+            if let before, before.present != player.present { session.setPresent(player.id, player.present) }
+            var p = player
+            p.inbox = session.party.player(player.id)?.inbox ?? p.inbox    // don't undo messages that arrived meanwhile
+            p.turns = session.party.player(player.id)?.turns ?? p.turns
+            session.updatePlayer(p)
+        }
+        .confirmationDialog("Remove \(player.name)?", isPresented: $confirmRemove) {
+            Button("Remove", role: .destructive) { session.removePlayer(player.id); dismiss() }
+        } message: {
+            Text("The DM writes their character out or keeps them in the background.")
+        }
+    }
+}
+
+private struct DialPicker: View {
+    let title: String
+    @Binding var level: Int?
+    let unsetLabel: String
+
+    var body: some View {
+        Picker(title, selection: $level) {
+            Text(unsetLabel).tag(Int?.none)
+            ForEach(ContentDial.levels.indices, id: \.self) { i in Text(ContentDial.levels[i].capitalized).tag(Int?.some(i)) }
+        }
+    }
+}
+
+/// Shown above the reply box in multiplayer: who is acting, the mode, this round's moves and reactions.
+struct PartyBar: View {
+    @ObservedObject var session: GameSession
+
+    var body: some View {
+        let party = session.party
+        VStack(alignment: .leading, spacing: 8) {
+            if let r = party.reaction {
+                ReactionCard(session: session, beat: r)
+            } else if party.mode == .encounter {
+                HStack {
+                    Text("Encounter: \(session.declarations.count) of \(party.present.count) moves in").font(.caption).bold()
+                    Spacer()
+                    Button("Resolve now") { session.resolveEncounter() }
+                        .font(.caption)
+                        .disabled(session.declarations.isEmpty || session.phase == .thinking)
+                }
+            } else if party.mode == .spotlight, let p = party.player(party.spotlightID) {
+                Text("Spotlight on \(p.name)").font(.caption).bold()
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(party.players) { p in
+                        let active = p.id == party.active?.id
+                        Button { session.setActive(p.id) } label: {
+                            HStack(spacing: 4) {
+                                if party.mode == .encounter && session.declarations[p.id] != nil {
+                                    Image(systemName: "checkmark.circle.fill")
+                                }
+                                if !p.unread.isEmpty { Image(systemName: "lock.fill") }
+                                Text(p.name)
+                            }
+                            .font(.callout)
+                            .padding(.horizontal, 10).padding(.vertical, 5)
+                            .background(active ? Color.accentColor.opacity(0.25) : Color.secondary.opacity(0.12), in: Capsule())
+                            .opacity(p.present ? 1 : 0.45)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(!p.present)
+                        .contextMenu {
+                            Button("Do something in secret", systemImage: "eye.slash") { session.openSecret(for: p.id) }
+                            if !p.inbox.isEmpty {
+                                Button("Private messages", systemImage: "lock") {
+                                    session.privateScreen = GameSession.PrivateScreen(playerID: p.id)
+                                }
+                            }
+                            if party.mode == .encounter && session.declarations[p.id] != nil {
+                                Button("Change my move", systemImage: "arrow.uturn.backward") {
+                                    session.undeclare(p.id); session.setActive(p.id)
+                                }
+                            }
+                        }
+                    }
+                    Button("Skip", systemImage: "forward") { session.skipMoment() }
+                        .font(.caption).buttonStyle(.bordered)
+                        .disabled(session.phase == .thinking)
+                }
+            }
+            if party.mode == .encounter && !session.declarations.isEmpty {
+                ForEach(party.players.filter { session.declarations[$0.id] != nil }) { p in
+                    Text("\(p.name): \(session.declarations[p.id] ?? "")").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+        }
+    }
+}
+
+/// "Ben wants to sell the map. Go along, object, or do something else?" for each player asked.
+private struct ReactionCard: View {
+    @ObservedObject var session: GameSession
+    let beat: ReactionBeat
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("The plan: \(beat.proposal)").font(.callout).bold()
+            ForEach(beat.players, id: \.self) { id in
+                if let p = session.party.player(id), p.present {
+                    HStack(spacing: 6) {
+                        Text(p.name).font(.caption).frame(width: 60, alignment: .leading)
+                        ForEach(0..<3, id: \.self) { i in
+                            let answer = GameSession.reactionAnswers[i]
+                            Button(["Go along", "Object", "Something else"][i]) { session.react(id, answer) }
+                                .font(.caption)
+                                .buttonStyle(.bordered)
+                                .tint(beat.answers[id.uuidString] == answer ? Color.accentColor : Color.secondary)
+                        }
+                    }
+                }
+            }
+            Text("Carrying on without answering counts as going along.").font(.caption2).foregroundStyle(.secondary)
+        }
+        .padding(8)
+        .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+    }
+}
+
+/// Pass-the-phone screen: one player reads what only they should know, or makes a secret move.
+struct PrivateScreenView: View {
+    @ObservedObject var session: GameSession
+    let screen: GameSession.PrivateScreen
+    @State private var revealed = false
+    @State private var reply = ""
+
+    var body: some View {
+        let player = session.party.player(screen.playerID)
+        let name = player?.name ?? "the player"
+        NavigationStack {
+            Group {
+                if !revealed {
+                    VStack(spacing: 20) {
+                        Spacer()
+                        Image(systemName: "iphone.and.arrow.forward").font(.system(size: 56))
+                        Text("Pass the phone to \(name)").font(.title2).bold()
+                        Text(screen.composing ? "Only \(name) should see what they're about to do." : "This is for \(name) alone.")
+                            .foregroundStyle(.secondary)
+                        Button("I'm \(name)") { revealed = true }.buttonStyle(.borderedProminent)
+                        Spacer()
+                    }
+                    .padding()
+                } else {
+                    Form {
+                        if !screen.composing, let player {
+                            ForEach(player.inbox.reversed()) { beat in
+                                Section(beat.read ? "Earlier" : "New") {
+                                    Text(beat.text)
+                                    if !beat.read || beat.id == player.inbox.last?.id {
+                                        ForEach(beat.options, id: \.self) { o in
+                                            Button(o) { session.markRead(screen.playerID); session.sendSecret(from: screen.playerID, o) }
+                                                .disabled(session.phase == .thinking)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Section {
+                            TextField(screen.composing ? "What do you do, in secret?" : "Reply in secret (optional)", text: $reply, axis: .vertical)
+                                .lineLimit(2...5)
+                            Button("Send in secret", systemImage: "eye.slash") {
+                                let t = reply.trimmingCharacters(in: .whitespacesAndNewlines)
+                                if !screen.composing { session.markRead(screen.playerID) }
+                                session.sendSecret(from: screen.playerID, t)
+                            }
+                            .disabled(reply.trimmingCharacters(in: .whitespaces).isEmpty || session.phase == .thinking)
+                        } footer: {
+                            Text("The others will only see that \(name) did something in secret, plus whatever their characters could notice.")
+                        }
+                    }
+                }
+            }
+            .navigationTitle(revealed ? "For \(name) only" : "")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                Button(revealed ? "Done, hide it" : "Not now") {
+                    if revealed { session.closePrivateScreen() } else { session.privateScreen = nil }
+                }
+            }
+        }
+        .interactiveDismissDisabled()
+    }
+}

@@ -73,4 +73,74 @@ enum DMTools {
             ],
         ],
     ]
+
+    /// Extra tools for stories with more than one player.
+    static let party: JSON = [
+        [
+            "name": "update_party",
+            "description": "Multiplayer only. Change how the table is running: the mode, the spotlight, a reaction beat, decisions held for absent players, personality profiles and who plays which character. Send only the fields that change.",
+            "input_schema": [
+                "type": "object",
+                "properties": [
+                    "mode": ["type": "string", "enum": ["narrative", "spotlight", "encounter"]],
+                    "spotlight": ["type": "string", "description": "Spotlight mode: the player whose moment it is."],
+                    "reaction_beat": [
+                        "type": "object",
+                        "description": "One player's plan affects others: ask the named players to go along, object, or do something else.",
+                        "properties": [
+                            "proposal": ["type": "string", "description": "The plan in a few words, like 'Sell the map to the harbormaster'."],
+                            "players": ["type": "array", "items": ["type": "string"], "description": "Names of the players who should react."],
+                        ],
+                        "required": ["proposal", "players"],
+                        "additionalProperties": false,
+                    ],
+                    "held_decisions": [
+                        "type": "array",
+                        "description": "Big personal choices for an absent player's character that wait until they're back.",
+                        "items": ["type": "object", "properties": ["player": ["type": "string"], "decision": ["type": "string"]],
+                                  "required": ["player", "decision"], "additionalProperties": false],
+                    ],
+                    "resolved_decisions": [
+                        "type": "array",
+                        "description": "Held decisions the player has now made.",
+                        "items": ["type": "object", "properties": ["player": ["type": "string"], "decision": ["type": "string"]],
+                                  "required": ["player", "decision"], "additionalProperties": false],
+                    ],
+                    "profiles": [
+                        "type": "array",
+                        "description": "A player's personality profile: how they like to play and how their character tends to act, used for autopilot. 20 to 60 words.",
+                        "items": ["type": "object", "properties": ["player": ["type": "string"], "profile": ["type": "string"]],
+                                  "required": ["player", "profile"], "additionalProperties": false],
+                    ],
+                    "characters": [
+                        "type": "array",
+                        "description": "Who plays which character, once a player's character is settled.",
+                        "items": ["type": "object", "properties": ["player": ["type": "string"], "character": ["type": "string"],
+                                                                   "key": ["type": "string", "description": "The character's visual guide key."]],
+                                  "required": ["player", "character"], "additionalProperties": false],
+                    ],
+                ],
+                "additionalProperties": false,
+            ],
+        ],
+        [
+            "name": "private_beat",
+            "description": "Multiplayer only. Show something to one player alone: what only their character sees, hears or knows, or the result of their secret action. The app asks the table to pass them the phone. Never put it in the narration as well.",
+            "input_schema": [
+                "type": "object",
+                "properties": [
+                    "player": ["type": "string"],
+                    "text": ["type": "string", "description": "What they alone learn, 20 to 120 words, plain text."],
+                    "options": ["type": "array", "items": ["type": "string"], "description": "Up to three short private choices, if they have one to make."],
+                ],
+                "required": ["player", "text"],
+                "additionalProperties": false,
+            ],
+        ],
+    ]
+
+    static func tools(multiplayer: Bool) -> JSON {
+        guard multiplayer, case .array(let base) = definitions, case .array(let extra) = party else { return definitions }
+        return .array(base + extra)
+    }
 }

@@ -28,6 +28,16 @@ final class GameSession: ObservableObject {
     @Published private(set) var illustrating: Set<Int> = []  // DM turns being drawn
     @Published private(set) var voices: [String: VoiceProfile]  // each speaker's voice, by visual guide key
     @Published var notice: String?                           // short voice-engine messages
+    @Published private(set) var party: Party                 // the players on this phone (multiplayer from two)
+    @Published private(set) var declarations: [UUID: String] = [:]   // encounter mode: this round's moves so far
+    @Published var privateScreen: PrivateScreen?             // pass-the-phone screen for one player
+
+    /// A screen only one player should look at: their private messages, or a secret move.
+    struct PrivateScreen: Identifiable, Hashable {
+        var playerID: UUID
+        var composing = false        // true: they're writing a secret move rather than reading messages
+        var id: String { playerID.uuidString + (composing ? "-secret" : "") }
+    }
 
     let narrator = Narrator()
     let listener = Listener()
@@ -45,6 +55,7 @@ final class GameSession: ObservableObject {
         self.visualGuide = StoryStore.shared.visualGuide(for: story)
         self.illustrations = StoryStore.shared.illustrations(for: story)
         self.voices = StoryStore.shared.voices(for: story)
+        self.party = StoryStore.shared.party(for: story)
         loadChapter()
 
         narrator.onFinished = { [weak self] in self?.narrationFinished() }
@@ -107,7 +118,7 @@ final class GameSession: ObservableObject {
         AudioSessionSetup.configure()
         if messages.isEmpty && !story.chapterComplete {
             let note = story.chapter == 1 ? (story.openingNote ?? "") : ""
-            send(("Begin Chapter \(story.chapter). " + note).trimmingCharacters(in: .whitespaces))
+            post(("Begin Chapter \(story.chapter). " + note).trimmingCharacters(in: .whitespaces))
         } else if let last = latestDMTurn {
             speak(last)
         }
@@ -126,7 +137,7 @@ final class GameSession: ObservableObject {
         story.chapterComplete = false
         store.save(story)
         loadChapter()                 // takes a fresh snapshot of the latest bible
-        send("Begin Chapter \(story.chapter)")
+        post("Begin Chapter \(story.chapter)")
     }
 
     // MARK: Player input
@@ -140,19 +151,47 @@ final class GameSession: ObservableObject {
         send(text)
     }
 
+    /// Something the player (or, in multiplayer, the player whose turn it is) says or does.
     func send(_ text: String) {
+        guard party.isMultiplayer, let p = party.active else { post(text); return }
+        if party.mode == .encounter && party.reaction == nil { declare(p.id, text); return }
+        post(text, speaker: p, actors: [p.id])
+    }
+
+    /// Sends a message to the DM. In multiplayer it goes with a hidden note on who is at the table,
+    /// and the speaker's name in front of their words.
+    private func post(_ text: String, speaker: PartyPlayer? = nil, actors: [UUID] = [], onFail: (() -> Void)? = nil) {
         guard phase != .thinking else { return }
         guard !settings.apiKey.isEmpty else { error = "Add your Anthropic API key in Settings first."; return }
         listener.stop()
         narrator.stop()
         error = nil
         let rollbackPoint = messages.count
-        messages.append(["role": "user", "content": .string(text)])
+        let partyBefore = party
+        if party.isMultiplayer {
+            let said = speaker.map { "\($0.label): \(text)" } ?? text
+            messages.append(["role": "user", "content": [
+                ["type": "text", "text": .string(party.header(speaker: speaker))],
+                ["type": "text", "text": .string(said)],
+            ]])
+            for id in actors { party.update(id) { $0.turns += 1 } }
+            party.notes = []
+            party.reaction = nil
+            saveParty()
+        } else {
+            messages.append(["role": "user", "content": .string(text)])
+        }
         rebuildEntries()
-        turnTask = Task { await runTurn(rollbackTo: rollbackPoint, playerText: text) }
+        let failed: @MainActor () -> Void = { [weak self] in
+            guard let self else { return }
+            self.party = partyBefore
+            self.saveParty()
+            if let onFail { onFail() } else if !text.hasPrefix("Begin Chapter") && !text.hasPrefix("[[") { self.draft = text }
+        }
+        turnTask = Task { await runTurn(rollbackTo: rollbackPoint, onFail: failed) }
     }
 
-    private func runTurn(rollbackTo rollback: Int, playerText: String) async {
+    private func runTurn(rollbackTo rollback: Int, onFail: @escaping @MainActor () -> Void) async {
         phase = .thinking
         liveText = ""
         narrator.beginTurn()
@@ -161,7 +200,8 @@ final class GameSession: ObservableObject {
             var rounds = 0
             while true {
                 rounds += 1
-                let reply = try await client.stream(system: system, messages: messages, tools: DMTools.definitions) { [weak self] delta in
+                let tools = DMTools.tools(multiplayer: party.isMultiplayer)
+                let reply = try await client.stream(system: system, messages: messages, tools: tools) { [weak self] delta in
                     guard let self else { return }
                     self.liveText += delta
                     self.narrator.feed(delta)
@@ -200,10 +240,8 @@ final class GameSession: ObservableObject {
             narrator.stop()
             phase = .idle
             let cancelled = error is CancellationError || (error as? URLError)?.code == .cancelled
-            if !cancelled {
-                self.error = error.localizedDescription
-                if !playerText.hasPrefix("Begin Chapter") { draft = playerText }
-            }
+            if !cancelled { self.error = error.localizedDescription }
+            onFail()
         }
     }
 
@@ -212,6 +250,7 @@ final class GameSession: ObservableObject {
     private func narrationFinished() {
         guard phase == .speaking else { return }
         phase = .idle
+        if offerPrivateScreen() { return }
         if handsFreeActive && !story.chapterComplete { listen() }
     }
 
@@ -247,7 +286,7 @@ final class GameSession: ObservableObject {
         narrator.speakAll(entry.text)          // the raw text keeps the speaker tags; the scene line is skipped
     }
 
-    private func handleHeard(_ heard: String) {
+    private func handleHeard(_ heard: String, named: Bool = false) {
         phase = .idle
         let t = heard.lowercased()
             .trimmingCharacters(in: .punctuationCharacters.union(.whitespaces))
@@ -260,6 +299,16 @@ final class GameSession: ObservableObject {
         ]
         if ["repeat", "repeat that", "say that again", "again"].contains(t) { repeatLast(); return }
         if ["stop listening", "hands free off", "go quiet"].contains(t) { handsFreeActive = false; return }
+        if ["skip", "skip this", "skip it", "skip this scene"].contains(t) { skipMoment(); return }
+        if party.isMultiplayer && !named {
+            if party.mode == .encounter, ["resolve", "resolve now", "resolve it"].contains(t) { resolveEncounter(); return }
+            // "Ana: I open the door", "Ana, B", "this is Ana, ..." switches to that player first.
+            if let named = speakerPrefix(heard) {
+                setActive(named.0.id)
+                handleHeard(named.1, named: true)
+                return
+            }
+        }
         if let options = latestDMTurn?.parsed?.options, !options.isEmpty {
             for (letter, sounds) in letters where sounds.contains(t) {
                 if let o = options.first(where: { $0.letter == letter }) { choose(o); return }
@@ -324,6 +373,22 @@ final class GameSession: ObservableObject {
             }
             store.saveUniverseBible(text, for: u)
             return result("Saved (\(text.count) characters).")
+
+        case "update_party":
+            return result(updateParty(input), error: false)
+
+        case "private_beat":
+            guard party.isMultiplayer else { return result("This story has one player, so there's nobody to keep it private from. Put it in the narration.", error: true) }
+            guard let name = input["player"]?.stringValue, let p = party.find(name) else {
+                return result("No player by that name. The players are: \(party.players.map(\.name).joined(separator: ", ")).", error: true)
+            }
+            guard let text = input["text"]?.stringValue, !text.isEmpty else { return result("text is missing.", error: true) }
+            let options = (input["options"]?.arrayValue ?? []).compactMap(\.stringValue).prefix(3)
+            party.update(p.id) { $0.inbox.append(PrivateBeat(text: text, options: Array(options))) }
+            saveParty()
+            return result(p.present
+                ? "Queued for \(p.name). The app will ask the table to pass them the phone after this turn is read out."
+                : "\(p.name) is away, so it waits until they're back.")
 
         case "save_framework_note":
             guard let note = input["note"]?.stringValue, !note.isEmpty else { return result("note is missing.", error: true) }
@@ -497,9 +562,12 @@ final class GameSession: ObservableObject {
             if let s = m["content"]?.stringValue { text = s }
             else if let blocks = m["content"]?.arrayValue {
                 text = blocks.filter { $0["type"]?.stringValue == "text" }
-                    .compactMap { $0["text"]?.stringValue }.joined(separator: "\n")
+                    .compactMap { $0["text"]?.stringValue }
+                    .filter { !$0.hasPrefix("[[party]]") }           // the hidden table note
+                    .joined(separator: "\n")
             }
             if role == "user" {
+                text = Self.publicView(of: text)
                 if !text.isEmpty { out.append(Entry(id: out.count, role: .player, text: text)) }
             } else if role == "assistant", !text.isEmpty {
                 if let last = out.last, last.role == .dm {       // same DM turn, split by a tool call
@@ -519,4 +587,274 @@ final class GameSession: ObservableObject {
 struct DMError: LocalizedError {
     var message: String
     var errorDescription: String? { message }
+}
+
+// MARK: Multiplayer (several players sharing this phone)
+
+extension GameSession {
+    private func saveParty() { store.saveParty(party, for: story) }
+
+    func setActive(_ id: UUID) {
+        party.activeID = id
+        saveParty()
+    }
+
+    // MARK: Players
+
+    func addPlayer(_ p: PartyPlayer) {
+        let wasEmpty = party.players.isEmpty
+        party.players.append(p)
+        if !wasEmpty {
+            if party.players.count == 2, let host = party.players.first {
+                party.notes.append("This story is now multiplayer. \(host.name) has been playing so far. Record who plays which character with update_party.")
+            }
+            party.notes.append("\(p.name) just joined the table. Before their first scene, run a short session zero for them in [brackets]: who their character is, how they fit into the story, how they like to play, and anything to leave out. Then record their character and profile with update_party.")
+        }
+        if party.activeID == nil { party.activeID = p.id }
+        saveParty()
+    }
+
+    func updatePlayer(_ p: PartyPlayer) {
+        party.update(p.id) { $0 = p }
+        saveParty()
+    }
+
+    func removePlayer(_ id: UUID) {
+        guard let p = party.player(id) else { return }
+        party.players.removeAll { $0.id == id }
+        if party.activeID == id { party.activeID = party.present.first?.id }
+        if party.isMultiplayer {
+            party.notes.append("\(p.name) has left the game for good. Write \(p.character.isEmpty ? "their character" : p.character) out gently, or keep them as a background character the DM plays.")
+        }
+        declarations[id] = nil
+        saveParty()
+    }
+
+    func setPresent(_ id: UUID, _ present: Bool) {
+        guard let p = party.player(id), p.present != present else { return }
+        party.update(id) { $0.present = present }
+        party.notes.append(present
+            ? "\(p.name) is back. Catch them up in a sentence or two, then bring up anything held for them."
+            : "\(p.name) stepped away. Keep their character with the group on autopilot.")
+        if !present {
+            declarations[id] = nil
+            if party.activeID == id { party.activeID = party.present.first?.id }
+        }
+        saveParty()
+    }
+
+    func setMode(_ mode: Party.Mode) {
+        guard party.mode != mode else { return }
+        party.mode = mode
+        party.notes.append("The table switched to \(mode.rawValue) mode.")
+        if mode != .encounter { declarations = [:] }
+        saveParty()
+    }
+
+    func setCeiling(_ dial: ContentDial, _ level: Int?) {
+        party.ceiling[dial.rawValue] = level
+        saveParty()
+    }
+
+    // MARK: Encounter mode
+
+    /// Records one player's move this round, then moves on to the next player, or resolves once everyone is in.
+    func declare(_ id: UUID, _ text: String) {
+        declarations[id] = text
+        if let next = party.present.first(where: { declarations[$0.id] == nil }) {
+            party.activeID = next.id
+            saveParty()
+            if handsFreeActive { cue("\(next.name), what do you do?") }
+        } else {
+            resolveEncounter()
+        }
+    }
+
+    func undeclare(_ id: UUID) { declarations[id] = nil }
+
+    /// Sends this round's moves together, even if not everyone has declared.
+    func resolveEncounter() {
+        guard !declarations.isEmpty, phase != .thinking else { return }
+        let moves = declarations
+        let lines = party.players.compactMap { p in moves[p.id].map { "\(p.label): \($0)" } }
+        let missing = party.present.filter { moves[$0.id] == nil }.map(\.name)
+        var text = "Moves this round:\n" + lines.joined(separator: "\n")
+        if !missing.isEmpty { text += "\n(\(missing.joined(separator: ", ")) held back this round.)" }
+        declarations = [:]
+        party.activeID = party.present.first?.id
+        post(text, actors: Array(moves.keys), onFail: { [weak self] in self?.declarations = moves })
+    }
+
+    // MARK: Reaction beats
+
+    static let reactionAnswers = ["goes along", "objects", "wants to do something else"]
+
+    func react(_ id: UUID, _ answer: String) {
+        guard var r = party.reaction else { return }
+        r.answers[id.uuidString] = answer
+        party.reaction = r
+        if answer == Self.reactionAnswers[2] {
+            // They'll say what instead; their next message carries everyone's reactions.
+            party.activeID = id
+            saveParty()
+            return
+        }
+        saveParty()
+        let waiting = r.players.filter { pid in
+            r.answers[pid.uuidString] == nil && (party.player(pid)?.present ?? false)
+        }
+        if waiting.isEmpty && !r.answers.values.contains(Self.reactionAnswers[2]) {
+            post("Everyone has reacted.")
+        }
+    }
+
+    // MARK: Skip and secrets
+
+    /// Lets anyone at the table move past a moment without saying who asked or why.
+    func skipMoment() {
+        post("[[skip]] Someone at the table wants to skip this moment. Move past it or fade out now, without asking who or why, and keep it out of the story from here on.")
+    }
+
+    func openSecret(for id: UUID) { privateScreen = PrivateScreen(playerID: id, composing: true) }
+
+    /// A move only the DM and that player know about.
+    func sendSecret(from id: UUID, _ text: String) {
+        guard let p = party.player(id) else { return }
+        privateScreen = nil
+        post("[[secret from \(p.name)]] \(p.label) does this in secret, so only they and the DM know: \(text)",
+             actors: [id], onFail: { [weak self] in self?.error = "That secret move didn't go through. Try it again." })
+    }
+
+    // MARK: Private messages
+
+    /// Shows the pass-the-phone screen if a player here has private messages waiting.
+    @discardableResult
+    func offerPrivateScreen() -> Bool {
+        guard party.isMultiplayer, privateScreen == nil,
+              let p = party.present.first(where: { !$0.unread.isEmpty }) else { return false }
+        privateScreen = PrivateScreen(playerID: p.id)
+        return true
+    }
+
+    func markRead(_ id: UUID) {
+        party.update(id) { p in for i in p.inbox.indices { p.inbox[i].read = true } }
+        saveParty()
+    }
+
+    /// Closes the private screen and shows the next player's, or carries on.
+    func closePrivateScreen() {
+        if let s = privateScreen, !s.composing { markRead(s.playerID) }
+        privateScreen = nil
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 400_000_000)       // let the sheet close first
+            if !offerPrivateScreen(), handsFreeActive, phase == .idle, !story.chapterComplete { listen() }
+        }
+    }
+
+    /// Says a short line in the narrator's voice, then listens again when hands-free is on.
+    private func cue(_ text: String) {
+        listener.stop()
+        phase = .speaking
+        narrator.speakAll(text)
+    }
+
+    // MARK: The DM's update_party tool
+
+    func updateParty(_ input: JSON) -> String {
+        guard party.isMultiplayer else { return "This story has one player, so there is no party to update." }
+        var done: [String] = [], unknown: [String] = []
+        func player(_ item: JSON) -> PartyPlayer? {
+            guard let n = item["player"]?.stringValue else { return nil }
+            if let p = party.find(n) { return p }
+            unknown.append(n)
+            return nil
+        }
+        if let m = input["mode"]?.stringValue.flatMap(Party.Mode.init(rawValue:)) {
+            party.mode = m
+            if m != .encounter { declarations = [:] }
+            done.append("mode \(m.rawValue)")
+        }
+        if let n = input["spotlight"]?.stringValue {
+            if let p = party.find(n) {
+                party.spotlightID = p.id
+                if p.present { party.activeID = p.id }
+                done.append("spotlight on \(p.name)")
+            } else { unknown.append(n) }
+        }
+        if let r = input["reaction_beat"], let proposal = r["proposal"]?.stringValue {
+            let ids = (r["players"]?.arrayValue ?? []).compactMap { j -> UUID? in
+                guard let n = j.stringValue else { return nil }
+                if let p = party.find(n) { return p.id }
+                unknown.append(n)
+                return nil
+            }
+            if !ids.isEmpty {
+                party.reaction = ReactionBeat(proposal: proposal, players: ids)
+                done.append("reaction beat")
+            }
+        }
+        for item in input["held_decisions"]?.arrayValue ?? [] {
+            guard let p = player(item), let d = item["decision"]?.stringValue, !d.isEmpty else { continue }
+            party.update(p.id) { if !$0.held.contains(d) { $0.held.append(d) } }
+            done.append("held a decision for \(p.name)")
+        }
+        for item in input["resolved_decisions"]?.arrayValue ?? [] {
+            guard let p = player(item), let d = item["decision"]?.stringValue?.lowercased() else { continue }
+            party.update(p.id) { pl in
+                pl.held.removeAll { h in
+                    let h = h.lowercased()
+                    return h == d || h.contains(d) || d.contains(h)
+                }
+            }
+            done.append("resolved a decision for \(p.name)")
+        }
+        for item in input["profiles"]?.arrayValue ?? [] {
+            guard let p = player(item), let text = item["profile"]?.stringValue, !text.isEmpty else { continue }
+            party.update(p.id) { $0.profile = text }
+            done.append("profile for \(p.name)")
+        }
+        for item in input["characters"]?.arrayValue ?? [] {
+            guard let p = player(item), let c = item["character"]?.stringValue, !c.isEmpty else { continue }
+            party.update(p.id) {
+                $0.character = c
+                if let k = item["key"]?.stringValue?.lowercased(), !k.isEmpty { $0.characterKey = k }
+            }
+            done.append("\(p.name) plays \(c)")
+        }
+        saveParty()
+        var out = done.isEmpty ? "Nothing changed." : "Updated: " + done.joined(separator: ", ") + "."
+        if !unknown.isEmpty {
+            out += " No player called \(unknown.joined(separator: ", ")). The players are: \(party.players.map(\.name).joined(separator: ", "))."
+        }
+        return out
+    }
+
+    // MARK: Helpers
+
+    /// "Ana: I open the door", "Ana, B" or "this is Ana, ..." -> (Ana, "I open the door").
+    func speakerPrefix(_ heard: String) -> (PartyPlayer, String)? {
+        var s = heard.trimmingCharacters(in: .whitespaces)
+        for lead in ["this is ", "it's ", "its "] where s.lowercased().hasPrefix(lead) { s = String(s.dropFirst(lead.count)) }
+        let lower = s.lowercased()
+        let names = party.players.flatMap { p in [p.name, p.character].filter { !$0.isEmpty }.map { ($0.lowercased(), p) } }
+            .sorted { $0.0.count > $1.0.count }
+        for (name, p) in names where lower.hasPrefix(name) {
+            var rest = s.dropFirst(name.count)
+            guard let first = rest.first, ":,. ".contains(first) else { continue }
+            if rest.lowercased().hasPrefix(" here") { rest = rest.dropFirst(5) }
+            let words = rest.trimmingCharacters(in: CharacterSet(charactersIn: ":,.").union(.whitespaces))
+            return words.isEmpty ? nil : (p, words)
+        }
+        return nil
+    }
+
+    /// What the transcript shows for a player message: secret moves and skips are masked.
+    nonisolated static func publicView(of text: String) -> String {
+        if text.hasPrefix("[[skip]]") { return "Someone asked to skip this moment." }
+        if text.hasPrefix("[[secret from "), let end = text.range(of: "]]") {
+            let name = text[text.index(text.startIndex, offsetBy: 14)..<end.lowerBound]
+            return "\(name) did something in secret."
+        }
+        return text
+    }
 }

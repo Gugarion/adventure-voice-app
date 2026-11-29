@@ -7,6 +7,7 @@ struct PlayView: View {
     @State private var showMemories = false
     @State private var showNotes = false
     @State private var showVoices = false
+    @State private var showParty = false
     @FocusState private var typing: Bool
 
     var body: some View {
@@ -60,6 +61,7 @@ struct PlayView: View {
                 Button("Story notes (no spoilers)", systemImage: "book") { showNotes = true }
                 Button("Visual guide", systemImage: "paintpalette") { showVisuals = true }
                 Button("Character voices", systemImage: "person.wave.2") { showVoices = true }
+                Button("Players", systemImage: "person.3") { showParty = true }
                 Button("Memories", systemImage: "photo.stack") { showMemories = true }
                 Toggle("Hands-free", isOn: $session.handsFreeActive)
             } label: { Image(systemName: "ellipsis.circle") }
@@ -68,6 +70,8 @@ struct PlayView: View {
         .sheet(isPresented: $showMemories) { MemoriesView(session: session) }
         .sheet(isPresented: $showNotes) { StoryNotesView(story: session.story) }
         .sheet(isPresented: $showVoices) { CastVoicesView(session: session) }
+        .sheet(isPresented: $showParty, onDismiss: { session.offerPrivateScreen() }) { PartyView(session: session) }
+        .fullScreenCover(item: $session.privateScreen) { PrivateScreenView(session: session, screen: $0) }
         .modifier(AppleImageSheet(session: session))
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true   // keep the screen on while playing
@@ -87,12 +91,13 @@ struct PlayView: View {
 
     private var controls: some View {
         VStack(spacing: 8) {
+            if session.party.isMultiplayer { PartyBar(session: session) }
             if session.phase == .listening {
                 Text(session.listener.transcript.isEmpty ? "Listening..." : session.listener.transcript)
                     .font(.callout).foregroundStyle(.secondary).lineLimit(3)
             }
             HStack(spacing: 10) {
-                TextField("Type anything, or tap the mic", text: $session.draft, axis: .vertical)
+                TextField(placeholder, text: $session.draft, axis: .vertical)
                     .textFieldStyle(.roundedBorder)
                     .lineLimit(1...4)
                     .focused($typing)
@@ -115,6 +120,11 @@ struct PlayView: View {
         }
         .padding()
         .background(.bar)
+    }
+
+    private var placeholder: String {
+        guard session.party.isMultiplayer, let p = session.party.active else { return "Type anything, or tap the mic" }
+        return session.party.mode == .encounter ? "\(p.name), what's your move?" : "\(p.name), type or tap the mic"
     }
 
     private var micButton: some View {
