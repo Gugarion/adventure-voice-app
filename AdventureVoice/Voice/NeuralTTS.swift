@@ -405,6 +405,7 @@ extension TTSHost {
     /// (In this mode Qwen3 copies the clip's delivery, so per-line moods don't change it.)
     fileprivate func speakInCustomVoice(_ text: String, voiceID: String, model: SpeechGenerationModel) async -> Audio? {
         guard let voice = CustomVoices.voice(voiceID), let ref = reference(for: voice, sampleRate: model.sampleRate) else { return nil }
+        Self.seedRandom(voiceID)
         do {
             var samples: [Float] = []
             Self.step(.custom, "speaking a line")
@@ -421,6 +422,81 @@ extension TTSHost {
         } catch {
             return nil
         }
+    }
+
+    nonisolated static func seedRandom(_ key: String) { MLXRandom.seed(VoiceAnchors.seed(key)) }
+
+    /// Makes a locked voice's reference clip with the CustomVoice model. Call while holding the model gate.
+    /// CustomVoice is only needed for this, so the caller unloads it afterwards to make room for the Base model.
+    private func makeAnchor(_ source: VoiceProfile, qwenRepo: String) async -> Bool {
+        let id = VoiceAnchors.id(source)
+        if CustomVoices.voice(id.uuidString) != nil { return true }
+        guard !Self.isDisabled(.qwen3) else { return false }
+        loadingNow = true
+        let model = try? await load(.qwen3, repo: qwenRepo, evict: true)
+        loadingNow = false
+        guard let model else { return false }
+        var voice = source.voice
+        let style = source.style.trimmingCharacters(in: .whitespaces)
+        if !style.isEmpty { voice += ", " + style }
+        Self.seedRandom(VoiceAnchors.key(source))
+        var samples: [Float] = []
+        do {
+            Self.step(.qwen3, "locking a voice")
+            for try await chunk in model.generateSamplesStream(
+                text: VoiceAnchors.line, voice: voice, refAudio: nil, refText: nil, language: "English",
+                generationParameters: Self.steadiness(for: model, engine: .qwen3, hasMood: false)
+            ) {
+                samples += chunk
+            }
+            Self.stepDone()
+        } catch {
+            return false
+        }
+        guard Double(samples.count) / Double(model.sampleRate) > 3 else { return false }
+        let v = CustomVoice(id: id, name: source.voice, kind: .anchor, description: VoiceAnchors.key(source),
+                            transcript: VoiceAnchors.line)
+        return (try? CustomVoices.save(v, samples: samples, sampleRate: model.sampleRate)) != nil
+    }
+
+    /// Speaks a line in a locked Qwen3 voice, making its anchor first if this voice has none yet.
+    func speakAnchored(_ text: String, source: VoiceProfile, qwenRepo: String, cloneRepo: String, evict: Bool) async -> Audio? {
+        guard !Self.isDisabled(.custom) else { return nil }
+        await acquireModel()
+        defer { releaseModel(); Memory.clearCache() }
+        if CustomVoices.voice(VoiceAnchors.id(source).uuidString) == nil {
+            guard await makeAnchor(source, qwenRepo: qwenRepo) else { return nil }
+            models[qwenRepo] = nil                    // done with CustomVoice: make room for the Base model
+            Memory.clearCache()
+        }
+        if models[cloneRepo] == nil {
+            loadingNow = true
+            defer { loadingNow = false }
+            guard (try? await load(.custom, repo: cloneRepo, evict: evict)) != nil else { return nil }
+        }
+        guard let model = models[cloneRepo] else { return nil }
+        return await speakInCustomVoice(text, voiceID: VoiceAnchors.id(source).uuidString, model: model)
+    }
+
+    /// Locks every voice given that isn't locked yet (between turns), then frees CustomVoice and loads Base.
+    func ensureAnchors(_ sources: [VoiceProfile], qwenRepo: String, cloneRepo: String) async -> Int {
+        var seen = Set<String>()
+        let todo = sources.filter { !VoiceAnchors.exists($0) && seen.insert(VoiceAnchors.key($0)).inserted }
+        guard !todo.isEmpty else { return 0 }
+        await acquireModel()
+        defer { releaseModel(); Memory.clearCache() }
+        var made = 0
+        for s in todo {
+            if await makeAnchor(s, qwenRepo: qwenRepo) { made += 1 }
+        }
+        models[qwenRepo] = nil
+        Memory.clearCache()
+        if models[cloneRepo] == nil {
+            loadingNow = true
+            _ = try? await load(.custom, repo: cloneRepo, evict: false)
+            loadingNow = false
+        }
+        return made
     }
 
     /// Makes a sample voice from a description with the VoiceDesign model. Every other model is unloaded

@@ -267,6 +267,7 @@ final class GameSession: ObservableObject {
     private func narrationFinished() {
         guard phase == .speaking else { return }
         phase = .idle
+        prepareLockedVoices()
         if offerPrivateScreen() { return }
         if handsFreeActive && !story.chapterComplete { listen() }
     }
@@ -432,6 +433,21 @@ final class GameSession: ObservableObject {
         voices[key] = profile
         store.saveVoices(voices, for: story)
         return profile
+    }
+
+    /// Between turns, locks the Qwen3 voices this story uses that aren't locked yet (see VoiceAnchors),
+    /// so their next lines already sound like they always will.
+    func prepareLockedVoices() {
+        guard VoiceAnchors.enabled, let q = settings.ttsRepos[.qwen3], let c = settings.ttsRepos[.custom],
+              TTSHost.wasDownloaded(q), !TTSHost.isDisabled(.qwen3), !TTSHost.isDisabled(.custom) else { return }
+        var sources = voices.values.filter { $0.engine == .qwen3 }
+        if settings.narratorProfile.engine == .qwen3 { sources.append(settings.narratorProfile) }
+        let todo = sources.filter { !VoiceAnchors.exists($0) }
+        guard !todo.isEmpty else { return }
+        Task {
+            let made = await TTSHost.shared.ensureAnchors(todo, qwenRepo: q, cloneRepo: c)
+            if made > 0 { notice = made == 1 ? "Locked a Qwen3 voice so it sounds the same every line." : "Locked \(made) Qwen3 voices so they sound the same every line." }
+        }
     }
 
     func setVoice(_ profile: VoiceProfile, for key: String) {

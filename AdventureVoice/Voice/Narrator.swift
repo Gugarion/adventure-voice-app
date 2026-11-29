@@ -34,6 +34,31 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         var pause: Double          // seconds of silence before it
         var waitForModel = false   // previews wait for a download; the story never does
         var isNarrator = false
+        var anchor: VoiceProfile?  // a locked Qwen3 voice: the profile its anchor is made from
+    }
+
+    /// Qwen3 voices are spoken through their locked anchor (see VoiceAnchors) when that's on.
+    private func locked(_ seg: Segment) -> Segment {
+        guard seg.profile.engine == .qwen3, VoiceAnchors.enabled, repos[.custom] != nil, repos[.qwen3] != nil else { return seg }
+        var s = seg
+        s.anchor = seg.profile
+        s.profile = VoiceProfile(engine: .custom, voice: VoiceAnchors.id(seg.profile).uuidString,
+                                 speed: seg.profile.speed, pitch: seg.profile.pitch)
+        s.mood = nil
+        return s
+    }
+
+    /// The next line to voice. Lines in a row from the same voice are joined (up to about 300 characters),
+    /// so the narrator reads a whole passage in one breath instead of being regenerated every sentence.
+    private func takeNext() -> Segment? {
+        guard !queue.isEmpty else { return nil }
+        var seg = queue.removeFirst()
+        while let next = queue.first, next.pause == 0, next.profile == seg.profile, next.mood == seg.mood,
+              next.anchor == seg.anchor, next.waitForModel == seg.waitForModel, seg.text.count + next.text.count < 300 {
+            seg.text += " " + next.text
+            queue.removeFirst()
+        }
+        return seg
     }
 
     private let synth = AVSpeechSynthesizer()
@@ -116,7 +141,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         stop()
         turnClosed = false
         turnUsesNeural = [:]
-        queue.append(Segment(text: text, profile: profile, mood: nil, pause: 0, waitForModel: true))
+        queue.append(locked(Segment(text: text, profile: profile, mood: nil, pause: 0, waitForModel: true)))
         pump()
         turnClosed = true
     }
@@ -234,7 +259,8 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
             p.speed *= Self.narratorPace(mood)
             m = nil
         }
-        queue.append(Segment(text: text, profile: p, mood: m, pause: pause, isNarrator: narrator))
+        if text.count < 16 { m = nil }          // a mood on a word or two tends to garble it
+        queue.append(locked(Segment(text: text, profile: p, mood: m, pause: pause, isNarrator: narrator)))
         pump()
     }
 
@@ -257,14 +283,17 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     }
 
     private func drain(_ gen: Int) async {
-        var prefetched: (text: String, profile: VoiceProfile, task: Task<TTSHost.Audio?, Never>)?
-        while gen == generation, !queue.isEmpty {
-            let seg = queue.removeFirst()
+        var prefetched: (seg: Segment, task: Task<TTSHost.Audio?, Never>?)?
+        while gen == generation {
+            let seg: Segment
             var audio: TTSHost.Audio?
-            if let p = prefetched, p.text == seg.text, p.profile == seg.profile {
-                audio = await p.task.value
-            } else if let t = await synthesisTask(seg) {
-                audio = await t.value
+            if let p = prefetched {
+                seg = p.seg
+                audio = await p.task?.value
+            } else {
+                guard let s = takeNext() else { break }
+                seg = s
+                if let t = await synthesisTask(seg) { audio = await t.value }
             }
             // One retry before a line falls back, so a hiccup doesn't change the voice mid-turn.
             if audio == nil, turnUsesNeural[seg.profile.engine] == true, gen == generation,
@@ -276,7 +305,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
             prefetched = nil
             guard gen == generation else { return }
             // Synthesize the next line while this one plays (one at a time, so the model is never shared).
-            if let next = queue.first, let t = await synthesisTask(next) { prefetched = (next.text, next.profile, t) }
+            if let next = takeNext() { prefetched = (next, await synthesisTask(next)) }
             guard gen == generation else { return }
 
             if seg.pause > 0 { try? await Task.sleep(nanoseconds: UInt64(seg.pause * 1_000_000_000)) }
@@ -313,6 +342,9 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         // Story lines wait for a model that's on the phone but don't push other voices out of memory;
         // previews may, since they're about one voice.
         let text = seg.text, profile = seg.profile, mood = seg.mood, evict = seg.waitForModel
+        if let source = seg.anchor, let qwenRepo = repos[.qwen3] {
+            return Task { await TTSHost.shared.speakAnchored(text, source: source, qwenRepo: qwenRepo, cloneRepo: repo, evict: evict) }
+        }
         return Task { await TTSHost.shared.synthesize(text, profile: profile, mood: mood, repo: repo, wait: true, evict: evict) }
     }
 
@@ -335,7 +367,8 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
 
     private func speakApple(_ seg: Segment) async {
         let u = AVSpeechUtterance(string: seg.text)
-        let id = seg.profile.engine == .apple ? seg.profile.voice : appleStandIn(for: seg.profile)
+        let id = seg.profile.engine == .apple ? seg.profile.voice
+            : seg.isNarrator ? voiceIdentifier : appleStandIn(for: seg.anchor ?? seg.profile)
         u.voice = AVSpeechSynthesisVoice(identifier: id ?? "") ?? Self.bestDefaultVoice()
         let r = rate * Float(seg.profile.speed)
         u.rate = min(max(r, AVSpeechUtteranceMinimumSpeechRate), AVSpeechUtteranceMaximumSpeechRate)

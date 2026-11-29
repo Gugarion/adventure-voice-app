@@ -5,7 +5,7 @@ import Foundation
 /// Each one is a short reference clip plus its transcript. The Qwen3-TTS Base model speaks new lines in it.
 /// Voices live only on this phone (and in story backups); they are personal and never part of the app's code.
 struct CustomVoice: Codable, Identifiable, Hashable {
-    enum Kind: String, Codable { case designed, recorded }
+    enum Kind: String, Codable { case designed, recorded, anchor }   // anchor: a locked Qwen3 voice (VoiceAnchors)
     var id = UUID()
     var name: String
     var kind: Kind
@@ -36,13 +36,16 @@ enum CustomVoices {
             let dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601
             return try? dec.decode(CustomVoice.self, from: data)
         }
-        .filter { fm.fileExists(atPath: sampleURL($0.id).path) }
+        .filter { $0.kind != .anchor && fm.fileExists(atPath: sampleURL($0.id).path) }
         .sorted { $0.created < $1.created }
     }
 
+    /// One voice by id, including hidden anchors.
     static func voice(_ id: String) -> CustomVoice? {
-        guard let uuid = UUID(uuidString: id) else { return nil }
-        return all().first { $0.id == uuid }
+        guard let uuid = UUID(uuidString: id), fm.fileExists(atPath: sampleURL(uuid).path),
+              let data = try? Data(contentsOf: dir(uuid).appendingPathComponent("voice.json")) else { return nil }
+        let dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601
+        return try? dec.decode(CustomVoice.self, from: data)
     }
 
     /// Saves the voice's details (and its clip, when given).

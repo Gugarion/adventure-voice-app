@@ -28,6 +28,12 @@ struct VoiceEditor: View {
         if profile.engine == .qwen3 {
             TextField("How it sounds, e.g. low, gravelly, weary", text: $profile.style, axis: .vertical)
                 .lineLimit(1...3)
+            if VoiceAnchors.enabled {
+                Text("Locked voice: the first line makes a short sample of this speaker and description, and every line after copies it, so the voice stays the same. Moods don't change a locked voice.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Button("Re-roll this voice", systemImage: "dice") { VoiceAnchors.remove(profile) }
+                    .font(.callout)
+            }
         }
         if profile.engine == .custom {
             if CustomVoices.all().isEmpty {
@@ -201,6 +207,7 @@ struct VoiceEngineTestView: View {
     @State private var player = NeuralAudioPlayer()
     @State private var freeNow = TTSHost.availableMemoryMB()
     @State private var disabled: Set<TTSEngine> = Set(TTSEngine.allCases.filter(TTSHost.isDisabled))
+    @AppStorage("tts.lockQwen") private var lockQwen = true
 
     var body: some View {
         Form {
@@ -211,6 +218,7 @@ struct VoiceEngineTestView: View {
                         .foregroundStyle(.orange)
                         .textSelection(.enabled)
                 }
+                Toggle("Lock Qwen3 voices (steadier)", isOn: $lockQwen)
                 Button("Free the voice models from memory") {
                     Task { await TTSHost.shared.unloadAll(); freeNow = TTSHost.availableMemoryMB() }
                 }
