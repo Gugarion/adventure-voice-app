@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct AdventureVoiceApp: App {
     @StateObject private var settings = AppSettings()
+    @State private var problem: String?
 
     var body: some Scene {
         WindowGroup {
@@ -10,6 +11,17 @@ struct AdventureVoiceApp: App {
                 .environmentObject(settings)
                 .preferredColorScheme(.dark)
                 .tint(.orange)
+                .onAppear {
+                    StoryStore.shared.onProblem = { problem = $0 }
+                    if StoryStore.shared.savedByNewerApp {
+                        problem = "Your stories were saved by a newer version of Adventure Voice. Install the latest build before playing, so nothing is lost."
+                    }
+                }
+                .alert("Adventure Voice", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
+                    Button("OK", role: .cancel) {}
+                } message: {
+                    Text(problem ?? "")
+                }
         }
     }
 }

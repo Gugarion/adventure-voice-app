@@ -117,8 +117,15 @@ actor TTSHost {
     }
 
     /// Whether this model has loaded on this phone before, so it's in the download cache.
+    /// The flag alone isn't trusted: iOS can clear caches, and a model can be deleted, so its files must be there too.
     nonisolated static func wasDownloaded(_ repo: String) -> Bool {
-        UserDefaults.standard.bool(forKey: "tts.downloaded.\(repo)")
+        let d = UserDefaults.standard
+        guard d.bool(forKey: "tts.downloaded.\(repo)") else { return false }
+        guard let path = d.string(forKey: "tts.dir.\(repo)") else { return true }   // saved before folders were recorded
+        if ModelStorage.hasWeights(URL(fileURLWithPath: path)) { return true }
+        d.removeObject(forKey: "tts.downloaded.\(repo)")
+        d.removeObject(forKey: "tts.dir.\(repo)")
+        return false
     }
 
     nonisolated static func availableMemoryMB() -> Int {

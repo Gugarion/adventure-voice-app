@@ -65,6 +65,16 @@ enum ModelStorage {
         return found.values.sorted { $0.bytes > $1.bytes }
     }
 
+    /// Whether a model folder still holds its weights (a .safetensors file somewhere inside).
+    static func hasWeights(_ folder: URL) -> Bool {
+        guard FileManager.default.fileExists(atPath: folder.path),
+              let walk = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil) else { return false }
+        for case let url as URL in walk where url.pathExtension == "safetensors" {
+            if FileManager.default.fileExists(atPath: url.resolvingSymlinksInPath().path) { return true }
+        }
+        return false
+    }
+
     static func size(of folder: URL) -> Int64 {
         guard let walk = fm.enumerator(at: folder, includingPropertiesForKeys: [.totalFileAllocatedSizeKey, .isRegularFileKey, .isSymbolicLinkKey]) else { return 0 }
         var total: Int64 = 0

@@ -7,6 +7,9 @@ import UIKit
 /// show the story, and send their player's moves. Each phone only ever receives its own player's secrets.
 enum TableWire {
     static let service = "adv-table"           // also listed under NSBonjourServices in project.yml
+    /// Raise when phones on different builds could misunderstand each other. Builds before this had none (1).
+    static let version = 2
+    static let mismatch = "The phones at this table have different versions of Adventure Voice. Update every phone to the latest build so nothing goes missing."
 
     static func encode(_ m: TableMessage) -> Data? {
         let e = JSONEncoder(); e.dateEncodingStrategy = .iso8601
@@ -60,6 +63,7 @@ struct TableState: Codable {
     var lore: [LoreEntry]? = nil       // the story's lore glossary (nothing from the DM Vault)
     var voices: TableVoiceSet? = nil   // the host's voices, and whether players may change them
     var pronunciations: [Pronunciation]? = nil   // the story's pronunciation guide, so every phone says names the same
+    var version: Int? = nil                      // the host's TableWire.version
 }
 
 enum TableMessage: Codable {
@@ -116,6 +120,7 @@ final class TableHost: NSObject, ObservableObject {
     private var rejoining: [MCPeerID: UUID] = [:]
     private var awayTimers: [UUID: Task<Void, Never>] = [:]
     private var foreground: NSObjectProtocol?
+    fileprivate var toldMismatch: Set<MCPeerID> = []
 
     override init() {
         super.init()
@@ -351,7 +356,15 @@ extension TableHost: MCNearbyServiceAdvertiserDelegate, MCSessionDelegate {
     }
 
     nonisolated func session(_ session: MCSession, didReceive data: Data, fromPeer peerID: MCPeerID) {
-        guard let m = TableWire.decode(data) else { return }
+        guard let m = TableWire.decode(data) else {
+            // A phone on another build sent something this one can't read: tell that phone once.
+            Task { @MainActor in
+                guard !self.toldMismatch.contains(peerID) else { return }
+                self.toldMismatch.insert(peerID)
+                self.send(.notice(TableWire.mismatch), to: peerID)
+            }
+            return
+        }
         Task { @MainActor in self.received(m, from: peerID) }
     }
 
@@ -407,6 +420,18 @@ final class TableGuest: NSObject, ObservableObject {
     var lastRead: String?                                 // "chapter:entry" of the last DM turn read aloud
     private var foreground: NSObjectProtocol?
     private var lastAlerted = 0
+    private var toldVersion = false
+
+    /// Tells the player once when the host's app is a different version (nil: a message this app couldn't read).
+    func checkVersion(_ hostVersion: Int?) {
+        guard !toldVersion, hostVersion != TableWire.version else { return }
+        toldVersion = true
+        if let v = hostVersion, v < TableWire.version {
+            notice = "The host's app is older than yours. Ask them to update to the latest build so everything works."
+        } else {
+            notice = "The host has a newer version of Adventure Voice. Update this app to the latest build so everything works."
+        }
+    }
 
     override init() {
         super.init()
@@ -451,6 +476,7 @@ final class TableGuest: NSObject, ObservableObject {
         // The host sends the latest 40 turns. Keep the earlier ones already here, so the story doesn't
         // shift up under the reader each time a turn is added.
         var s = incoming
+        checkVersion(incoming.version ?? 1)
         if let old = state, old.storyID == s.storyID, old.chapter == s.chapter, let first = s.entries.first?.id {
             let earlier = old.entries.filter { $0.id < first }.map { e -> TableEntry in
                 var e = e; e.options = []; e.spoken = nil; return e
@@ -616,7 +642,10 @@ extension TableGuest: MCNearbyServiceBrowserDelegate, MCSessionDelegate {
     }
 
     nonisolated func session(_ session: MCSession, didReceive data: Data, fromPeer peerID: MCPeerID) {
-        guard let m = TableWire.decode(data) else { return }
+        guard let m = TableWire.decode(data) else {
+            Task { @MainActor in self.checkVersion(nil) }
+            return
+        }
         Task { @MainActor in
             switch m {
             case .state(let s): self.applyState(s)
@@ -658,6 +687,7 @@ extension GameSession {
         state.lore = lore.isEmpty ? nil : lore
         state.voices = tableVoices
         state.pronunciations = pronunciations.isEmpty ? nil : Pronunciation.effective(pronunciations)
+        state.version = TableWire.version
         return state
     }
 }

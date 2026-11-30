@@ -105,6 +105,60 @@ final class StoryStore {
         root = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Stories", isDirectory: true)
         try? fm.createDirectory(at: root, withIntermediateDirectories: true)
+        checkFormat()
+    }
+
+    // MARK: Save format and problems
+
+    /// The version of the saved files. Raise it when a change means older copies of the app can't read them.
+    static let formatVersion = 1
+    var formatURL: URL { root.appendingPathComponent("format.json") }
+    /// True when the stories were saved by a newer copy of the app than this one.
+    private(set) var savedByNewerApp = false
+
+    private func checkFormat() {
+        struct Format: Codable { var version: Int }
+        if let data = try? Data(contentsOf: formatURL), let f = try? JSONDecoder().decode(Format.self, from: data) {
+            savedByNewerApp = f.version > Self.formatVersion
+            if f.version >= Self.formatVersion { return }
+        }
+        try? JSONEncoder().encode(Format(version: Self.formatVersion)).write(to: formatURL, options: .atomic)
+    }
+
+    /// Something couldn't be read or saved. The app shows it; nothing is thrown away silently.
+    var onProblem: ((String) -> Void)?
+    private(set) var problems: [String] = []
+    private var lastProblem: (text: String, at: Date)?
+
+    func report(_ text: String) {
+        if let last = lastProblem, last.text == text, Date().timeIntervalSince(last.at) < 30 { return }
+        lastProblem = (text, Date())
+        problems = Array((problems + [text]).suffix(20))
+        print("StoryStore: \(text)")
+        if Thread.isMainThread { onProblem?(text) } else { DispatchQueue.main.async { self.onProblem?(text) } }
+    }
+
+    /// A file that couldn't be read is kept beside the original as name.bad-<time>, so a fresh save
+    /// doesn't overwrite it and it can still be recovered.
+    func setAside(_ url: URL, copy: Bool = false) {
+        let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
+        let bad = url.deletingLastPathComponent().appendingPathComponent(url.lastPathComponent + ".bad-" + stamp)
+        do {
+            if copy { try fm.copyItem(at: url, to: bad) } else { try fm.moveItem(at: url, to: bad) }
+            report("\(url.lastPathComponent) couldn't be read, so it was kept aside as \(bad.lastPathComponent).")
+        } catch {
+            report("\(url.lastPathComponent) couldn't be read: \(error.localizedDescription)")
+        }
+    }
+
+    /// Writes text, reporting a failure instead of ignoring it.
+    func writeText(_ text: String, to url: URL) {
+        do {
+            try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try text.write(to: url, atomically: true, encoding: .utf8)
+        } catch {
+            report("Couldn't save \(url.lastPathComponent): \(error.localizedDescription)")
+        }
     }
 
     lazy var universeRoot: URL = {
@@ -199,7 +253,7 @@ final class StoryStore {
             try? fm.createDirectory(at: dir(u).appendingPathComponent("history"), withIntermediateDirectories: true)
             try? fm.copyItem(at: url, to: dir(u).appendingPathComponent("history/\(stamp).md"))
         }
-        try? text.write(to: url, atomically: true, encoding: .utf8)
+        writeText(text, to: url)
         save(u)
     }
 
@@ -230,9 +284,10 @@ final class StoryStore {
         if fm.fileExists(atPath: url.path) {      // keep every earlier version, in case a save goes wrong
             let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
             let backup = dir(s).appendingPathComponent("bible-history/\(stamp).md")
+            try? fm.createDirectory(at: backup.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? fm.copyItem(at: url, to: backup)
         }
-        try? text.write(to: url, atomically: true, encoding: .utf8)
+        writeText(text, to: url)
     }
 
     /// The bible with the DM Vault section cut out, for the "Story notes" screen.
@@ -279,7 +334,7 @@ final class StoryStore {
     // MARK: Lore glossary (no spoilers) and the host's notes for the DM
 
     func lore(for s: StoryMeta) -> [LoreEntry] {
-        read([LoreEntry].self, dir(s).appendingPathComponent("lore.json")) ?? []
+        loadList(LoreEntry.self, dir(s).appendingPathComponent("lore.json")) ?? []
     }
 
     func saveLore(_ l: [LoreEntry], for s: StoryMeta) {
@@ -290,7 +345,7 @@ final class StoryStore {
     /// each marked with where it's kept.
     func pronunciations(for s: StoryMeta) -> [Pronunciation] {
         func load(_ url: URL, _ scope: Pronunciation.Scope) -> [Pronunciation] {
-            (read([Pronunciation].self, url) ?? []).map { var p = $0; p.scope = scope; return p }
+            (loadList(Pronunciation.self, url) ?? []).map { var p = $0; p.scope = scope; return p }
         }
         var all = load(dir(s).appendingPathComponent("pronunciations.json"), .story)
         if let u = universe(s.universeID) { all += load(dir(u).appendingPathComponent("pronunciations.json"), .universe) }
@@ -343,7 +398,7 @@ final class StoryStore {
     // MARK: Illustrations
 
     func illustrations(for s: StoryMeta) -> [Illustration] {
-        read([Illustration].self, artDir(s).appendingPathComponent("index.json")) ?? []
+        loadList(Illustration.self, artDir(s).appendingPathComponent("index.json")) ?? []
     }
 
     func saveIllustrations(_ list: [Illustration], for s: StoryMeta) {
@@ -367,7 +422,7 @@ final class StoryStore {
         if let h = try? FileHandle(forWritingTo: frameworkNotesURL) {
             h.seekToEndOfFile(); h.write(Data(line.utf8)); try? h.close()
         } else {
-            try? line.write(to: frameworkNotesURL, atomically: true, encoding: .utf8)
+            writeText(line, to: frameworkNotesURL)
         }
     }
 
@@ -390,16 +445,108 @@ final class StoryStore {
 
     // MARK: Helpers
 
-    private func read<T: Decodable>(_ t: T.Type, _ url: URL) -> T? {
+    private func read<T: Decodable>(_ t: T.Type, _ url: URL) -> T? { load(t, url) }
+    private func write<T: Encodable>(_ value: T, _ url: URL) { store(value, url) }
+
+    /// Reads a saved file. A missing file is nil; one that's there but can't be read is set aside and reported.
+    func load<T: Decodable>(_ t: T.Type, _ url: URL) -> T? {
         guard let data = try? Data(contentsOf: url) else { return nil }
         let d = JSONDecoder(); d.dateDecodingStrategy = .iso8601
-        return try? d.decode(T.self, from: data)
+        do { return try d.decode(T.self, from: data) } catch {
+            setAside(url)
+            return nil
+        }
     }
 
-    private func write<T: Encodable>(_ value: T, _ url: URL) {
+    /// Reads a saved list one item at a time, so one bad item loses only itself (the file is copied aside first).
+    func loadList<T: Decodable>(_ t: T.Type, _ url: URL) -> [T]? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        let d = JSONDecoder(); d.dateDecodingStrategy = .iso8601
+        if let all = try? d.decode([T].self, from: data) { return all }
+        guard let items = try? d.decode([Lossy<T>].self, from: data) else { setAside(url); return nil }
+        setAside(url, copy: true)
+        return items.compactMap(\.value)
+    }
+
+    func store<T: Encodable>(_ value: T, _ url: URL) {
         let e = JSONEncoder(); e.dateEncodingStrategy = .iso8601
         e.outputFormatting = [.sortedKeys]
-        try? fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? e.encode(value).write(to: url, options: .atomic)
+        do {
+            try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try e.encode(value).write(to: url, options: .atomic)
+        } catch {
+            report("Couldn't save \(url.lastPathComponent): \(error.localizedDescription)")
+        }
+    }
+}
+
+/// One item of a saved list that decodes to nil instead of failing the whole list.
+struct Lossy<T: Decodable>: Decodable {
+    var value: T?
+    init(from decoder: Decoder) throws { value = try? T(from: decoder) }
+}
+
+// MARK: Lenient reading of saved records: a field added later is filled in when an older file lacks it.
+
+extension StoryMeta {
+    enum CodingKeys: String, CodingKey {
+        case id, title, chapter, chapterComplete, created, updated, universeID, universeSummary, openingNote, contextTokens
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? "Untitled"
+        chapter = try c.decodeIfPresent(Int.self, forKey: .chapter) ?? 1
+        chapterComplete = try c.decodeIfPresent(Bool.self, forKey: .chapterComplete) ?? false
+        created = try c.decodeIfPresent(Date.self, forKey: .created) ?? Date()
+        updated = try c.decodeIfPresent(Date.self, forKey: .updated) ?? created
+        universeID = try c.decodeIfPresent(UUID.self, forKey: .universeID)
+        universeSummary = try c.decodeIfPresent(String.self, forKey: .universeSummary)
+        openingNote = try c.decodeIfPresent(String.self, forKey: .openingNote)
+        contextTokens = try c.decodeIfPresent(Int.self, forKey: .contextTokens)
+    }
+}
+
+extension LoreEntry {
+    enum CodingKeys: String, CodingKey { case id, term, aliases, description, key, picture, updated }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        term = try c.decode(String.self, forKey: .term)
+        aliases = try c.decodeIfPresent([String].self, forKey: .aliases)
+        description = try c.decodeIfPresent(String.self, forKey: .description) ?? ""
+        key = try c.decodeIfPresent(String.self, forKey: .key)
+        picture = try c.decodeIfPresent(String.self, forKey: .picture)
+        updated = try c.decodeIfPresent(Date.self, forKey: .updated) ?? Date()
+    }
+}
+
+extension Illustration {
+    enum CodingKeys: String, CodingKey { case id, chapter, turn, scene, cast, place, file, backend, created, chosen }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        chapter = try c.decode(Int.self, forKey: .chapter)
+        turn = try c.decode(Int.self, forKey: .turn)
+        scene = try c.decodeIfPresent(String.self, forKey: .scene) ?? ""
+        cast = try c.decodeIfPresent([String].self, forKey: .cast) ?? []
+        place = try c.decodeIfPresent(String.self, forKey: .place)
+        file = try c.decode(String.self, forKey: .file)
+        backend = try c.decodeIfPresent(String.self, forKey: .backend) ?? ""
+        created = try c.decodeIfPresent(Date.self, forKey: .created) ?? Date()
+        chosen = try c.decodeIfPresent(Bool.self, forKey: .chosen) ?? false
+    }
+}
+
+extension VisualGuide {
+    enum CodingKeys: String, CodingKey { case style, entries }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        style = try c.decodeIfPresent(String.self, forKey: .style) ?? ""
+        entries = (try c.decodeIfPresent([Lossy<VisualEntry>].self, forKey: .entries) ?? []).compactMap(\.value)
     }
 }

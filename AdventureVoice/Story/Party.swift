@@ -284,13 +284,10 @@ extension StoryStore {
     }
 
     func party(for s: StoryMeta) -> Party {
-        guard let data = try? Data(contentsOf: dir(s).appendingPathComponent("party.json")) else { return Party() }
-        let d = JSONDecoder(); d.dateDecodingStrategy = .iso8601
-        return (try? d.decode(Party.self, from: data)) ?? Party()
+        load(Party.self, dir(s).appendingPathComponent("party.json")) ?? Party()
     }
 
     func saveParty(_ p: Party, for s: StoryMeta) {
-        let e = JSONEncoder(); e.dateEncodingStrategy = .iso8601; e.outputFormatting = [.sortedKeys]
-        try? e.encode(p).write(to: dir(s).appendingPathComponent("party.json"), options: .atomic)
+        store(p, dir(s).appendingPathComponent("party.json"))
     }
 }

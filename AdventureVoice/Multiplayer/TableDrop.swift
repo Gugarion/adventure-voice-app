@@ -472,7 +472,11 @@ extension TableGuest {
     func refreshFromDrop() async {
         guard let drop, let story = dropStory else { return }
         let tableData = await drop.read("\(story)/table.json")
-        guard let table = TableCodec.decode(FolderTable.self, tableData) else { return }
+        guard let table = TableCodec.decode(FolderTable.self, tableData) else {
+            // Complete JSON that still doesn't read was written by a different build (a half-synced file isn't JSON).
+            if let tableData, JSON.parse(tableData) != nil { checkVersion(nil) }
+            return
+        }
         var s = table.state
         let mine = table.claims[TableCodec.phoneID]
         var seatData: Data?
