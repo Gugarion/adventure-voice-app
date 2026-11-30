@@ -15,7 +15,11 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     @Published private(set) var reading: Reading?
 
     struct Reading: Equatable {
+        var id = UUID()
         var text: String             // the line as shown (before pronunciation respellings)
+        /// Neural voices: when each word of `text` starts, in seconds of playback, once speech recognition
+        /// has lined the audio up with the text. nil: not known accurately, so only the line is highlighted.
+        var words: [Double]? = nil
         var started: Date
         var duration: Double?        // neural voices: how long its audio plays
         var fraction: Double?        // Apple voices: how far through the line the voice is, from its word callbacks
@@ -30,6 +34,8 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     /// The story's pronunciation guide: applied to what the voices say, never to the text on screen.
     var pronunciations: [Pronunciation] = []
     private var appleUtterance: ObjectIdentifier?
+    private var timings: [UUID: Task<[Double]?, Never>] = [:]   // word timings being worked out, by line
+    private var lastTiming: Task<[Double]?, Never>?
     private var appleLength = 1
 
     /// Apple voice used when the narrator's own engine can't be used.
@@ -56,6 +62,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         var pause: Double          // seconds of silence before it
         var waitForModel = false   // previews wait for a download; the story never does
         var isNarrator = false
+        var id = UUID()
         var anchor: VoiceProfile?  // a locked Qwen3 voice: the profile its anchor is made from
     }
 
@@ -179,6 +186,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         appleWaiters.removeAll()
         isSpeaking = false
         reading = nil
+        timings.removeAll()
     }
 
     // MARK: Splitting the stream into lines
@@ -328,8 +336,18 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
             }
             prefetched = nil
             guard gen == generation else { return }
-            // Synthesize the next line while this one plays (one at a time, so the model is never shared).
-            if let next = takeNext() { prefetched = (next, await synthesisTask(next)) }
+            // Synthesize the next line while this one plays (one at a time, so the model is never shared),
+            // and work out its word timings as soon as its audio is there.
+            if let next = takeNext() {
+                let task = await synthesisTask(next)
+                if let task {
+                    timings[next.id] = Task { [weak self] in
+                        guard let audio = await task.value else { return nil }
+                        return await self?.startTiming(audio, text: next.text)?.value
+                    }
+                }
+                prefetched = (next, task)
+            }
             guard gen == generation else { return }
 
             if seg.pause > 0 { try? await Task.sleep(nanoseconds: UInt64(seg.pause * 1_000_000_000)) }
@@ -337,7 +355,14 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
                 let kokoro = seg.profile.engine == .kokoro      // Kokoro already applied the speed itself
                 let speed = kokoro ? 1.0 : min(max(seg.profile.speed, 0.5), 2.0)
                 let seconds = Double(audio.samples.count) / Double(max(audio.sampleRate, 1)) / speed
-                reading = Reading(text: seg.text, started: Date(), duration: seconds)
+                let line = Reading(text: seg.text, started: Date(), duration: seconds)
+                reading = line
+                if let timing = timings.removeValue(forKey: seg.id) ?? startTiming(audio, text: seg.text) {
+                    Task {
+                        guard let w = await timing.value, self.reading?.id == line.id else { return }
+                        self.reading?.words = w.map { $0 / speed }
+                    }
+                }
                 await player.play(audio, speed: speed, pitch: seg.profile.pitch)
             } else {
                 reading = Reading(text: seg.text, started: Date(), fraction: 0)
@@ -428,6 +453,18 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         reading = nil
         player.idle()
         onFinished?()
+    }
+
+    /// Word timings for a line, one recognition at a time.
+    private func startTiming(_ audio: TTSHost.Audio, text: String) -> Task<[Double]?, Never>? {
+        guard WordTimer.enabled, UserDefaults.standard.object(forKey: "highlightReading") as? Bool ?? true else { return nil }
+        let before = lastTiming
+        let t = Task { () -> [Double]? in
+            _ = await before?.value
+            return await WordTimer.align(audio, text: text)
+        }
+        lastTiming = t
+        return t
     }
 
     // MARK: Text cleanup

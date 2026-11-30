@@ -11,9 +11,8 @@ struct ReadingText: View {
 
     var body: some View {
         if active && highlight, let r = narrator.reading {
-            // Neural voices: the word is worked out from how long the line's audio plays.
-            // Apple voices report each word themselves, so a slow refresh is enough.
-            TimelineView(.periodic(from: .now, by: r.duration == nil ? 1 : 0.12)) { context in
+            // Neural voices with word timings need a quick refresh; Apple voices report each word themselves.
+            TimelineView(.periodic(from: .now, by: r.words == nil ? 1 : 0.08)) { context in
                 Text(Self.marked(text, lore: lore, reading: r, now: context.date))
             }
         } else {
@@ -28,7 +27,20 @@ struct ReadingText: View {
         if let range = Range(line, in: text), let ar = Range<AttributedString.Index>(range, in: a) {
             a[ar].backgroundColor = Color.yellow.opacity(0.16)
         }
-        // The word at this point of the line, by characters (longer words take longer to say).
+        // The word, only when it's known: Apple voices say which characters they're on, and neural voices
+        // have word timings from speech recognition. Otherwise just the line stays lit.
+        if let times = r.words {
+            let elapsed = now.timeIntervalSince(r.started)
+            guard let index = times.lastIndex(where: { $0 <= elapsed + 0.05 }) else { return a }
+            let shownWords = WordTimer.tokens(ns.substring(with: line)).map { NSRange(location: $0.location + line.location, length: $0.length) }
+            guard !shownWords.isEmpty else { return a }
+            let k = shownWords.count == times.count ? index : min(shownWords.count - 1, index * shownWords.count / max(times.count, 1))
+            if let range = Range(shownWords[k], in: text), let ar = Range<AttributedString.Index>(range, in: a) {
+                a[ar].backgroundColor = Color.yellow.opacity(0.5)
+            }
+            return a
+        }
+        guard r.fraction != nil else { return a }
         let offset = line.location + min(line.length - 1, max(0, Int(Double(line.length) * r.progress(at: now))))
         var start = offset, end = offset
         let letters = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "'’-"))

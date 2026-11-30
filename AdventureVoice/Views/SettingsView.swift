@@ -12,6 +12,7 @@ struct SettingsView: View {
     @State private var helperAddress = PCHelper.address
     @State private var checkingPC = false
     @AppStorage("highlightReading") private var highlightReading = true
+    @AppStorage("preciseWords") private var preciseWords = true
 
     var body: some View {
         NavigationStack {
@@ -99,6 +100,11 @@ struct SettingsView: View {
                 Section {
                     Toggle("Read the A/B/C options aloud", isOn: $s.readOptions)
                     Toggle("Highlight words as they're read", isOn: $highlightReading)
+                    if highlightReading {
+                        Toggle("Precise word highlighting for AI voices", isOn: $preciseWords)
+                        Text("Apple voices mark each word themselves. For Kokoro, Qwen3 and My voices, the phone listens to each line with its own speech recognition to find the words; when it can't be sure, the sentence is highlighted instead. Needs speech recognition allowed (the mic button asks).")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                     Toggle("Listen automatically after narration", isOn: $s.handsFree)
                     VStack(alignment: .leading) {
                         Text("Pause before I stop listening: \(s.silenceSeconds, specifier: "%.1f") s")
