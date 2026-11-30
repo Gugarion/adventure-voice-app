@@ -49,6 +49,7 @@ final class GameSession: ObservableObject {
     private var autoListenTask: Task<Void, Never>?
     private var skipTimer: Task<Void, Never>?
     private var skipAfterTurn = false          // the table voted to skip while the DM was busy
+    private var contextWarned = false          // the host was told this chapter is getting long
 
     /// A screen only one player should look at: their private messages, or a secret move.
     struct PrivateScreen: Identifiable, Hashable {
@@ -190,6 +191,7 @@ final class GameSession: ObservableObject {
         stopAll()
         story.chapter += 1
         story.chapterComplete = false
+        story.contextTokens = nil
         store.save(story)
         loadChapter()                 // takes a fresh snapshot of the latest bible
         post("Begin Chapter \(story.chapter)")
@@ -227,10 +229,11 @@ final class GameSession: ObservableObject {
         let partyBefore = party
         let notesBefore = hostNotes
         // The host's out-of-game changes ride along, hidden, with whatever goes to the DM next.
-        let noteBlocks: [JSON] = hostNotes.isEmpty ? [] : [["type": "text", "text": .string(
+        let hostBlocks: [JSON] = hostNotes.isEmpty ? [] : [["type": "text", "text": .string(
             "[[host note]] The host of this game, speaking out of game, asks for these changes. Work them into the story from here on where they fit, without mentioning this note: "
             + hostNotes.map { "- " + $0 }.joined(separator: "\n"))]]
         if !hostNotes.isEmpty { hostNotes = []; store.saveHostNotes([], for: story) }
+        let noteBlocks = hostBlocks + contextNote()
         if party.isMultiplayer {
             let said = speaker.map { "\($0.label): \(text)" } ?? text
             var blocks: [JSON] = [["type": "text", "text": .string(party.header(speaker: speaker))]]
@@ -271,6 +274,8 @@ final class GameSession: ObservableObject {
         liveText = ""
         narrator.beginTurn()
         let client = settings.client
+        // What the DM's tools may change, so a turn that fails leaves the story exactly as it was.
+        let before = takeSnapshot()
         do {
             var rounds = 0
             while true {
@@ -286,6 +291,7 @@ final class GameSession: ObservableObject {
                 if reply.stopReason == "refusal" {
                     throw DMError(message: "[The story engine declined that turn. Try putting it another way.]")
                 }
+                if let used = reply.inputTokens { story.contextTokens = used }
                 let content = ClaudeClient.blocksToEcho(reply.content)
                 messages.append(["role": "assistant", "content": .array(content)])
 
@@ -297,6 +303,7 @@ final class GameSession: ObservableObject {
                 store.saveMessages(messages, for: story, chapter: story.chapter)
                 if rounds >= 4 { break }
             }
+            checkContextSize()
             store.saveMessages(messages, for: story, chapter: story.chapter)
             store.save(story)
             if party.isMultiplayer { party.roundStarted = Date(); saveParty() }
@@ -313,6 +320,8 @@ final class GameSession: ObservableObject {
             }
         } catch {
             // Undo the half-finished turn so the conversation stays valid, and give the words back.
+            // Anything the DM's tools saved during it is put back too.
+            restore(before)
             messages = Array(messages.prefix(rollback))
             store.saveMessages(messages, for: story, chapter: story.chapter)
             rebuildEntries()
@@ -1072,7 +1081,7 @@ final class GameSession: ObservableObject {
             else if let blocks = m["content"]?.arrayValue {
                 text = blocks.filter { $0["type"]?.stringValue == "text" }
                     .compactMap { $0["text"]?.stringValue }
-                    .filter { !$0.hasPrefix("[[party]]") && !$0.hasPrefix("[[host note]]") }   // hidden notes
+                    .filter { !$0.hasPrefix("[[party]]") && !$0.hasPrefix("[[host note]]") && !$0.hasPrefix("[[app]]") }   // hidden notes
                     .joined(separator: "\n")
             }
             if role == "user" {
@@ -1750,5 +1759,78 @@ extension GameSession {
     nonisolated static func loreID(_ url: URL) -> UUID? {
         guard url.scheme == "lore", let host = url.host else { return nil }
         return UUID(uuidString: host)
+    }
+}
+
+// MARK: A turn that fails changes nothing
+
+extension GameSession {
+    /// Everything the DM's tools can change during a turn.
+    struct TurnSnapshot {
+        var story: StoryMeta
+        var bible: String
+        var universeBible: String?
+        var guide: VisualGuide
+        var lore: [LoreEntry]
+        var pronunciations: [Pronunciation]
+        var frameworkNotes: String?
+    }
+
+    func takeSnapshot() -> TurnSnapshot {
+        let u = store.universe(story.universeID)
+        return TurnSnapshot(story: story, bible: store.bible(for: story), universeBible: u.map { store.universeBible($0) },
+                            guide: visualGuide, lore: lore, pronunciations: pronunciations,
+                            frameworkNotes: try? String(contentsOf: store.frameworkNotesURL, encoding: .utf8))
+    }
+
+    /// Puts back whatever a failed turn's tools saved. (The party is put back by the turn's own failure handler.)
+    func restore(_ s: TurnSnapshot) {
+        if store.bible(for: s.story) != s.bible { store.saveBible(s.bible, for: s.story) }
+        if let u = store.universe(s.story.universeID), let text = s.universeBible, store.universeBible(u) != text {
+            store.saveUniverseBible(text, for: u)
+        }
+        if visualGuide != s.guide { visualGuide = s.guide; store.saveVisualGuide(s.guide, for: s.story) }
+        if lore != s.lore { lore = s.lore; store.saveLore(s.lore, for: s.story) }
+        if pronunciations != s.pronunciations { pronunciations = s.pronunciations; store.savePronunciations(s.pronunciations, for: s.story) }
+        let notes = try? String(contentsOf: store.frameworkNotesURL, encoding: .utf8)
+        if notes != s.frameworkNotes {
+            if let old = s.frameworkNotes { try? old.write(to: store.frameworkNotesURL, atomically: true, encoding: .utf8) }
+            else { try? FileManager.default.removeItem(at: store.frameworkNotesURL) }
+        }
+        if story != s.story { story = s.story; store.save(story) }
+    }
+}
+
+// MARK: How full the chapter's conversation is
+
+extension GameSession {
+    /// The conversation's size, in tokens, when the DM should start wrapping up the chapter, and when it must.
+    /// The whole chapter goes with every turn, so past these it gets slow, costly and, at the limit, fails.
+    static let contextWrapUp = 140_000
+    static let contextMustEnd = 170_000
+    static let contextHardStop = 185_000
+
+    /// How full the conversation is, from 0 to 1 (1 is where the chapter must end).
+    var contextFullness: Double { Double(story.contextTokens ?? 0) / Double(Self.contextMustEnd) }
+
+    /// A hidden note for the DM when the chapter is getting long.
+    func contextNote() -> [JSON] {
+        guard let used = story.contextTokens, used >= Self.contextWrapUp, !story.chapterComplete else { return [] }
+        let text = used >= Self.contextMustEnd
+            ? "[[app]] This chapter's conversation is full. End the chapter with this turn: bring the scene to a resting point, then call save_bible with the complete bible and chapter_complete true."
+            : "[[app]] This chapter's conversation is getting long. Steer toward a natural end of the chapter within the next two or three turns, then call save_bible with the complete bible and chapter_complete true."
+        return [["type": "text", "text": .string(text)]]
+    }
+
+    /// After a turn: tell the host when the chapter is nearly full, and close it if it's past the limit.
+    func checkContextSize() {
+        guard let used = story.contextTokens, !story.chapterComplete else { return }
+        if used >= Self.contextHardStop {
+            story.chapterComplete = true
+            notice = "This chapter's conversation is full, so it ends here. The next chapter carries on from the latest story notes."
+        } else if used >= Self.contextWrapUp, !contextWarned {
+            contextWarned = true
+            notice = "This chapter is getting long, so the DM will bring it to a close in the next few turns."
+        }
     }
 }

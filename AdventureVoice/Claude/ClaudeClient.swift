@@ -23,6 +23,13 @@ struct ClaudeClient {
         var model: String?
         var invalidToolInputs: Set<String> = []   // tool_use ids whose streamed input didn't parse
         var usage: JSON?
+        var inputTokens: Int?        // everything the request sent (cached or not): how full the conversation is
+
+        static func tokens(_ usage: JSON?) -> Int? {
+            guard let usage else { return nil }
+            let parts = ["input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"].compactMap { usage[$0].flatMap(ClaudeClient.int) }
+            return parts.isEmpty ? nil : parts.reduce(0, +)
+        }
     }
 
     /// The system prompt: framework + app rules, then the universe (if any), then the story bible as of
@@ -111,6 +118,7 @@ struct ClaudeClient {
             switch type {
             case "message_start":
                 reply.model = event["message"]?["model"]?.stringValue
+                reply.inputTokens = Reply.tokens(event["message"]?["usage"])
             case "content_block_start":
                 guard let i = event["index"].flatMap(Self.int), let block = event["content_block"]?.objectValue else { break }
                 blocks[i] = block
@@ -155,6 +163,7 @@ struct ClaudeClient {
             case "message_delta":
                 if let reason = event["delta"]?["stop_reason"]?.stringValue { reply.stopReason = reason }
                 reply.usage = event["usage"]
+                if let n = Reply.tokens(event["usage"]), n > (reply.inputTokens ?? 0) { reply.inputTokens = n }
             case "error":
                 throw APIError(status: 0, message: event["error"]?["message"]?.stringValue ?? "stream error")
             default:
@@ -165,7 +174,7 @@ struct ClaudeClient {
         return reply
     }
 
-    private static func int(_ j: JSON) -> Int? { if case .number(let n) = j { return Int(n) }; return nil }
+    fileprivate static func int(_ j: JSON) -> Int? { if case .number(let n) = j { return Int(n) }; return nil }
 
     /// After a mid-reply fallback, blocks of the declined attempt that came before the last
     /// `fallback` block must not be echoed back (except text). Everything else is kept unchanged.

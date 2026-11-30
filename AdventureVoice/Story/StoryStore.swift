@@ -11,6 +11,7 @@ struct StoryMeta: Codable, Identifiable, Hashable {
     var universeID: UUID?
     var universeSummary: String?      // the DM's spoiler-free summary for other stories in the universe
     var openingNote: String?          // extra words for the first "Begin Chapter 1" (e.g. quick start)
+    var contextTokens: Int?           // how big this chapter's conversation was at the last turn, in tokens
 }
 
 /// A shared world that several stories (and series) can live in.
