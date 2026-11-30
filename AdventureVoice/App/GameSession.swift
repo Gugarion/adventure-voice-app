@@ -39,7 +39,8 @@ final class GameSession: ObservableObject {
     @Published private(set) var listenSoon = false            // automatic listening is about to start
     @Published private(set) var lore: [LoreEntry]             // the glossary of names and terms the player has met
     @Published private(set) var hostNotes: [String]           // the host's changes, going to the DM with the next turn
-    @Published private(set) var pronunciations: [Pronunciation] { didSet { narrator.pronunciations = pronunciations } }
+    /// Every entry that applies here (this story's, its universe's, every story's); the voices use `effective`.
+    @Published private(set) var pronunciations: [Pronunciation] { didSet { narrator.pronunciations = Pronunciation.effective(pronunciations) } }
     private var answering: Set<UUID> = []                    // players whose question is being answered now
     private var voiceSetCache: (set: TableVoiceSet, key: Int)?
     private var pendingAction: (() -> Void)?
@@ -81,9 +82,18 @@ final class GameSession: ObservableObject {
         self.lore = StoryStore.shared.lore(for: story)
         self.hostNotes = StoryStore.shared.hostNotes(for: story)
         self.pronunciations = StoryStore.shared.pronunciations(for: story)
+        // Names saved with a story before pronunciations had a scope move to its universe, once.
+        let moved = "pronunciations.toUniverse.\(story.id.uuidString)"
+        if story.universeID != nil, !UserDefaults.standard.bool(forKey: moved) {
+            UserDefaults.standard.set(true, forKey: moved)
+            if pronunciations.contains(where: { $0.where_ == .story }) {
+                pronunciations = pronunciations.map { var p = $0; if p.where_ == .story { p.scope = .universe }; return p }
+                StoryStore.shared.savePronunciations(pronunciations, for: story)
+            }
+        }
         loadChapter()
 
-        narrator.pronunciations = pronunciations
+        narrator.pronunciations = Pronunciation.effective(pronunciations)
         narrator.onFinished = { [weak self] in self?.narrationFinished() }
         narrator.onNotice = { [weak self] text in self?.notice = text }
         narrator.resolveVoice = { [weak self] key in
@@ -581,11 +591,14 @@ final class GameSession: ObservableObject {
                 guard let term = e["term"]?.stringValue?.trimmingCharacters(in: .whitespaces), !term.isEmpty,
                       let sounds = e["sounds_like"]?.stringValue?.trimmingCharacters(in: .whitespaces), !sounds.isEmpty else { continue }
                 let ipa = e["ipa"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
-                if let i = pronunciations.firstIndex(where: { $0.term == term }) {
+                // Invented names belong to the universe when there is one; ordinary words can go everywhere.
+                var scope = Pronunciation.Scope(rawValue: e["scope"]?.stringValue ?? "") ?? (story.universeID != nil ? .universe : .story)
+                if scope == .universe && story.universeID == nil { scope = .story }
+                if let i = pronunciations.firstIndex(where: { $0.term == term && $0.where_ == scope }) {
                     pronunciations[i].sounds = sounds
                     if ipa != nil { pronunciations[i].ipa = ipa }
                 } else {
-                    pronunciations.append(Pronunciation(term: term, sounds: sounds, ipa: ipa))
+                    pronunciations.append(Pronunciation(term: term, sounds: sounds, ipa: ipa, scope: scope))
                 }
                 saved += 1
             }
@@ -1528,12 +1541,12 @@ extension GameSession {
         listener.stop()
         if phase == .speaking { phase = .idle }
         narrator.repos = settings.ttsRepos
-        narrator.pronunciations = pronunciations.filter { $0.id != p.id } + [p]
+        narrator.pronunciations = [p] + Pronunciation.effective(pronunciations.filter { $0.id != p.id && $0.term != p.term })
         narrator.preview(p.term + ".", profile: settings.narratorProfile)
     }
 
     /// Back to the saved guide after hearing an edit.
-    func restorePronunciations() { narrator.pronunciations = pronunciations }
+    func restorePronunciations() { narrator.pronunciations = Pronunciation.effective(pronunciations) }
 }
 
 // MARK: Ask the DM (read only) and the lore glossary

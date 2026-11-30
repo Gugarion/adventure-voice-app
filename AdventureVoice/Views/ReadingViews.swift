@@ -67,23 +67,30 @@ struct PronunciationsView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    if session.pronunciations.isEmpty {
-                        Text("Nothing here yet. The DM adds invented names as they come up, or add one yourself.")
-                            .foregroundStyle(.secondary)
-                    }
-                    ForEach(session.pronunciations.sorted { $0.term.localizedCaseInsensitiveCompare($1.term) == .orderedAscending }) { p in
-                        Button { editing = p } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(p.term).font(.headline)
-                                Text(p.sounds + (p.ipa.map { " · /\($0)/" } ?? "")).font(.caption).foregroundStyle(.secondary)
+                if session.pronunciations.isEmpty {
+                    Text("Nothing here yet. The DM adds invented names as they come up, or add one yourself.")
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(Pronunciation.Scope.allCases, id: \.self) { scope in
+                    let list = session.pronunciations.filter { $0.where_ == scope }
+                        .sorted { $0.term.localizedCaseInsensitiveCompare($1.term) == .orderedAscending }
+                    if !list.isEmpty {
+                        Section(scope.label) {
+                            ForEach(list) { p in
+                                Button { editing = p } label: {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(p.term).font(.headline)
+                                        Text(p.sounds + (p.ipa.map { " · /\($0)/" } ?? "")).font(.caption).foregroundStyle(.secondary)
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                                .swipeActions { Button("Delete", role: .destructive) { session.removePronunciation(p.id) } }
                             }
                         }
-                        .buttonStyle(.plain)
-                        .swipeActions { Button("Delete", role: .destructive) { session.removePronunciation(p.id) } }
                     }
-                } footer: {
-                    Text("Only the voices change; the story's text stays as written. Joined phones use this guide too.")
+                }
+                Section {} footer: {
+                    Text("Only the voices change; the story's text stays as written. A story's own entry wins over its universe's, which wins over one for every story. Joined phones use this guide too.")
                 }
             }
             .navigationTitle("Pronunciations")
@@ -91,7 +98,9 @@ struct PronunciationsView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
                 ToolbarItem(placement: .primaryAction) {
-                    Button("Add", systemImage: "plus") { editing = Pronunciation(term: "", sounds: "") }
+                    Button("Add", systemImage: "plus") {
+                        editing = Pronunciation(term: "", sounds: "", scope: session.story.universeID != nil ? .universe : .story)
+                    }
                 }
             }
             .sheet(item: $editing, onDismiss: session.restorePronunciations) { p in
@@ -114,6 +123,11 @@ private struct PronunciationEditor: View {
                     TextField("Sounds like, e.g. KOM-byne", text: $entry.sounds).autocorrectionDisabled()
                         .textInputAutocapitalization(.never)
                     Toggle("Match capitals exactly", isOn: $entry.matchCase)
+                    Picker("Applies to", selection: Binding(get: { entry.where_ }, set: { entry.scope = $0 })) {
+                        ForEach(Pronunciation.Scope.allCases.filter { $0 != .universe || session.story.universeID != nil }, id: \.self) {
+                            Text($0.label).tag($0)
+                        }
+                    }
                 } footer: {
                     Text("Split syllables with hyphens. With \"Match capitals exactly\" on, \"Combine\" changes but \"combine\" (the verb) doesn't. For a word with two meanings, write a short phrase only the one meaning fits.")
                 }

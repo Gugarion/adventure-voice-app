@@ -101,6 +101,8 @@ enum DMTools {
                                 "term": ["type": "string", "description": "Exactly as written in the story, case included. For a word with two pronunciations use a short phrase only the one meaning fits, like 'the Combine' or 'lead pipe'."],
                                 "sounds_like": ["type": "string", "description": "A simple English respelling, syllables split by hyphens, the stressed syllable in capitals: KOM-byne, toh-LAND, SHEE-vahn."],
                                 "ipa": ["type": "string", "description": "Optional IPA, like ˈkɒmbaɪn."],
+                                "scope": ["type": "string", "enum": ["story", "universe", "everywhere"],
+                                          "description": "Where it applies. Default: the universe for stories in one, else this story. Use everywhere for ordinary English words, like the noun combine."],
                             ],
                             "required": ["term", "sounds_like"],
                             "additionalProperties": false,

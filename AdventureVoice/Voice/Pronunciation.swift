@@ -9,6 +9,30 @@ struct Pronunciation: Codable, Hashable, Identifiable {
     var sounds: String               // a simple respelling, syllables split by hyphens, stress in capitals
     var ipa: String? = nil           // optional IPA, used by Apple voices (which read it exactly)
     var matchCase = true             // "Combine" the name, not "combine" the verb
+    var scope: Scope? = nil          // where it applies (nil: this story)
+
+    enum Scope: String, Codable, CaseIterable {
+        case story, universe, everywhere
+        var label: String {
+            switch self {
+            case .story: "This story"
+            case .universe: "This universe"
+            case .everywhere: "Every story"
+            }
+        }
+    }
+
+    var where_: Scope { scope ?? .story }
+
+    /// One entry per term: a story's own beats its universe's, which beats one for every story.
+    static func effective(_ list: [Pronunciation]) -> [Pronunciation] {
+        let rank: [Scope: Int] = [.story: 0, .universe: 1, .everywhere: 2]
+        var seen: Set<String> = []
+        return list.sorted { rank[$0.where_]! < rank[$1.where_]! }.filter { p in
+            let key = (p.matchCase ? p.term : p.term.lowercased()).trimmingCharacters(in: .whitespaces)
+            return seen.insert(key).inserted
+        }
+    }
 
     /// Every term found as a whole word (or phrase), longest first so phrases win over single words.
     private static func matches(in text: String, _ list: [Pronunciation]) -> [(NSRange, Pronunciation)] {

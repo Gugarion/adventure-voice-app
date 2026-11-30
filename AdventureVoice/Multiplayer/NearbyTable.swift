@@ -657,7 +657,7 @@ extension GameSession {
         state.pictures = tablePictures(for: Array(entries.suffix(40)))
         state.lore = lore.isEmpty ? nil : lore
         state.voices = tableVoices
-        state.pronunciations = pronunciations.isEmpty ? nil : pronunciations
+        state.pronunciations = pronunciations.isEmpty ? nil : Pronunciation.effective(pronunciations)
         return state
     }
 }

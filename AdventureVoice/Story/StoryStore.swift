@@ -285,12 +285,38 @@ final class StoryStore {
         write(l, dir(s).appendingPathComponent("lore.json"))
     }
 
+    /// Every pronunciation that applies to a story: its own, its universe's, and the ones for every story,
+    /// each marked with where it's kept.
     func pronunciations(for s: StoryMeta) -> [Pronunciation] {
-        read([Pronunciation].self, dir(s).appendingPathComponent("pronunciations.json")) ?? []
+        func load(_ url: URL, _ scope: Pronunciation.Scope) -> [Pronunciation] {
+            (read([Pronunciation].self, url) ?? []).map { var p = $0; p.scope = scope; return p }
+        }
+        var all = load(dir(s).appendingPathComponent("pronunciations.json"), .story)
+        if let u = universe(s.universeID) { all += load(dir(u).appendingPathComponent("pronunciations.json"), .universe) }
+        all += load(globalPronunciationsURL, .everywhere)
+        return all
     }
 
+    /// Saves each entry where it belongs: with the story, its universe, or for every story.
     func savePronunciations(_ p: [Pronunciation], for s: StoryMeta) {
-        write(p, dir(s).appendingPathComponent("pronunciations.json"))
+        let u = universe(s.universeID)
+        func scope(_ x: Pronunciation) -> Pronunciation.Scope { x.where_ == .universe && u == nil ? .story : x.where_ }
+        write(p.filter { scope($0) == .story }, dir(s).appendingPathComponent("pronunciations.json"))
+        if let u { write(p.filter { scope($0) == .universe }, dir(u).appendingPathComponent("pronunciations.json")) }
+        write(p.filter { scope($0) == .everywhere }, globalPronunciationsURL)
+    }
+
+    /// Next to the framework notes, so backups carry it the same way.
+    var globalPronunciationsURL: URL { root.appendingPathComponent("pronunciations.json") }
+
+    /// Adds entries for every story from a backup that aren't here yet.
+    func mergeGlobalPronunciations(_ data: Data) {
+        let d = JSONDecoder(); d.dateDecodingStrategy = .iso8601
+        guard let incoming = try? d.decode([Pronunciation].self, from: data) else { return }
+        var have = read([Pronunciation].self, globalPronunciationsURL) ?? []
+        let terms = Set(have.map(\.term))
+        have += incoming.filter { !terms.contains($0.term) }
+        write(have, globalPronunciationsURL)
     }
 
     /// Out-of-game changes the host asked for, waiting to go to the DM with the next turn.

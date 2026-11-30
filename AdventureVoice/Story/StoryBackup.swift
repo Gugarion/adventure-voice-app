@@ -30,7 +30,7 @@ enum StoryBackup {
     static func export(only story: StoryMeta? = nil) throws -> Data {
         let store = StoryStore.shared
         var folders: [URL] = []
-        var single: [URL] = [store.frameworkNotesURL]
+        var single: [URL] = [store.frameworkNotesURL, store.globalPronunciationsURL]
         if let story {
             folders.append(store.dir(story))
             if let u = store.universe(story.universeID) { folders.append(store.dir(u)) }
@@ -88,11 +88,13 @@ enum StoryBackup {
         // Group files by the story or universe folder they belong to.
         var groups: [String: [(String, Data)]] = [:]      // "Stories/<id>" or "Universes/<id>"
         var notes: Data?
+        var sayings: Data?
         for (path, contents) in archive.files {
             let parts = path.split(separator: "/").map(String.init)
             guard parts.count >= 2, !parts.contains(".."), !parts.contains("."),
                   ["Stories", "Universes", "Voices"].contains(parts[0]) else { continue }
             if parts == ["Stories", "framework-notes.md"] { notes = contents; continue }
+            if parts == ["Stories", "pronunciations.json"] { sayings = contents; continue }
             guard parts.count >= 3, UUID(uuidString: parts[1]) != nil else { continue }
             groups[parts[0] + "/" + parts[1], default: []].append((path, contents))
         }
@@ -111,6 +113,7 @@ enum StoryBackup {
             else { result.voices += 1 }
         }
         if let notes { mergeNotes(notes) }
+        if let sayings { StoryStore.shared.mergeGlobalPronunciations(sayings) }
         return result
     }
 
