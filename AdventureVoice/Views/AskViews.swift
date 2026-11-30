@@ -377,6 +377,7 @@ struct GuestVoicesView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var readAloud = TableVoices.readAloud
     @State private var mine = VoiceOverrides()
+    @AppStorage("highlightReading") private var highlightReading = true
 
     var body: some View {
         let set = guest.state?.voices
@@ -387,6 +388,7 @@ struct GuestVoicesView: View {
             Form {
                 Section {
                     Toggle("Read the story aloud", isOn: $readAloud)
+                    Toggle("Highlight words as they're read", isOn: $highlightReading)
                         .onChange(of: readAloud) { _, on in
                             TableVoices.readAloud = on
                             if !on { guest.narrator.stop() }

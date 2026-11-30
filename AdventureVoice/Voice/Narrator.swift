@@ -11,6 +11,26 @@ import UIKit
 @MainActor
 final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     @Published private(set) var isSpeaking = false
+    /// The line being read right now, for highlighting it on screen as it's spoken.
+    @Published private(set) var reading: Reading?
+
+    struct Reading: Equatable {
+        var text: String             // the line as shown (before pronunciation respellings)
+        var started: Date
+        var duration: Double?        // neural voices: how long its audio plays
+        var fraction: Double?        // Apple voices: how far through the line the voice is, from its word callbacks
+        /// How far through the line, 0 to 1, at a given moment.
+        func progress(at now: Date) -> Double {
+            if let fraction { return fraction }
+            guard let duration, duration > 0 else { return 0 }
+            return min(1, max(0, now.timeIntervalSince(started) / duration))
+        }
+    }
+
+    /// The story's pronunciation guide: applied to what the voices say, never to the text on screen.
+    var pronunciations: [Pronunciation] = []
+    private var appleUtterance: ObjectIdentifier?
+    private var appleLength = 1
 
     /// Apple voice used when the narrator's own engine can't be used.
     var voiceIdentifier: String?
@@ -158,6 +178,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         for w in appleWaiters.values { w.resume() }
         appleWaiters.removeAll()
         isSpeaking = false
+        reading = nil
     }
 
     // MARK: Splitting the stream into lines
@@ -314,10 +335,15 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
             if seg.pause > 0 { try? await Task.sleep(nanoseconds: UInt64(seg.pause * 1_000_000_000)) }
             if let audio {
                 let kokoro = seg.profile.engine == .kokoro      // Kokoro already applied the speed itself
-                await player.play(audio, speed: kokoro ? 1.0 : seg.profile.speed, pitch: seg.profile.pitch)
+                let speed = kokoro ? 1.0 : min(max(seg.profile.speed, 0.5), 2.0)
+                let seconds = Double(audio.samples.count) / Double(max(audio.sampleRate, 1)) / speed
+                reading = Reading(text: seg.text, started: Date(), duration: seconds)
+                await player.play(audio, speed: speed, pitch: seg.profile.pitch)
             } else {
+                reading = Reading(text: seg.text, started: Date(), fraction: 0)
                 await speakApple(seg)
             }
+            if gen == generation { reading = nil }
         }
         guard gen == generation else { return }
         running = false
@@ -344,7 +370,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         guard turnUsesNeural[engine] == true else { return nil }
         // Story lines wait for a model that's on the phone but don't push other voices out of memory;
         // previews may, since they're about one voice.
-        let text = seg.text, profile = seg.profile, mood = seg.mood, evict = seg.waitForModel
+        let text = Pronunciation.respell(seg.text, pronunciations), profile = seg.profile, mood = seg.mood, evict = seg.waitForModel
         if let source = seg.anchor, let qwenRepo = repos[.qwen3] {
             return Task { await TTSHost.shared.speakAnchored(text, source: source, qwenRepo: qwenRepo, cloneRepo: repo, evict: evict) }
         }
@@ -369,7 +395,10 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     }
 
     private func speakApple(_ seg: Segment) async {
-        let u = AVSpeechUtterance(string: seg.text)
+        let spoken = Pronunciation.forApple(seg.text, pronunciations)
+        let u = AVSpeechUtterance(attributedString: spoken)
+        appleUtterance = ObjectIdentifier(u)
+        appleLength = max(1, spoken.length)
         let id = seg.profile.engine == .apple ? seg.profile.voice
             : seg.isNarrator ? voiceIdentifier : appleStandIn(for: seg.anchor ?? seg.profile)
         u.voice = AVSpeechSynthesisVoice(identifier: id ?? "") ?? Self.bestDefaultVoice()
@@ -396,6 +425,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
 
     private func finished() {
         isSpeaking = false
+        reading = nil
         player.idle()
         onFinished?()
     }
@@ -423,6 +453,15 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     }
 
     // MARK: AVSpeechSynthesizerDelegate
+
+    nonisolated func speechSynthesizer(_ s: AVSpeechSynthesizer, willSpeakRangeOfSpeechString range: NSRange, utterance u: AVSpeechUtterance) {
+        let key = ObjectIdentifier(u)
+        Task { @MainActor in
+            guard key == self.appleUtterance, var r = self.reading else { return }
+            r.fraction = Double(range.location) / Double(self.appleLength)
+            self.reading = r
+        }
+    }
 
     nonisolated func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish u: AVSpeechUtterance) {
         let key = ObjectIdentifier(u)

@@ -59,6 +59,7 @@ struct TableState: Codable {
     var pictures: [TablePicture] = []  // the scene pictures and reference sheets to show
     var lore: [LoreEntry]? = nil       // the story's lore glossary (nothing from the DM Vault)
     var voices: TableVoiceSet? = nil   // the host's voices, and whether players may change them
+    var pronunciations: [Pronunciation]? = nil   // the story's pronunciation guide, so every phone says names the same
 }
 
 enum TableMessage: Codable {
@@ -656,6 +657,7 @@ extension GameSession {
         state.pictures = tablePictures(for: Array(entries.suffix(40)))
         state.lore = lore.isEmpty ? nil : lore
         state.voices = tableVoices
+        state.pronunciations = pronunciations.isEmpty ? nil : pronunciations
         return state
     }
 }

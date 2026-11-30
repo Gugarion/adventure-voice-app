@@ -1,0 +1,143 @@
+import SwiftUI
+
+/// Story text that lights up the line being read aloud, and the word the voice is on.
+/// Everything happens on the phone, so it costs nothing.
+struct ReadingText: View {
+    let text: String
+    let lore: [LoreEntry]
+    @ObservedObject var narrator: Narrator
+    var active: Bool
+    @AppStorage("highlightReading") private var highlight = true
+
+    var body: some View {
+        if active && highlight, let r = narrator.reading {
+            // Neural voices: the word is worked out from how long the line's audio plays.
+            // Apple voices report each word themselves, so a slow refresh is enough.
+            TimelineView(.periodic(from: .now, by: r.duration == nil ? 1 : 0.12)) { context in
+                Text(Self.marked(text, lore: lore, reading: r, now: context.date))
+            }
+        } else {
+            Text(GameSession.linked(text, lore: lore))
+        }
+    }
+
+    static func marked(_ text: String, lore: [LoreEntry], reading r: Narrator.Reading, now: Date) -> AttributedString {
+        var a = GameSession.linked(text, lore: lore)
+        guard let line = lineRange(of: r.text, in: text) else { return a }
+        let ns = text as NSString
+        if let range = Range(line, in: text), let ar = Range<AttributedString.Index>(range, in: a) {
+            a[ar].backgroundColor = Color.yellow.opacity(0.16)
+        }
+        // The word at this point of the line, by characters (longer words take longer to say).
+        let offset = line.location + min(line.length - 1, max(0, Int(Double(line.length) * r.progress(at: now))))
+        var start = offset, end = offset
+        let letters = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "'’-"))
+        func isWord(_ i: Int) -> Bool {
+            guard i >= 0, i < ns.length, let u = Unicode.Scalar(ns.character(at: i)) else { return false }
+            return letters.contains(u)
+        }
+        while start > line.location, isWord(start - 1) { start -= 1 }
+        while end < line.location + line.length, isWord(end) { end += 1 }
+        if end > start, let range = Range(NSRange(location: start, length: end - start), in: text),
+           let ar = Range<AttributedString.Index>(range, in: a) {
+            a[ar].backgroundColor = Color.yellow.opacity(0.5)
+        }
+        return a
+    }
+
+    /// Where the line being read sits in the passage, matching its words whatever the spacing or line breaks.
+    private static func lineRange(of line: String, in text: String) -> NSRange? {
+        let words = line.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard !words.isEmpty else { return nil }
+        let pattern = words.map(NSRegularExpression.escapedPattern(for:)).joined(separator: "\\s+")
+        guard let re = try? NSRegularExpression(pattern: pattern) else { return nil }
+        let m = re.firstMatch(in: text, range: NSRange(location: 0, length: (text as NSString).length))
+        return m.flatMap { $0.range.length > 0 ? $0.range : nil }
+    }
+}
+
+// MARK: Pronunciation guide
+
+/// How the voices say this story's names and tricky words. The DM adds to it; the host can change anything.
+struct PronunciationsView: View {
+    @ObservedObject var session: GameSession
+    @Environment(\.dismiss) private var dismiss
+    @State private var editing: Pronunciation?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    if session.pronunciations.isEmpty {
+                        Text("Nothing here yet. The DM adds invented names as they come up, or add one yourself.")
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(session.pronunciations.sorted { $0.term.localizedCaseInsensitiveCompare($1.term) == .orderedAscending }) { p in
+                        Button { editing = p } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(p.term).font(.headline)
+                                Text(p.sounds + (p.ipa.map { " · /\($0)/" } ?? "")).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .swipeActions { Button("Delete", role: .destructive) { session.removePronunciation(p.id) } }
+                    }
+                } footer: {
+                    Text("Only the voices change; the story's text stays as written. Joined phones use this guide too.")
+                }
+            }
+            .navigationTitle("Pronunciations")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Add", systemImage: "plus") { editing = Pronunciation(term: "", sounds: "") }
+                }
+            }
+            .sheet(item: $editing, onDismiss: session.restorePronunciations) { p in
+                PronunciationEditor(session: session, entry: p)
+            }
+        }
+    }
+}
+
+private struct PronunciationEditor: View {
+    @ObservedObject var session: GameSession
+    @State var entry: Pronunciation
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("As written, e.g. the Combine", text: $entry.term).autocorrectionDisabled()
+                    TextField("Sounds like, e.g. KOM-byne", text: $entry.sounds).autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                    Toggle("Match capitals exactly", isOn: $entry.matchCase)
+                } footer: {
+                    Text("Split syllables with hyphens. With \"Match capitals exactly\" on, \"Combine\" changes but \"combine\" (the verb) doesn't. For a word with two meanings, write a short phrase only the one meaning fits.")
+                }
+                Section {
+                    TextField("IPA (optional), e.g. ˈkɒmbaɪn", text: Binding(get: { entry.ipa ?? "" },
+                                                                         set: { entry.ipa = $0.isEmpty ? nil : $0 }))
+                        .autocorrectionDisabled().textInputAutocapitalization(.never)
+                } footer: {
+                    Text("Apple voices read IPA exactly. The other voices use the respelling.")
+                }
+                Section {
+                    Button("Hear it", systemImage: "play.circle") { session.hearPronunciation(entry) }
+                        .disabled(entry.term.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+            .navigationTitle(entry.term.isEmpty ? "New pronunciation" : entry.term)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") { session.savePronunciation(entry); dismiss() }
+                        .disabled(entry.term.trimmingCharacters(in: .whitespaces).isEmpty || entry.sounds.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+        }
+    }
+}

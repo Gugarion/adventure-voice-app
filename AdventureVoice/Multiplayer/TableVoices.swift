@@ -186,6 +186,7 @@ extension TableGuest {
         narrator.narratorProfile = voice(for: nil)
         narrator.resolveVoice = { [weak self] key in self?.voice(for: key) ?? VoiceProfile(engine: .apple, voice: "") }
         narrator.repos = AppSettings.savedRepos
+        narrator.pronunciations = state?.pronunciations ?? []
         let id = d.string(forKey: "voiceID") ?? ""
         narrator.voiceIdentifier = id.isEmpty ? nil : id
         if let rate = d.object(forKey: "speechRate") as? Double { narrator.rate = Float(rate) }

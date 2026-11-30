@@ -39,6 +39,7 @@ final class GameSession: ObservableObject {
     @Published private(set) var listenSoon = false            // automatic listening is about to start
     @Published private(set) var lore: [LoreEntry]             // the glossary of names and terms the player has met
     @Published private(set) var hostNotes: [String]           // the host's changes, going to the DM with the next turn
+    @Published private(set) var pronunciations: [Pronunciation] { didSet { narrator.pronunciations = pronunciations } }
     private var answering: Set<UUID> = []                    // players whose question is being answered now
     private var voiceSetCache: (set: TableVoiceSet, key: Int)?
     private var pendingAction: (() -> Void)?
@@ -79,8 +80,10 @@ final class GameSession: ObservableObject {
         self.party = StoryStore.shared.party(for: story)
         self.lore = StoryStore.shared.lore(for: story)
         self.hostNotes = StoryStore.shared.hostNotes(for: story)
+        self.pronunciations = StoryStore.shared.pronunciations(for: story)
         loadChapter()
 
+        narrator.pronunciations = pronunciations
         narrator.onFinished = { [weak self] in self?.narrationFinished() }
         narrator.onNotice = { [weak self] text in self?.notice = text }
         narrator.resolveVoice = { [weak self] key in
@@ -570,6 +573,24 @@ final class GameSession: ObservableObject {
                 saved += 1
             }
             return result("Saved \(saved) lore entries.")
+
+        case "save_pronunciations":
+            guard let raw = input["entries"]?.arrayValue else { return result("entries is missing. Nothing was saved.", error: true) }
+            var saved = 0
+            for e in raw {
+                guard let term = e["term"]?.stringValue?.trimmingCharacters(in: .whitespaces), !term.isEmpty,
+                      let sounds = e["sounds_like"]?.stringValue?.trimmingCharacters(in: .whitespaces), !sounds.isEmpty else { continue }
+                let ipa = e["ipa"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
+                if let i = pronunciations.firstIndex(where: { $0.term == term }) {
+                    pronunciations[i].sounds = sounds
+                    if ipa != nil { pronunciations[i].ipa = ipa }
+                } else {
+                    pronunciations.append(Pronunciation(term: term, sounds: sounds, ipa: ipa))
+                }
+                saved += 1
+            }
+            store.savePronunciations(pronunciations, for: story)
+            return result("Saved \(saved) pronunciations.")
 
         case "save_framework_note":
             guard let note = input["note"]?.stringValue, !note.isEmpty else { return result("note is missing.", error: true) }
@@ -1487,6 +1508,32 @@ extension GameSession {
         voiceSetCache = (set, key)
         return set
     }
+}
+
+// MARK: Pronunciation guide
+
+extension GameSession {
+    func savePronunciation(_ p: Pronunciation) {
+        if let i = pronunciations.firstIndex(where: { $0.id == p.id }) { pronunciations[i] = p } else { pronunciations.append(p) }
+        store.savePronunciations(pronunciations, for: story)
+    }
+
+    func removePronunciation(_ id: UUID) {
+        pronunciations.removeAll { $0.id == id }
+        store.savePronunciations(pronunciations, for: story)
+    }
+
+    /// Says the term in the narrator's voice the way this entry (as it's being edited) says it.
+    func hearPronunciation(_ p: Pronunciation) {
+        listener.stop()
+        if phase == .speaking { phase = .idle }
+        narrator.repos = settings.ttsRepos
+        narrator.pronunciations = pronunciations.filter { $0.id != p.id } + [p]
+        narrator.preview(p.term + ".", profile: settings.narratorProfile)
+    }
+
+    /// Back to the saved guide after hearing an edit.
+    func restorePronunciations() { narrator.pronunciations = pronunciations }
 }
 
 // MARK: Ask the DM (read only) and the lore glossary

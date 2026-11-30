@@ -11,6 +11,7 @@ struct SettingsView: View {
     @State private var pcCheck: String?
     @State private var helperAddress = PCHelper.address
     @State private var checkingPC = false
+    @AppStorage("highlightReading") private var highlightReading = true
 
     var body: some View {
         NavigationStack {
@@ -97,6 +98,7 @@ struct SettingsView: View {
 
                 Section {
                     Toggle("Read the A/B/C options aloud", isOn: $s.readOptions)
+                    Toggle("Highlight words as they're read", isOn: $highlightReading)
                     Toggle("Listen automatically after narration", isOn: $s.handsFree)
                     VStack(alignment: .leading) {
                         Text("Pause before I stop listening: \(s.silenceSeconds, specifier: "%.1f") s")

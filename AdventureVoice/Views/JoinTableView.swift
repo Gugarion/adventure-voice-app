@@ -196,7 +196,8 @@ private struct GuestPlayView: View {
                                     if let url = pictureURL(for: e.id) {
                                         StoredImage(url: url, fit: true, viewable: true).frame(height: 240)
                                     }
-                                    Text(GameSession.linked(e.text, lore: state.lore ?? []))
+                                    ReadingText(text: e.text, lore: state.lore ?? [], narrator: guest.narrator,
+                                                active: e.id == state.entries.last(where: \.dm)?.id)
                                         .contextMenu {
                                             Button("Ask about this", systemImage: "questionmark.bubble") { asking = AskRequest(about: e.text) }
                                             Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = e.text }

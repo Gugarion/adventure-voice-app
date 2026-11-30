@@ -88,6 +88,30 @@ enum DMTools {
             ],
         ],
         [
+            "name": "save_pronunciations",
+            "description": "Add or update entries in the story's pronunciation guide, which tells the app's voices how to say words they would misread: invented names, unusual spellings, and words with two pronunciations. The text on screen doesn't change. Entries with the same term are replaced.",
+            "input_schema": [
+                "type": "object",
+                "properties": [
+                    "entries": [
+                        "type": "array",
+                        "items": [
+                            "type": "object",
+                            "properties": [
+                                "term": ["type": "string", "description": "Exactly as written in the story, case included. For a word with two pronunciations use a short phrase only the one meaning fits, like 'the Combine' or 'lead pipe'."],
+                                "sounds_like": ["type": "string", "description": "A simple English respelling, syllables split by hyphens, the stressed syllable in capitals: KOM-byne, toh-LAND, SHEE-vahn."],
+                                "ipa": ["type": "string", "description": "Optional IPA, like ˈkɒmbaɪn."],
+                            ],
+                            "required": ["term", "sounds_like"],
+                            "additionalProperties": false,
+                        ],
+                    ],
+                ],
+                "required": ["entries"],
+                "additionalProperties": false,
+            ],
+        ],
+        [
             "name": "save_framework_note",
             "description": "Record a framework change the player asked for with 'framework note:'. Write it as one clear rule.",
             "input_schema": [

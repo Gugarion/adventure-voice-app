@@ -285,6 +285,14 @@ final class StoryStore {
         write(l, dir(s).appendingPathComponent("lore.json"))
     }
 
+    func pronunciations(for s: StoryMeta) -> [Pronunciation] {
+        read([Pronunciation].self, dir(s).appendingPathComponent("pronunciations.json")) ?? []
+    }
+
+    func savePronunciations(_ p: [Pronunciation], for s: StoryMeta) {
+        write(p, dir(s).appendingPathComponent("pronunciations.json"))
+    }
+
     /// Out-of-game changes the host asked for, waiting to go to the DM with the next turn.
     func hostNotes(for s: StoryMeta) -> [String] {
         read([String].self, dir(s).appendingPathComponent("host-notes.json")) ?? []

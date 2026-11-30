@@ -1,0 +1,68 @@
+import AVFoundation
+import Foundation
+
+/// How to say a word or name from the story: "Tolland" as "toll-and", or the noun "the Combine" as
+/// "kom-byne". It changes only what the voices say; the text on screen stays as written.
+struct Pronunciation: Codable, Hashable, Identifiable {
+    var id = UUID()
+    var term: String                 // as written in the story (a word or a short phrase)
+    var sounds: String               // a simple respelling, syllables split by hyphens, stress in capitals
+    var ipa: String? = nil           // optional IPA, used by Apple voices (which read it exactly)
+    var matchCase = true             // "Combine" the name, not "combine" the verb
+
+    /// Every term found as a whole word (or phrase), longest first so phrases win over single words.
+    private static func matches(in text: String, _ list: [Pronunciation]) -> [(NSRange, Pronunciation)] {
+        let ns = text as NSString
+        var taken: [NSRange] = []
+        var out: [(NSRange, Pronunciation)] = []
+        for p in list.sorted(by: { $0.term.count > $1.term.count }) {
+            let term = p.term.trimmingCharacters(in: .whitespaces)
+            guard !term.isEmpty, !p.sounds.trimmingCharacters(in: .whitespaces).isEmpty || !(p.ipa ?? "").isEmpty else { continue }
+            let pattern = "(?<![\\p{L}\\p{N}])" + NSRegularExpression.escapedPattern(for: term) + "(?![\\p{L}\\p{N}])"
+            guard let re = try? NSRegularExpression(pattern: pattern, options: p.matchCase ? [] : [.caseInsensitive]) else { continue }
+            for m in re.matches(in: text, range: NSRange(location: 0, length: ns.length))
+            where !taken.contains(where: { NSIntersectionRange($0, m.range).length > 0 }) {
+                taken.append(m.range)
+                out.append((m.range, p))
+            }
+        }
+        return out.sorted { $0.0.location < $1.0.location }
+    }
+
+    /// The respelling, as the voices read it best: lower case, so capitals aren't spelled out as letters.
+    var spokenRespelling: String { sounds.trimmingCharacters(in: .whitespaces).lowercased() }
+
+    /// The line with each term respelled (for the neural voices).
+    static func respell(_ text: String, _ list: [Pronunciation]) -> String {
+        guard !list.isEmpty else { return text }
+        let ns = text as NSString
+        var out = "", at = 0
+        for (r, p) in matches(in: text, list) {
+            out += ns.substring(with: NSRange(location: at, length: r.location - at))
+            out += p.sounds.isEmpty ? ns.substring(with: r) : p.spokenRespelling
+            at = r.location + r.length
+        }
+        return out + ns.substring(from: at)
+    }
+
+    /// The line for an Apple voice: terms with IPA keep their spelling and are read from the IPA;
+    /// the others are respelled.
+    static func forApple(_ text: String, _ list: [Pronunciation]) -> NSAttributedString {
+        let out = NSMutableAttributedString()
+        guard !list.isEmpty else { return NSAttributedString(string: text) }
+        let ns = text as NSString
+        var at = 0
+        for (r, p) in matches(in: text, list) {
+            out.append(NSAttributedString(string: ns.substring(with: NSRange(location: at, length: r.location - at))))
+            if let ipa = p.ipa?.trimmingCharacters(in: .whitespaces), !ipa.isEmpty {
+                out.append(NSAttributedString(string: ns.substring(with: r),
+                                              attributes: [NSAttributedString.Key(AVSpeechSynthesisIPANotationAttribute): ipa]))
+            } else {
+                out.append(NSAttributedString(string: p.spokenRespelling))
+            }
+            at = r.location + r.length
+        }
+        out.append(NSAttributedString(string: ns.substring(from: at)))
+        return out
+    }
+}

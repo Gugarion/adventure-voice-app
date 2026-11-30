@@ -14,6 +14,7 @@ struct PlayView: View {
     @State private var showParty = false
     @State private var asking: AskRequest?
     @State private var showLore = false
+    @State private var showPronunciations = false
     @State private var loreShown: LoreLink?
     @FocusState private var typing: Bool
 
@@ -31,7 +32,8 @@ struct PlayView: View {
                                 .id(entry.id)
                         }
                         if !session.liveText.isEmpty {
-                            Text(TurnParser.parse(Self.withoutPartialTag(session.liveText.components(separatedBy: "[[")[0])).body)
+                            ReadingText(text: TurnParser.parse(Self.withoutPartialTag(session.liveText.components(separatedBy: "[[")[0])).body,
+                                        lore: [], narrator: session.narrator, active: true)
                                 .id("live")
                         } else if session.phase == .thinking {
                             ProgressView("The DM is thinking...").id("live")
@@ -108,6 +110,7 @@ struct PlayView: View {
                 Button("Ask the DM", systemImage: "questionmark.bubble") { asking = AskRequest() }
                 Button("Lore", systemImage: "character.book.closed") { showLore = true }
                 Button("Story notes (no spoilers)", systemImage: "book") { showNotes = true }
+                Button("Pronunciations", systemImage: "textformat.abc") { showPronunciations = true }
                 Button("Visual guide", systemImage: "paintpalette") { showVisuals = true }
                 Button("Character voices", systemImage: "person.wave.2") { showVoices = true }
                 Button("Players", systemImage: "person.3") { showParty = true }
@@ -117,6 +120,7 @@ struct PlayView: View {
         }
         .sheet(item: $asking) { AskDMView(session: session, request: $0) }
         .sheet(isPresented: $showLore) { LoreListView(session: session) }
+        .sheet(isPresented: $showPronunciations) { PronunciationsView(session: session) }
         .sheet(item: $loreShown) { LoreSheet(session: session, id: $0.id) }
         .sheet(isPresented: $showVisuals) { VisualGuideView(session: session) }
         .sheet(isPresented: $showPaintQueue) { PaintQueueView(session: session) }
@@ -274,7 +278,8 @@ private struct EntryView: View {
             VStack(alignment: .leading, spacing: 10) {
                 if let turn = entry.dmTurn { IllustrationStrip(session: session, entry: entry, turn: turn) }
                 let passage = entry.parsed?.body ?? entry.text
-                Text(GameSession.linked(passage, lore: session.lore))
+                ReadingText(text: passage, lore: session.lore, narrator: session.narrator,
+                            active: isLatest && session.liveText.isEmpty)
                     .contextMenu {
                         Button("Ask about this", systemImage: "questionmark.bubble") { ask(passage) }
                         Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = passage }
