@@ -3,7 +3,11 @@
 Uses only Python's standard library. It is tiny and idle most of the time, so it can be left running;
 the heavy programs (ComfyUI holds the graphics card) only run while you're playing.
 
-    python pc_helper.py --comfy-dir "D:/ComfyUI_Windows_portable" --relay-dir "D:/relay-tables"
+    python pc_helper.py --comfy-dir "D:/ComfyUI_Windows_portable" --relay-dir "D:/relay-tables" --token <secret>
+
+With a token (from --token or the ADVENTURE_HELPER_TOKEN environment variable), every request must carry it in
+the X-Adventure-Token header (or, for /picture only, a token= query parameter, so the app can show the picture
+directly). Type the same token in the app's Settings. Without one, the helper answers anyone who can reach it.
 
 Endpoints (listens on 127.0.0.1; put it behind `tailscale serve` so only your tailnet reaches it):
     GET  /status            -> {"comfy": "stopped|starting|running", "relay": "...", "idle_minutes": N}
@@ -13,6 +17,7 @@ Endpoints (listens on 127.0.0.1; put it behind `tailscale serve` so only your ta
     GET  /picture?name=...  -> one of those pictures (PNG)
 """
 import argparse
+import hmac
 import json
 import os
 import subprocess
@@ -99,7 +104,10 @@ def main():
     ap.add_argument("--idle-minutes", type=float, default=20, help="stop a service after this long unused")
     ap.add_argument("--log-dir", default=HERE)
     ap.add_argument("--picture-prefix", default="adventure", help="file name prefix of the app's pictures in ComfyUI's output folder")
+    ap.add_argument("--token", default=os.environ.get("ADVENTURE_HELPER_TOKEN", ""),
+                    help="shared secret the app must send in the X-Adventure-Token header")
     a = ap.parse_args()
+    token = a.token.strip()
 
     py_embedded = os.path.join(a.comfy_dir, "python_embeded", "python.exe")
     comfy = Service("comfy",
@@ -146,8 +154,22 @@ def main():
             what = parse_qs(urlsplit(self.path).query).get("what", ["all"])[0]
             return list(services.values()) if what == "all" else [services[what]] if what in services else None
 
+        def allowed(self, path):
+            """True when no token is set, or the request carries the right one."""
+            if not token:
+                return True
+            sent = self.headers.get("X-Adventure-Token", "")
+            if not sent and path == "/picture":
+                sent = parse_qs(urlsplit(self.path).query).get("token", [""])[0]
+            if hmac.compare_digest(sent.encode(), token.encode()):
+                return True
+            self.reply(401, {"error": "missing or wrong X-Adventure-Token"})
+            return False
+
         def do_GET(self):
             path = urlsplit(self.path).path
+            if not self.allowed(path):
+                return
             if path == "/status":
                 return self.reply(200, self.status())
             out_dir = os.path.join(a.comfy_dir, "ComfyUI", "output")
@@ -172,6 +194,8 @@ def main():
 
         def do_POST(self):
             path = urlsplit(self.path).path
+            if not self.allowed(path):
+                return
             ts = self.targets()
             if ts is None or path not in ("/start", "/stop", "/touch"):
                 return self.reply(404, {"error": "use /start, /stop or /touch with what=comfy|relay|all"})
@@ -182,7 +206,8 @@ def main():
         def log_message(self, fmt, *args):
             pass
 
-    print(f"Adventure Voice PC helper on http://127.0.0.1:{a.port}; stops services after {a.idle_minutes} idle minutes", flush=True)
+    print(f"Adventure Voice PC helper on http://127.0.0.1:{a.port}; stops services after {a.idle_minutes} idle minutes"
+          + ("; requests need the token" if token else "; no token set, so anyone who can reach it may use it"), flush=True)
     ThreadingHTTPServer(("127.0.0.1", a.port), Handler).serve_forever()
 
 

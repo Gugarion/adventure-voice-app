@@ -42,8 +42,13 @@ enum StoryBackup {
             folders = [store.root, store.universeRoot, CustomVoices.root]
             single = []
         }
+        // A host's voices kept on this phone for a table are theirs, not this phone's to back up.
+        let tableCopies = ((try? fm.contentsOfDirectory(at: CustomVoices.root, includingPropertiesForKeys: nil)) ?? [])
+            .filter(TableVoices.isTableCopy).map { $0.standardizedFileURL.path + "/" }
         var files: [String: Data] = [:]
         for url in single + folders.flatMap(allFiles) {
+            let path = url.standardizedFileURL.path
+            if tableCopies.contains(where: { path.hasPrefix($0) }) { continue }
             guard let rel = relativePath(url), let data = try? Data(contentsOf: url) else { continue }
             files[rel] = data
         }

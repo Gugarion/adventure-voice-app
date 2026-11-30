@@ -10,6 +10,7 @@ struct SettingsView: View {
     @State private var stayActive = StayActive.enabled
     @State private var pcCheck: String?
     @State private var helperAddress = PCHelper.address
+    @State private var helperToken = PCHelper.token
     @State private var checkingPC = false
     @AppStorage("highlightReading") private var highlightReading = true
     @AppStorage("preciseWords") private var preciseWords = true
@@ -154,6 +155,9 @@ struct SettingsView: View {
                         TextField("PC helper (optional, same PC on port 8444)", text: $helperAddress)
                             .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
                             .onChange(of: helperAddress) { _, a in PCHelper.address = a }
+                        SecureField("PC helper token (if you set one)", text: $helperToken)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .onChange(of: helperToken) { _, t in PCHelper.token = t }
                         Toggle("Use the free web generator when the PC is off", isOn: $s.comfyFallbackWeb)
                         Button {
                             testPC()

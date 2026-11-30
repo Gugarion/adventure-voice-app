@@ -15,6 +15,11 @@ struct CustomVoice: Codable, Identifiable, Hashable {
     var female: Bool?
     var consent = false               // recorded: the speaker is the player, or agreed to be cloned
     var created = Date()
+    var shareWithTable: Bool? = nil   // recorded: the owner lets players' phones at their table use it
+    var fromTable: Bool? = nil        // a host's voice kept on a joined phone only while at that table
+
+    /// Whether a host's phone may send this voice's clip to players' phones.
+    var shareable: Bool { kind != .recorded || shareWithTable == true }
 }
 
 enum CustomVoices {

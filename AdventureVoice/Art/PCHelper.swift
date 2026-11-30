@@ -14,6 +14,20 @@ enum PCHelper {
         set { UserDefaults.standard.set(newValue, forKey: "pcHelper") }
     }
 
+    /// The shared secret the helper checks (its --token), sent in the X-Adventure-Token header. Empty: none.
+    static let tokenHeader = "X-Adventure-Token"
+    static var token: String {
+        get { UserDefaults.standard.string(forKey: "pcHelperToken") ?? "" }
+        set { UserDefaults.standard.set(newValue.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "pcHelperToken") }
+    }
+
+    /// A request to the helper, carrying the token when there is one.
+    static func request(_ url: URL) -> URLRequest {
+        var req = URLRequest(url: url)
+        if !token.isEmpty { req.setValue(token, forHTTPHeaderField: tokenHeader) }
+        return req
+    }
+
     /// The helper's address: the one in Settings, or the given service's computer on port 8444.
     static func base(near service: URL?) -> URL? {
         let typed = address.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -59,7 +73,7 @@ enum PCHelper {
     /// The newest pictures in ComfyUI's output folder on the PC, newest first (from the helper).
     static func pictures(near service: URL?) async -> [PCPicture] {
         guard let helper = base(near: service) else { return [] }
-        var req = URLRequest(url: helper.appendingPathComponent("pictures"))
+        var req = request(helper.appendingPathComponent("pictures"))
         req.timeoutInterval = 10
         guard let reply = try? await URLSession.shared.data(for: req), let list = JSON.parse(reply.0)?["pictures"]?.arrayValue else { return [] }
         return list.compactMap { p in
@@ -75,12 +89,14 @@ enum PCHelper {
         guard let helper = base(near: service),
               var c = URLComponents(url: helper.appendingPathComponent("picture"), resolvingAgainstBaseURL: false) else { return nil }
         c.queryItems = [URLQueryItem(name: "name", value: name)]
+        // For showing it straight from the URL (no headers there), the helper also takes the token here.
+        if !token.isEmpty { c.queryItems?.append(URLQueryItem(name: "token", value: token)) }
         return c.url
     }
 
     static func picture(_ name: String, near service: URL?) async -> CGImage? {
         guard let url = pictureURL(name, near: service) else { return nil }
-        var req = URLRequest(url: url)
+        var req = request(url)
         req.timeoutInterval = 30
         guard let reply = try? await URLSession.shared.data(for: req),
               (reply.1 as? HTTPURLResponse)?.statusCode == 200 else { return nil }
@@ -97,7 +113,7 @@ enum PCHelper {
         guard var c = URLComponents(url: helper.appendingPathComponent(action), resolvingAgainstBaseURL: false) else { return nil }
         if let what { c.queryItems = [URLQueryItem(name: "what", value: what)] }
         guard let url = c.url else { return nil }
-        var req = URLRequest(url: url)
+        var req = request(url)
         req.httpMethod = action == "status" ? "GET" : "POST"
         req.timeoutInterval = 6
         guard let reply = try? await URLSession.shared.data(for: req),

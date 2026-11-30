@@ -1,4 +1,5 @@
 import AVFoundation
+import UIKit
 import Foundation
 import os
 import MLX
@@ -42,6 +43,31 @@ actor TTSHost {
     }
 
     private static let loadingMarker = "tts.loadingEngine"
+
+    // MARK: Pausing
+
+    /// iOS doesn't let apps use the GPU once they leave the screen, and work already running can get the app
+    /// killed, so generation stops between chunks while the app isn't active (the line falls back to an
+    /// Apple voice, which can keep reading in the background).
+    private static let inactive = OSAllocatedUnfairLock(initialState: false)
+    nonisolated static var isPaused: Bool { inactive.withLock { $0 } }
+
+    /// Generation stops between chunks when its line was cancelled (the narrator stopped) or the app left the screen.
+    nonisolated static func shouldStop() -> Bool { Task.isCancelled || isPaused }
+
+    /// Call once at launch.
+    @MainActor private static var watching = false
+    @MainActor static func watchAppState() {
+        guard !watching else { return }
+        watching = true
+        let nc = NotificationCenter.default
+        nc.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { _ in
+            inactive.withLock { $0 = true }
+        }
+        nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            inactive.withLock { $0 = false }
+        }
+    }
     private static func crashedKey(_ e: TTSEngine) -> String { "tts.crashed.\(e.rawValue)" }
 
     // MARK: Crash marker (checked once at launch)
@@ -369,6 +395,7 @@ actor TTSHost {
         // generating both take turns through one gate.
         await acquireModel()
         defer { releaseModel(); Memory.clearCache() }
+        if Self.shouldStop() { return nil }      // stopped, or the app went to the background, while waiting
         if models[repo] == nil {
             guard wait else { return nil }
             loadingNow = true
@@ -394,6 +421,7 @@ actor TTSHost {
                 language: profile.engine == .qwen3 ? "English" : nil,
                 generationParameters: Self.steadiness(for: model, engine: profile.engine, hasMood: mood != nil)
             ) {
+                if Self.shouldStop() { Self.stepDone(); return nil }
                 samples += chunk
             }
             // The first successful line proves the model fits; clear the crash marker.
@@ -422,6 +450,7 @@ extension TTSHost {
                 text: text, voice: nil, refAudio: ref, refText: voice.transcript, language: "English",
                 generationParameters: Self.steadiness(for: model, engine: .custom, hasMood: false)
             ) {
+                if Self.shouldStop() { Self.stepDone(); return nil }
                 samples += chunk
             }
             UserDefaults.standard.removeObject(forKey: Self.loadingMarker)
@@ -456,6 +485,7 @@ extension TTSHost {
                 text: VoiceAnchors.line, voice: voice, refAudio: nil, refText: nil, language: "English",
                 generationParameters: Self.steadiness(for: model, engine: .qwen3, hasMood: false)
             ) {
+                if Self.shouldStop() { Self.stepDone(); return false }
                 samples += chunk
             }
             Self.stepDone()
@@ -473,6 +503,7 @@ extension TTSHost {
         guard !Self.isDisabled(.custom) else { return nil }
         await acquireModel()
         defer { releaseModel(); Memory.clearCache() }
+        if Self.shouldStop() { return nil }
         if CustomVoices.voice(VoiceAnchors.id(source).uuidString) == nil {
             guard await makeAnchor(source, qwenRepo: qwenRepo) else { return nil }
             models[qwenRepo] = nil                    // done with CustomVoice: make room for the Base model
@@ -521,6 +552,10 @@ extension TTSHost {
         for try await chunk in model.generateSamplesStream(
             text: line, voice: description, refAudio: nil, refText: nil, language: "English"
         ) {
+            if Self.shouldStop() {
+                Self.stepDone()
+                throw ImageError(message: "Stopped, because the app left the screen. Try again.")
+            }
             samples += chunk
         }
         UserDefaults.standard.removeObject(forKey: Self.loadingMarker)

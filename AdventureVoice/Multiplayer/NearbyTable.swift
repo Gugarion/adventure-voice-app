@@ -579,6 +579,7 @@ final class TableGuest: NSObject, ObservableObject {
         voicesAsked = []
         lastRead = nil
         narrator.stop()
+        TableVoices.purgeLeftovers()          // the host's voices stay with the table
         rejoinDeadline?.cancel()
         reconnecting = false
         lastAlerted = 0

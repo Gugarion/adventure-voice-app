@@ -23,7 +23,7 @@ struct MyVoicesView: View {
                     Label("Clone a voice from a recording", systemImage: "mic.badge.plus")
                 }
             } footer: {
-                Text("Voices stay on this phone and go into your story backups. Clone only your own voice, or the voice of someone who has agreed to it.")
+                Text("Voices stay on this phone and go into your story backups. Clone only your own voice, or the voice of someone who has agreed to it. A recorded voice goes to players' phones only if you turn that on for it; they delete it when they leave.")
             }
 
             if !voices.isEmpty {
@@ -37,6 +37,15 @@ struct MyVoicesView: View {
                             }
                             if !v.description.isEmpty {
                                 Text(v.description).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                            }
+                            if v.kind == .recorded {
+                                Toggle("Players at my table can hear it", isOn: Binding(get: { v.shareWithTable == true }, set: { on in
+                                    var changed = v
+                                    changed.shareWithTable = on
+                                    try? CustomVoices.save(changed)
+                                    refresh()
+                                }))
+                                .font(.callout)
                             }
                             HStack(spacing: 16) {
                                 Button("Sample", systemImage: "play.circle") { playSample(v) }

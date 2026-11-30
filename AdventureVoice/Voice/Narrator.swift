@@ -36,6 +36,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     private var appleUtterance: ObjectIdentifier?
     private var timings: [UUID: Task<[Double]?, Never>] = [:]   // word timings being worked out, by line
     private var lastTiming: Task<[Double]?, Never>?
+    private var inflight: [Task<TTSHost.Audio?, Never>] = []     // lines the voice model is making
     private var appleLength = 1
 
     /// Apple voice used when the narrator's own engine can't be used.
@@ -186,7 +187,11 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         appleWaiters.removeAll()
         isSpeaking = false
         reading = nil
+        for t in timings.values { t.cancel() }
         timings.removeAll()
+        // Stop the voice model working on lines nobody will hear, so the next line doesn't wait behind them.
+        for t in inflight { t.cancel() }
+        inflight.removeAll()
     }
 
     // MARK: Splitting the stream into lines
@@ -380,7 +385,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         let engine = seg.profile.engine
         guard engine.isNeural, !TTSHost.isDisabled(engine), let repo = repos[engine] else { return nil }
         // iOS doesn't let apps use the GPU in the background.
-        guard UIApplication.shared.applicationState != .background else { return nil }
+        guard UIApplication.shared.applicationState != .background, !TTSHost.isPaused else { return nil }
         // Decide once per turn per engine: the neural voice (waiting for it if it's on the phone already)
         // or its Apple stand-in for the whole turn. Switching mid-turn is what made voices drift.
         if turnUsesNeural[engine] == nil {
@@ -396,10 +401,14 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         // Story lines wait for a model that's on the phone but don't push other voices out of memory;
         // previews may, since they're about one voice.
         let text = Pronunciation.respell(seg.text, pronunciations), profile = seg.profile, mood = seg.mood, evict = seg.waitForModel
+        let task: Task<TTSHost.Audio?, Never>
         if let source = seg.anchor, let qwenRepo = repos[.qwen3] {
-            return Task { await TTSHost.shared.speakAnchored(text, source: source, qwenRepo: qwenRepo, cloneRepo: repo, evict: evict) }
+            task = Task { await TTSHost.shared.speakAnchored(text, source: source, qwenRepo: qwenRepo, cloneRepo: repo, evict: evict) }
+        } else {
+            task = Task { await TTSHost.shared.synthesize(text, profile: profile, mood: mood, repo: repo, wait: true, evict: evict) }
         }
-        return Task { await TTSHost.shared.synthesize(text, profile: profile, mood: mood, repo: repo, wait: true, evict: evict) }
+        inflight = Array((inflight + [task]).suffix(8))
+        return task
     }
 
     /// Downloads and loads a model without holding up the story. Apple voices fill in meanwhile.
