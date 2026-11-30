@@ -24,7 +24,7 @@ final class GameSession: ObservableObject {
     @Published private(set) var liveText = ""               // DM text while it streams
     @Published var error: String?
     @Published var draft = ""                                // typed reply box
-    @Published var handsFreeActive: Bool
+    @Published var handsFreeActive: Bool { didSet { if settings.handsFree != handsFreeActive { settings.handsFree = handsFreeActive } } }
     @Published private(set) var visualGuide: VisualGuide
     @Published private(set) var illustrations: [Illustration]
     @Published private(set) var illustrating: Set<Int> = []  // DM turns being drawn

@@ -31,7 +31,7 @@ struct LibraryView: View {
                 if settings.apiKey.isEmpty {
                     Section {
                         Button("Add your Anthropic API key") { showSettings = true }
-                    } footer: { Text("The story runs on Claude, so the app needs your API key once.") }
+                    } footer: { Text("To run your own stories the app needs your API key once. Joining a friend's game doesn't.") }
                 }
 
                 ForEach(universes) { u in
@@ -61,6 +61,12 @@ struct LibraryView: View {
                     }
                 }
 
+                Section {
+                    Button("Join a friend's game", systemImage: "person.3") { joiningTable = true }
+                } header: { Text("Play with friends") } footer: {
+                    Text("No API key needed to join: the host's phone runs the story. To host, open a story, then Players.")
+                }
+
                 Section("Add") {
                     Button("New story", systemImage: "sparkles") { newStoryIn = NewStoryTarget(universe: nil) }
                     Button("Import a story bible file", systemImage: "square.and.arrow.down") { importing = true }
@@ -72,12 +78,6 @@ struct LibraryView: View {
                             }
                         }
                     }
-                }
-
-                Section {
-                    Button("Join a table nearby", systemImage: "person.3") { joiningTable = true }
-                } header: { Text("Play with friends") } footer: {
-                    Text("Join a friend's story from this phone when you're in the same room. To host, open a story, then Players.")
                 }
 
                 Section {
@@ -96,7 +96,7 @@ struct LibraryView: View {
                     .onDisappear(perform: refresh)
             }
             .toolbar {
-                Button { showSettings = true } label: { Image(systemName: "gearshape") }
+                Button { showSettings = true } label: { Image(systemName: "gearshape").accessibilityLabel("Settings") }
             }
             .sheet(isPresented: $showSettings) { SettingsView() }
             .fullScreenCover(isPresented: $joiningTable) { JoinTableView() }

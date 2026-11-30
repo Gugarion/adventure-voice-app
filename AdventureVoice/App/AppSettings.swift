@@ -6,6 +6,16 @@ import AVFoundation
 @MainActor
 final class AppSettings: ObservableObject {
     static let models = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]
+
+    /// What the model picker shows.
+    static func modelName(_ id: String) -> String {
+        switch id {
+        case "claude-opus-5-5": "Opus (best)"
+        case "claude-sonnet-5-5": "Sonnet (balanced)"
+        case "claude-haiku-5-5": "Haiku (cheapest)"
+        default: id
+        }
+    }
     static let efforts = ["low", "medium", "high"]
 
     @Published var apiKey: String { didSet { Keychain.set(apiKey, for: "anthropic-api-key") } }

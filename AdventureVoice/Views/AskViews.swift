@@ -25,6 +25,9 @@ struct AskDMView: View {
     @State private var answers: [(q: String, a: String)] = []
     @State private var problem: String?
 
+    /// Only the host shapes the story out of game; other players at this phone just ask.
+    private var isHost: Bool { !session.party.isMultiplayer || session.party.active?.id == session.party.hostID }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -37,7 +40,7 @@ struct AskDMView: View {
                     TextField(suggesting ? "What should change? (e.g. less combat, bring Mira back)" : "Ask about the story, a character, a rule...",
                               text: $question, axis: .vertical)
                         .lineLimit(2...6)
-                    Toggle("Suggest a change to the story (host only)", isOn: $suggesting)
+                    if isHost { Toggle("Suggest a change to the story", isOn: $suggesting) }
                     Button(suggesting ? "Give it to the DM" : "Ask", systemImage: suggesting ? "wand.and.stars" : "questionmark.bubble") {
                         submit()
                     }

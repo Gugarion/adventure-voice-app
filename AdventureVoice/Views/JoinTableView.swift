@@ -37,7 +37,7 @@ struct JoinTableView: View {
                 case .ended(let why):
                     VStack(spacing: 12) {
                         Text(why).multilineTextAlignment(.center)
-                        Button("Look again") { guest.browse(as: name) }.buttonStyle(.borderedProminent)
+                        Button("Look again") { guest.stop() }.buttonStyle(.borderedProminent)
                     }
                     .padding()
                 case .idle, .browsing:
@@ -284,7 +284,7 @@ private struct GuestPlayView: View {
                 Button(here ? "Step away (autopilot)" : "I'm back", systemImage: "figure.walk") {
                     guest.send(.present(!here))
                 }
-            } label: { Image(systemName: "ellipsis.circle") }
+            } label: { Image(systemName: "ellipsis.circle").accessibilityLabel("Story menu") }
         }
         .sheet(isPresented: $showInbox) { GuestInbox(guest: guest, player: me) }
         .sheet(isPresented: $showSecret) { SecretMove(guest: guest) }

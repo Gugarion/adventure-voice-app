@@ -27,14 +27,14 @@ struct SettingsView: View {
 
                 Section {
                     Picker("Model", selection: $s.model) {
-                        ForEach(AppSettings.models, id: \.self) { Text($0) }
+                        ForEach(AppSettings.models, id: \.self) { Text(AppSettings.modelName($0)).tag($0) }
                     }
                     Picker("Effort", selection: $s.effort) {
                         ForEach(AppSettings.efforts, id: \.self) { Text($0.capitalized) }
                     }
                     Toggle("Fast mode (about 2x the price)", isOn: $s.fastMode)
                     Picker("Questions and lore", selection: $s.askModel) {
-                        ForEach(AppSettings.models, id: \.self) { Text($0) }
+                        ForEach(AppSettings.models, id: \.self) { Text(AppSettings.modelName($0)).tag($0) }
                     }
                 } header: { Text("Dungeon Master") } footer: {
                     Text("Low effort answers fastest. Medium is a good default for storytelling. \"Questions and lore\" answers Ask the DM and look-ups, which can't change the story; Haiku costs the least.")
@@ -106,7 +106,7 @@ struct SettingsView: View {
                         Text("Apple voices mark each word themselves. For Kokoro, Qwen3 and My voices, the phone listens to each line with its own speech recognition to find the words; when it can't be sure, the sentence is highlighted instead. Needs speech recognition allowed (the mic button asks).")
                             .font(.caption).foregroundStyle(.secondary)
                     }
-                    Toggle("Listen automatically after narration", isOn: $s.handsFree)
+                    Toggle("Hands-free (listen after narration)", isOn: $s.handsFree)
                     VStack(alignment: .leading) {
                         Text("Pause before I stop listening: \(s.silenceSeconds, specifier: "%.1f") s")
                         Slider(value: $s.silenceSeconds, in: 0.8...4, step: 0.1)
@@ -152,12 +152,6 @@ struct SettingsView: View {
                         } else {
                             Toggle("Draw character reference sheets automatically", isOn: $s.autoSheets)
                         }
-                        TextField("PC helper (optional, same PC on port 8444)", text: $helperAddress)
-                            .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-                            .onChange(of: helperAddress) { _, a in PCHelper.address = a }
-                        SecureField("PC helper token (if you set one)", text: $helperToken)
-                            .textInputAutocapitalization(.never).autocorrectionDisabled()
-                            .onChange(of: helperToken) { _, t in PCHelper.token = t }
                         Toggle("Use the free web generator when the PC is off", isOn: $s.comfyFallbackWeb)
                         Button {
                             testPC()
@@ -172,6 +166,17 @@ struct SettingsView: View {
                     }
                 } header: { Text("Illustrations") } footer: {
                     Text(illustrationFooter)
+                }
+
+                Section {
+                    TextField("PC helper address (optional)", text: $helperAddress)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                        .onChange(of: helperAddress) { _, a in PCHelper.address = a }
+                    SecureField("PC helper token (if you set one)", text: $helperToken)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .onChange(of: helperToken) { _, t in PCHelper.token = t }
+                } header: { Text("Your PC") } footer: {
+                    Text("The PC helper starts ComfyUI and the table relay when the app needs them, and stops them when idle. Leave the address empty to use the same computer as ComfyUI or the relay, on port 8444. If you started the helper with a token, type the same one here.")
                 }
             }
             .navigationTitle("Settings")

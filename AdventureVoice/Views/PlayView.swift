@@ -17,6 +17,11 @@ struct PlayView: View {
     @State private var showPronunciations = false
     @State private var loreShown: LoreLink?
     @FocusState private var typing: Bool
+    @State private var confirmLeave = false
+    @Environment(\.dismiss) private var dismiss
+
+    /// Other phones are playing live at this story's table.
+    private var tableOpen: Bool { session.table.isOpen || session.relay.isConnected }
 
     struct LoreLink: Identifiable { let id: UUID }
 
@@ -116,7 +121,22 @@ struct PlayView: View {
                 Button("Players", systemImage: "person.3") { showParty = true }
                 Button("Memories", systemImage: "photo.stack") { showMemories = true }
                 Toggle("Hands-free", isOn: $session.handsFreeActive)
-            } label: { Image(systemName: "ellipsis.circle") }
+            } label: { Image(systemName: "ellipsis.circle").accessibilityLabel("Story menu") }
+        }
+        // Leaving the story closes a table other phones are playing at, so ask first.
+        .navigationBarBackButtonHidden(tableOpen)
+        .toolbar {
+            if tableOpen {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Library", systemImage: "chevron.left") { confirmLeave = true }
+                }
+            }
+        }
+        .confirmationDialog("Leave the story?", isPresented: $confirmLeave, titleVisibility: .visible) {
+            Button("Leave and close the table", role: .destructive) { dismiss() }
+            Button("Stay", role: .cancel) {}
+        } message: {
+            Text("Players on other phones are connected. Leaving closes the table for them until you open the story again.")
         }
         .sheet(item: $asking) { AskDMView(session: session, request: $0) }
         .sheet(isPresented: $showLore) { LoreListView(session: session) }
@@ -211,17 +231,19 @@ struct PlayView: View {
                 if !session.draft.isEmpty {
                     Button { session.sendDraft() } label: { Image(systemName: "arrow.up.circle.fill").font(.title) }
                         .disabled(session.phase == .thinking)
+                        .accessibilityLabel("Send")
                 }
                 micButton
             }
             HStack {
                 Button("Repeat", systemImage: "arrow.counterclockwise") { session.repeatLast() }
+                    .accessibilityHint("Reads the DM's last turn again")
                 Spacer()
                 if session.turnRunning {
                     Button("Cancel turn", systemImage: "xmark.circle", role: .destructive) { session.cancelTurn() }
                 }
                 if session.phase == .speaking {
-                    Button("Skip to my turn", systemImage: "forward.end") { session.interrupt() }
+                    Button("Stop reading", systemImage: "forward.end") { session.interrupt() }
                 }
             }
             .font(.footnote)
@@ -258,6 +280,7 @@ struct PlayView: View {
                 .symbolEffect(.pulse, isActive: session.phase == .listening)
         }
         .disabled(session.phase == .thinking)
+        .accessibilityLabel(session.phase == .listening ? "Send what I said" : session.phase == .speaking ? "Stop reading and talk" : "Talk")
     }
 }
 
