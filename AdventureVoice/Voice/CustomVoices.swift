@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import Speech
 
 /// A voice made in the app: designed from a description, or cloned from a recording.
 /// Each one is a short reference clip plus its transcript. The Qwen3-TTS Base model speaks new lines in it.
@@ -94,6 +95,47 @@ enum CustomVoices {
     }
 
     static func load(_ id: UUID) -> TTSHost.Audio? { try? readMono(sampleURL(id), maxSeconds: 30) }
+
+    /// Writes what a clip says, using on-device speech recognition (nothing leaves the phone).
+    /// nil when recognition isn't allowed or available, or it heard nothing.
+    private static var transcribing: (SFSpeechRecognizer, SFSpeechRecognitionTask?)?
+
+    static func transcribe(_ clip: TTSHost.Audio) async -> String? {
+        let allowed = await withCheckedContinuation { c in
+            SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0 == .authorized) }
+        }
+        guard allowed, let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US")), recognizer.isAvailable else { return nil }
+        let url = fm.temporaryDirectory.appendingPathComponent("transcribe-\(UUID().uuidString).wav")
+        defer { try? fm.removeItem(at: url) }
+        guard (try? writeWAV(clip.samples, sampleRate: clip.sampleRate, to: url)) != nil else { return nil }
+        let request = SFSpeechURLRecognitionRequest(url: url)
+        request.shouldReportPartialResults = false
+        if recognizer.supportsOnDeviceRecognition { request.requiresOnDeviceRecognition = true }
+        request.addsPunctuation = true
+        defer { transcribing = nil }
+        return await withCheckedContinuation { (c: CheckedContinuation<String?, Never>) in
+            var done = false
+            transcribing = (recognizer, nil)
+            transcribing?.1 = recognizer.recognitionTask(with: request) { result, error in
+                guard !done else { return }
+                if let result, result.isFinal {
+                    done = true
+                    let text = result.bestTranscription.formattedString.trimmingCharacters(in: .whitespacesAndNewlines)
+                    c.resume(returning: text.isEmpty ? nil : text)
+                } else if error != nil {
+                    done = true
+                    c.resume(returning: nil)
+                }
+            }
+        }
+    }
+
+    /// A stretch of a longer recording.
+    static func window(of a: TTSHost.Audio, from start: Double, seconds: Double) -> TTSHost.Audio {
+        let from = min(a.samples.count, max(0, Int(start * Double(a.sampleRate))))
+        let to = min(a.samples.count, from + Int(seconds * Double(a.sampleRate)))
+        return TTSHost.Audio(samples: Array(a.samples[from..<to]), sampleRate: a.sampleRate)
+    }
 }
 
 /// Records a short clip from the microphone for cloning.

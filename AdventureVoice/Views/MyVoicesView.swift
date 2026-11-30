@@ -234,6 +234,9 @@ struct VoiceCloneView: View {
     @State private var name = ""
     @State private var transcript = VoiceCloneView.script
     @State private var clip: TTSHost.Audio?
+    @State private var source: TTSHost.Audio?        // an imported file longer than a clip: pick 15 seconds of it
+    @State private var start: Double = 0
+    @State private var writing = false               // transcribing the clip
     @State private var consent = false
     @State private var gender = 0          // 0 not set, 1 female, 2 male
     @State private var importing = false
@@ -257,18 +260,35 @@ struct VoiceCloneView: View {
                 }
                 Button("Use an audio file instead", systemImage: "doc.badge.plus") { importing = true }
             } header: { Text("Read this aloud") } footer: {
-                Text("Speak naturally in a quiet room for 5 to 15 seconds. Recording stops by itself at 15 seconds.")
+                Text("Speak naturally in a quiet room for 5 to 15 seconds. Recording stops by itself at 15 seconds. Or pick a recording from Files (a voice memo, an audio clip): the app writes down what it says for you.")
+            }
+            if let source, sourceSeconds > 15 {
+                Section {
+                    VStack(alignment: .leading) {
+                        Text("Use 15 seconds from \(Self.time(start)) to \(Self.time(min(start + 15, sourceSeconds)))")
+                        Slider(value: $start, in: 0...max(0, sourceSeconds - 15), step: 0.5) { editing in
+                            if !editing { cut(source) }
+                        }
+                    }
+                } header: { Text("Which part") } footer: {
+                    Text("Pick a stretch with only this one voice speaking clearly, without music or noise.")
+                }
             }
             if clip != nil {
                 Section {
                     LabeledContent("Clip", value: String(format: "%.1f s", clipSeconds))
                     Button("Play the clip", systemImage: "play.circle") { play() }
                     TextField("Exactly what the clip says", text: $transcript, axis: .vertical).lineLimit(2...6)
+                    if writing {
+                        HStack { ProgressView().controlSize(.small); Text("Writing down what it says...").font(.caption) }
+                    } else {
+                        Button("Write down what it says for me", systemImage: "text.badge.plus") { writeTranscript() }
+                    }
                     Picker("Voice type", selection: $gender) {
                         Text("Not set").tag(0); Text("Female").tag(1); Text("Male").tag(2)
                     }
                 } footer: {
-                    Text("The words must match the clip closely, or the clone sounds off.")
+                    Text("The words must match the clip closely, or the clone sounds off. Check what was written down and fix any mistakes.")
                 }
             }
             Section {
@@ -303,13 +323,42 @@ struct VoiceCloneView: View {
         }
     }
 
+    private var sourceSeconds: Double { source.map { Double($0.samples.count) / Double($0.sampleRate) } ?? 0 }
+
+    private static func time(_ s: Double) -> String { String(format: "%d:%02d", Int(s) / 60, Int(s) % 60) }
+
     private func useFile(_ url: URL, typed: Bool) {
         do {
-            clip = try CustomVoices.readMono(url, maxSeconds: 15)
-            if typed { transcript = "" }
-            if clipSeconds < 3 { error = "That clip is under 3 seconds. Record a little more." } else { error = nil }
+            if typed {
+                // A file from Files can be long: keep up to five minutes and use 15 seconds of it.
+                let all = try CustomVoices.readMono(url, maxSeconds: 300)
+                source = all
+                start = 0
+                cut(all)
+            } else {
+                source = nil
+                clip = try CustomVoices.readMono(url, maxSeconds: 15)
+                if clipSeconds < 3 { error = "That clip is under 3 seconds. Record a little more." } else { error = nil }
+            }
         } catch {
             self.error = "Couldn't read that audio: \(error.localizedDescription)"
+        }
+    }
+
+    /// Takes the chosen 15 seconds of an imported file, and writes down what they say.
+    private func cut(_ all: TTSHost.Audio) {
+        clip = CustomVoices.window(of: all, from: start, seconds: 15)
+        transcript = ""
+        if clipSeconds < 3 { error = "That clip is under 3 seconds. Pick a longer recording." } else { error = nil; writeTranscript() }
+    }
+
+    private func writeTranscript() {
+        guard let clip, !writing else { return }
+        writing = true
+        Task {
+            if let text = await CustomVoices.transcribe(clip) { transcript = text }
+            else if transcript.isEmpty { error = "Couldn't make out the words. Type exactly what the clip says." }
+            writing = false
         }
     }
 
