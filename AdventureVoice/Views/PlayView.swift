@@ -167,7 +167,14 @@ struct PlayView: View {
                             isPresented: Binding(get: { confirmLast != nil }, set: { if !$0 { confirmLast = nil } }),
                             titleVisibility: .visible) {
             if let c = confirmLast {
-                Button(c.redo ? "New reply" : "Undo", role: .destructive) { session.requestUndo(to: c.entry.id, redo: c.redo) }
+                Button(c.redo ? "New reply" : "Undo", role: .destructive) {
+                    // Let the dialog finish closing before the story is rebuilt.
+                    let id = c.entry.id, redo = c.redo
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 400_000_000)
+                        session.requestUndo(to: id, redo: redo)
+                    }
+                }
             }
         } message: {
             if let c = confirmLast {

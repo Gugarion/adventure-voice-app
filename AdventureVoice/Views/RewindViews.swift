@@ -36,8 +36,14 @@ struct RewindListView: View {
             .confirmationDialog("Step back to before this move?", isPresented: Binding(get: { choice != nil }, set: { if !$0 { choice = nil } }),
                                 titleVisibility: .visible, presenting: choice) { e in
                 Button("Step back", role: .destructive) {
-                    session.requestUndo(to: e.id)
+                    // Close this sheet first and step back once the dialog and sheet have finished animating
+                    // away: rebuilding the whole story mid-dismissal could leave the screen unresponsive.
+                    let id = e.id
                     dismiss()
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 600_000_000)
+                        session.requestUndo(to: id)
+                    }
                 }
             } message: { e in
                 let later = session.rewindList.count - (session.rewindList.firstIndex(of: e) ?? 0) - 1
