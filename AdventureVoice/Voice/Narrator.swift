@@ -152,7 +152,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     private var turnClosed = true
     private var muted = false          // set once the hidden [[scene: ...]] line starts
     private var appleWaiters: [ObjectIdentifier: OnceContinuation] = [:]
-    private var preparing: Set<TTSEngine> = []
+    private var preparingEngines: Set<TTSEngine> = []
 
     override init() {
         super.init()
@@ -626,8 +626,8 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
 
     /// Downloads and loads a model without holding up the story. Apple voices fill in meanwhile.
     func prepareInBackground(_ engine: TTSEngine, repo: String) {
-        guard !preparing.contains(engine), !TTSHost.isDisabled(engine) else { return }
-        preparing.insert(engine)
+        guard !preparingEngines.contains(engine), !TTSHost.isDisabled(engine) else { return }
+        preparingEngines.insert(engine)
         let name = engine.displayName
         onNotice?("Downloading the \(name) voice. Apple voices read until it's ready.")
         Task {
@@ -637,7 +637,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
             } catch {
                 self.onNotice?("The \(name) voice couldn't load, so Apple voices are used. \(error.localizedDescription)")
             }
-            self.preparing.remove(engine)
+            self.preparingEngines.remove(engine)
         }
     }
 
