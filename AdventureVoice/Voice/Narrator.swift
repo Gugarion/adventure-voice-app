@@ -501,24 +501,12 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     // MARK: Text cleanup
 
     /// Removes `{key}` and `{key|mood}` speaker tags (for showing text on screen).
-    nonisolated static func stripTags(_ s: String) -> String {
-        guard s.contains("{") else { return s }
-        return s.replacing(#/\{[A-Za-z0-9_\- ]{1,40}(\|[^{}\n]{0,60})?\}/#, with: "")
-    }
+    nonisolated static func stripTags(_ s: String) -> String { StoryText.stripTags(s) }
 
     /// Removes markdown, brackets and tags, and reads "A) Run" as "A... Run".
-    nonisolated static func speakable(_ s: String) -> String {
-        var t = stripTags(s).trimmingCharacters(in: .whitespacesAndNewlines)
-        if let m = t.firstMatch(of: #/^\**([ABC])[\)\.:]\**\s*/#) {
-            t = "\(m.1)... " + String(t[m.range.upperBound...])
-        }
-        for junk in ["**", "*", "__", "#", "`", "[", "]", "{", "}"] { t = t.replacingOccurrences(of: junk, with: "") }
-        return t.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
+    nonisolated static func speakable(_ s: String) -> String { StoryText.speakable(s) }
 
-    nonisolated static func isOptionLine(_ s: String) -> Bool {
-        stripTags(s).trimmingCharacters(in: .whitespaces).firstMatch(of: #/^\**[ABC][\)\.:]/#) != nil
-    }
+    nonisolated static func isOptionLine(_ s: String) -> Bool { StoryText.isOptionLine(s) }
 
     // MARK: AVSpeechSynthesizerDelegate
 

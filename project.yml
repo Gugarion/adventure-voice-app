@@ -23,7 +23,30 @@ packages:
   SwiftHuggingFace:
     url: https://github.com/huggingface/swift-huggingface
     from: 1.0.1
+schemes:
+  # Unit tests for the app's pure rules (text, voice commands, pronunciations, saved data). They run on a
+  # Mac with no simulator, signing or downloads, so CI can run them on every push.
+  AdventureVoiceTests:
+    build:
+      targets:
+        AdventureVoiceTests: [test]
+    test:
+      targets: [AdventureVoiceTests]
 targets:
+  AdventureVoiceTests:
+    type: bundle.unit-test
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - path: AdventureVoice/Core
+      - path: AdventureVoiceTests
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.adventurevoice.tests
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "-"
+        DEVELOPMENT_TEAM: ""
   AdventureVoice:
     type: application
     platform: iOS

@@ -291,25 +291,7 @@ final class StoryStore {
     }
 
     /// The bible with the DM Vault section cut out, for the "Story notes" screen.
-    static func playerView(of bible: String) -> String {
-        var out: [Substring] = []
-        var skippingLevel: Int?
-        for line in bible.split(separator: "\n", omittingEmptySubsequences: false) {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            let level = trimmed.prefix { $0 == "#" }.count
-            let looksLikeHeading = level > 0 || trimmed.firstMatch(of: #/^\d+\.\s/#) != nil
-            if let skip = skippingLevel {
-                if level > 0 && level <= skip { skippingLevel = nil } else { continue }
-            }
-            if looksLikeHeading && trimmed.lowercased().contains("vault") {
-                // Unknown structure (numbered line, no markdown heading): hide everything after it.
-                skippingLevel = level > 0 ? level : 0
-                continue
-            }
-            out.append(line)
-        }
-        return out.joined(separator: "\n")
-    }
+    static func playerView(of bible: String) -> String { StoryText.playerView(of: bible) }
 
     // MARK: Chapters (the raw API conversation, so a chapter resumes exactly)
 

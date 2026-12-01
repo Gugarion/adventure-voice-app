@@ -27,3 +27,25 @@ jobs:
             -destination 'generic/platform=iOS' -configuration Debug \
             CODE_SIGNING_ALLOWED=NO build | tail -n 200
           exit ${PIPESTATUS[0]}
+
+  # The unit tests run on the Mac itself (no simulator), separately from the compile check.
+  tests:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use the newest Xcode on the runner
+        run: |
+          XC=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          sudo xcode-select -s "$XC"
+      - run: brew install xcodegen
+      - name: Generate the Xcode project
+        env:
+          BUNDLE_ID: com.adventurevoice.ci
+          TEAM_ID: ""
+        run: xcodegen generate
+      - name: Run the unit tests
+        run: |
+          xcodebuild -project AdventureVoice.xcodeproj -scheme AdventureVoiceTests \
+            -destination 'platform=macOS' test | tail -n 120
+          exit ${PIPESTATUS[0]}
