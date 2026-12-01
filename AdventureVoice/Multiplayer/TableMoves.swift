@@ -15,6 +15,7 @@ extension TableMove {
         case .limits(let d, let h, let a): self = .limits(dials: d, hardLines: h, autopilot: a)
         case .objectUndo: self = .objectUndo
         case .alerts(let t): self = .alerts(t)
+        case .characterPhoto(let d): self = .characterPhoto(d)
         case .state, .notice, .picture, .voiceClip, .claim, .newPlayer, .wantPictures, .wantVoices, .leave: return nil
         }
     }
@@ -75,6 +76,8 @@ extension GameSession {
         case .setAlerts(let id, let topic):
             guard party.player(id)?.alertTopic != topic else { break }
             updateParty { $0.update(id) { $0.alertTopic = topic } }
+        case .characterPhoto(let id, let data):
+            receivePhoto(data, from: id)
         }
         return true
     }

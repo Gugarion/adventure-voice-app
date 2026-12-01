@@ -98,6 +98,33 @@ private struct LookEditor: View {
                     TextField("Look", text: $look, axis: .vertical).lineLimit(3...8)
                 }
                 let current = session.visualGuide.entry(entry.key)
+                if entry.kind == "character" {
+                    Section {
+                        if let photo = current?.photo {
+                            StoredImage(url: StoryStore.shared.imageURL(photo, story: session.story), fit: true, viewable: true)
+                                .frame(maxWidth: .infinity).frame(height: 180)
+                        }
+                        CharacterPhotoButtons(hasPhoto: current?.photo != nil) { jpeg in
+                            session.updateLook(key: entry.key, look: look)
+                            session.setPhoto(jpeg, forEntry: entry.key)
+                        }
+                        if current?.photo != nil {
+                            if session.canMakeSheets, !session.paintingSheets.contains(entry.key) {
+                                Button("Redraw from the photo", systemImage: "paintbrush") {
+                                    session.updateLook(key: entry.key, look: look)
+                                    session.redrawFromPhoto(entry.key)
+                                }
+                            }
+                            Button("Remove photo", systemImage: "trash", role: .destructive) { session.removePhoto(key: entry.key) }
+                        }
+                    } header: {
+                        Text("Drawn from a photo")
+                    } footer: {
+                        Text(session.canMakeSheets
+                             ? "Your PC draws \(entry.name) to look like the person in the photo, and the look above is rewritten to match. The photo stays on this phone."
+                             : "Drawing from a photo needs your PC (ComfyUI with Qwen Edit). Until then the look above is rewritten to match the photo, and pictures follow it. The photo stays on this phone.")
+                    }
+                }
                 if session.canMakeSheets || current?.referenceImage != nil {
                     Section {
                         if let ref = current?.referenceImage {
@@ -142,6 +169,7 @@ private struct LookEditor: View {
             }
             .navigationTitle(entry.name)
             .onAppear { look = entry.look }
+            .onChange(of: session.visualGuide.entry(entry.key)?.look) { _, new in if let new { look = new } }   // rewritten from a photo
             .toolbar {
                 Button("Save") { session.updateLook(key: entry.key, look: look); dismiss() }
             }

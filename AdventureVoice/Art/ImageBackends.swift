@@ -210,6 +210,10 @@ struct QwenEditBackend: ImageBackend {
         let style = p.style.isEmpty ? ImagePrompt.defaultStyle : p.style
         switch p.kind {
         case .characterSheet:
+            // Drawn from the player's photo: the person in picture 1 becomes the character.
+            if !p.references.isEmpty, let l = p.looks.first {
+                return CharacterPhotoRules.sheetPrompt(name: l.name, look: l.look, style: style)
+            }
             let who = p.looks.first.map { "\($0.name), \($0.look)" } ?? p.scene
             return "\(style). Character sheet: \(who). Three views side by side: front, three-quarter, profile, full body, neutral grey background, consistent design. No text."
         case .placeSheet:

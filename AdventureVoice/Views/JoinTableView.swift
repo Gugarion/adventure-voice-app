@@ -252,6 +252,7 @@ private struct GuestPlayView: View {
     @State private var showInbox = false
     @State private var showSecret = false
     @State private var showLimits = false
+    @State private var showPhoto = false
     @State private var showPictures = false
     @State private var asking: AskRequest?
     @State private var showVoices = false
@@ -383,6 +384,9 @@ private struct GuestPlayView: View {
                     Button("Private messages", systemImage: "lock") { showInbox = true }
                     Button("Do something in secret", systemImage: "eye.slash") { showSecret = true }
                     Button("My limits and autopilot", systemImage: "slider.horizontal.3") { showLimits = true }
+                    if (state.version ?? 0) >= 6 {
+                        Button("My character's photo", systemImage: "person.crop.square") { showPhoto = true }
+                    }
                     let here = me.map { $0.present || $0.ownTime } ?? true
                     Button(here ? "Step away (autopilot)" : "I'm back", systemImage: "figure.walk") {
                         guest.send(.present(!here))
@@ -402,6 +406,7 @@ private struct GuestPlayView: View {
         .sheet(isPresented: $showGuide) { GuestStoryGuide(guest: guest) }
         .sheet(item: $loreShown) { GuestLoreView(guest: guest, open: $0.id) }
         .sheet(isPresented: $showLimits) { if let me { GuestLimits(guest: guest, player: me) } }
+        .sheet(isPresented: $showPhoto) { GuestPhotoView(guest: guest, character: me?.character ?? "") }
         .sheet(isPresented: $showPictures) {
             if let story = state.storyID { GuestPicturesView(story: story, tick: guest.pictureTick) }
         }
@@ -672,6 +677,33 @@ private struct SecretMove: View {
                         .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
+        }
+    }
+}
+
+/// A photo the host's phone draws this player's character from. It goes to the host once and isn't kept here.
+private struct GuestPhotoView: View {
+    @ObservedObject var guest: TableGuest
+    let character: String
+    @State private var sent = false
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    CharacterPhotoButtons(hasPhoto: sent) { jpeg in
+                        guest.send(.characterPhoto(jpeg))
+                        sent = true
+                    }
+                    if sent { Label("Sent to the host", systemImage: "checkmark.circle").foregroundStyle(.green) }
+                } footer: {
+                    Text("\(character.isEmpty ? "Your character" : character) is drawn to look like the person in the photo. It goes to the host's phone only, is kept there for drawing, and is never shared with the other players.")
+                }
+            }
+            .navigationTitle("My character's photo")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
     }
 }

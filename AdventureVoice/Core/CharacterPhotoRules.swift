@@ -1,0 +1,50 @@
+import Foundation
+
+/// Plain rules for drawing a character from a player's photo: how big the kept copy is, what's accepted from
+/// another phone, and the words sent to the picture model and to Claude. No image code, so it's under test.
+enum CharacterPhotoRules {
+    /// The kept copy is about one megapixel: plenty for a likeness, small enough to send between phones.
+    static let maxPixels = 1_000_000
+    /// The most a photo from another phone may weigh (it's checked and made smaller again on the host).
+    static let maxBytes = 3_000_000
+    /// File names of photos in the story's art folder. They stay on the phone (not synced, never shared).
+    static let filePrefix = "photo-"
+
+    /// The size to scale a picture to so it's at most `maxPixels`, keeping its shape. Never scales up.
+    static func fittedSize(width: Int, height: Int, maxPixels: Int = maxPixels) -> (width: Int, height: Int) {
+        guard width > 0, height > 0 else { return (0, 0) }
+        let pixels = Double(width) * Double(height)
+        guard pixels > Double(maxPixels) else { return (width, height) }
+        let scale = (Double(maxPixels) / pixels).squareRoot()
+        return (max(1, Int((Double(width) * scale).rounded(.down))), max(1, Int((Double(height) * scale).rounded(.down))))
+    }
+
+    static func acceptable(byteCount: Int) -> Bool { byteCount > 0 && byteCount <= maxBytes }
+
+    static func isPhotoFile(_ name: String) -> Bool { name.hasPrefix(filePrefix) }
+
+    /// The reference sheet prompt when the character has a photo: the person in picture 1 becomes the character.
+    static func sheetPrompt(name: String, look: String, style: String) -> String {
+        let who = look.isEmpty ? name : "\(name), \(look)"
+        return "\(style). Character sheet: turn the person in picture 1 into \(who). Keep their face shape, hair, skin tone and build, so they're clearly recognisable. Three views side by side: front, three-quarter, profile, full body, neutral grey background, consistent design. No text."
+    }
+
+    /// What Claude is asked when it looks at the photo, to write the character's fixed look to match.
+    static func describePrompt(name: String, currentLook: String) -> String {
+        var text = "This photo is the basis for \(name), a character in an illustrated story. Write \(name)'s fixed look for the picture model, as one line of comma-separated description: build, face shape, skin tone, hair (colour, length, style), eye colour if you can see it, and any distinctive features. Say only roughly how old they look (child, teenager, young adult, middle-aged, older). Never name or guess who the person is."
+        if !currentLook.isEmpty {
+            text += " Keep what the current look says about clothing, gear and role, and replace what it says about the body, face and hair with what the photo shows. Current look: \(currentLook)"
+        }
+        return text + " Reply with only the look, at most 60 words."
+    }
+
+    /// Claude's reply as a look: one line, no quotes or label, not too long. Empty when it didn't give one.
+    static func cleanLook(_ reply: String) -> String {
+        var s = reply.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }.joined(separator: " ")
+        for label in ["Look:", "look:", "Fixed look:"] where s.hasPrefix(label) { s = String(s.dropFirst(label.count)) }
+        s = s.trimmingCharacters(in: CharacterSet(charactersIn: "\"“” ").union(.whitespaces))
+        if s.count > 500 { s = String(s.prefix(500)) }
+        return s
+    }
+}

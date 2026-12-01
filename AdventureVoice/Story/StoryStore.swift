@@ -34,6 +34,8 @@ struct VisualEntry: Codable, Identifiable, Hashable {
     var voice: String?
     /// True when the reference picture is a reference sheet drawn on the PC (rather than a picked scene).
     var sheet: Bool? = nil
+    /// A player's photo the character is drawn from (file in the art folder; stays on this phone).
+    var photo: String? = nil
     var id: String { key }
 }
 

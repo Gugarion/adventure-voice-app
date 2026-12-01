@@ -160,6 +160,7 @@ private struct PlayerEditor: View {
                 }
                 Toggle("Here now", isOn: $player.present)
             }
+            if !isNew { photoSection }
             Section {
                 TextField("e.g. stays near Mira, avoids fights, never spends money", text: $player.autopilot, axis: .vertical)
                     .lineLimit(1...4)
@@ -220,6 +221,7 @@ private struct PlayerEditor: View {
             var p = player
             p.inbox = session.party.player(player.id)?.inbox ?? p.inbox    // don't undo messages that arrived meanwhile
             p.turns = session.party.player(player.id)?.turns ?? p.turns
+            p.photo = session.party.player(player.id)?.photo      // set or removed from the photo buttons
             session.updatePlayer(p)
         }
         .confirmationDialog("Remove \(player.name)?", isPresented: $confirmRemove) {
@@ -633,6 +635,39 @@ private struct RelaySection: View {
         .sheet(item: $inviting) { InviteView(invite: $0) }
         .onAppear {
             if code.isEmpty { code = session.party.relayCode ?? RelayDrop.newCode() }
+        }
+    }
+}
+
+private extension PlayerEditor {
+    /// The character's photo: on the character's visual guide entry once there is one, else waiting with the player.
+    var entryKey: String? {
+        player.characterKey.isEmpty || session.visualGuide.entry(player.characterKey) == nil ? nil : player.characterKey
+    }
+
+    var photoFile: String? {
+        entryKey.flatMap { session.visualGuide.entry($0)?.photo } ?? session.party.player(player.id)?.photo
+    }
+
+    var photoSection: some View {
+        Section {
+            if let file = photoFile {
+                StoredImage(url: StoryStore.shared.imageURL(file, story: session.story), fit: true, viewable: true)
+                    .frame(maxWidth: .infinity).frame(height: 160)
+            }
+            CharacterPhotoButtons(hasPhoto: photoFile != nil) { jpeg in
+                if let key = entryKey { session.setPhoto(jpeg, forEntry: key) } else { session.setPhoto(jpeg, forPlayer: player.id) }
+            }
+            if photoFile != nil {
+                Button("Remove photo", systemImage: "trash", role: .destructive) {
+                    if let key = entryKey { session.removePhoto(key: key) }
+                    session.removePhoto(forPlayer: player.id)
+                }
+            }
+        } header: {
+            Text("Character photo")
+        } footer: {
+            Text("Their character is drawn to look like the person in the photo (on your PC with Qwen Edit; otherwise from a description of it). The photo stays on this phone.")
         }
     }
 }

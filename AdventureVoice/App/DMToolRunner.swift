@@ -40,7 +40,7 @@ extension GameSession {
                 let old = visualGuide.entry(key)
                 guide.entries.append(VisualEntry(
                     key: key, kind: e["kind"]?.stringValue ?? "object", name: e["name"]?.stringValue ?? key, look: look,
-                    referenceImage: old?.referenceImage, voice: voice, sheet: old?.sheet))
+                    referenceImage: old?.referenceImage, voice: voice, sheet: old?.sheet, photo: old?.photo))
                 // A drawn sheet of an old look would pull scenes back to it, so draw a new one.
                 if old?.sheet == true, old?.look != look { changedSheets.append(key) }
             }

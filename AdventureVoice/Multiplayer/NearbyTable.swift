@@ -8,7 +8,7 @@ import UIKit
 enum TableWire {
     static let service = "adv-table"           // also listed under NSBonjourServices in project.yml
     /// Raise when phones on different builds could misunderstand each other. Builds before this had none (1).
-    static let version = 5                     // 3: planning rounds; 4: undo with objections; 5: turn alerts
+    static let version = 6                     // 3: planning rounds; 4: undo with objections; 5: turn alerts; 6: character photos
     static let mismatch = "The phones at this table have different versions of Adventure Voice. Update every phone to the latest build so nothing goes missing."
 
     static func encode(_ m: TableMessage) -> Data? {
@@ -94,6 +94,7 @@ enum TableMessage: Codable {
     case limits(dials: [String: Int], hardLines: String, autopilot: String)
     case objectUndo                              // don't step the story back
     case alerts(topic: String?)                  // this phone's turn-alert topic while it's away; nil when back
+    case characterPhoto(Data)                    // a photo (JPEG, about 1 MP) to draw this player's character from
     case leave
 }
 

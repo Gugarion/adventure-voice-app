@@ -147,7 +147,9 @@ extension GameSession {
                 prompt = lorePrompt(l)
             } else if let key = job.key {
                 guard canMakeSheets, let e = visualGuide.entry(key) else { finishArt(job.id); return }
-                prompt = ImagePrompt(scene: e.name, style: visualGuide.style, looks: [(e.name, e.look)], references: [], seed: 0,
+                let photo = e.kind == "character" ? characterPhoto(e) : nil
+                prompt = ImagePrompt(scene: e.name, style: visualGuide.style, looks: [(e.name, e.look)],
+                                     references: photo.map { [$0] } ?? [], seed: 0,
                                      kind: e.kind == "character" ? .characterSheet : .placeSheet)
             } else {
                 prompt = scenePrompt(SceneLine(scene: job.scene ?? "", cast: job.cast ?? [], place: job.place), turn: job.turn ?? 0)
@@ -299,6 +301,7 @@ extension GameSession {
 
     /// Characters without a reference picture get a sheet, once, when the PC draws the pictures.
     func makeMissingSheets() {
+        adoptPlayerPhotos()
         guard canMakeSheets, settings.autoSheets else { return }
         for e in visualGuide.entries where e.kind == "character" && (e.referenceImage == nil || staleSheets.contains(e.key))
             && !sheetsTried.contains(e.key) {

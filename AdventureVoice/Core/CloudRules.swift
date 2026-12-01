@@ -42,6 +42,7 @@ enum CloudRules {
         guard let last = parts.last, parts.count >= 2 else { return false }
         if parts.contains("rewind") { return false }
         if last.contains(".bad-") || last.hasPrefix(".") || last == "format.json" { return false }
+        if CharacterPhotoRules.isPhotoFile(String(last)) { return false }      // players' photos stay on the phone
         return true
     }
 }
