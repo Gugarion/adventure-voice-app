@@ -194,21 +194,12 @@ struct ClaudeClient {
     }
 
     fileprivate static func int(_ j: JSON) -> Int? { if case .number(let n) = j { return Int(n) }; return nil }
+}
 
-    /// After a mid-reply fallback, blocks of the declined attempt that came before the last
-    /// `fallback` block must not be echoed back (except text). Everything else is kept unchanged.
-    static func blocksToEcho(_ content: [JSON]) -> [JSON] {
-        guard let boundary = content.lastIndex(where: { $0["type"]?.stringValue == "fallback" }) else { return content }
-        return content.enumerated().compactMap { i, block in
-            if i >= boundary { return block }
-            let t = block["type"]?.stringValue
-            return (t == "text") ? block : nil
-        }
-    }
-
-    /// Tool calls to run: only those after the last fallback boundary.
-    static func toolCalls(in content: [JSON]) -> [JSON] {
-        let start = (content.lastIndex(where: { $0["type"]?.stringValue == "fallback" }) ?? -1) + 1
-        return content[start...].filter { $0["type"]?.stringValue == "tool_use" }
+extension ClaudeClient: ClaudeStreaming {
+    func streamTurn(system: JSON, messages: [JSON], tools: JSON,
+                    onText: @escaping @MainActor (String) -> Void) async throws -> TurnReply {
+        let r = try await stream(system: system, messages: messages, tools: tools, onText: onText)
+        return TurnReply(content: r.content, stopReason: r.stopReason, invalidToolInputs: r.invalidToolInputs, inputTokens: r.inputTokens)
     }
 }

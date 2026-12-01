@@ -308,36 +308,23 @@ final class GameSession: ObservableObject {
         phase = .thinking
         liveText = ""
         narrator.beginTurn()
-        let client = settings.client
+        let engine = TurnEngine(client: settings.client)
         // What the DM's tools may change, so a turn that fails leaves the story exactly as it was.
         let before = takeSnapshot()
         do {
-            var rounds = 0
-            while true {
-                rounds += 1
-                let tools = DMTools.tools(multiplayer: party.isMultiplayer)
-                let reply = try await client.stream(system: system, messages: messages, tools: tools) { [weak self] delta in
+            messages = try await engine.run(
+                system: system, messages: messages,
+                tools: { DMTools.tools(multiplayer: party.isMultiplayer) },
+                onText: { [weak self] delta in
                     guard let self else { return }
                     self.liveText += delta
                     self.narrator.feed(delta)
                     if self.phase == .thinking { self.phase = .speaking }
-                }
-                try Task.checkCancellation()
-                if reply.stopReason == "refusal" {
-                    throw DMError(message: "[The story engine declined that turn. Try putting it another way.]")
-                }
-                if let used = reply.inputTokens { story.contextTokens = used }
-                let content = ClaudeClient.blocksToEcho(reply.content)
-                messages.append(["role": "assistant", "content": .array(content)])
-
-                let calls = ClaudeClient.toolCalls(in: content)
-                if calls.isEmpty { break }
-                let truncated = reply.stopReason == "max_tokens"
-                let results = calls.map { runTool($0, invalid: reply.invalidToolInputs, truncated: truncated) }
-                messages.append(["role": "user", "content": .array(results)])
-                store.saveMessages(messages, for: story, chapter: story.chapter)
-                if rounds >= 4 { break }
-            }
+                },
+                onReply: { reply in if let used = reply.inputTokens { story.contextTokens = used } },
+                runTool: { call, invalid, truncated in runTool(call, invalid: invalid, truncated: truncated) },
+                onMessages: { messages = $0 },
+                onToolRound: { store.saveMessages(messages, for: story, chapter: story.chapter) })
             checkContextSize()
             store.saveMessages(messages, for: story, chapter: story.chapter)
             store.save(story)
