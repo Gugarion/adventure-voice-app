@@ -22,7 +22,7 @@ extension GameSession {
     @discardableResult
     func act(as id: UUID, _ text: String) -> Bool {
         guard let p = party.player(id) else { return false }
-        if party.mode == .encounter && party.reaction == nil { declare(id, text); return true }
+        if party.mode.collectsMoves && party.reaction == nil { declare(id, text); return true }
         guard !isBusy else { return false }
         post(text, speaker: p, actors: [id])
         return true
@@ -141,8 +141,28 @@ extension GameSession {
         guard party.mode != mode else { return }
         party.mode = mode
         party.notes.append("The table switched to \(mode.rawValue) mode.")
-        if mode != .encounter { declarations = [:] }
+        if !mode.collectsMoves { declarations = [:] }
+        if mode != .plan { party.planSpan = nil; stopPlanTimer() }
         saveParty()
+    }
+
+    /// The host's "Ask everyone first": the next stretch of story time waits until every player here has said
+    /// what they'll do, so one player's long action can't move the clock past the others.
+    func askEveryoneFirst() {
+        guard party.mode != .plan else { return }
+        declarations = [:]
+        party.mode = .plan
+        party.notes.append("The host started a planning round: everyone here is saying what they'll do next, and their plans will arrive together. Don't move the story clock until then.")
+        saveParty()
+        if handsFreeActive, let first = party.present.first { cue("Planning round. \(first.name), what will you do?") }
+    }
+
+    func setPlanSeconds(_ seconds: Int) { updateParty { $0.planSeconds = max(15, min(600, seconds)) } }
+
+    func stopPlanTimer() {
+        planTimer?.cancel()
+        planTimer = nil
+        planEnds = nil
     }
 
     func setCeiling(_ dial: ContentDial, _ level: Int?) {
@@ -155,7 +175,19 @@ extension GameSession {
     /// Records one player's move this round, then moves on to the next player, or resolves once everyone is in.
     func declare(_ id: UUID, _ text: String) {
         declarations[id] = text
-        if let next = party.present.first(where: { declarations[$0.id] == nil }) {
+        if party.mode == .plan && planTimer == nil && !TableMoveRules.roundReady(party, declared: Set(declarations.keys)) {
+            // The first plan starts the clock for the others; when it runs out, the DM gets what's in.
+            let seconds = party.planSeconds
+            planEnds = Date().addingTimeInterval(Double(seconds))
+            planTimer = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(seconds) * 1_000_000_000)
+                guard !Task.isCancelled else { return }
+                self?.planTimer = nil
+                self?.planEnds = nil
+                self?.resolveEncounter()
+            }
+        }
+        if let next = TableMoveRules.waitingFor(party, declared: Set(declarations.keys)).first {
             party.activeID = next.id
             saveParty()
             if handsFreeActive { cue("\(next.name), what do you do?") }
@@ -170,12 +202,21 @@ extension GameSession {
     func resolveEncounter() {
         guard !declarations.isEmpty, phase != .thinking else { return }
         let moves = declarations
-        let lines = party.players.compactMap { p in moves[p.id].map { "\(p.label): \($0)" } }
-        let missing = party.present.filter { moves[$0.id] == nil }.map(\.name)
-        var text = "Moves this round:\n" + lines.joined(separator: "\n")
-        if !missing.isEmpty { text += "\n(\(missing.joined(separator: ", ")) held back this round.)" }
+        let text = TableMoveRules.roundMessage(party, moves: moves)
         declarations = [:]
+        stopPlanTimer()
         party.activeID = party.present.first?.id
+        if party.mode == .plan {
+            // A planning round is one-shot: afterwards the table goes back to playing freely.
+            let span = party.planSpan
+            party.mode = .narrative
+            party.planSpan = nil
+            post(text, actors: Array(moves.keys), onFail: { [weak self] in
+                self?.declarations = moves
+                self?.updateParty { $0.mode = .plan; $0.planSpan = span }
+            })
+            return
+        }
         post(text, actors: Array(moves.keys), onFail: { [weak self] in self?.declarations = moves })
     }
 

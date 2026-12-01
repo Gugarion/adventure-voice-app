@@ -60,6 +60,8 @@ final class GameSession: ObservableObject {
     var pendingTask: Task<Void, Never>?
     var autoListenTask: Task<Void, Never>?
     var skipTimer: Task<Void, Never>?
+    var planTimer: Task<Void, Never>?
+    @Published var planEnds: Date?                       // a live planning round resolves itself at this time
     var skipAfterTurn = false          // the table voted to skip while the DM was busy
     private var contextWarned = false          // the host was told this chapter is getting long
     var autoListening = false          // the mic opened by itself after narration
@@ -259,7 +261,7 @@ final class GameSession: ObservableObject {
     /// Something the player (or, in multiplayer, the player whose turn it is) says or does.
     func send(_ text: String) {
         guard party.isMultiplayer, let p = party.active else { post(text); return }
-        if party.mode == .encounter && party.reaction == nil { declare(p.id, text); return }
+        if party.mode.collectsMoves && party.reaction == nil { declare(p.id, text); return }
         post(text, speaker: p, actors: [p.id])
     }
 

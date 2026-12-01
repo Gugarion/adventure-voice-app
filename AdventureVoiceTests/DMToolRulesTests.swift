@@ -64,6 +64,29 @@ final class DMToolRulesTests: XCTestCase {
         XCTAssertEqual(party.players[0].held, [])
     }
 
+    func testPlanningRoundAndActivities() throws {
+        var party = table()
+        let r = DMToolRules.applyPartyUpdate(["mode": "plan", "plan_span": "until the bell",
+                                              "activities": [["player": "Mira", "activity": "picking the lock, about 10 minutes"]]], to: &party)
+        XCTAssertFalse(r.clearDeclarations)              // a planning round keeps the plans already given
+        XCTAssertEqual(party.mode, .plan)
+        XCTAssertEqual(party.planSpan, "until the bell")
+        XCTAssertEqual(party.players[1].activity, "picking the lock, about 10 minutes")
+        XCTAssertTrue(party.header(speaker: nil).contains("covering until the bell"))
+        XCTAssertTrue(party.header(speaker: nil).contains("busy with: picking the lock"))
+
+        // Saved before these fields existed: they take their defaults.
+        let old = try JSONDecoder().decode(Party.self, from: Data(#"{"players":[{"name":"Ana"}],"mode":"plan"}"#.utf8))
+        XCTAssertEqual(old.mode, .plan)
+        XCTAssertEqual(old.planSeconds, 60)
+        XCTAssertEqual(old.players[0].activity, "")
+
+        let back = DMToolRules.applyPartyUpdate(["mode": "narrative", "activities": [["player": "Mira", "activity": ""]]], to: &party)
+        XCTAssertTrue(back.clearDeclarations)
+        XCTAssertNil(party.planSpan)
+        XCTAssertEqual(party.players[1].activity, "")
+    }
+
     func testOnePlayerPartyIsLeftAlone() {
         var party = Party()
         party.players = [PartyPlayer(name: "Ana")]

@@ -61,10 +61,13 @@ struct PartyView: View {
                         Picker("Mode", selection: Binding(get: { session.party.mode }, set: { session.setMode($0) })) {
                             ForEach(Party.Mode.allCases) { Text($0.label).tag($0) }
                         }
+                        Stepper("Time to plan: \(session.party.planSeconds) seconds",
+                                value: Binding(get: { session.party.planSeconds }, set: { session.setPlanSeconds($0) }),
+                                in: 15...600, step: 15)
                     } header: {
                         Text("How the table plays right now")
                     } footer: {
-                        Text(session.party.mode.explanation + " The DM switches modes as the story needs and says so in one line.")
+                        Text(session.party.mode.explanation + " The DM switches modes as the story needs and says so in one line. In a planning round, once the first plan is in, the others get the time to plan before the DM plays it out with what it has.")
                     }
 
                     Section {
@@ -233,6 +236,23 @@ struct PartyBar: View {
             if let v = party.skipVote { SkipVoteCard(session: session, vote: v) }
             if let r = party.reaction {
                 ReactionCard(session: session, beat: r)
+            } else if party.mode == .plan {
+                let waiting = TableMoveRules.waitingFor(party, declared: Set(session.declarations.keys)).map(\.name)
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Plan together" + (party.planSpan.map { ": \($0)" } ?? "")).font(.caption).bold()
+                        if !waiting.isEmpty {
+                            Text("Waiting for: " + waiting.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer()
+                    if let ends = session.planEnds, ends > Date() {
+                        Text(timerInterval: Date()...ends, countsDown: true).font(.caption.monospacedDigit())
+                    }
+                    Button("Resolve now") { session.resolveEncounter() }
+                        .font(.caption)
+                        .disabled(session.declarations.isEmpty || session.phase == .thinking)
+                }
             } else if party.mode == .encounter {
                 HStack {
                     Text("Encounter: \(session.declarations.count) of \(party.present.count) moves in").font(.caption).bold()
@@ -250,7 +270,7 @@ struct PartyBar: View {
                         let active = p.id == party.active?.id
                         Button { session.setActive(p.id) } label: {
                             HStack(spacing: 4) {
-                                if party.mode == .encounter && session.declarations[p.id] != nil {
+                                if party.mode.collectsMoves && session.declarations[p.id] != nil {
                                     Image(systemName: "checkmark.circle.fill")
                                 }
                                 if session.table.hasPhone(p.id) { Image(systemName: "iphone") }
@@ -271,7 +291,7 @@ struct PartyBar: View {
                                     session.privateScreen = GameSession.PrivateScreen(playerID: p.id)
                                 }
                             }
-                            if party.mode == .encounter && session.declarations[p.id] != nil {
+                            if party.mode.collectsMoves && session.declarations[p.id] != nil {
                                 Button("Change my move", systemImage: "arrow.uturn.backward") {
                                     session.undeclare(p.id); session.setActive(p.id)
                                 }
@@ -292,7 +312,7 @@ struct PartyBar: View {
                     }
                 }
             }
-            if party.mode == .encounter && !session.declarations.isEmpty {
+            if party.mode.collectsMoves && !session.declarations.isEmpty {
                 ForEach(party.players.filter { session.declarations[$0.id] != nil }) { p in
                     Text("\(p.name): \(session.declarations[p.id] ?? "")").font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }

@@ -170,7 +170,7 @@ extension GameSession {
             return
         case .nextChapter where awaitingNextChapter:
             beginNextChapter(); return
-        case .resolve where party.isMultiplayer && party.mode == .encounter:
+        case .resolve where party.isMultiplayer && party.mode.collectsMoves:
             resolveEncounter(); return
         case .ask(let question):
             askAloud(question); return

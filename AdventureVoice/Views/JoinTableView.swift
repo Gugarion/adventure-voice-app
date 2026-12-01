@@ -367,7 +367,7 @@ private struct GuestPlayView: View {
             banner
             TalkStatus(talk: talk, edit: { guest.draft = $0; typing = true })
             HStack(spacing: 10) {
-                TextField(state.mode == .encounter ? "Your move" : "Type anything, or tap the mic", text: $guest.draft, axis: .vertical)
+                TextField(state.mode == .plan ? "What will you do?" : state.mode == .encounter ? "Your move" : "Type anything, or tap the mic", text: $guest.draft, axis: .vertical)
                     .textFieldStyle(.roundedBorder)
                     .lineLimit(1...4)
                     .focused($typing)
@@ -441,6 +441,21 @@ private struct GuestPlayView: View {
                 }
                 .font(.caption)
             }
+        } else if state.mode == .plan {
+            let waiting = state.seats.filter { $0.present && !$0.declared }.map(\.name)
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(state.yourMove.map { "Your plan: \($0)" }
+                         ?? "Plan together" + (state.planSpan.map { ": what will you do over \($0)?" } ?? ": what will you do next?"))
+                        .font(.caption).bold()
+                    if !waiting.isEmpty { Text("Waiting for: " + waiting.joined(separator: ", ")).font(.caption2).foregroundStyle(.secondary) }
+                }
+                Spacer()
+                if let ends = state.planEnds, ends > Date() {
+                    Text(timerInterval: Date()...ends, countsDown: true).font(.caption.monospacedDigit())
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         } else if state.mode == .encounter {
             let waiting = state.seats.filter { $0.present && !$0.declared }.map(\.name)
             VStack(alignment: .leading, spacing: 2) {

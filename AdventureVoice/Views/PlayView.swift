@@ -130,6 +130,10 @@ struct PlayView: View {
                             session.privateScreen = GameSession.PrivateScreen(playerID: me.id)
                         }
                         Button("Do something in secret", systemImage: "eye.slash") { session.openSecret(for: me.id) }
+                        // Host only: the next stretch of story time waits for everyone's plans.
+                        if session.party.mode != .plan {
+                            Button("Ask everyone first", systemImage: "person.3.sequence") { session.askEveryoneFirst() }
+                        }
                     }
                 }
                 Section("Customize") {
@@ -274,7 +278,7 @@ struct PlayView: View {
 
     private var placeholder: String {
         guard session.party.isMultiplayer, let p = session.party.active else { return "Type anything, or tap the mic" }
-        return session.party.mode == .encounter ? "\(p.name), what's your move?" : "\(p.name), type or tap the mic"
+        return session.party.mode.collectsMoves ? "\(p.name), what's your move?" : "\(p.name), type or tap the mic"
     }
 
     private var micButton: some View {

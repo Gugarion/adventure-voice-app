@@ -15,7 +15,7 @@ extension TableGuest {
         }
         talk.mayListen = { [weak self] in
             guard let self, let s = self.state, s.you != nil else { return false }
-            return !self.narrator.isSpeaking && (!s.busy || s.mode == .encounter || self.usesDrop)
+            return !self.narrator.isSpeaking && (!s.busy || s.mode.collectsMoves || self.usesDrop)
         }
         narrator.onFinished = { [weak self] in
             guard let self, self.talk.handsFree, self.state?.you != nil else { return }
@@ -26,7 +26,7 @@ extension TableGuest {
     /// Sends a move to the host, unless the DM is still busy with the last one (then it goes back in the text box).
     @discardableResult
     func say(_ text: String) -> Bool {
-        if let s = state, s.busy && s.mode != .encounter && !usesDrop {
+        if let s = state, s.busy && !s.mode.collectsMoves && !usesDrop {
             notice = "The DM is still telling the story. Try again in a moment."
             draft = text
             return false

@@ -63,6 +63,34 @@ enum TableMoveRules {
         party.player(id) != nil && id != party.hostID && !heldByAnotherPhone
     }
 
+    /// Present players who haven't given their move yet in an encounter or a planning round.
+    static func waitingFor(_ party: Party, declared: Set<UUID>) -> [PartyPlayer] {
+        party.present.filter { !declared.contains($0.id) }
+    }
+
+    /// Everyone here has given their move, so the round can go to the DM.
+    static func roundReady(_ party: Party, declared: Set<UUID>) -> Bool {
+        !declared.isEmpty && waitingFor(party, declared: declared).isEmpty
+    }
+
+    /// The message that sends a round's moves to the DM. A planning round also carries the shared-clock rule.
+    static func roundMessage(_ party: Party, moves: [UUID: String]) -> String {
+        let lines = party.players.compactMap { p in moves[p.id].map { "\(p.label): \($0)" } }
+        let missing = waitingFor(party, declared: Set(moves.keys)).map(\.name)
+        guard party.mode == .plan else {
+            var text = "Moves this round:\n" + lines.joined(separator: "\n")
+            if !missing.isEmpty { text += "\n(\(missing.joined(separator: ", ")) held back this round.)" }
+            return text
+        }
+        let span = party.planSpan ?? "the next stretch of story time"
+        var text = "Plans for \(span):\n" + lines.joined(separator: "\n")
+        if !missing.isEmpty {
+            text += "\n(\(missing.joined(separator: ", ")) didn't give a plan in time: play their characters the way their profile and what they were doing suggest.)"
+        }
+        text += "\n[Play these out together, interleaved, for that span only. Move the clock no further than it, then stop where a player has a real choice. Record what each character is busy with using update_party activities.]"
+        return text
+    }
+
     /// The player already called exactly this (ignoring case), so a new player can't take the name.
     static func nameTaken(_ name: String, in party: Party) -> PartyPlayer? {
         let n = name.trimmingCharacters(in: .whitespaces)

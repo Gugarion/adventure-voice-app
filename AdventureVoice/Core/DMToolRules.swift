@@ -57,7 +57,7 @@ enum DMToolRules {
     struct PartyUpdate {
         var summary: String
         var changed: Bool              // false: nothing to save (a one-player story)
-        var clearDeclarations: Bool    // the mode left encounter, so this round's declared moves go
+        var clearDeclarations: Bool    // the mode stopped collecting moves, so this round's declared moves go
     }
 
     /// The DM's update_party call applied to the party.
@@ -74,8 +74,18 @@ enum DMToolRules {
         }
         if let m = input["mode"]?.stringValue.flatMap(Party.Mode.init(rawValue:)) {
             party.mode = m
-            if m != .encounter { clear = true }
+            if !m.collectsMoves { clear = true }
+            if m != .plan { party.planSpan = nil }
             done.append("mode \(m.rawValue)")
+        }
+        if let span = input["plan_span"]?.stringValue, !span.isEmpty {
+            party.planSpan = span
+            done.append("plan covers \(span)")
+        }
+        for item in input["activities"]?.arrayValue ?? [] {
+            guard let p = player(item), let a = item["activity"]?.stringValue else { continue }
+            party.update(p.id) { $0.activity = a }
+            done.append(a.isEmpty ? "\(p.name) is free" : "\(p.name) is busy")
         }
         if let n = input["spotlight"]?.stringValue {
             if let p = party.find(n) {

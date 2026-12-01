@@ -129,11 +129,19 @@ enum DMTools {
     static let party: JSON = [
         [
             "name": "update_party",
-            "description": "Multiplayer only. Change how the table is running: the mode, the spotlight, a reaction beat, decisions held for absent players, personality profiles and who plays which character. Send only the fields that change.",
+            "description": "Multiplayer only. Change how the table is running: the mode, the spotlight, a planning round, what each character is busy with in story time, a reaction beat, decisions held for absent players, personality profiles and who plays which character. Send only the fields that change.",
             "input_schema": [
                 "type": "object",
                 "properties": [
-                    "mode": ["type": "string", "enum": ["narrative", "spotlight", "encounter"]],
+                    "mode": ["type": "string", "enum": ["narrative", "spotlight", "encounter", "plan"],
+                             "description": "plan: a planning round. Every present player says what they'll do over the next stretch of story time, then the app sends all the plans to you at once."],
+                    "plan_span": ["type": "string", "description": "Plan mode: the stretch of story time the round covers, like 'the next ten minutes' or 'until the bell at midnight'."],
+                    "activities": [
+                        "type": "array",
+                        "description": "What a character is busy with in story time and until when, like 'picking the cabinet lock, about 10 minutes, done around 9:40'. Send an empty activity when they're free again.",
+                        "items": ["type": "object", "properties": ["player": ["type": "string"], "activity": ["type": "string"]],
+                                  "required": ["player", "activity"], "additionalProperties": false],
+                    ],
                     "spotlight": ["type": "string", "description": "Spotlight mode: the player whose moment it is."],
                     "reaction_beat": [
                         "type": "object",

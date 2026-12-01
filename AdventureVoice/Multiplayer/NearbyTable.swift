@@ -8,7 +8,7 @@ import UIKit
 enum TableWire {
     static let service = "adv-table"           // also listed under NSBonjourServices in project.yml
     /// Raise when phones on different builds could misunderstand each other. Builds before this had none (1).
-    static let version = 2
+    static let version = 3                     // 3: planning rounds (a new table mode)
     static let mismatch = "The phones at this table have different versions of Adventure Voice. Update every phone to the latest build so nothing goes missing."
 
     static func encode(_ m: TableMessage) -> Data? {
@@ -65,6 +65,8 @@ struct TableState: Codable {
     var pronunciations: [Pronunciation]? = nil   // the story's pronunciation guide, so every phone says names the same
     var version: Int? = nil                      // the host's TableWire.version
     var notes: String? = nil                     // the story notes without the DM Vault; sent between turns only
+    var planSpan: String? = nil                  // planning round: the stretch of story time it covers
+    var planEnds: Date? = nil                    // planning round: when the DM gets the plans that are in
 }
 
 enum TableMessage: Codable {
@@ -683,6 +685,8 @@ extension GameSession {
         state.voices = tableVoices
         state.pronunciations = pronunciations.isEmpty ? nil : Pronunciation.effective(pronunciations)
         state.version = TableWire.version
+        state.planSpan = party.planSpan
+        state.planEnds = planEnds
         // The notes can be long, so they go between turns rather than with every streamed word.
         if phase != .thinking && liveText.isEmpty {
             state.notes = StoryStore.playerView(of: StoryStore.shared.bible(for: story)).trimmingCharacters(in: .whitespacesAndNewlines)

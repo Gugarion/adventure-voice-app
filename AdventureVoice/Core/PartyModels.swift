@@ -33,6 +33,7 @@ struct PartyPlayer: Codable, Identifiable, Hashable {
     var held: [String] = []         // big personal choices waiting for them to come back
     var turns = 0                   // how many times they've acted, for spotlight balance
     var ownTime = false             // plays on their own time through the shared folder
+    var activity = ""               // what their character is busy with in story time, and until when
     var deviceID: String?           // the phone they play from through the shared folder
     var inbox: [PrivateBeat] = []
 
@@ -75,22 +76,32 @@ struct SkipVote: Codable, Hashable {
 /// Saved as party.json in the story's folder, so story backups include it.
 struct Party: Codable, Hashable {
     enum Mode: String, Codable, CaseIterable, Identifiable {
-        case narrative, spotlight, encounter
+        case narrative, spotlight, encounter, plan
         var id: String { rawValue }
-        var label: String { rawValue.capitalized }
+        var label: String {
+            switch self {
+            case .plan: return "Plan together"
+            default: return rawValue.capitalized
+            }
+        }
         var explanation: String {
             switch self {
             case .narrative: return "Anyone can act, in any order."
             case .spotlight: return "One player's moment. The others can still react."
             case .encounter: return "Everyone declares, then the DM resolves it all at once."
+            case .plan: return "Everyone says what they'll do over the next stretch of story time, then the DM plays it out together."
             }
         }
+        /// Modes where each present player gives a move and the DM resolves them all together.
+        var collectsMoves: Bool { self == .encounter || self == .plan }
     }
 
     var players: [PartyPlayer] = []
     var activeID: UUID?
     var mode: Mode = .narrative
     var spotlightID: UUID?
+    var planSpan: String?                 // in a planning round, the stretch of story time it covers
+    var planSeconds = 60                  // how long live players get to give their plan
     var ceiling: [String: Int] = [:]      // the host's limits for the whole table
     var reaction: ReactionBeat?
     var notes: [String] = []              // table changes to tell the DM with the next message
@@ -166,10 +177,12 @@ struct Party: Codable, Hashable {
             } else if p.id == speaker?.id {
                 s += ", speaking now"
             }
+            if !p.activity.isEmpty { s += ", busy with: \(p.activity)" }
             return s
         }
         parts.append("Table: " + table.joined(separator: "; ") + ".")
-        parts.append("Mode: \(mode.rawValue)" + (mode == .spotlight ? (player(spotlightID).map { ", on \($0.name)" } ?? "") : "") + ".")
+        parts.append("Mode: \(mode.rawValue)" + (mode == .spotlight ? (player(spotlightID).map { ", on \($0.name)" } ?? "")
+            : mode == .plan ? (planSpan.map { ", covering \($0)" } ?? "") : "") + ".")
         parts.append("Turns so far: " + players.map { "\($0.name) \($0.turns)" }.joined(separator: ", ") + ".")
         let lim = limits()
         if !lim.isEmpty {
@@ -221,6 +234,7 @@ extension PartyPlayer {
         held = try c.decodeIfPresent([String].self, forKey: .held) ?? []
         turns = try c.decodeIfPresent(Int.self, forKey: .turns) ?? 0
         ownTime = try c.decodeIfPresent(Bool.self, forKey: .ownTime) ?? false
+        activity = try c.decodeIfPresent(String.self, forKey: .activity) ?? ""
         deviceID = try c.decodeIfPresent(String.self, forKey: .deviceID)
         inbox = try c.decodeIfPresent([PrivateBeat].self, forKey: .inbox) ?? []
     }
@@ -234,6 +248,8 @@ extension Party {
         activeID = try c.decodeIfPresent(UUID.self, forKey: .activeID)
         mode = (try? c.decodeIfPresent(Mode.self, forKey: .mode)) ?? .narrative
         spotlightID = try c.decodeIfPresent(UUID.self, forKey: .spotlightID)
+        planSpan = try c.decodeIfPresent(String.self, forKey: .planSpan)
+        planSeconds = try c.decodeIfPresent(Int.self, forKey: .planSeconds) ?? 60
         ceiling = try c.decodeIfPresent([String: Int].self, forKey: .ceiling) ?? [:]
         reaction = try? c.decodeIfPresent(ReactionBeat.self, forKey: .reaction)
         notes = try c.decodeIfPresent([String].self, forKey: .notes) ?? []
