@@ -69,7 +69,13 @@ extension GameSession {
     }
 
     /// Stops the mic and throws away what it has heard so far. Nothing is sent.
-    func stopListening() { cancelAutoListen(); listener.stop(); if phase != .thinking { phase = .idle } }
+    /// Stops the mic. Only changes the phase if it was listening, so tapping the text box while the
+    /// story is being read doesn't knock narration's state to idle.
+    func stopListening() {
+        cancelAutoListen()
+        if listener.isListening { listener.stop() }
+        if phase == .listening { phase = .idle }
+    }
 
     /// Cancels the DM's turn that's on its way. The conversation goes back to before it, and the
     /// player's words go back into the text box.

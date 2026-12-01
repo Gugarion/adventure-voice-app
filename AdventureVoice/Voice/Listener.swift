@@ -8,6 +8,7 @@ import Speech
 final class Listener: ObservableObject {
     @Published private(set) var isListening = false
     @Published private(set) var transcript = ""
+    private var tapInstalled = false
 
     var silenceTimeout: TimeInterval = 1.8
     var noSpeechTimeout: TimeInterval = 45
@@ -59,6 +60,7 @@ final class Listener: ObservableObject {
         let format = input.outputFormat(forBus: 0)
         input.removeTap(onBus: 0)
         input.installTap(onBus: 0, bufferSize: 1024, format: format, block: Self.tapBlock(for: req))
+        tapInstalled = true
         engine.prepare()
         try engine.start()
         isListening = true
@@ -89,7 +91,13 @@ final class Listener: ObservableObject {
         silenceTimer?.cancel()
         silenceTimer = nil
         if engine.isRunning { engine.stop() }
-        engine.inputNode.removeTap(onBus: 0)
+        // Only touch the input node if a tap was installed: asking for it on an engine that never ran
+        // brings up the microphone hardware and reconfigures audio, which can stall the main thread
+        // while narration is playing (seen as a frozen keyboard when tapping the text box mid-narration).
+        if tapInstalled {
+            engine.inputNode.removeTap(onBus: 0)
+            tapInstalled = false
+        }
         request?.endAudio()
         task?.cancel()
         task = nil
