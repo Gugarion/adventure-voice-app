@@ -1,0 +1,104 @@
+import Foundation
+
+/// Everything needed to put a story back to just before one move. Taken when a move goes to the DM and
+/// kept once the turn has worked. The conversation itself isn't copied: chapters only ever grow, so a point
+/// remembers how many messages there were and a fingerprint of the last one. Bibles are stored once per
+/// version, by fingerprint, in the story's rewind folder.
+struct RestorePoint: Codable, Identifiable {
+    var id = UUID()
+    var created = Date()
+    var label: String               // "Sam (Mira): We go into the room to unlock the cabinet"
+    var move: String?               // given back in the text box when undone (nil for hidden messages)
+    var speakerID: UUID?
+    var actors: [UUID] = []
+    var sent: String                // exactly what went to the DM, for "Redo DM reply"
+    var story: StoryMeta
+    var messageCount: Int
+    var lastMessage: String?        // fingerprint of the chapter's last message before the move
+    var bible: String               // fingerprint of the bible text
+    var universeBible: String?
+    var party: Party
+    var guide: VisualGuide
+    var lore: [LoreEntry]
+    var pronunciations: [Pronunciation]
+    var illustrations: [Illustration]
+    var hostNotes: [String]
+}
+
+/// The list shown in "Step back further": newest last on disk, newest first on screen.
+struct RewindEntry: Codable, Identifiable, Hashable {
+    var id: UUID
+    var created: Date
+    var label: String
+    var bible: String
+    var universeBible: String?
+}
+
+extension StoryStore {
+    private func rewindDir(_ s: StoryMeta) -> URL { dir(s).appendingPathComponent("rewind", isDirectory: true) }
+    private func rewindIndexURL(_ s: StoryMeta) -> URL { rewindDir(s).appendingPathComponent("index.json") }
+    private func pointURL(_ id: UUID, _ s: StoryMeta) -> URL { rewindDir(s).appendingPathComponent("\(id.uuidString).json") }
+    private func textURL(_ hash: String, _ s: StoryMeta) -> URL { rewindDir(s).appendingPathComponent("texts/\(hash).md") }
+
+    /// The story's restore points, oldest first.
+    func rewindEntries(for s: StoryMeta) -> [RewindEntry] {
+        loadList(RewindEntry.self, rewindIndexURL(s)) ?? []
+    }
+
+    /// Saves a restore point with the texts it needs, keeping only the newest ones.
+    func addRestorePoint(_ p: RestorePoint, bible: String, universeBible: String?, for s: StoryMeta) {
+        let texts: [(String?, String?)] = [(p.bible, bible), (p.universeBible, universeBible)]
+        for (hash, text) in texts {
+            guard let hash, let text else { continue }
+            let url = textURL(hash, s)
+            if !FileManager.default.fileExists(atPath: url.path) {
+                try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                writeText(text, to: url)
+            }
+        }
+        store(p, pointURL(p.id, s))
+        let entry = RewindEntry(id: p.id, created: p.created, label: p.label, bible: p.bible, universeBible: p.universeBible)
+        let (kept, dropped) = RewindRules.prune(rewindEntries(for: s) + [entry])
+        for d in dropped { try? FileManager.default.removeItem(at: pointURL(d.id, s)) }
+        store(kept, rewindIndexURL(s))
+        if !dropped.isEmpty { removeUnusedTexts(kept, s) }
+    }
+
+    /// A restore point and the bible texts it was taken with.
+    func restorePoint(_ id: UUID, for s: StoryMeta) -> (point: RestorePoint, bible: String, universeBible: String?)? {
+        guard let p = load(RestorePoint.self, pointURL(id, s)),
+              let bible = try? String(contentsOf: textURL(p.bible, s), encoding: .utf8) else { return nil }
+        let universe = p.universeBible.flatMap { try? String(contentsOf: textURL($0, s), encoding: .utf8) }
+        return (p, bible, universe)
+    }
+
+    /// Removes a restore point and every one after it (the story has gone back to before them).
+    func dropRestorePoints(from id: UUID, for s: StoryMeta) {
+        let all = rewindEntries(for: s)
+        guard let i = all.firstIndex(where: { $0.id == id }) else { return }
+        for e in all[i...] { try? FileManager.default.removeItem(at: pointURL(e.id, s)) }
+        let kept = Array(all[..<i])
+        store(kept, rewindIndexURL(s))
+        removeUnusedTexts(kept, s)
+    }
+
+    private func removeUnusedTexts(_ kept: [RewindEntry], _ s: StoryMeta) {
+        let used = Set(kept.flatMap { [$0.bible, $0.universeBible].compactMap { $0 } })
+        let folder = rewindDir(s).appendingPathComponent("texts", isDirectory: true)
+        for f in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        where !used.contains(f.deletingPathExtension().lastPathComponent) {
+            try? FileManager.default.removeItem(at: f)
+        }
+    }
+
+    /// Chapter files (and their frozen start-of-chapter copies) after a chapter, once the story steps back before them.
+    func removeChapters(after chapter: Int, for s: StoryMeta) {
+        let folder = dir(s).appendingPathComponent("chapters", isDirectory: true)
+        for f in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] {
+            let name = f.lastPathComponent
+            guard name.hasPrefix("ch") else { continue }
+            let digits = name.dropFirst(2).prefix { $0.isNumber }
+            if let n = Int(digits), n > chapter { try? FileManager.default.removeItem(at: f) }
+        }
+    }
+}

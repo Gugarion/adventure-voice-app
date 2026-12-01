@@ -51,6 +51,7 @@ enum StoryBackup {
             if tableCopies.contains(where: { path.hasPrefix($0) }) { continue }
             // Earlier bible versions stay on the phone; the backup carries the current one.
             if path.contains("/bible-history/") || (path.contains("/Universes/") && path.contains("/history/")) { continue }
+            if path.contains("/rewind/") { continue }       // undo history stays on this phone
             guard let rel = relativePath(url), let data = try? Data(contentsOf: url) else { continue }
             files[rel] = data
         }

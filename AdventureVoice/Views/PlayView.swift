@@ -18,6 +18,8 @@ struct PlayView: View {
     @State private var loreShown: LoreLink?
     @FocusState private var typing: Bool
     @State private var confirmLeave = false
+    @State private var showRewind = false
+    @State private var confirmLast: (redo: Bool, entry: RewindEntry)?
     @Environment(\.dismiss) private var dismiss
 
     /// Other phones are playing live at this story's table.
@@ -121,6 +123,14 @@ struct PlayView: View {
                 Section("Story") {
                     Button("Story guide", systemImage: "book") { guideTab = .notes }
                     Button("Pictures", systemImage: "photo.stack") { showMemories = true }
+                    if let last = session.rewindList.last {
+                        Button("Undo last turn", systemImage: "arrow.uturn.backward") { confirmLast = (false, last) }
+                            .disabled(!session.canUndo)
+                        Button("Redo DM reply", systemImage: "arrow.clockwise") { confirmLast = (true, last) }
+                            .disabled(!session.canUndo)
+                        Button("Step back further…", systemImage: "clock.arrow.circlepath") { showRewind = true }
+                            .disabled(!session.canUndo)
+                    }
                 }
                 Section("Table") {
                     Button("Table", systemImage: "person.3") { showParty = true }
@@ -150,6 +160,19 @@ struct PlayView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Library", systemImage: "chevron.left") { confirmLeave = true }
                 }
+            }
+        }
+        .sheet(isPresented: $showRewind) { RewindListView(session: session) }
+        .confirmationDialog(confirmLast?.redo == true ? "Ask the DM for a new reply?" : "Undo the last turn?",
+                            isPresented: Binding(get: { confirmLast != nil }, set: { if !$0 { confirmLast = nil } }),
+                            titleVisibility: .visible) {
+            if let c = confirmLast {
+                Button(c.redo ? "New reply" : "Undo", role: .destructive) { session.requestUndo(to: c.entry.id, redo: c.redo) }
+            }
+        } message: {
+            if let c = confirmLast {
+                Text(c.redo ? "The DM's reply to \u{201C}\(c.entry.label)\u{201D} is replaced with a new one. There's no going back to the old one."
+                            : "Goes back to before \u{201C}\(c.entry.label)\u{201D}, with your words back in the text box. There's no redo.")
             }
         }
         .confirmationDialog("Leave the story?", isPresented: $confirmLeave, titleVisibility: .visible) {
@@ -195,6 +218,7 @@ struct PlayView: View {
                 .foregroundStyle(.secondary)
             }
             NarrationPrep(narrator: session.narrator)
+            UndoWaitBanner(session: session)
             if session.party.isMultiplayer { PartyBar(session: session) }
             if session.phase == .listening {
                 HStack(alignment: .top) {

@@ -19,6 +19,12 @@ final class TableMoveRulesTests: XCTestCase {
         XCTAssertTrue(TableMoveRules.action(for: .secret("x"), player: ana, live: true, party: party).isSecret)
     }
 
+    func testObjectingToAnUndo() {
+        let party = table(), ana = party.players[1].id
+        XCTAssertEqual(TableMoveRules.action(for: .objectUndo, player: ana, live: true, party: party), .objectUndo(ana))
+        XCTAssertEqual(TableMoveRules.action(for: .objectUndo, player: ana, live: false, party: party), .objectUndo(ana))
+    }
+
     func testMovesWithoutASeatDoNothing() {
         XCTAssertEqual(TableMoveRules.action(for: .say("hi"), player: nil, live: true, party: table()), .none)
     }

@@ -407,6 +407,21 @@ private struct GuestPlayView: View {
     }
 
     @ViewBuilder private var banner: some View {
+        if let u = state.undo {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(u.redo ? "The host is asking the DM for a new reply" : "The host is stepping the story back").font(.callout).bold()
+                    Text(u.label).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
+                }
+                Spacer()
+                if u.ends > Date() {
+                    Text(timerInterval: Date()...u.ends, countsDown: true).font(.caption.monospacedDigit())
+                }
+                Button("Object") { guest.send(.objectUndo) }
+                    .buttonStyle(.bordered).font(.caption)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
         if let v = state.skipVote {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Someone wants to skip this moment").font(.callout).bold()

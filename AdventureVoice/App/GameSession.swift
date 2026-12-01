@@ -62,6 +62,10 @@ final class GameSession: ObservableObject {
     var skipTimer: Task<Void, Never>?
     var planTimer: Task<Void, Never>?
     @Published var planEnds: Date?                       // a live planning round resolves itself at this time
+    @Published var rewindList: [RewindEntry] = []         // restore points for Undo, oldest first
+    @Published var undoProposal: UndoProposal?            // the host is stepping back, waiting for objections
+    var undoTimer: Task<Void, Never>?
+    var pendingPoint: (point: RestorePoint, bible: String, universeBible: String?)?   // kept once the turn works
     var skipAfterTurn = false          // the table voted to skip while the DM was busy
     private var contextWarned = false          // the host was told this chapter is getting long
     var autoListening = false          // the mic opened by itself after narration
@@ -179,7 +183,7 @@ final class GameSession: ObservableObject {
         return text
     }
 
-    private func loadChapter() {
+    func loadChapter() {
         messages = store.messages(for: story, chapter: story.chapter)
         let bible = frozen("bible") { store.bible(for: story) }
         let universe: String? = story.universeID == nil ? nil
@@ -198,6 +202,7 @@ final class GameSession: ObservableObject {
         narrator.repos = settings.ttsRepos
         narrator.castUsesNeural = castUsesNeural
         if let n = settings.launchNotice { notice = n; settings.launchNotice = nil }
+        refreshRewind()
         // Start fetching the neural voices now, so they're ready by the first lines (Apple reads until then).
         for engine in Set([narratorProfile.engine, settings.characterEngine]) where engine.isNeural {
             if let repo = settings.ttsRepos[engine] { narrator.prepareInBackground(engine, repo: repo) }
@@ -280,6 +285,7 @@ final class GameSession: ObservableObject {
         let rollbackPoint = messages.count
         let partyBefore = party
         let notesBefore = hostNotes
+        pendingPoint = makeRestorePoint(text: text, speaker: speaker, actors: actors, hostNotes: notesBefore)
         // The host's out-of-game changes ride along, hidden, with whatever goes to the DM next.
         let hostBlocks: [JSON] = hostNotes.isEmpty ? [] : [["type": "text", "text": .string(
             "[[host note]] The host of this game, speaking out of game, asks for these changes. Work them into the story from here on where they fit, without mentioning this note: "
@@ -346,6 +352,7 @@ final class GameSession: ObservableObject {
             store.saveMessages(messages, for: story, chapter: story.chapter)
             store.save(story)
             if party.isMultiplayer { party.roundStarted = Date(); saveParty() }
+            keepPendingPoint()
             liveText = ""
             rebuildEntries()
             if phase == .thinking { phase = .speaking }
@@ -361,6 +368,7 @@ final class GameSession: ObservableObject {
             // Undo the half-finished turn so the conversation stays valid, and give the words back.
             // Anything the DM's tools saved during it is put back too.
             restore(before)
+            pendingPoint = nil
             messages = Array(messages.prefix(rollback))
             store.saveMessages(messages, for: story, chapter: story.chapter)
             rebuildEntries()

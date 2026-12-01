@@ -13,6 +13,7 @@ extension TableMove {
         case .ask(let q, let term): self = .ask(question: q, term: term)
         case .present(let h): self = .present(h)
         case .limits(let d, let h, let a): self = .limits(dials: d, hardLines: h, autopilot: a)
+        case .objectUndo: self = .objectUndo
         case .state, .notice, .picture, .voiceClip, .claim, .newPlayer, .wantPictures, .wantVoices, .leave: return nil
         }
     }
@@ -63,6 +64,8 @@ extension GameSession {
             }
         case .limits(let id, let dials, let hardLines, let autopilot):
             updateParty { party in party.update(id) { pl in pl.dials = dials; pl.hardLines = hardLines; pl.autopilot = autopilot } }
+        case .objectUndo(let id):
+            objectToUndo(by: id)
         }
         return true
     }

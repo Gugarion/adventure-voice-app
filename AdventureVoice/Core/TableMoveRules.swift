@@ -11,6 +11,7 @@ enum TableMove: Equatable {
     case ask(question: String, term: String?)
     case present(Bool)
     case limits(dials: [String: Int], hardLines: String, autopilot: String)
+    case objectUndo                             // "don't step the story back"
 }
 
 /// What the host's phone does with a move.
@@ -30,6 +31,7 @@ enum TableAction: Equatable {
     case setPresent(UUID, Bool)
     case setOwnTime(UUID, Bool)                 // on their own time: back, or taking a break
     case limits(UUID, dials: [String: Int], hardLines: String, autopilot: String)
+    case objectUndo(UUID)
 
     /// A secret move, for the "still busy" message.
     var isSecret: Bool { if case .secret = self { return true }; return false }
@@ -55,6 +57,7 @@ enum TableMoveRules {
         case .present(let here): return live ? .setPresent(id, here) : .setOwnTime(id, here)
         case .limits(let dials, let hardLines, let autopilot):
             return .limits(id, dials: dials, hardLines: hardLines, autopilot: autopilot)
+        case .objectUndo: return .objectUndo(id)
         }
     }
 
