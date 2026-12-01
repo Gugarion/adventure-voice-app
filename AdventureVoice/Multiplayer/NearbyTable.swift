@@ -181,7 +181,9 @@ final class TableHost: NSObject, ObservableObject {
     }
 
     func answer(_ r: Request, allow: Bool) {
+        guard requests.contains(where: { $0.id == r.id }) else { return }     // answered already (banner or notification)
         requests.removeAll { $0.id == r.id }
+        JoinAlerts.shared.clear(r.id)
         r.answer(allow)
     }
 
@@ -317,6 +319,7 @@ final class TableHost: NSObject, ObservableObject {
             }
         }
         phones.removeAll { $0.peer == peer }
+        for r in requests where r.peer == peer { JoinAlerts.shared.clear(r.id) }
         requests.removeAll { $0.peer == peer }
         session?.objectWillChange.send()
     }
@@ -333,8 +336,9 @@ extension TableHost: MCNearbyServiceAdvertiserDelegate, MCSessionDelegate {
                 invitationHandler(true, mc)
                 return
             }
-            self.requests.append(Request(peer: peerID) { ok in invitationHandler(ok, ok ? mc : nil) })
-            StayActive.alert("\(peerID.displayName) wants to join", "Open Adventure Voice to let them in.")
+            let request = Request(peer: peerID) { ok in invitationHandler(ok, ok ? mc : nil) }
+            self.requests.append(request)
+            JoinAlerts.shared.post(name: peerID.displayName, request: request.id, table: self)
         }
     }
 
@@ -416,12 +420,12 @@ final class TableGuest: NSObject, ObservableObject {
     private var rejoinDeadline: Task<Void, Never>?
     @Published private(set) var reconnecting = false
     @Published private(set) var pictureTick = 0          // bumps when a shared picture arrives
-    private var picturesAsked: Set<String> = []
+    var pictureTries = FetchTries()                       // pictures asked of the host and not in yet
     let narrator = Narrator()                             // reads the story aloud on this phone
     let talk = TalkInput()                                // the mic, held replies and hands-free (GuestTalk.swift)
     @Published var draft = ""                             // the text box
     var askedAloudAfter: UUID?                            // a question asked aloud: the newest answer before it
-    var voicesAsked: Set<String> = []
+    var voiceTries = FetchTries()                         // voice clips asked of the host and not in yet
     var lastRead: String?                                 // "chapter:entry" of the last DM turn read aloud
     private var foreground: NSObjectProtocol?
     private var lastAlerted = 0
@@ -512,9 +516,8 @@ final class TableGuest: NSObject, ObservableObject {
     }
 
     private func askForPictures() {
-        let ids = missingPictures.map(\.id).filter { !picturesAsked.contains($0) }.prefix(4)
+        let ids = pictureTries.next(from: missingPictures.map(\.id), limit: 4)
         guard !ids.isEmpty else { return }
-        picturesAsked.formUnion(ids)
         send(.wantPictures(Array(ids)))
     }
 
@@ -523,7 +526,7 @@ final class TableGuest: NSObject, ObservableObject {
         guard let s = state, let story = s.storyID, let p = s.pictures.first(where: { $0.id == id }) else { return }
         let caption = p.entry.flatMap { e in s.entries.first { $0.id == e }?.text }.map { String($0.prefix(160)) }
         TablePictures.save(jpeg, for: p, caption: caption, story: story)
-        picturesAsked.remove(id)
+        pictureTries.done(id)
         pictureTick += 1
         if !usesDrop { askForPictures() }
     }
@@ -584,8 +587,8 @@ final class TableGuest: NSObject, ObservableObject {
         state = nil
         status = .idle
         rejoin = nil
-        picturesAsked = []
-        voicesAsked = []
+        pictureTries = FetchTries()
+        voiceTries = FetchTries()
         lastRead = nil
         narrator.stop()
         talk.stop()

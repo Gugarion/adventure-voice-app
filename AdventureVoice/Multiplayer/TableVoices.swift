@@ -36,9 +36,8 @@ enum TableVoices {
         return TableVoiceClip(voice: v, audio: data)
     }
 
+    /// The clip as AAC (small), trying lower bit rates if the encoder refuses one, else as 16-bit WAV.
     private static func compressed(_ a: TTSHost.Audio) -> Data? {
-        let url = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".m4a")
-        defer { try? fm.removeItem(at: url) }
         guard !a.samples.isEmpty,
               let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Double(a.sampleRate), channels: 1, interleaved: false),
               let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(a.samples.count)) else { return nil }
@@ -46,10 +45,23 @@ enum TableVoices {
         a.samples.withUnsafeBufferPointer { src in
             if let base = src.baseAddress { buffer.floatChannelData![0].update(from: base, count: a.samples.count) }
         }
-        let settings: [String: Any] = [
-            AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: Double(a.sampleRate),
-            AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 96_000,
+        for rate in [96_000, 64_000, 48_000] {
+            let settings: [String: Any] = [
+                AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: Double(a.sampleRate),
+                AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: rate,
+            ]
+            if let data = write(buffer, settings: settings, ext: "m4a"), !data.isEmpty { return data }
+        }
+        let pcm: [String: Any] = [
+            AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: Double(a.sampleRate), AVNumberOfChannelsKey: 1,
+            AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false,
         ]
+        return write(buffer, settings: pcm, ext: "wav")
+    }
+
+    private static func write(_ buffer: AVAudioPCMBuffer, settings: [String: Any], ext: String) -> Data? {
+        let url = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString + "." + ext)
+        defer { try? fm.removeItem(at: url) }
         do {
             // The file is finished when it goes out of scope, so it's written in its own block.
             let file = try AVAudioFile(forWriting: url, settings: settings, commonFormat: .pcmFormatFloat32, interleaved: false)
@@ -69,7 +81,8 @@ enum TableVoices {
     static func keep(_ c: TableVoiceClip, story: UUID) {
         let id = c.voice.id.uuidString
         guard !has(id) else { return }
-        let url = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".m4a")
+        let wav = c.audio.prefix(4) == Data("RIFF".utf8)       // sent uncompressed when the phone couldn't make AAC
+        let url = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString + (wav ? ".wav" : ".m4a"))
         defer { try? fm.removeItem(at: url) }
         guard (try? c.audio.write(to: url)) != nil, let a = try? CustomVoices.readMono(url, maxSeconds: 30) else { return }
         var v = c.voice
@@ -174,18 +187,27 @@ extension TableGuest {
         (state?.voices?.clips ?? []).filter { !TableVoices.has($0) }
     }
 
+    /// How many of the host's voices this phone has, of how many, and how many couldn't be sent at all.
+    var voiceProgress: (have: Int, total: Int, failed: Int) {
+        let total = state?.voices?.clips.count ?? 0
+        let missing = missingVoices
+        return (total - missing.count, total, missing.filter { voiceTries.gaveUp($0) }.count)
+    }
+
     func keepVoice(_ c: TableVoiceClip) {
         guard let story = state?.storyID, state?.voices?.clips.contains(c.voice.id.uuidString) == true else { return }
         TableVoices.keep(c, story: story)
-        voicesAsked.remove(c.voice.id.uuidString)
+        if TableVoices.has(c.voice.id.uuidString) { voiceTries.done(c.voice.id.uuidString) }
+        objectWillChange.send()                  // the progress bar moves on
         if !usesDrop { askForVoices() }
     }
 
+    /// Asks the host for a couple of missing clips at a time; ones that don't arrive are asked for again
+    /// later, and given up on after a few tries (Apple voices read those parts).
     func askForVoices() {
-        let ids = missingVoices.filter { !voicesAsked.contains($0) }.prefix(2)
+        let ids = voiceTries.next(from: missingVoices, limit: 2)
         guard !ids.isEmpty else { return }
-        voicesAsked.formUnion(ids)
-        send(.wantVoices(Array(ids)))
+        send(.wantVoices(ids))
     }
 
     /// The voice this phone uses for a speaker: the host's, or this player's own when the host allows it.

@@ -416,8 +416,21 @@ struct GuestVoicesView: View {
                         }
                     }
                 }
-                if !guest.missingVoices.isEmpty {
-                    Section { Label("Getting \(guest.missingVoices.count) of the host's voices...", systemImage: "arrow.down.circle") }
+                let progress = guest.voiceProgress
+                if progress.have < progress.total {
+                    Section {
+                        if progress.have + progress.failed < progress.total {
+                            ProgressView(value: Double(progress.have), total: Double(progress.total)) {
+                                Text("Getting the host's voices: \(progress.have) of \(progress.total)")
+                            }
+                        }
+                        if progress.failed > 0 {
+                            Text("\(progress.failed) of the host's voices couldn't be sent, so Apple voices read those parts.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    } footer: {
+                        Text("Apple voices read until each one arrives.")
+                    }
                 }
             }
             .navigationTitle("Voices")

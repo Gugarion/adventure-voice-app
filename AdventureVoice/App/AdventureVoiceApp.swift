@@ -15,6 +15,7 @@ struct AdventureVoiceApp: App {
                     StoryStore.shared.onProblem = { problem = $0 }
                     TTSHost.watchAppState()
                     AudioCoordinator.shared.start()
+                    JoinAlerts.shared.start()
                     TableVoices.purgeLeftovers()
                     if StoryStore.shared.savedByNewerApp {
                         problem = "Your stories were saved by a newer version of Adventure Voice. Install the latest build before playing, so nothing is lost."

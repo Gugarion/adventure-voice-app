@@ -1,0 +1,65 @@
+import Foundation
+import UserNotifications
+import UIKit
+
+/// "Sam wants to join": a notification with Allow and Not now while the host's phone is in another app
+/// (the table stays open in the background with Stay at the table on). Inside the app, a banner on the
+/// story screen asks instead. When the app is fully closed nobody can join, and real push notifications
+/// would need a paid Apple developer account, which a sideloaded app doesn't have.
+@MainActor
+final class JoinAlerts: NSObject, UNUserNotificationCenterDelegate {
+    static let shared = JoinAlerts()
+    static let category = "join-request"
+    private static let allow = "allow", notNow = "not-now"
+
+    /// The table whose requests the notification buttons answer.
+    weak var table: TableHost?
+
+    func start() {
+        let center = UNUserNotificationCenter.current()
+        center.delegate = self
+        let allow = UNNotificationAction(identifier: Self.allow, title: "Allow", options: [])
+        let notNow = UNNotificationAction(identifier: Self.notNow, title: "Not now", options: [])
+        center.setNotificationCategories([UNNotificationCategory(identifier: Self.category, actions: [allow, notNow],
+                                                                 intentIdentifiers: [], options: [])])
+    }
+
+    /// Tells the host about a phone asking to join, when the app isn't on screen.
+    func post(name: String, request: UUID, table: TableHost) {
+        self.table = table
+        guard UIApplication.shared.applicationState != .active else { return }     // the banner asks instead
+        let content = UNMutableNotificationContent()
+        content.title = "\(name) wants to join"
+        content.body = "Allow them to join your table?"
+        content.sound = .default
+        content.categoryIdentifier = Self.category
+        content.userInfo = ["request": request.uuidString]
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "join-\(request.uuidString)", content: content, trigger: nil))
+    }
+
+    /// Takes the notification away once the request is answered on screen or has gone.
+    func clear(_ request: UUID) {
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["join-\(request.uuidString)"])
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                            withCompletionHandler completionHandler: @escaping () -> Void) {
+        let action = response.actionIdentifier
+        let id = (response.notification.request.content.userInfo["request"] as? String).flatMap(UUID.init(uuidString:))
+        Task { @MainActor in
+            if let id, let table = self.table, let r = table.requests.first(where: { $0.id == id }) {
+                if action == Self.allow { table.answer(r, allow: true) }
+                else if action == Self.notNow { table.answer(r, allow: false) }
+                // A plain tap opens the app, where the banner asks.
+            }
+            completionHandler()
+        }
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                            withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        // Join requests show as a banner in the app itself; other alerts appear as usual.
+        let join = notification.request.content.categoryIdentifier == Self.category
+        completionHandler(join ? [] : [.banner, .sound])
+    }
+}

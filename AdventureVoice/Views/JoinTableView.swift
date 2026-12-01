@@ -209,6 +209,7 @@ private struct GuestPlayView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            TableDownloadsBar(guest: guest)
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 14) {
@@ -655,6 +656,41 @@ private struct GuestPicturesView: View {
             }
             .navigationTitle("Pictures")
             .toolbar { Button("Done") { dismiss() } }
+        }
+    }
+}
+
+/// The host's voices and pictures arriving on this phone, with how far along they are. Play never waits:
+/// Apple voices read until a voice is in, and pictures fill in as they come.
+struct TableDownloadsBar: View {
+    @ObservedObject var guest: TableGuest
+    @State private var hidden = false
+
+    var body: some View {
+        let v = guest.voiceProgress
+        let pics = guest.state?.pictures.count ?? 0
+        let picsHave = pics - guest.missingPictures.count
+        let picsComing = guest.missingPictures.contains { !guest.pictureTries.gaveUp($0.id) }
+        let voicesComing = v.have + v.failed < v.total
+        if !hidden && (voicesComing || picsComing) {
+            VStack(alignment: .leading, spacing: 6) {
+                if voicesComing {
+                    ProgressView(value: Double(v.have), total: Double(max(v.total, 1))) {
+                        Text("Host's voices: \(v.have) of \(v.total)").font(.caption)
+                    }
+                    Text("Apple voices read until they arrive.").font(.caption2).foregroundStyle(.secondary)
+                }
+                if picsComing {
+                    ProgressView(value: Double(picsHave), total: Double(max(pics, 1))) {
+                        Text("Pictures: \(picsHave) of \(pics)").font(.caption)
+                    }
+                }
+                Button("Play now, finish in the background") { hidden = true }
+                    .font(.caption).buttonStyle(.bordered)
+            }
+            .padding(.horizontal).padding(.vertical, 8)
+            .background(.bar)
+            .accessibilityElement(children: .combine)
         }
     }
 }

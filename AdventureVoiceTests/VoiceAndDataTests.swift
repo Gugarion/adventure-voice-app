@@ -94,3 +94,17 @@ final class YourPCTests: XCTestCase {
         XCTAssertFalse(YourPC.isSet)
     }
 }
+
+final class FetchTriesTests: XCTestCase {
+    func testRetriesThenGivesUpWithoutBlockingOthers() {
+        var f = FetchTries(retryAfter: 10, maxTries: 2)
+        let t0 = Date(timeIntervalSince1970: 1000)
+        XCTAssertEqual(f.next(from: ["a", "b", "c"], limit: 2, now: t0), ["a", "b"])
+        XCTAssertEqual(f.next(from: ["a", "b", "c"], limit: 2, now: t0), ["c"])          // a and b were just asked
+        XCTAssertEqual(f.next(from: ["a", "b", "c"], limit: 2, now: t0.addingTimeInterval(5)), [])
+        f.done("b")
+        XCTAssertEqual(f.next(from: ["a", "c"], limit: 2, now: t0.addingTimeInterval(11)), ["a", "c"])
+        XCTAssertTrue(f.gaveUp("a"))
+        XCTAssertEqual(f.next(from: ["a", "c", "d"], limit: 2, now: t0.addingTimeInterval(30)), ["d"])
+    }
+}

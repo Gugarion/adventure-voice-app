@@ -142,6 +142,7 @@ final class DropHost: ObservableObject {
     private var checking = false
     private var sharedPictures: Set<String>?        // pictures already in the drop's images folder
     private var sharedVoices: Set<String>?          // voice clips already in the drop's voices folder
+    private var voiceShareTries = FetchTries(retryAfter: 60, maxTries: .max)   // clips that couldn't be made wait a minute
     private var toldUnsigned = false
 
     init(kind: Kind) { self.kind = kind }
@@ -240,10 +241,12 @@ final class DropHost: ObservableObject {
             sharedVoices = Set(await drop.list("\(story)/voices").map { ($0 as NSString).deletingPathExtension })
         }
         var shared = sharedVoices ?? []
-        if let id = clips.first(where: { !shared.contains($0) }),
-           let clip = s.tableVoiceClip(id), let data = TableCodec.encode(clip) {
+        // Two at a time; a clip that can't be made is skipped for now instead of holding up the rest.
+        for id in voiceShareTries.next(from: clips.filter { !shared.contains($0) }, limit: 2) {
+            guard let clip = s.tableVoiceClip(id), let data = TableCodec.encode(clip) else { continue }
             await drop.write("\(story)/voices/\(id).json", data)
             shared.insert(id)
+            voiceShareTries.done(id)
         }
         for old in shared.subtracting(clips) {
             await drop.remove("\(story)/voices/\(old).json")
@@ -463,6 +466,9 @@ extension TableGuest {
     /// Lists the stories in a drop.
     func open(_ d: TableDrop, live: Bool, release: (() -> Void)? = nil) {
         stop()
+        // Through a shared folder files can take minutes to sync, so keep asking for longer than nearby.
+        voiceTries = FetchTries(retryAfter: 15, maxTries: 40)
+        pictureTries = FetchTries(retryAfter: 15, maxTries: 40)
         drop = d
         dropLive = live
         dropRelease = release
@@ -521,15 +527,16 @@ extension TableGuest {
         }
         if !dropLive { s.busy = false }        // moves on own time are collected, never refused
         applyState(s)
-        // The host's voices this phone doesn't have yet, one at a time.
-        if let id = missingVoices.first {
+        // The host's voices this phone doesn't have yet, two at a time. One the host hasn't put in the drop
+        // yet is tried again later, so it never holds up the others.
+        for id in voiceTries.next(from: missingVoices, limit: 2) {
             let data = await drop.read("\(story)/voices/\(id).json")
             if let clip = TableCodec.decode(TableVoiceClip.self, data) { keepVoice(clip) }
         }
         // Fetch a few of the pictures this phone doesn't have yet.
-        for p in missingPictures.prefix(3) {
-            let data = await drop.read("\(story)/images/\(p.id).json")
-            if let pic = TableCodec.decode(FolderPicture.self, data) { keepPicture(p.id, jpeg: pic.jpeg) }
+        for id in pictureTries.next(from: missingPictures.map(\.id), limit: 3) {
+            let data = await drop.read("\(story)/images/\(id).json")
+            if let pic = TableCodec.decode(FolderPicture.self, data) { keepPicture(id, jpeg: pic.jpeg) }
         }
     }
 

@@ -453,7 +453,7 @@ private struct NearbyPhonesSection: View {
                     Text("\(r.peer.displayName) wants to join")
                     Spacer()
                     Button("Allow") { table.answer(r, allow: true) }.buttonStyle(.borderedProminent)
-                    Button("No") { table.answer(r, allow: false) }.buttonStyle(.bordered)
+                    Button("Not now") { table.answer(r, allow: false) }.buttonStyle(.bordered)
                 }
             }
             if let problem = table.problem { Text(problem).font(.caption).foregroundStyle(.red) }
@@ -469,7 +469,7 @@ private struct NearbyPhonesSection: View {
         } footer: {
             Text(session.party.players.isEmpty
                  ? "Add yourself as a player first."
-                 : "Friends in the same room open Adventure Voice, tap Join a friend's game, and you let them in here. They see the story and play their own character on their phone, and their private messages go only to them. No internet or accounts needed between phones, but your phone still runs the story. The table closes when you leave this story.")
+                 : "Friends in the same room open Adventure Voice, tap Join a friend's game, and you let them in: from a banner on the story screen, or from a notification while you're in another app (with Stay at the table on). While Adventure Voice is fully closed nobody can join; push notifications would need a paid Apple developer account. They see the story and play their own character on their phone, and their private messages go only to them. No internet or accounts needed between phones, but your phone still runs the story. The table closes when you leave this story.")
         }
     }
 }

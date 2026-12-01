@@ -27,6 +27,7 @@ struct PlayView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            JoinRequestBanner(table: session.table)
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 16) {
@@ -618,5 +619,24 @@ private struct LiveTurnText: View {
     private static func withoutPartialTag(_ s: String) -> String {
         guard let open = s.lastIndex(of: "{"), !s[open...].contains("}") else { return s }
         return String(s[..<open])
+    }
+}
+
+/// "Sam wants to join · Allow / Not now" on the story screen, so the host doesn't have to open the Table.
+private struct JoinRequestBanner: View {
+    @ObservedObject var table: TableHost
+
+    var body: some View {
+        ForEach(table.requests) { r in
+            HStack {
+                Label("\(r.peer.displayName) wants to join", systemImage: "person.badge.plus")
+                    .font(.callout).lineLimit(2)
+                Spacer()
+                Button("Allow") { table.answer(r, allow: true) }.buttonStyle(.borderedProminent)
+                Button("Not now") { table.answer(r, allow: false) }.buttonStyle(.bordered)
+            }
+            .padding(.horizontal).padding(.vertical, 8)
+            .background(.bar)
+        }
     }
 }
