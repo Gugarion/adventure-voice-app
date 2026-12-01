@@ -36,7 +36,18 @@ struct VisualEntry: Codable, Identifiable, Hashable {
     var sheet: Bool? = nil
     /// A player's photo the character is drawn from (file in the art folder; stays on this phone).
     var photo: String? = nil
+    /// The chapter the current look started (nil: from the start), and the looks before it, oldest first.
+    var since: Int? = nil
+    var earlier: [LookEra]? = nil
     var id: String { key }
+
+    /// The look, and its reference picture, in effect in a chapter.
+    func appearance(in chapter: Int) -> (look: String, referenceImage: String?) {
+        guard let i = LookRules.era(at: chapter, since: since, earlier: earlier ?? []), let e = earlier?[i] else {
+            return (look, referenceImage)
+        }
+        return (e.look, e.referenceImage)
+    }
 }
 
 /// A picture asked for and not in yet, kept with the story until it arrives.
@@ -56,6 +67,8 @@ struct PendingArt: Codable, Hashable, Identifiable {
     var look: String?
     // Or the picture for a lore entry (`scene` holds its term)
     var lore: UUID? = nil
+    /// True when it redraws an older picture after a look or the art style changed.
+    var redraw: Bool? = nil
 
     var label: String { key != nil ? "Reference sheet" : lore != nil ? "Lore: \(scene ?? "")" : (scene ?? "A scene") }
 }

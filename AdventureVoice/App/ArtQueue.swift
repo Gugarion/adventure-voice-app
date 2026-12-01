@@ -45,18 +45,20 @@ extension GameSession {
     }
 
     /// Built when the picture is about to be painted, so it uses any reference sheet finished since.
-    func scenePrompt(_ scene: SceneLine, turn: Int) -> ImagePrompt {
-        let inView = sceneEntries(scene)
+    /// Each entry uses the look it had in `chapter` (looks can change over a story).
+    func scenePrompt(_ scene: SceneLine, turn: Int, chapter: Int? = nil) -> ImagePrompt {
+        let chapter = chapter ?? story.chapter
+        let inView = sceneEntries(scene).map { e in (name: e.name, era: e.appearance(in: chapter)) }
         // A stable seed per story keeps the web generator's look steady; each re-illustrate nudges it.
         let storySeed = story.id.uuidString.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) % 900_000_000 }
-        let attempt = pictures(chapter: story.chapter, turn: turn).count
+        let attempt = pictures(chapter: chapter, turn: turn).count
         var prompt = ImagePrompt(scene: scene.scene, style: visualGuide.style,
-                                 looks: inView.map { ($0.name, $0.look) },
+                                 looks: inView.map { ($0.name, $0.era.look) },
                                  references: [], seed: storySeed + attempt + 1)
         for e in inView where prompt.references.count < 3 {
-            guard let file = e.referenceImage, let image = ImageFiles.cgImage(at: store.imageURL(file, story: story)) else { continue }
+            guard let file = e.era.referenceImage, let image = ImageFiles.cgImage(at: store.imageURL(file, story: story)) else { continue }
             prompt.references.append(image)
-            prompt.referenceLooks.append((e.name, e.look))
+            prompt.referenceLooks.append((e.name, e.era.look))
         }
         return prompt
     }
@@ -95,7 +97,7 @@ extension GameSession {
     func artChanged() {
         if artJobs.isEmpty { try? FileManager.default.removeItem(at: pendingURL) }
         else if let d = try? JSONEncoder().encode(artJobs) { try? d.write(to: pendingURL, options: .atomic) }
-        illustrating = Set(artJobs.filter { $0.chapter == story.chapter }.compactMap(\.turn))
+        illustrating = Set(artJobs.filter { $0.chapter == story.chapter && $0.redraw != true }.compactMap(\.turn))   // redraws keep showing the old picture
         paintingSheets = Set(artJobs.compactMap(\.key))
         if onPC, !artJobs.isEmpty { Task { await PCHelper.touch("comfy", near: settings.comfyBaseURL) } }
         pumpArt()
@@ -147,12 +149,16 @@ extension GameSession {
                 prompt = lorePrompt(l)
             } else if let key = job.key {
                 guard canMakeSheets, let e = visualGuide.entry(key) else { finishArt(job.id); return }
+                // From the player's photo if there is one, else from the sheet of the look before a change.
                 let photo = e.kind == "character" ? characterPhoto(e) : nil
+                let before = photo == nil ? earlierSheet(e) : nil
                 prompt = ImagePrompt(scene: e.name, style: visualGuide.style, looks: [(e.name, e.look)],
-                                     references: photo.map { [$0] } ?? [], seed: 0,
+                                     references: (photo ?? before).map { [$0] } ?? [], seed: 0,
                                      kind: e.kind == "character" ? .characterSheet : .placeSheet)
+                prompt.fromEarlierSheet = before != nil
             } else {
-                prompt = scenePrompt(SceneLine(scene: job.scene ?? "", cast: job.cast ?? [], place: job.place), turn: job.turn ?? 0)
+                prompt = scenePrompt(SceneLine(scene: job.scene ?? "", cast: job.cast ?? [], place: job.place),
+                                     turn: job.turn ?? 0, chapter: job.chapter)
             }
             prompt.jobTag = job.tag
             let jobID = job.id

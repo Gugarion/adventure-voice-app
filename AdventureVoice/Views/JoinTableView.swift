@@ -385,7 +385,7 @@ private struct GuestPlayView: View {
                     Button("Do something in secret", systemImage: "eye.slash") { showSecret = true }
                     Button("My limits and autopilot", systemImage: "slider.horizontal.3") { showLimits = true }
                     if (state.version ?? 0) >= 6 {
-                        Button("My character's photo", systemImage: "person.crop.square") { showPhoto = true }
+                        Button("My character's look", systemImage: "person.crop.square") { showPhoto = true }
                     }
                     let here = me.map { $0.present || $0.ownTime } ?? true
                     Button(here ? "Step away (autopilot)" : "I'm back", systemImage: "figure.walk") {
@@ -406,7 +406,7 @@ private struct GuestPlayView: View {
         .sheet(isPresented: $showGuide) { GuestStoryGuide(guest: guest) }
         .sheet(item: $loreShown) { GuestLoreView(guest: guest, open: $0.id) }
         .sheet(isPresented: $showLimits) { if let me { GuestLimits(guest: guest, player: me) } }
-        .sheet(isPresented: $showPhoto) { GuestPhotoView(guest: guest, character: me?.character ?? "") }
+        .sheet(isPresented: $showPhoto) { GuestLookView(guest: guest, character: me?.character ?? "") }
         .sheet(isPresented: $showPictures) {
             if let story = state.storyID { GuestPicturesView(story: story, tick: guest.pictureTick) }
         }
@@ -681,27 +681,54 @@ private struct SecretMove: View {
     }
 }
 
-/// A photo the host's phone draws this player's character from. It goes to the host once and isn't kept here.
-private struct GuestPhotoView: View {
+/// The player's own character's look: a photo the host's phone draws them from (sent once, not kept here),
+/// and changes over the story (older, injured, a new outfit) or fixes, which the DM writes into the looks.
+private struct GuestLookView: View {
     @ObservedObject var guest: TableGuest
     let character: String
-    @State private var sent = false
+    @State private var sentPhoto = false
+    @State private var change = ""
+    @State private var inStory = true
+    @State private var sentChange = false
     @Environment(\.dismiss) private var dismiss
+
+    private var who: String { character.isEmpty ? "Your character" : character }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    CharacterPhotoButtons(hasPhoto: sent) { jpeg in
+                    CharacterPhotoButtons(hasPhoto: sentPhoto) { jpeg in
                         guest.send(.characterPhoto(jpeg))
-                        sent = true
+                        sentPhoto = true
                     }
-                    if sent { Label("Sent to the host", systemImage: "checkmark.circle").foregroundStyle(.green) }
+                    if sentPhoto { Label("Sent to the host", systemImage: "checkmark.circle").foregroundStyle(.green) }
+                } header: {
+                    Text("Drawn from a photo")
                 } footer: {
-                    Text("\(character.isEmpty ? "Your character" : character) is drawn to look like the person in the photo. It goes to the host's phone only, is kept there for drawing, and is never shared with the other players.")
+                    Text("\(who) is drawn to look like the person in the photo. It goes to the host's phone only, is kept there for drawing, and is never shared with the other players.")
+                }
+                Section {
+                    TextField("e.g. cut her hair short, lost his left arm, five years older", text: $change, axis: .vertical)
+                        .lineLimit(2...4)
+                    Picker("This is", selection: $inStory) {
+                        Text("A change in the story").tag(true)
+                        Text("A fix for the whole story").tag(false)
+                    }
+                    Button("Send to the DM", systemImage: "paperplane") {
+                        guest.send(.characterLook(change, changed: inStory))
+                        change = ""
+                        sentChange = true
+                    }
+                    .disabled(change.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    if sentChange { Label("The DM adds it with the next turn", systemImage: "checkmark.circle").foregroundStyle(.green) }
+                } header: {
+                    Text(character.isEmpty ? "How your character looks now" : "How \(character) looks now")
+                } footer: {
+                    Text("A change in the story keeps the old look for earlier pictures. After a fix, the host can redraw the old pictures.")
                 }
             }
-            .navigationTitle("My character's photo")
+            .navigationTitle("My character's look")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }

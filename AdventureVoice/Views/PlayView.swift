@@ -30,6 +30,7 @@ struct PlayView: View {
     var body: some View {
         VStack(spacing: 0) {
             JoinRequestBanner(table: session.table)
+            RedrawCard(session: session)
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 16) {
@@ -681,6 +682,46 @@ private struct JoinRequestBanner: View {
                 Button("Not now") { table.answer(r, allow: false) }.buttonStyle(.bordered)
             }
             .padding(.horizontal).padding(.vertical, 8)
+            .background(.bar)
+        }
+    }
+}
+
+/// "12 pictures show Mira. Redraw all / from chapter 5 on / not now" after a look or the art style changed,
+/// then how many redraws are still on the way. The host's phone only.
+private struct RedrawCard: View {
+    @ObservedObject var session: GameSession
+
+    var body: some View {
+        if let offer = session.redrawOffer {
+            VStack(alignment: .leading, spacing: 8) {
+                Label("\(offer.title): \(offer.all) picture\(offer.all == 1 ? " shows" : "s show") the old \(offer.key == nil ? "style" : "look").",
+                      systemImage: "paintbrush.pointed")
+                    .font(.callout)
+                Text("Redraw them? Each one takes your PC a few minutes (\(LookRules.estimate(offer.all)) for all). The old pictures stay a swipe away.")
+                    .font(.caption).foregroundStyle(.secondary)
+                HStack {
+                    Button("All \(offer.all)") { session.redraw(offer, from: nil) }.buttonStyle(.borderedProminent)
+                    if offer.fromCount > 0, offer.fromCount < offer.all {
+                        Button("From ch. \(offer.from) (\(offer.fromCount))") { session.redraw(offer, from: offer.from) }
+                            .buttonStyle(.bordered)
+                    }
+                    Button("Not now") { session.redrawOffer = nil }.buttonStyle(.bordered)
+                }
+                .font(.callout)
+            }
+            .padding(.horizontal).padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.bar)
+        } else if session.redrawsLeft > 0 {
+            HStack {
+                ProgressView().controlSize(.small)
+                Text("Redrawing \(session.redrawsLeft) picture\(session.redrawsLeft == 1 ? "" : "s") (\(LookRules.estimate(session.redrawsLeft)))")
+                    .font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button("Stop") { session.cancelRedraws() }.font(.caption).buttonStyle(.bordered)
+            }
+            .padding(.horizontal).padding(.vertical, 6)
             .background(.bar)
         }
     }

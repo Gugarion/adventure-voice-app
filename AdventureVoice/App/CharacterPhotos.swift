@@ -26,6 +26,7 @@ extension GameSession {
                 self.addHostNote("\(e.name) is now drawn from a player's photo. Their fixed look is now: \(look). Use exactly this look for \(e.name) whenever you save the visual guide.")
             }
             self.redrawFromPhoto(key)
+            self.offerRedraw(key: key)              // pictures drawn before the photo can be redrawn
         }
     }
 

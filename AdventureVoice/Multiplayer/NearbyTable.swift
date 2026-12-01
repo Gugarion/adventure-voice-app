@@ -95,6 +95,7 @@ enum TableMessage: Codable {
     case objectUndo                              // don't step the story back
     case alerts(topic: String?)                  // this phone's turn-alert topic while it's away; nil when back
     case characterPhoto(Data)                    // a photo (JPEG, about 1 MP) to draw this player's character from
+    case characterLook(String, changed: Bool)    // how their character looks now: changed in the story, or a fix
     case leave
 }
 

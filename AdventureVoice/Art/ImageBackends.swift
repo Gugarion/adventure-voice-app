@@ -14,6 +14,8 @@ struct ImagePrompt {
     var kind: Kind = .scene
     /// Who or what each reference picture shows, in the same order as `references`.
     var referenceLooks: [(name: String, look: String)] = []
+    /// A sheet drawn from the sheet of the look before a change (picture 1), rather than from a photo.
+    var fromEarlierSheet = false
     /// Called with ComfyUI's job id once the PC has taken the job, so the app can collect it later
     /// even if it stops waiting (closed, or in the background).
     var onQueued: ((String) -> Void)? = nil
@@ -210,13 +212,17 @@ struct QwenEditBackend: ImageBackend {
         let style = p.style.isEmpty ? ImagePrompt.defaultStyle : p.style
         switch p.kind {
         case .characterSheet:
-            // Drawn from the player's photo: the person in picture 1 becomes the character.
+            // Drawn from the look before a change, or from the player's photo (the person in picture 1).
             if !p.references.isEmpty, let l = p.looks.first {
-                return CharacterPhotoRules.sheetPrompt(name: l.name, look: l.look, style: style)
+                return p.fromEarlierSheet ? LookRules.changedSheetPrompt(name: l.name, look: l.look, style: style, character: true)
+                    : CharacterPhotoRules.sheetPrompt(name: l.name, look: l.look, style: style)
             }
             let who = p.looks.first.map { "\($0.name), \($0.look)" } ?? p.scene
             return "\(style). Character sheet: \(who). Three views side by side: front, three-quarter, profile, full body, neutral grey background, consistent design. No text."
         case .placeSheet:
+            if p.fromEarlierSheet, !p.references.isEmpty, let l = p.looks.first {
+                return LookRules.changedSheetPrompt(name: l.name, look: l.look, style: style, character: false)
+            }
             let what = p.looks.first.map { "\($0.name), \($0.look)" } ?? p.scene
             return "\(style). Reference sheet: \(what). A wide establishing view and a closer detail view side by side, consistent design. No text."
         case .scene:

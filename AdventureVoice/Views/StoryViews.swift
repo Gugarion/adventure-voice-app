@@ -44,12 +44,17 @@ struct VisualGuideView: View {
     @ObservedObject var session: GameSession
     @Environment(\.dismiss) private var dismiss
     @State private var editing: VisualEntry?
+    @State private var editingStyle = false
 
     var body: some View {
         NavigationStack {
             List {
                 Section("Art style") {
-                    Text(session.visualGuide.style.isEmpty ? "The DM sets this when the story starts." : session.visualGuide.style)
+                    Button { editingStyle = true } label: {
+                        Text(session.visualGuide.style.isEmpty ? "The DM sets this when the story starts." : session.visualGuide.style)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(session.visualGuide.style.isEmpty)
                 }
                 ForEach(["character", "place", "vehicle", "object"], id: \.self) { kind in
                     let items = session.visualGuide.entries.filter { $0.kind == kind }
@@ -65,6 +70,9 @@ struct VisualGuideView: View {
                                         VStack(alignment: .leading) {
                                             Text(e.name).font(.headline)
                                             Text(e.look).font(.caption).foregroundStyle(.secondary)
+                                            if let since = e.since {
+                                                Text("Since chapter \(since)").font(.caption2).foregroundStyle(.secondary)
+                                            }
                                             if session.paintingSheets.contains(e.key) {
                                                 Label("Painting a reference sheet...", systemImage: "paintbrush")
                                                     .font(.caption2).foregroundStyle(.secondary)
@@ -81,6 +89,7 @@ struct VisualGuideView: View {
             .navigationTitle("Looks")
             .toolbar { Button("Done") { dismiss() } }
             .sheet(item: $editing) { e in LookEditor(session: session, entry: e) }
+            .sheet(isPresented: $editingStyle) { StyleEditor(session: session) }
         }
     }
 }
@@ -89,15 +98,38 @@ private struct LookEditor: View {
     @ObservedObject var session: GameSession
     let entry: VisualEntry
     @State private var look = ""
+    @State private var askKind = false
+    @State private var why = ""
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("Fixed look") {
-                    TextField("Look", text: $look, axis: .vertical).lineLimit(3...8)
-                }
                 let current = session.visualGuide.entry(entry.key)
+                Section {
+                    TextField("Look", text: $look, axis: .vertical).lineLimit(3...8)
+                } header: {
+                    Text("Fixed look")
+                } footer: {
+                    if let since = current?.since { Text("Since chapter \(since). Pictures of earlier chapters use the looks below.") }
+                }
+                if let earlier = current?.earlier, !earlier.isEmpty {
+                    Section {
+                        ForEach(Array(earlier.enumerated()), id: \.offset) { i, era in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(LookRules.span(from: era.from, until: i + 1 < earlier.count ? earlier[i + 1].from : current?.since))
+                                    .font(.caption.bold())
+                                Text(era.look).font(.caption)
+                                if let why = era.why { Text("Then: \(why)").font(.caption2).foregroundStyle(.secondary) }
+                            }
+                        }
+                        .onDelete { set in set.sorted(by: >).forEach { session.removeEarlierLook(key: entry.key, at: $0) } }
+                    } header: {
+                        Text("Earlier looks")
+                    } footer: {
+                        Text("Kept for pictures of those chapters. Swipe to forget one that was a mistake.")
+                    }
+                }
                 if entry.kind == "character" {
                     Section {
                         if let photo = current?.photo {
@@ -148,6 +180,14 @@ private struct LookEditor: View {
                              : "Scenes are drawn to match this picture.")
                     }
                 }
+                Section {
+                    Button("Redraw pictures with \(entry.name)", systemImage: "arrow.triangle.2.circlepath") {
+                        session.offerRedraw(key: entry.key)
+                        if session.redrawOffer == nil { session.notice = "No kept pictures show \(entry.name) yet." } else { dismiss() }
+                    }
+                } footer: {
+                    Text("You choose all of them or from a chapter on. The old pictures stay a swipe away.")
+                }
                 Section("Use a scene as the reference") {
                     let pics = session.illustrations.filter { $0.cast.contains(entry.key) || $0.place == entry.key }
                     if pics.isEmpty { Text("Pictures with \(entry.name) in them will show up here.").font(.caption) }
@@ -171,7 +211,59 @@ private struct LookEditor: View {
             .onAppear { look = entry.look }
             .onChange(of: session.visualGuide.entry(entry.key)?.look) { _, new in if let new { look = new } }   // rewritten from a photo
             .toolbar {
-                Button("Save") { session.updateLook(key: entry.key, look: look); dismiss() }
+                Button("Save") {
+                    let trimmed = look.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if trimmed.isEmpty || trimmed == session.visualGuide.entry(entry.key)?.look { dismiss() } else { askKind = true }
+                }
+            }
+            .alert("Did \(entry.name) change in the story?", isPresented: $askKind) {
+                TextField("What changed (optional)", text: $why)
+                Button("Changed from chapter \(session.story.chapter)") {
+                    session.changeLook(key: entry.key, to: look, why: why)
+                    dismiss()
+                }
+                Button("Fix it for the whole story") {
+                    session.reimagineLook(key: entry.key, to: look)
+                    dismiss()
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("A change in the story (older, injured, refitted) keeps the old look for earlier pictures. A fix replaces it everywhere, and you can redraw the old pictures.")
+            }
+        }
+    }
+}
+
+/// The host changes the story's art style, and can redraw every picture in it.
+private struct StyleEditor: View {
+    @ObservedObject var session: GameSession
+    @State private var style = ""
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Art style", text: $style, axis: .vertical).lineLimit(3...8)
+                } footer: {
+                    Text("Medium, palette, lighting and mood, in 10 to 25 words. New pictures use it, the reference sheets are drawn again in it, and you can choose to redraw the old pictures.")
+                }
+                Section {
+                    Button("Redraw pictures in this style", systemImage: "arrow.triangle.2.circlepath") {
+                        session.offerRedraw(key: nil)
+                        dismiss()
+                    }
+                }
+            }
+            .navigationTitle("Art style")
+            .navigationBarTitleDisplayMode(.inline)
+            .onAppear { style = session.visualGuide.style }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") { session.changeStyle(style, byHost: true); dismiss() }
+                        .disabled(style.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
             }
         }
     }

@@ -164,6 +164,8 @@ final class GameSession: ObservableObject {
     var sheetsTried: Set<String> = []          // drawn automatically once per session at most
     var staleSheets: Set<String> = []          // sheets of a look that has since changed
     @Published var paintingSheets: Set<String> = []
+    @Published var redrawOffer: RedrawOffer?   // "N pictures show X. Redraw?" for the host (LookChanges.swift)
+    var reimagining: Set<String> = []          // looks a player asked to fix: the DM's next change brings the redraw card
     @Published var wakingPC = false           // the PC helper is starting ComfyUI
     /// Pictures already turned into JPEGs for other phones at the table, by picture id.
     var jpegCache: [String: Data] = [:] { didSet { if jpegCache.count > 40 { jpegCache = [:] } } }
