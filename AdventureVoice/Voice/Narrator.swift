@@ -62,6 +62,10 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     private var interruptionObserver: NSObjectProtocol?
     /// When false, the A/B/C option lines are left out of the narration.
     var readOptions = true
+    /// For one player's own options (`[[options: key]]`): the name said before them, or nil to leave them out
+    /// on this phone. Not set: the key itself is said.
+    var optionsHeader: ((String) -> String?)?
+    private var skippingOptions = false        // inside another player's options block, on a joined phone
     /// Short, readable messages, such as "Downloading the Kokoro voice".
     var onNotice: ((String) -> Void)?
 
@@ -198,6 +202,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         inQuote = false
         turnUsesNeural = [:]
         muted = false
+        skippingOptions = false
         turnClosed = false
         announced = false
         previewing = false
@@ -212,7 +217,24 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     func feed(_ delta: String) {
         guard !muted else { return }
         buffer += delta
-        if let r = buffer.range(of: "[[") {           // the scene line is never spoken
+        while let r = buffer.range(of: "[[") {
+            let after = buffer[r.upperBound...]
+            if let close = after.range(of: "]]"),
+               let key = TurnParser.optionsMarker("[[" + String(after[..<close.lowerBound]) + "]]") {
+                // One player's options: read what came before, then say whose they are.
+                let rest = String(after[close.upperBound...])
+                buffer = String(buffer[..<r.lowerBound])
+                flush(all: true)
+                startOptions(for: key)
+                buffer = rest
+                continue
+            }
+            let start = after.drop { $0 == " " }.lowercased()
+            if after.range(of: "]]") == nil, "options".hasPrefix(String(start.prefix(7))) || start.hasPrefix("options") {
+                flush(all: false)                       // might be an options marker: wait for the rest of it
+                return
+            }
+            // The scene line is never spoken.
             buffer = String(buffer[..<r.lowerBound])
             muted = true
             flush(all: true)
@@ -221,7 +243,16 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         flush(all: false)
     }
 
+    private func startOptions(for key: String) {
+        let name: String? = optionsHeader.map { $0(key) } ?? key.capitalized
+        skippingOptions = name == nil || !readOptions
+        guard let name, readOptions else { return }
+        speaker = nil; mood = nil; quoteMode = nil; inQuote = false
+        add(name + ".", profile: narratorProfile, mood: nil, narrator: true, pause: 0.35)
+    }
+
     func finishTurn() {
+        if let r = buffer.range(of: "[[") { buffer = String(buffer[..<r.lowerBound]) }   // an unfinished marker
         flush(all: true)
         turnClosed = true
         updatePreparing()
@@ -356,7 +387,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     private func enqueue(_ raw: String) {
         guard !Self.speakable(raw).isEmpty else { return }
         let option = Self.isOptionLine(raw)
-        if option && !readOptions { return }        // they still show on screen
+        if option && (!readOptions || skippingOptions) { return }        // they still show on screen
         guard !option, let key = speaker, let character = resolveVoice?(key) else {
             add(raw, profile: narratorProfile, mood: option ? nil : mood, narrator: true, pause: option ? 0.35 : 0)
             return

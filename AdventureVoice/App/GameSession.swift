@@ -201,6 +201,7 @@ final class GameSession: ObservableObject {
         narrator.narratorProfile = narratorProfile
         narrator.repos = settings.ttsRepos
         narrator.castUsesNeural = castUsesNeural
+        narrator.optionsHeader = { [weak self] key in self?.optionsHeader(key) }
         if let n = settings.launchNotice { notice = n; settings.launchNotice = nil }
         refreshRewind()
         // Start fetching the neural voices now, so they're ready by the first lines (Apple reads until then).

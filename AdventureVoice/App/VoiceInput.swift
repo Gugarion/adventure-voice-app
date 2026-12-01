@@ -165,7 +165,7 @@ extension GameSession {
     func handleHeard(_ heard: String, named: Bool = false) {
         phase = .idle
         relistened = false
-        let options = latestDMTurn?.parsed?.options ?? []
+        let options = currentOptions          // the speaker's own options in an encounter or planning round
         switch VoiceCommand.parse(heard, options: options.map(\.letter), inVote: party.skipVote != nil) {
         case .repeatLast: repeatLast(); return
         case .handsFreeOff: handsFreeActive = false; return

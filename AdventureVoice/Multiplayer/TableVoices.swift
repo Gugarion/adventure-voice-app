@@ -238,6 +238,11 @@ extension TableGuest {
         let d = UserDefaults.standard
         narrator.narratorProfile = voice(for: nil)
         narrator.resolveVoice = { [weak self] key in self?.voice(for: key) ?? VoiceProfile(engine: .apple, voice: "") }
+        // Each joined phone reads only its own player's options aloud.
+        narrator.optionsHeader = { [weak self] key in
+            guard let me = self?.state?.you, me.optionKeys.contains(key) else { return nil }
+            return me.character.isEmpty ? me.name : me.character
+        }
         narrator.repos = AppSettings.savedRepos
         narrator.pronunciations = state?.pronunciations ?? []
         let id = d.string(forKey: "voiceID") ?? ""

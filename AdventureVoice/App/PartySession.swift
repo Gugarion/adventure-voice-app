@@ -28,6 +28,30 @@ extension GameSession {
         return true
     }
 
+    /// The options for a DM turn on this phone: in an encounter or planning round where the DM gave each player
+    /// their own, the options of the player whose turn it is here; otherwise the shared A) B) C).
+    func options(for entry: Entry) -> [TurnOption] {
+        guard let parsed = entry.parsed else { return [] }
+        guard !parsed.playerOptions.isEmpty else { return parsed.options }
+        guard party.isMultiplayer, let p = party.active else { return parsed.options.isEmpty ? parsed.playerOptions[0].options : parsed.options }
+        return parsed.options(for: p.optionKeys)
+    }
+
+    /// Whose options those are, when they're one player's own.
+    func optionsOwner(for entry: Entry) -> PartyPlayer? {
+        guard let parsed = entry.parsed, party.isMultiplayer, let p = party.active,
+              parsed.playerOptions.contains(where: { p.optionKeys.contains($0.key) }) else { return nil }
+        return p
+    }
+
+    var currentOptions: [TurnOption] { latestDMTurn.map { options(for: $0) } ?? [] }
+
+    /// The name said before a player's own options when they're read aloud.
+    func optionsHeader(_ key: String) -> String {
+        guard let p = party.find(key) else { return key.capitalized }
+        return p.character.isEmpty ? p.name : p.character
+    }
+
     func setActive(_ id: UUID) {
         party.activeID = id
         saveParty()

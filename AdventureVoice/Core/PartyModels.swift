@@ -38,6 +38,12 @@ struct PartyPlayer: Codable, Identifiable, Hashable {
     var inbox: [PrivateBeat] = []
 
     var label: String { character.isEmpty ? name : "\(name) (\(character))" }
+    /// The keys the DM may use for this player's own options: character key, character's name (and its first
+    /// word) and the player's name, lowercased.
+    var optionKeys: [String] {
+        let first = character.split(separator: " ").first.map(String.init) ?? ""
+        return [characterKey, character, first, name].map { $0.lowercased() }.filter { !$0.isEmpty }
+    }
     var unread: [PrivateBeat] { inbox.filter { !$0.read } }
     /// What the DM told them alone, without their answered questions (those show in Ask the DM).
     var privateBeats: [PrivateBeat] { inbox.filter { $0.question == nil } }

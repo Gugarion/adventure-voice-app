@@ -353,7 +353,12 @@ private struct EntryView: View {
                         Button("Ask about this", systemImage: "questionmark.bubble") { ask(passage) }
                         Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = passage }
                     }
-                if let options = entry.parsed?.options, !options.isEmpty {
+                let options = session.options(for: entry)
+                if !options.isEmpty {
+                    if isLatest, let owner = session.optionsOwner(for: entry) {
+                        Text("\(owner.character.isEmpty ? owner.name : owner.character)'s options").font(.caption).bold()
+                            .foregroundStyle(.secondary)
+                    }
                     ForEach(options, id: \.letter) { o in
                         Button { session.choose(o) } label: {
                             HStack(alignment: .top) {

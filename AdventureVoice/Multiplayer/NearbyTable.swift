@@ -665,9 +665,10 @@ extension GameSession {
     /// The table as another phone sees it. `you` is filled in only for that phone's own player.
     func tableState(for playerID: UUID?, taken: (UUID) -> Bool) -> TableState {
         let latest = latestDMTurn?.id
+        let keys = party.player(playerID)?.optionKeys ?? []      // this phone's player's own options, when there are some
         let shown = entries.suffix(40).map { e in
             TableEntry(id: e.id, dm: e.role == .dm, text: e.role == .dm ? (e.parsed?.body ?? e.text) : e.text,
-                       options: e.id == latest ? (e.parsed?.options ?? []).map { TableOption(letter: $0.letter, text: $0.text) } : [],
+                       options: e.id == latest ? (e.parsed?.options(for: keys) ?? []).map { TableOption(letter: $0.letter, text: $0.text) } : [],
                        spoken: e.id == latest ? e.text : nil)
         }
         let seats = party.players.map { p in
