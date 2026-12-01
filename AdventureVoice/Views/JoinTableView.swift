@@ -365,6 +365,7 @@ private struct GuestPlayView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             banner
+            NarrationPrep(narrator: guest.narrator)
             TalkStatus(talk: talk, edit: { guest.draft = $0; typing = true })
             HStack(spacing: 10) {
                 TextField(state.mode == .plan ? "What will you do?" : state.mode == .encounter ? "Your move" : "Type anything, or tap the mic", text: $guest.draft, axis: .vertical)

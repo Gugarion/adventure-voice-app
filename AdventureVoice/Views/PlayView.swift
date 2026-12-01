@@ -194,6 +194,7 @@ struct PlayView: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
             }
+            NarrationPrep(narrator: session.narrator)
             if session.party.isMultiplayer { PartyBar(session: session) }
             if session.phase == .listening {
                 HStack(alignment: .top) {

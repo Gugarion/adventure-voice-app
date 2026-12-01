@@ -134,11 +134,17 @@ actor TTSHost {
     /// Qwen3 samples each line afresh, and its default temperature (0.9) lets the voice drift from one
     /// sentence to the next. Lines without a mood (the narrator, and calm dialogue) use a cooler setting so
     /// the voice stays put; lines with a mood keep a little more freedom for expression.
-    nonisolated static func steadiness(for model: SpeechGenerationModel, engine: TTSEngine, hasMood: Bool) -> GenerateParameters? {
+    /// `characters` caps how long the line's audio may run, so a generation that loses its way stops.
+    nonisolated static func steadiness(for model: SpeechGenerationModel, engine: TTSEngine, hasMood: Bool,
+                                       characters: Int? = nil) -> GenerateParameters? {
         guard engine == .qwen3 || engine == .custom else { return nil }
         var p = model.defaultGenerationParameters
         p.temperature = hasMood ? 0.75 : 0.6
         p.topK = 50
+        if let characters {
+            let cap = NarrationRules.maxCodecTokens(characters: characters)
+            p.maxTokens = min(p.maxTokens ?? cap, cap)
+        }
         return p
     }
 
@@ -386,8 +392,9 @@ actor TTSHost {
 
     /// Synthesizes one line. Returns nil (and never crashes) if the engine isn't usable right now.
     /// `wait` is true for previews: they wait for a download. Story lines don't; Apple reads them instead.
+    /// `attempt` above 0 is a second try at a line whose audio came out wrong: steady voices use a new seed.
     func synthesize(_ text: String, profile: VoiceProfile, mood: String?, repo: String,
-                    wait: Bool = false, evict: Bool = true) async -> Audio? {
+                    wait: Bool = false, evict: Bool = true, attempt: Int = 0) async -> Audio? {
         guard profile.engine.isNeural, !Self.isDisabled(profile.engine) else { return nil }
         if !wait && (loadingNow || models[repo] == nil) { return nil }
         // MLX models aren't safe to run twice at once. Actor calls can interleave at each await
@@ -404,7 +411,7 @@ actor TTSHost {
         }
         guard let model = models[repo] else { return nil }
         if profile.engine == .custom {
-            return await speakInCustomVoice(text, voiceID: profile.voice, model: model)
+            return await speakInCustomVoice(text, voiceID: profile.voice, model: model, attempt: attempt)
         }
         var voice = profile.voice
         if profile.engine == .qwen3 {
@@ -419,7 +426,7 @@ actor TTSHost {
             for try await chunk in model.generateSamplesStream(
                 text: text, voice: voice, refAudio: nil, refText: nil,
                 language: profile.engine == .qwen3 ? "English" : nil,
-                generationParameters: Self.steadiness(for: model, engine: profile.engine, hasMood: mood != nil)
+                generationParameters: Self.steadiness(for: model, engine: profile.engine, hasMood: mood != nil, characters: text.count)
             ) {
                 if Self.shouldStop() { Self.stepDone(); return nil }
                 samples += chunk
@@ -440,15 +447,15 @@ actor TTSHost {
 extension TTSHost {
     /// Speaks a line in a saved voice: the Base model continues from the voice's reference clip and transcript.
     /// (In this mode Qwen3 copies the clip's delivery, so per-line moods don't change it.)
-    fileprivate func speakInCustomVoice(_ text: String, voiceID: String, model: SpeechGenerationModel) async -> Audio? {
+    fileprivate func speakInCustomVoice(_ text: String, voiceID: String, model: SpeechGenerationModel, attempt: Int = 0) async -> Audio? {
         guard let voice = CustomVoices.voice(voiceID), let ref = reference(for: voice, sampleRate: model.sampleRate) else { return nil }
-        Self.seedRandom(voiceID)
+        Self.seedRandom(attempt == 0 ? voiceID : voiceID + "#\(attempt)")
         do {
             var samples: [Float] = []
             Self.step(.custom, "speaking a line")
             for try await chunk in model.generateSamplesStream(
                 text: text, voice: nil, refAudio: ref, refText: voice.transcript, language: "English",
-                generationParameters: Self.steadiness(for: model, engine: .custom, hasMood: false)
+                generationParameters: Self.steadiness(for: model, engine: .custom, hasMood: false, characters: text.count)
             ) {
                 if Self.shouldStop() { Self.stepDone(); return nil }
                 samples += chunk
@@ -499,7 +506,7 @@ extension TTSHost {
     }
 
     /// Speaks a line in a locked Qwen3 voice, making its anchor first if this voice has none yet.
-    func speakAnchored(_ text: String, source: VoiceProfile, qwenRepo: String, cloneRepo: String, evict: Bool) async -> Audio? {
+    func speakAnchored(_ text: String, source: VoiceProfile, qwenRepo: String, cloneRepo: String, evict: Bool, attempt: Int = 0) async -> Audio? {
         guard !Self.isDisabled(.custom) else { return nil }
         await acquireModel()
         defer { releaseModel(); Memory.clearCache() }
@@ -515,7 +522,7 @@ extension TTSHost {
             guard (try? await load(.custom, repo: cloneRepo, evict: evict)) != nil else { return nil }
         }
         guard let model = models[cloneRepo] else { return nil }
-        return await speakInCustomVoice(text, voiceID: VoiceAnchors.id(source).uuidString, model: model)
+        return await speakInCustomVoice(text, voiceID: VoiceAnchors.id(source).uuidString, model: model, attempt: attempt)
     }
 
     /// Locks every voice given that isn't locked yet (between turns), then frees CustomVoice and loads Base.

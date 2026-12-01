@@ -8,11 +8,22 @@ import UIKit
 /// Each line is voiced by Kokoro, Qwen3-TTS or an Apple voice, depending on that speaker's profile.
 /// If a neural voice isn't ready (still downloading, not enough memory, app in the background),
 /// that line uses an Apple voice instead, so narration never stops.
+///
+/// Lines are voiced ahead of playback. By default nothing plays until the whole turn is voiced, so it then
+/// plays without gaps, even when it switches voices (Settings > Voices > Start reading when).
 @MainActor
 final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     @Published private(set) var isSpeaking = false
     /// The line being read right now, for highlighting it on screen as it's spoken.
     @Published private(set) var reading: Reading?
+    /// While a turn is being voiced before it starts playing: how far along, for "Preparing narration...".
+    @Published private(set) var preparing: Preparing?
+
+    struct Preparing: Equatable {
+        var ready: Int
+        var total: Int
+        var textDone: Bool       // the DM has finished writing, so the total is final
+    }
 
     struct Reading: Equatable {
         var id = UUID()
@@ -58,6 +69,9 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     var resolveVoice: ((String) -> VoiceProfile)?
     /// Hugging Face model repo for each neural engine.
     var repos: [TTSEngine: String] = [:]
+    /// Some character in this story speaks with a neural voice, so a turn is voiced before it plays
+    /// even when the narrator is an Apple voice. All-Apple stories start reading at once.
+    var castUsesNeural = false
 
     private struct Segment {
         var text: String
@@ -68,6 +82,13 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         var isNarrator = false
         var id = UUID()
         var anchor: VoiceProfile?  // a locked Qwen3 voice: the profile its anchor is made from
+    }
+
+    /// A line whose audio is made (or that an Apple voice will read), waiting to be played.
+    private struct Prepared {
+        var seg: Segment
+        var audio: TTSHost.Audio?
+        var appleOnly = false      // the clip came out wrong twice, so an Apple voice reads this line
     }
 
     /// Qwen3 voices are spoken through their locked anchor (see VoiceAnchors) when that's on.
@@ -83,11 +104,17 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
 
     /// The next line to voice. Lines in a row from the same voice are joined (up to about 300 characters),
     /// so the narrator reads a whole passage in one breath instead of being regenerated every sentence.
+    /// A very short line joins its neighbour even if the mood or pace differs a little.
     private func takeNext() -> Segment? {
         guard !queue.isEmpty else { return nil }
         var seg = queue.removeFirst()
-        while let next = queue.first, next.pause == 0, next.profile == seg.profile, next.mood == seg.mood,
-              next.anchor == seg.anchor, next.waitForModel == seg.waitForModel, seg.text.count + next.text.count < 300 {
+        while let next = queue.first, next.pause == 0, next.anchor == seg.anchor, next.waitForModel == seg.waitForModel {
+            let tiny = min(seg.text.count, next.text.count) < NarrationRules.tinyLine
+            var other = next.profile
+            if tiny { other.speed = seg.profile.speed }
+            guard other == seg.profile, NarrationRules.canJoin(seg.text, next.text, sameMood: next.mood == seg.mood) else { break }
+            if next.text.count > seg.text.count { seg.mood = next.mood }     // the longer part sets the mood
+            if paragraphEnds.contains(next.id) { paragraphEnds.insert(seg.id) }
             seg.text += " " + next.text
             queue.removeFirst()
         }
@@ -106,8 +133,21 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     /// For each engine, whether this turn uses it or its Apple stand-in. Decided once per turn, so a voice
     /// never switches to the stand-in halfway through (for example while another model is loading).
     private var turnUsesNeural: [TTSEngine: Bool] = [:]
-    private var queue: [Segment] = []
-    private var running = false
+    private var queue: [Segment] = []          // lines waiting to be voiced
+    private var ready: [Prepared] = []         // voiced lines waiting to be played
+    private var producing = false              // the voicing loop is running
+    private var playing = false                // the playback loop is running
+    private var playbackStarted = false        // this turn has started playing (no more buffering)
+    private var announced = true               // onFinished was called for this turn
+    private var previewing = false             // a voice preview plays as soon as it's ready
+    private var wake: OnceContinuation?        // the playback loop waiting for the next line
+    private var paragraphEnds: Set<UUID> = []  // lines that end a paragraph
+    private var lastAddedID: UUID?
+    private var pendingTiming: [(id: UUID, audio: TTSHost.Audio, text: String)] = []
+    private var currentLine: (segID: UUID, lineID: UUID, speed: Double)?
+    private var lastPlayed: VoiceProfile?
+    private var turnStart = Date()
+    private var warming: Set<String> = []      // model repos being loaded ahead of their first line
     private var generation = 0
     private var turnClosed = true
     private var muted = false          // set once the hidden [[scene: ...]] line starts
@@ -148,6 +188,14 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         turnUsesNeural = [:]
         muted = false
         turnClosed = false
+        announced = false
+        previewing = false
+        playbackStarted = false
+        paragraphEnds = []
+        lastAddedID = nil
+        lastPlayed = nil
+        turnStart = Date()
+        warm(narratorProfile)
     }
 
     func feed(_ delta: String) {
@@ -165,7 +213,9 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     func finishTurn() {
         flush(all: true)
         turnClosed = true
-        if !running && queue.isEmpty { finished() }
+        updatePreparing()
+        startPlaybackIfReady()
+        checkFinished()
     }
 
     /// Speak a whole block of text at once (used by "repeat").
@@ -181,9 +231,13 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         stop()
         turnClosed = false
         turnUsesNeural = [:]
+        announced = false
+        previewing = true
+        playbackStarted = false
         queue.append(locked(Segment(text: text, profile: profile, mood: nil, pause: 0, waitForModel: true)))
         pump()
         turnClosed = true
+        startPlaybackIfReady()
     }
 
     private let briefSynth = AVSpeechSynthesizer()
@@ -201,8 +255,16 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     func stop() {
         generation += 1
         queue.removeAll()
+        ready.removeAll()
+        pendingTiming.removeAll()
         buffer = ""
-        running = false
+        producing = false
+        playing = false
+        preparing = nil
+        currentLine = nil
+        let w = wake
+        wake = nil
+        w?.resume()
         synth.stopSpeaking(at: .immediate)
         player.stop()
         for w in appleWaiters.values { w.resume() }
@@ -225,7 +287,10 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
             if let (cut, newline) = Self.sentenceBoundary(in: before) {
                 enqueue(String(buffer[..<cut]))
                 buffer = String(buffer[cut...])
-                if newline { speaker = nil; mood = nil; quoteMode = nil; inQuote = false }
+                if newline {
+                    speaker = nil; mood = nil; quoteMode = nil; inQuote = false
+                    if let id = lastAddedID { paragraphEnds.insert(id) }
+                }
                 continue
             }
             guard let ts = tagStart else { break }
@@ -253,6 +318,8 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
             speaker = nil
         } else {
             speaker = key
+            // Start loading this character's voice now, while the DM is still writing their line.
+            if let v = resolveVoice?(key) { warm(v) }
         }
         mood = parts.count > 1 && !parts[1].isEmpty ? String(parts[1].prefix(60)) : nil
         quoteMode = nil
@@ -310,7 +377,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     private static let quoteMarks: Set<Character> = ["\"", "\u{201C}"]
 
     private func add(_ raw: String, profile: VoiceProfile, mood: String?, narrator: Bool, pause: Double) {
-        let text = Self.speakable(raw)
+        let text = NarrationRules.clean(Self.speakable(raw))
         guard text.contains(where: { $0.isLetter || $0.isNumber }) else { return }
         var p = profile, m = mood
         if narrator {
@@ -319,7 +386,9 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
             m = nil
         }
         if text.count < 16 { m = nil }          // a mood on a word or two tends to garble it
-        queue.append(locked(Segment(text: text, profile: p, mood: m, pause: pause, isNarrator: narrator)))
+        let seg = locked(Segment(text: text, profile: p, mood: m, pause: pause, isNarrator: narrator))
+        lastAddedID = seg.id
+        queue.append(seg)
         pump()
     }
 
@@ -331,79 +400,201 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         return 1
     }
 
-    // MARK: Playing the queue
+    // MARK: Voicing ahead, then playing
 
     private func pump() {
         isSpeaking = true
-        guard !running else { return }
-        running = true
-        let gen = generation
-        Task { await self.drain(gen) }
+        if !producing && !queue.isEmpty {
+            producing = true
+            let gen = generation
+            Task { await self.produce(gen) }
+        }
+        updatePreparing()
     }
 
-    private func drain(_ gen: Int) async {
-        var prefetched: (seg: Segment, task: Task<TTSHost.Audio?, Never>?)?
-        while gen == generation {
-            let seg: Segment
+    /// Voices the queued lines one after another, ahead of playback.
+    private func produce(_ gen: Int) async {
+        while gen == generation, let seg = takeNext() {
+            let t0 = Date()
             var audio: TTSHost.Audio?
-            if let p = prefetched {
-                seg = p.seg
-                audio = await p.task?.value
-            } else {
-                guard let s = takeNext() else { break }
-                seg = s
-                if let t = await synthesisTask(seg) { audio = await t.value }
-            }
-            // One retry before a line falls back, so a hiccup doesn't change the voice mid-turn.
+            var retries = 0
+            var appleOnly = false
+            if let t = await synthesisTask(seg, attempt: 0) { audio = await t.value }
+            // One retry before a line falls back, so a hiccup doesn't change the voice.
             if audio == nil, turnUsesNeural[seg.profile.engine] == true, gen == generation,
-               let t = await synthesisTask(seg) {
+               let t = await synthesisTask(seg, attempt: 1) {
+                retries += 1
                 audio = await t.value
-                // Still nothing: use the stand-in for the rest of this turn rather than flip back and forth.
+                // Still nothing: use the stand-in for this whole turn rather than flip back and forth.
                 if audio == nil { turnUsesNeural[seg.profile.engine] = false }
             }
-            prefetched = nil
-            guard gen == generation else { return }
-            // Synthesize the next line while this one plays (one at a time, so the model is never shared),
-            // and work out its word timings as soon as its audio is there.
-            if let next = takeNext() {
-                let task = await synthesisTask(next)
-                if let task {
-                    timings[next.id] = Task { [weak self] in
-                        guard let audio = await task.value else { return nil }
-                        return await self?.startTiming(audio, text: next.text)?.value
-                    }
+            var outcome = audio == nil ? "Apple voice" : "ok"
+            // A clip that ran on, went silent or distorted is made again with a new seed, then read by Apple.
+            if let a = audio, !clipLooksRight(a, seg) {
+                audio = nil
+                if seg.profile.engine != .kokoro, gen == generation, let t = await synthesisTask(seg, attempt: retries + 1) {
+                    retries += 1
+                    if let again = await t.value, clipLooksRight(again, seg) { audio = again }
                 }
-                prefetched = (next, task)
+                appleOnly = audio == nil
+                outcome = appleOnly ? "odd audio, Apple stand-in" : "redone"
             }
             guard gen == generation else { return }
+            let seconds = audio.map { Double($0.samples.count) / Double(max($0.sampleRate, 1)) } ?? 0
+            NarrationLog.shared.add(.init(voice: Self.describe(seg.profile, anchor: seg.anchor), characters: seg.text.count,
+                                          synthSeconds: Date().timeIntervalSince(t0), audioSeconds: seconds,
+                                          retries: retries, outcome: outcome))
+            if let a = audio { pendingTiming.append((seg.id, a, seg.text)) }
+            ready.append(Prepared(seg: seg, audio: audio, appleOnly: appleOnly))
+            updatePreparing()
+            signal()
+            startPlaybackIfReady()
+        }
+        guard gen == generation else { return }
+        producing = false
+        // Word timings use speech recognition, which would slow the voices down, so it waits until they're done.
+        startTimings()
+        updatePreparing()
+        signal()
+        startPlaybackIfReady()
+        checkFinished()
+    }
 
-            if seg.pause > 0 { try? await Task.sleep(nanoseconds: UInt64(seg.pause * 1_000_000_000)) }
-            if let audio {
-                let kokoro = seg.profile.engine == .kokoro      // Kokoro already applied the speed itself
-                let speed = kokoro ? 1.0 : min(max(seg.profile.speed, 0.5), 2.0)
-                let seconds = Double(audio.samples.count) / Double(max(audio.sampleRate, 1)) / speed
-                let line = Reading(text: seg.text, started: Date(), duration: seconds)
-                reading = line
-                if let timing = timings.removeValue(forKey: seg.id) ?? startTiming(audio, text: seg.text) {
-                    Task {
-                        guard let w = await timing.value, self.reading?.id == line.id else { return }
-                        self.reading?.words = w.map { $0 / speed }
-                    }
-                }
-                await player.play(audio, speed: speed, pitch: seg.profile.pitch)
-            } else {
-                reading = Reading(text: seg.text, started: Date(), fraction: 0)
-                await speakApple(seg)
+    private func clipLooksRight(_ audio: TTSHost.Audio, _ seg: Segment) -> Bool {
+        let stats = NarrationRules.stats(samples: audio.samples, sampleRate: audio.sampleRate)
+        let speed = seg.profile.engine == .kokoro ? seg.profile.speed : 1     // Kokoro applies its speed itself
+        return NarrationRules.clipLooksRight(stats, characters: seg.text.count, speed: speed)
+    }
+
+    private static func describe(_ p: VoiceProfile, anchor: VoiceProfile?) -> String {
+        if let a = anchor { return "Qwen3 \(a.voice) (steady)" }
+        return p.engine == .apple ? "Apple" : "\(p.engine.displayName) \(p.voice)"
+    }
+
+    /// Whether enough is voiced to start playing, by the "Start reading when" setting.
+    private var bufferDone: Bool {
+        let allIn = turnClosed && queue.isEmpty && !producing
+        let neural = narratorProfile.engine.isNeural || castUsesNeural
+        let mode: NarrationStart = previewing || !neural ? .rightAway : NarrationStart.saved
+        switch mode {
+        case .rightAway: return true
+        case .firstParagraph: return allIn || ready.contains { paragraphEnds.contains($0.seg.id) }
+        case .wholeTurn: return allIn
+        }
+    }
+
+    private func startPlaybackIfReady() {
+        if playing { signal(); return }
+        guard !ready.isEmpty, playbackStarted || bufferDone else { return }
+        if !playbackStarted && !previewing { NarrationLog.shared.lastWait = Date().timeIntervalSince(turnStart) }
+        playbackStarted = true
+        preparing = nil
+        playing = true
+        let gen = generation
+        Task { await self.playLoop(gen) }
+    }
+
+    private func updatePreparing() {
+        guard !playbackStarted, !previewing, producing || !queue.isEmpty || !ready.isEmpty, !bufferDone else {
+            if preparing != nil { preparing = nil }
+            return
+        }
+        let total = ready.count + queue.count + (producing ? 1 : 0)
+        preparing = Preparing(ready: ready.count, total: max(total, 1), textDone: turnClosed)
+    }
+
+    private func playLoop(_ gen: Int) async {
+        while gen == generation {
+            if ready.isEmpty {
+                if turnClosed && queue.isEmpty && !producing { break }
+                await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in wake = OnceContinuation(c) }
+                continue
             }
+            let item = ready.removeFirst()
+            await play(item, gen)
             if gen == generation { reading = nil }
         }
         guard gen == generation else { return }
-        running = false
-        if turnClosed { finished() }
+        playing = false
+        checkFinished()
+    }
+
+    private func signal() {
+        let w = wake
+        wake = nil
+        w?.resume()
+    }
+
+    private func play(_ item: Prepared, _ gen: Int) async {
+        let seg = item.seg
+        var pause = seg.pause
+        // A short, even breath when the voice changes, so speakers don't run into each other.
+        if let last = lastPlayed, last.voice != seg.profile.voice || last.engine != seg.profile.engine { pause = max(pause, 0.15) }
+        lastPlayed = seg.profile
+        if pause > 0 { try? await Task.sleep(nanoseconds: UInt64(pause * 1_000_000_000)) }
+        guard gen == generation else { return }
+        // An engine that failed later in the turn reads the whole turn with its stand-in, not half of it.
+        let standIn = seg.profile.engine.isNeural && turnUsesNeural[seg.profile.engine] == false
+        if let audio = item.audio, !item.appleOnly, !standIn {
+            let kokoro = seg.profile.engine == .kokoro      // Kokoro already applied the speed itself
+            let speed = kokoro ? 1.0 : min(max(seg.profile.speed, 0.5), 2.0)
+            let seconds = Double(audio.samples.count) / Double(max(audio.sampleRate, 1)) / speed
+            let line = Reading(text: seg.text, started: Date(), duration: seconds)
+            reading = line
+            currentLine = (seg.id, line.id, speed)
+            if timings[seg.id] == nil, !producing, let i = pendingTiming.firstIndex(where: { $0.id == seg.id }) {
+                let p = pendingTiming.remove(at: i)
+                timings[seg.id] = startTiming(p.audio, text: p.text)
+            }
+            attachWords()
+            await player.play(audio, speed: speed, pitch: seg.profile.pitch)
+            currentLine = nil
+        } else {
+            reading = Reading(text: seg.text, started: Date(), fraction: 0)
+            await speakApple(seg)
+        }
+    }
+
+    /// Word timings for every voiced line still to play, worked out one at a time.
+    private func startTimings() {
+        for p in pendingTiming where timings[p.id] == nil {
+            if let t = startTiming(p.audio, text: p.text) { timings[p.id] = t }
+        }
+        pendingTiming.removeAll()
+        attachWords()
+    }
+
+    /// Gives the line being read its word timings once they're known.
+    private func attachWords() {
+        guard let c = currentLine, let timing = timings.removeValue(forKey: c.segID) else { return }
+        Task {
+            guard let w = await timing.value, self.reading?.id == c.lineID else { return }
+            self.reading?.words = w.map { $0 / c.speed }
+        }
+    }
+
+    private func checkFinished() {
+        guard turnClosed, !announced, queue.isEmpty, ready.isEmpty, !producing, !playing else { return }
+        announced = true
+        finished()
+    }
+
+    /// Loads a character's (or the narrator's) neural voice ahead of their first line, without pushing other
+    /// voices out of memory. If it can't fit, the line's normal fallback applies, for the whole turn.
+    private func warm(_ profile: VoiceProfile) {
+        let p = locked(Segment(text: "", profile: profile, mood: nil, pause: 0)).profile
+        let engine = p.engine
+        guard engine.isNeural, !TTSHost.isDisabled(engine), let repo = repos[engine], TTSHost.wasDownloaded(repo),
+              UIApplication.shared.applicationState != .background, !warming.contains(repo) else { return }
+        warming.insert(repo)
+        Task {
+            if !(await TTSHost.shared.isReady(engine, repo: repo)) { try? await TTSHost.shared.prepare(engine, repo: repo) }
+            self.warming.remove(repo)
+        }
     }
 
     /// Starts neural synthesis for a line, or returns nil when it should use an Apple voice.
-    private func synthesisTask(_ seg: Segment) async -> Task<TTSHost.Audio?, Never>? {
+    private func synthesisTask(_ seg: Segment, attempt: Int) async -> Task<TTSHost.Audio?, Never>? {
         let engine = seg.profile.engine
         guard engine.isNeural, !TTSHost.isDisabled(engine), let repo = repos[engine] else { return nil }
         // iOS doesn't let apps use the GPU in the background.
@@ -425,9 +616,9 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         let text = Pronunciation.respell(seg.text, pronunciations), profile = seg.profile, mood = seg.mood, evict = seg.waitForModel
         let task: Task<TTSHost.Audio?, Never>
         if let source = seg.anchor, let qwenRepo = repos[.qwen3] {
-            task = Task { await TTSHost.shared.speakAnchored(text, source: source, qwenRepo: qwenRepo, cloneRepo: repo, evict: evict) }
+            task = Task { await TTSHost.shared.speakAnchored(text, source: source, qwenRepo: qwenRepo, cloneRepo: repo, evict: evict, attempt: attempt) }
         } else {
-            task = Task { await TTSHost.shared.synthesize(text, profile: profile, mood: mood, repo: repo, wait: true, evict: evict) }
+            task = Task { await TTSHost.shared.synthesize(text, profile: profile, mood: mood, repo: repo, wait: true, evict: evict, attempt: attempt) }
         }
         inflight = Array((inflight + [task]).suffix(8))
         return task
@@ -482,6 +673,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     private func finished() {
         isSpeaking = false
         reading = nil
+        preparing = nil
         player.idle()
         onFinished?()
     }

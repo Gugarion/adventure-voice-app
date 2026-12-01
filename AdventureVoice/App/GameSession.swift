@@ -196,6 +196,7 @@ final class GameSession: ObservableObject {
         narrator.rate = Float(settings.speechRate)
         narrator.narratorProfile = narratorProfile
         narrator.repos = settings.ttsRepos
+        narrator.castUsesNeural = castUsesNeural
         if let n = settings.launchNotice { notice = n; settings.launchNotice = nil }
         // Start fetching the neural voices now, so they're ready by the first lines (Apple reads until then).
         for engine in Set([narratorProfile.engine, settings.characterEngine]) where engine.isNeural {
@@ -222,6 +223,7 @@ final class GameSession: ObservableObject {
         narrator.rate = Float(settings.speechRate)
         narrator.narratorProfile = narratorProfile
         narrator.repos = settings.ttsRepos
+        narrator.castUsesNeural = castUsesNeural
         narrator.readOptions = settings.readOptions
         listener.silenceTimeout = settings.silenceSeconds
         if handsFreeActive != settings.handsFree { handsFreeActive = settings.handsFree }
@@ -429,7 +431,11 @@ final class GameSession: ObservableObject {
     func setVoice(_ profile: VoiceProfile, for key: String) {
         voices[key] = profile
         store.saveVoices(voices, for: story)
+        narrator.castUsesNeural = castUsesNeural
     }
+
+    /// Some character speaks (or a new one would speak) with a neural voice, so turns are voiced before they play.
+    var castUsesNeural: Bool { settings.characterEngine.isNeural || voices.values.contains { $0.engine.isNeural } }
 
     /// Recasts a character from their description (after they were edited or the engine changed).
     func recast(_ key: String, engine: TTSEngine) {

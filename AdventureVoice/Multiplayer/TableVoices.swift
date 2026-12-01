@@ -247,6 +247,7 @@ extension TableGuest {
         AudioSessionSetup.configure()
         var engines: Set<TTSEngine> = [narrator.narratorProfile.engine]
         for p in (state?.voices?.characters ?? [:]).values { engines.insert(p.engine) }
+        narrator.castUsesNeural = engines.contains { $0.isNeural }
         for engine in engines where engine.isNeural {
             if let repo = narrator.repos[engine] { narrator.prepareInBackground(engine, repo: repo) }
         }

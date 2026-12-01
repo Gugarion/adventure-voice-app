@@ -265,6 +265,7 @@ struct VoiceEngineTestView: View {
     @State private var player = NeuralAudioPlayer()
     @State private var freeNow = TTSHost.availableMemoryMB()
     @State private var disabled: Set<TTSEngine> = Set(TTSEngine.allCases.filter(TTSHost.isDisabled))
+    @ObservedObject private var log = NarrationLog.shared
 
     var body: some View {
         Form {
@@ -302,6 +303,26 @@ struct VoiceEngineTestView: View {
                         if let err = r.error { Text(err).font(.caption).foregroundStyle(.red) }
                     }
                 }
+            }
+            Section {
+                if let wait = log.lastWait {
+                    LabeledContent("Wait before the last turn started playing", value: String(format: "%.1f s", wait))
+                }
+                if log.entries.isEmpty {
+                    Text("Nothing read yet since the app opened.").foregroundStyle(.secondary)
+                }
+                ForEach(log.entries.reversed()) { e in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(e.voice) · \(e.characters) characters").font(.callout)
+                        Text(String(format: "Made in %.1f s · plays %.1f s", e.synthSeconds, e.audioSeconds)
+                             + (e.retries > 0 ? " · \(e.retries) retr\(e.retries == 1 ? "y" : "ies")" : "")
+                             + (e.outcome == "ok" ? "" : " · \(e.outcome)"))
+                            .font(.caption).foregroundStyle(e.outcome.contains("odd") ? Color.orange : Color.secondary)
+                    }
+                }
+                if !log.entries.isEmpty { Button("Clear") { log.clear() } }
+            } header: { Text("Recent narration") } footer: {
+                Text("How long each line took to voice in the last few turns, kept only until the app closes. A line made slower than it plays is what makes the wait before a turn longer.")
             }
         }
         .navigationTitle("Test voice engines")

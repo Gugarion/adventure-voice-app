@@ -18,6 +18,7 @@ struct SettingsView: View {
     @State private var cleanResult: String?
     @AppStorage("highlightReading") private var highlightReading = true
     @AppStorage("preciseWords") private var preciseWords = true
+    @AppStorage(NarrationStart.key) private var narrationStart = NarrationStart.wholeTurn.rawValue
     @AppStorage("table.readAloud") private var readAloudJoined = true
     @AppStorage(YourPC.hostKey) private var pcHost = ""
 
@@ -85,6 +86,9 @@ struct SettingsView: View {
                 ForEach(TTSEngine.speaking) { Text($0.label).tag($0) }
             }
             NavigationLink("Voice library: design or clone") { MyVoicesView() }
+            Picker("Start reading when", selection: $narrationStart) {
+                ForEach(NarrationStart.allCases) { Text($0.label).tag($0.rawValue) }
+            }
             Toggle("Read the A/B/C options aloud", isOn: $s.readOptions)
             Toggle("Read the story aloud on joined phones", isOn: $readAloudJoined)
             Toggle("Highlight words as they're read", isOn: $highlightReading)
@@ -93,7 +97,7 @@ struct SettingsView: View {
             }
             NavigationLink("Advanced") { VoicesAdvanced() }
         } header: { Text("Voices") } footer: {
-            Text("Kokoro and Qwen3-TTS run on your iPhone; each downloads once (use Wi-Fi) and Apple voices read until it's ready. This narrator is the default for every story; a story can have its own, and each character gets their own voice the first time they speak (both in the story's menu, under Customize > Voices). Precise highlighting listens to each line on the phone to find the words, and highlights the sentence when it can't be sure.")
+            Text("Kokoro and Qwen3-TTS run on your iPhone; each downloads once (use Wi-Fi) and Apple voices read until it's ready. This narrator is the default for every story; a story can have its own, and each character gets their own voice the first time they speak (both in the story's menu, under Customize > Voices). Precise highlighting listens to each line on the phone to find the words, and highlights the sentence when it can't be sure. AI voices are made before they're read: waiting for the whole turn gives the smoothest reading, with no pauses when the voice changes; the text shows as it arrives either way.")
         }
     }
 

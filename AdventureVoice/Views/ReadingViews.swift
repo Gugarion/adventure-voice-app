@@ -187,3 +187,23 @@ struct StoryGuideView: View {
         }
     }
 }
+
+/// "Preparing narration..." while a turn is voiced before it plays (Settings > Voices > Start reading when).
+struct NarrationPrep: View {
+    @ObservedObject var narrator: Narrator
+
+    var body: some View {
+        if let p = narrator.preparing {
+            VStack(alignment: .leading, spacing: 2) {
+                if p.textDone {
+                    ProgressView(value: Double(p.ready), total: Double(max(p.total, 1)))
+                } else {
+                    ProgressView().controlSize(.small)
+                }
+                Text(p.textDone ? "Preparing narration: \(p.ready) of \(p.total) lines" : "Preparing narration: \(p.ready) lines ready")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
