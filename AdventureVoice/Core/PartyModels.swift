@@ -35,6 +35,7 @@ struct PartyPlayer: Codable, Identifiable, Hashable {
     var ownTime = false             // plays on their own time through the shared folder
     var activity = ""               // what their character is busy with in story time, and until when
     var deviceID: String?           // the phone they play from through the shared folder
+    var alertTopic: String?         // their private ntfy topic while their app is closed (turn alerts)
     var inbox: [PrivateBeat] = []
 
     var label: String { character.isEmpty ? name : "\(name) (\(character))" }
@@ -242,6 +243,7 @@ extension PartyPlayer {
         ownTime = try c.decodeIfPresent(Bool.self, forKey: .ownTime) ?? false
         activity = try c.decodeIfPresent(String.self, forKey: .activity) ?? ""
         deviceID = try c.decodeIfPresent(String.self, forKey: .deviceID)
+        alertTopic = try c.decodeIfPresent(String.self, forKey: .alertTopic)
         inbox = try c.decodeIfPresent([PrivateBeat].self, forKey: .inbox) ?? []
     }
 }

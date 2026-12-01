@@ -178,6 +178,7 @@ extension GameSession {
         party.mode = .plan
         party.notes.append("The host started a planning round: everyone here is saying what they'll do next, and their plans will arrive together. Don't move the story clock until then.")
         saveParty()
+        alertAway(nil, .turn)
         if handsFreeActive, let first = party.present.first { cue("Planning round. \(first.name), what will you do?") }
     }
 
@@ -281,6 +282,7 @@ extension GameSession {
         var vote = SkipVote(voters: voters)
         if let id, voters.contains(id) { vote.votes[id.uuidString] = true }
         updateParty { $0.skipVote = vote }
+        alertAway(voters, .vote)
         skipTimer?.cancel()
         skipTimer = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(SkipVote.seconds * 1_000_000_000))

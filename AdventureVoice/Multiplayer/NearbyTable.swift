@@ -8,7 +8,7 @@ import UIKit
 enum TableWire {
     static let service = "adv-table"           // also listed under NSBonjourServices in project.yml
     /// Raise when phones on different builds could misunderstand each other. Builds before this had none (1).
-    static let version = 4                     // 3: planning rounds; 4: undo with objections
+    static let version = 5                     // 3: planning rounds; 4: undo with objections; 5: turn alerts
     static let mismatch = "The phones at this table have different versions of Adventure Voice. Update every phone to the latest build so nothing goes missing."
 
     static func encode(_ m: TableMessage) -> Data? {
@@ -91,6 +91,7 @@ enum TableMessage: Codable {
     case present(Bool)
     case limits(dials: [String: Int], hardLines: String, autopilot: String)
     case objectUndo                              // don't step the story back
+    case alerts(topic: String?)                  // this phone's turn-alert topic while it's away; nil when back
     case leave
 }
 
@@ -487,6 +488,7 @@ final class TableGuest: NSObject, ObservableObject {
         if s.storyID != state?.storyID { notes = "" }       // another table's notes never stay
         if let n = s.notes, n != notes { notes = n }
         state = s
+        syncAlerts()
         if !usesDrop { askForPictures(); askForVoices() }
         readNewTurn(s)
         readAnswerIfAsked(s)

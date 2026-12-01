@@ -58,6 +58,9 @@ struct JoinTableView: View {
             } message: { Text(guest.notice ?? "") }
         }
         .onDisappear { guest.leave() }
+        // Turn alerts: the host only sends them while this app is closed or in the background.
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in guest.syncAlerts(background: true) }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in guest.syncAlerts(background: false) }
         .onAppear {
             if let relay = invite?.relay, let code = invite?.code { relayAddress = relay; relayCode = code }
             findAutomatically()

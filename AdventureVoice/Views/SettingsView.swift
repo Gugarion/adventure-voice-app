@@ -20,6 +20,12 @@ struct SettingsView: View {
     @AppStorage("preciseWords") private var preciseWords = true
     @AppStorage(NarrationStart.key) private var narrationStart = NarrationStart.smart.rawValue
     @AppStorage("table.readAloud") private var readAloudJoined = true
+    @AppStorage(TurnAlerts.enabledKey) private var alertsOn = false
+    @AppStorage(TurnAlerts.tableKey) private var alertTable = ""
+    @AppStorage(TurnAlerts.serverKey) private var alertServer = ""
+    @State private var alertNote: String?
+    @State private var showTopic = false
+    @Environment(\.openURL) private var openURL
     @AppStorage(YourPC.hostKey) private var pcHost = ""
 
     var body: some View {
@@ -151,8 +157,37 @@ struct SettingsView: View {
                 .onChange(of: joinName) { _, n in TableGuest.savedName = n.trimmingCharacters(in: .whitespaces) }
             Toggle("Stay at the table in the background", isOn: $stayActive)
                 .onChange(of: stayActive) { _, on in StayActive.enabled = on }
+            Toggle("Turn alerts (ntfy)", isOn: $alertsOn)
+            if alertsOn {
+                Button("Set up in ntfy", systemImage: "bell.badge") {
+                    guard let url = TurnAlerts.subscribeURL else { showTopic = true; return }
+                    openURL(url) { opened in if !opened { showTopic = true } }
+                }
+                Button("Send a test alert", systemImage: "paperplane") {
+                    alertNote = "Sending..."
+                    Task {
+                        let ok = await TurnAlerts.post(topic: TurnAlerts.topic, reason: .test)
+                        alertNote = ok ? "Sent. It should arrive in the ntfy app in a moment." : "Couldn't reach the alert server. Check your connection, or the server under Alert server."
+                    }
+                }
+                if showTopic {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("In the ntfy app, tap + and subscribe to this topic (keep it to yourself):").font(.caption)
+                        Text(TurnAlerts.topic).font(.callout.monospaced()).textSelection(.enabled)
+                        Button("Copy topic") { UIPasteboard.general.string = TurnAlerts.topic }.font(.caption)
+                    }
+                } else {
+                    Button("Show my topic") { showTopic = true }.font(.caption)
+                }
+                if let n = alertNote { Text(n).font(.caption).foregroundStyle(.secondary) }
+            }
+            TextField("Table name in alerts (when you host)", text: $alertTable)
+            DisclosureGroup("Alert server") {
+                TextField(TurnAlertRules.defaultServer, text: $alertServer)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+            }
         } header: { Text("Playing with friends") } footer: {
-            Text("While you host or join, switching to another app keeps you at the table; narration uses Apple voices until you're back. Friends playing from anywhere connect through the relay on your PC.")
+            Text("While you host or join, switching to another app keeps you at the table; narration uses Apple voices until you're back. Friends playing from anywhere connect through the relay on your PC. Turn alerts reach you even when Adventure Voice is closed: install the free ntfy app, subscribe once with Set up in ntfy, and the host's phone tells you when it's your turn. Alerts only say \u{201C}Your turn at\u{201D} and the table's name, never anything from the story.")
         }
     }
 

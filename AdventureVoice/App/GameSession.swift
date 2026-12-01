@@ -354,6 +354,7 @@ final class GameSession: ObservableObject {
             store.save(story)
             if party.isMultiplayer { party.roundStarted = Date(); saveParty() }
             keepPendingPoint()
+            alertAfterTurn()
             liveText = ""
             rebuildEntries()
             if phase == .thinking { phase = .speaking }

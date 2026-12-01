@@ -14,6 +14,7 @@ extension TableMove {
         case .present(let h): self = .present(h)
         case .limits(let d, let h, let a): self = .limits(dials: d, hardLines: h, autopilot: a)
         case .objectUndo: self = .objectUndo
+        case .alerts(let t): self = .alerts(t)
         case .state, .notice, .picture, .voiceClip, .claim, .newPlayer, .wantPictures, .wantVoices, .leave: return nil
         }
     }
@@ -24,6 +25,10 @@ extension GameSession {
     /// Does what TableMoveRules decided. Returns false when the DM is busy and the move has to wait.
     @discardableResult
     func perform(_ action: TableAction) -> Bool {
+        // Anything a player does means they're here: no "still waiting" reminder.
+        var goingAway = false
+        if case .setAlerts(_, .some) = action { goingAway = true }
+        if let id = action.player, !goingAway { TurnAlerts.shared.cameBack(id) }
         switch action {
         case .none:
             break
@@ -66,6 +71,9 @@ extension GameSession {
             updateParty { party in party.update(id) { pl in pl.dials = dials; pl.hardLines = hardLines; pl.autopilot = autopilot } }
         case .objectUndo(let id):
             objectToUndo(by: id)
+        case .setAlerts(let id, let topic):
+            guard party.player(id)?.alertTopic != topic else { break }
+            updateParty { $0.update(id) { $0.alertTopic = topic } }
         }
         return true
     }

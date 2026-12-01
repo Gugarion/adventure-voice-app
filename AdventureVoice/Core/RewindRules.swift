@@ -71,6 +71,7 @@ enum RewindRules {
             then.present = now.present
             then.ownTime = now.ownTime
             then.deviceID = now.deviceID
+            then.alertTopic = now.alertTopic
             then.dials = now.dials
             then.hardLines = now.hardLines
             then.autopilot = now.autopilot

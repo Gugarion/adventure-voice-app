@@ -12,6 +12,7 @@ enum TableMove: Equatable {
     case present(Bool)
     case limits(dials: [String: Int], hardLines: String, autopilot: String)
     case objectUndo                             // "don't step the story back"
+    case alerts(String?)                        // their alert topic while away, nil when they're back
 }
 
 /// What the host's phone does with a move.
@@ -32,6 +33,20 @@ enum TableAction: Equatable {
     case setOwnTime(UUID, Bool)                 // on their own time: back, or taking a break
     case limits(UUID, dials: [String: Int], hardLines: String, autopilot: String)
     case objectUndo(UUID)
+    case setAlerts(UUID, String?)
+
+    /// The player the action came from.
+    var player: UUID? {
+        switch self {
+        case .none: return nil
+        case .act(let id, _), .secret(let id, _), .ownTimeMove(let id, _), .ownTimeSecret(let id, _), .react(let id, _),
+             .voteSkip(let id, _), .ownTimeSkipVote(let id, _), .ask(let id, _, _), .setPresent(let id, _),
+             .setOwnTime(let id, _), .limits(let id, _, _, _), .setAlerts(let id, _):
+            return id
+        case .requestSkip(let id), .ownTimeSkip(let id), .markRead(let id), .objectUndo(let id):
+            return id
+        }
+    }
 
     /// A secret move, for the "still busy" message.
     var isSecret: Bool { if case .secret = self { return true }; return false }
@@ -58,6 +73,7 @@ enum TableMoveRules {
         case .limits(let dials, let hardLines, let autopilot):
             return .limits(id, dials: dials, hardLines: hardLines, autopilot: autopilot)
         case .objectUndo: return .objectUndo(id)
+        case .alerts(let topic): return .setAlerts(id, topic.flatMap { TurnAlertRules.isValidTopic($0) ? $0 : nil })
         }
     }
 
