@@ -1,0 +1,74 @@
+import XCTest
+
+/// The rules behind the DM's tools. Players and names are made up.
+final class DMToolRulesTests: XCTestCase {
+    func testPartialDocumentsAreRefused() {
+        let old = String(repeating: "x", count: 5000)
+        XCTAssertTrue(DMToolRules.looksPartial(old: old, new: String(repeating: "y", count: 1000)))
+        XCTAssertFalse(DMToolRules.looksPartial(old: old, new: String(repeating: "y", count: 2500)))
+        XCTAssertFalse(DMToolRules.looksPartial(old: "short", new: "s"))      // small documents can shrink freely
+    }
+
+    func testResultBlock() {
+        let r = DMToolRules.result(id: "t1", "Saved.", error: false)
+        XCTAssertEqual(r["type"]?.stringValue, "tool_result")
+        XCTAssertEqual(r["tool_use_id"]?.stringValue, "t1")
+        XCTAssertEqual(r["is_error"]?.boolValue, false)
+    }
+
+    func testLoreItemsSkipIncompleteEntries() throws {
+        let input: JSON = ["entries": [["term": " Harbor Ward ", "description": "The docks.", "aliases": ["the Ward", ""], "key": "Ward"],
+                                       ["term": "", "description": "no term"],
+                                       ["term": "Lantern"]]]
+        let items = try XCTUnwrap(DMToolRules.loreItems(input))
+        XCTAssertEqual(items, [DMToolRules.LoreItem(term: "Harbor Ward", description: "The docks.", aliases: ["the Ward"], key: "ward")])
+        XCTAssertNil(DMToolRules.loreItems([:]))
+    }
+
+    func testPronunciationsMergeByTermAndScope() throws {
+        let start = [Pronunciation(term: "Ka", sounds: "KAH", scope: .universe)]
+        let input: JSON = ["entries": [["term": "Ka", "sounds_like": "KAY"],
+                                       ["term": "Velm", "sounds_like": "VELM", "scope": "universe"]]]
+        let inUniverse = try XCTUnwrap(DMToolRules.mergePronunciations(input, into: start, inUniverse: true))
+        XCTAssertEqual(inUniverse.saved, 2)
+        XCTAssertEqual(inUniverse.list.map(\.sounds), ["KAY", "VELM"])
+        // Without a universe, universe entries become the story's own.
+        let alone = try XCTUnwrap(DMToolRules.mergePronunciations(input, into: [], inUniverse: false))
+        XCTAssertEqual(alone.list.map(\.where_), [.story, .story])
+    }
+
+    private func table() -> Party {
+        var p = Party()
+        p.players = [PartyPlayer(name: "Ana"), PartyPlayer(name: "Bo", character: "Mira")]
+        return p
+    }
+
+    func testPartyUpdate() {
+        var party = table()
+        let input: JSON = ["mode": "spotlight", "spotlight": "Mira",
+                           "held_decisions": [["player": "Ana", "decision": "Whether to forgive her brother"]],
+                           "characters": [["player": "Ana", "character": "Tess", "key": "Tess"]],
+                           "profiles": [["player": "Zed", "profile": "?"]]]
+        let r = DMToolRules.applyPartyUpdate(input, to: &party)
+        XCTAssertTrue(r.changed)
+        XCTAssertTrue(r.clearDeclarations)
+        XCTAssertEqual(party.mode, .spotlight)
+        XCTAssertEqual(party.spotlightID, party.players[1].id)
+        XCTAssertEqual(party.players[0].held, ["Whether to forgive her brother"])
+        XCTAssertEqual(party.players[0].character, "Tess")
+        XCTAssertEqual(party.players[0].characterKey, "tess")
+        XCTAssertTrue(r.summary.contains("No player called Zed"))
+
+        let resolved = DMToolRules.applyPartyUpdate(["resolved_decisions": [["player": "Ana", "decision": "forgive her brother"]]], to: &party)
+        XCTAssertFalse(resolved.clearDeclarations)
+        XCTAssertEqual(party.players[0].held, [])
+    }
+
+    func testOnePlayerPartyIsLeftAlone() {
+        var party = Party()
+        party.players = [PartyPlayer(name: "Ana")]
+        let r = DMToolRules.applyPartyUpdate(["mode": "encounter"], to: &party)
+        XCTAssertFalse(r.changed)
+        XCTAssertEqual(party.mode, .narrative)
+    }
+}

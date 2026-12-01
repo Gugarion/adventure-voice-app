@@ -1,0 +1,113 @@
+import Foundation
+
+/// Runs the tools the DM calls during a turn. The rules live in DMToolRules (unit-tested); this applies them
+/// to the open story. Every change is saved straight away; if the turn then fails, GameSession puts the
+/// story back from the snapshot it took before the turn.
+extension GameSession {
+    func runTool(_ call: JSON, invalid: Set<String>, truncated: Bool) -> JSON {
+        let id = call["id"]?.stringValue ?? ""
+        let input = call["input"] ?? [:]
+        func result(_ text: String, error: Bool = false) -> JSON { DMToolRules.result(id: id, text, error: error) }
+        if truncated || invalid.contains(id) {
+            return result("The input was cut off or wasn't valid JSON, so nothing was saved. Send it again in full.", error: true)
+        }
+        switch call["name"]?.stringValue {
+        case "save_bible":
+            guard let bible = input["bible_markdown"]?.stringValue, !bible.isEmpty else {
+                return result("bible_markdown is missing. Nothing was saved.", error: true)
+            }
+            let old = store.bible(for: story)
+            if DMToolRules.looksPartial(old: old, new: bible) {
+                return result("This bible is much shorter than the saved one (\(bible.count) vs \(old.count) characters), so it looks partial. Nothing was saved. Send the complete bible, every section.", error: true)
+            }
+            store.saveBible(bible, for: story)
+            updateStory { s in
+                if input["chapter_complete"]?.boolValue == true { s.chapterComplete = true }
+                if let summary = input["universe_summary"]?.stringValue, !summary.isEmpty { s.universeSummary = summary }
+                if let title = input["title"]?.stringValue?.trimmingCharacters(in: .whitespaces), !title.isEmpty, s.title == "New adventure" { s.title = title }
+            }
+            return result("Saved (\(bible.count) characters).")
+
+        case "save_visual_guide":
+            guard let style = input["style"]?.stringValue, let raw = input["entries"]?.arrayValue else {
+                return result("style and entries are required. Nothing was saved.", error: true)
+            }
+            var guide = VisualGuide(style: style)
+            var changedSheets: [String] = []
+            for e in raw {
+                guard let key = e["key"]?.stringValue?.lowercased(), let look = e["look"]?.stringValue else { continue }
+                let voice = e["voice"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 } ?? visualGuide.entry(key)?.voice
+                let old = visualGuide.entry(key)
+                guide.entries.append(VisualEntry(
+                    key: key, kind: e["kind"]?.stringValue ?? "object", name: e["name"]?.stringValue ?? key, look: look,
+                    referenceImage: old?.referenceImage, voice: voice, sheet: old?.sheet))
+                // A drawn sheet of an old look would pull scenes back to it, so draw a new one.
+                if old?.sheet == true, old?.look != look { changedSheets.append(key) }
+            }
+            replaceVisualGuide(guide, changedSheets: changedSheets)
+            return result("Saved \(guide.entries.count) entries.")
+
+        case "save_universe_bible":
+            guard let u = store.universe(story.universeID) else {
+                return result("This story isn't part of a universe, so there's no universe bible to save.", error: true)
+            }
+            guard let text = input["universe_markdown"]?.stringValue, !text.isEmpty else {
+                return result("universe_markdown is missing. Nothing was saved.", error: true)
+            }
+            let old = store.universeBible(u)
+            if DMToolRules.looksPartial(old: old, new: text) {
+                return result("This universe bible is much shorter than the saved one, so it looks partial. Nothing was saved. Send the complete document.", error: true)
+            }
+            store.saveUniverseBible(text, for: u)
+            return result("Saved (\(text.count) characters).")
+
+        case "update_party":
+            return result(updateParty(input), error: false)
+
+        case "private_beat":
+            guard party.isMultiplayer else { return result("This story has one player, so there's nobody to keep it private from. Put it in the narration.", error: true) }
+            guard let name = input["player"]?.stringValue, let p = party.find(name) else {
+                return result("No player by that name. The players are: \(party.players.map(\.name).joined(separator: ", ")).", error: true)
+            }
+            guard let text = input["text"]?.stringValue, !text.isEmpty else { return result("text is missing.", error: true) }
+            let options = (input["options"]?.arrayValue ?? []).compactMap(\.stringValue).prefix(3)
+            updateParty { $0.update(p.id) { $0.inbox.append(PrivateBeat(text: text, options: Array(options))) } }
+            return result(p.present
+                ? "Delivered privately to \(p.name), on their own phone or a pass-the-phone screen after this turn is read out."
+                : "\(p.name) is away, so it waits until they're back.")
+
+        case "save_lore":
+            guard let items = DMToolRules.loreItems(input) else { return result("entries is missing. Nothing was saved.", error: true) }
+            for l in items {
+                keepLore(term: l.term, description: l.description, aliases: l.aliases,
+                         key: l.key.flatMap { visualGuide.entry($0) != nil ? $0 : nil })
+            }
+            return result("Saved \(items.count) lore entries.")
+
+        case "save_pronunciations":
+            guard let merged = DMToolRules.mergePronunciations(input, into: pronunciations, inUniverse: story.universeID != nil) else {
+                return result("entries is missing. Nothing was saved.", error: true)
+            }
+            updatePronunciations(merged.list)
+            return result("Saved \(merged.saved) pronunciations.")
+
+        case "save_framework_note":
+            guard let note = input["note"]?.stringValue, !note.isEmpty else { return result("note is missing.", error: true) }
+            store.addFrameworkNote(note)
+            return result("Recorded. It applies from the next chapter, and you should follow it from now on.")
+
+        default:
+            return result("Unknown tool.", error: true)
+        }
+    }
+
+    /// The DM's update_party tool.
+    func updateParty(_ input: JSON) -> String {
+        var p = party
+        let r = DMToolRules.applyPartyUpdate(input, to: &p)
+        guard r.changed else { return r.summary }
+        if r.clearDeclarations { clearDeclarations() }
+        updateParty { $0 = p }
+        return r.summary
+    }
+}

@@ -7,3 +7,5 @@ DerivedData/
 AdventureVoice/Resources/story-*.md
 *.bible.md
 *.env
+__pycache__/
+*.pyc

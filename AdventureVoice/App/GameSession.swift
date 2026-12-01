@@ -78,7 +78,7 @@ final class GameSession: ObservableObject {
     let folder = DropHost(kind: .folder)                     // players on their own time, through a shared folder
     let relay = DropHost(kind: .relay)                       // players live from anywhere, through the host's computer
     private let settings: AppSettings
-    private let store = StoryStore.shared
+    let store = StoryStore.shared
     private var messages: [JSON] = []
     private var system: JSON = .null
     private var turnTask: Task<Void, Never>?
@@ -574,127 +574,27 @@ final class GameSession: ObservableObject {
         }
     }
 
-    // MARK: Tools the DM calls
+    // MARK: Changes from the DM's tools (DMToolRunner.swift); each one is saved
 
-    private func runTool(_ call: JSON, invalid: Set<String>, truncated: Bool) -> JSON {
-        let id = call["id"]?.stringValue ?? ""
-        let input = call["input"] ?? [:]
-        func result(_ text: String, error: Bool = false) -> JSON {
-            ["type": "tool_result", "tool_use_id": .string(id), "content": .string(text), "is_error": .bool(error)]
-        }
-        if truncated || invalid.contains(id) {
-            return result("The input was cut off or wasn't valid JSON, so nothing was saved. Send it again in full.", error: true)
-        }
-        switch call["name"]?.stringValue {
-        case "save_bible":
-            guard let bible = input["bible_markdown"]?.stringValue, !bible.isEmpty else {
-                return result("bible_markdown is missing. Nothing was saved.", error: true)
-            }
-            let old = store.bible(for: story)
-            if old.count > 2000 && bible.count < old.count * 2 / 5 {
-                return result("This bible is much shorter than the saved one (\(bible.count) vs \(old.count) characters), so it looks partial. Nothing was saved. Send the complete bible, every section.", error: true)
-            }
-            store.saveBible(bible, for: story)
-            if input["chapter_complete"]?.boolValue == true { story.chapterComplete = true }
-            if let summary = input["universe_summary"]?.stringValue, !summary.isEmpty { story.universeSummary = summary }
-            if let title = input["title"]?.stringValue?.trimmingCharacters(in: .whitespaces), !title.isEmpty, story.title == "New adventure" { story.title = title }
-            store.save(story)
-            return result("Saved (\(bible.count) characters).")
-
-        case "save_visual_guide":
-            guard let style = input["style"]?.stringValue, let raw = input["entries"]?.arrayValue else {
-                return result("style and entries are required. Nothing was saved.", error: true)
-            }
-            var guide = VisualGuide(style: style)
-            for e in raw {
-                guard let key = e["key"]?.stringValue?.lowercased(), let look = e["look"]?.stringValue else { continue }
-                let voice = e["voice"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 } ?? visualGuide.entry(key)?.voice
-                let old = visualGuide.entry(key)
-                guide.entries.append(VisualEntry(
-                    key: key, kind: e["kind"]?.stringValue ?? "object", name: e["name"]?.stringValue ?? key, look: look,
-                    referenceImage: old?.referenceImage, voice: voice, sheet: old?.sheet))
-                // A drawn sheet of an old look would pull scenes back to it, so draw a new one.
-                if old?.sheet == true, old?.look != look { sheetsTried.remove(key); staleSheets.insert(key) }
-            }
-            visualGuide = guide
-            store.saveVisualGuide(guide, for: story)
-            makeMissingSheets()
-            return result("Saved \(guide.entries.count) entries.")
-
-        case "save_universe_bible":
-            guard let u = store.universe(story.universeID) else {
-                return result("This story isn't part of a universe, so there's no universe bible to save.", error: true)
-            }
-            guard let text = input["universe_markdown"]?.stringValue, !text.isEmpty else {
-                return result("universe_markdown is missing. Nothing was saved.", error: true)
-            }
-            let old = store.universeBible(u)
-            if old.count > 2000 && text.count < old.count * 2 / 5 {
-                return result("This universe bible is much shorter than the saved one, so it looks partial. Nothing was saved. Send the complete document.", error: true)
-            }
-            store.saveUniverseBible(text, for: u)
-            return result("Saved (\(text.count) characters).")
-
-        case "update_party":
-            return result(updateParty(input), error: false)
-
-        case "private_beat":
-            guard party.isMultiplayer else { return result("This story has one player, so there's nobody to keep it private from. Put it in the narration.", error: true) }
-            guard let name = input["player"]?.stringValue, let p = party.find(name) else {
-                return result("No player by that name. The players are: \(party.players.map(\.name).joined(separator: ", ")).", error: true)
-            }
-            guard let text = input["text"]?.stringValue, !text.isEmpty else { return result("text is missing.", error: true) }
-            let options = (input["options"]?.arrayValue ?? []).compactMap(\.stringValue).prefix(3)
-            party.update(p.id) { $0.inbox.append(PrivateBeat(text: text, options: Array(options))) }
-            saveParty()
-            return result(p.present
-                ? "Delivered privately to \(p.name), on their own phone or a pass-the-phone screen after this turn is read out."
-                : "\(p.name) is away, so it waits until they're back.")
-
-        case "save_lore":
-            guard let raw = input["entries"]?.arrayValue else { return result("entries is missing. Nothing was saved.", error: true) }
-            var saved = 0
-            for e in raw {
-                guard let term = e["term"]?.stringValue?.trimmingCharacters(in: .whitespaces), !term.isEmpty,
-                      let text = e["description"]?.stringValue, !text.isEmpty else { continue }
-                let aliases = (e["aliases"]?.arrayValue ?? []).compactMap(\.stringValue).filter { !$0.isEmpty }
-                let key = e["key"]?.stringValue?.lowercased()
-                keepLore(term: term, description: text, aliases: aliases.isEmpty ? nil : aliases,
-                         key: key.flatMap { visualGuide.entry($0) != nil ? $0 : nil })
-                saved += 1
-            }
-            return result("Saved \(saved) lore entries.")
-
-        case "save_pronunciations":
-            guard let raw = input["entries"]?.arrayValue else { return result("entries is missing. Nothing was saved.", error: true) }
-            var saved = 0
-            for e in raw {
-                guard let term = e["term"]?.stringValue?.trimmingCharacters(in: .whitespaces), !term.isEmpty,
-                      let sounds = e["sounds_like"]?.stringValue?.trimmingCharacters(in: .whitespaces), !sounds.isEmpty else { continue }
-                let ipa = e["ipa"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
-                // Invented names belong to the universe when there is one; ordinary words can go everywhere.
-                var scope = Pronunciation.Scope(rawValue: e["scope"]?.stringValue ?? "") ?? (story.universeID != nil ? .universe : .story)
-                if scope == .universe && story.universeID == nil { scope = .story }
-                if let i = pronunciations.firstIndex(where: { $0.term == term && $0.where_ == scope }) {
-                    pronunciations[i].sounds = sounds
-                    if ipa != nil { pronunciations[i].ipa = ipa }
-                } else {
-                    pronunciations.append(Pronunciation(term: term, sounds: sounds, ipa: ipa, scope: scope))
-                }
-                saved += 1
-            }
-            store.savePronunciations(pronunciations, for: story)
-            return result("Saved \(saved) pronunciations.")
-
-        case "save_framework_note":
-            guard let note = input["note"]?.stringValue, !note.isEmpty else { return result("note is missing.", error: true) }
-            store.addFrameworkNote(note)
-            return result("Recorded. It applies from the next chapter, and you should follow it from now on.")
-
-        default:
-            return result("Unknown tool.", error: true)
-        }
+    func updateStory(_ change: (inout StoryMeta) -> Void) {
+        change(&story)
+        store.save(story)
     }
+
+    func updatePronunciations(_ list: [Pronunciation]) {
+        pronunciations = list
+        store.savePronunciations(pronunciations, for: story)
+    }
+
+    /// A new visual guide from the DM. Sheets of looks that changed are drawn again.
+    func replaceVisualGuide(_ guide: VisualGuide, changedSheets: [String]) {
+        for key in changedSheets { sheetsTried.remove(key); staleSheets.insert(key) }
+        visualGuide = guide
+        store.saveVisualGuide(guide, for: story)
+        makeMissingSheets()
+    }
+
+    func clearDeclarations() { declarations = [:] }
 
     // MARK: Character voices
 
@@ -1480,77 +1380,6 @@ extension GameSession {
         listener.stop()
         phase = .speaking
         narrator.speakAll(text)
-    }
-
-    // MARK: The DM's update_party tool
-
-    func updateParty(_ input: JSON) -> String {
-        guard party.isMultiplayer else { return "This story has one player, so there is no party to update." }
-        var done: [String] = [], unknown: [String] = []
-        func player(_ item: JSON) -> PartyPlayer? {
-            guard let n = item["player"]?.stringValue else { return nil }
-            if let p = party.find(n) { return p }
-            unknown.append(n)
-            return nil
-        }
-        if let m = input["mode"]?.stringValue.flatMap(Party.Mode.init(rawValue:)) {
-            party.mode = m
-            if m != .encounter { declarations = [:] }
-            done.append("mode \(m.rawValue)")
-        }
-        if let n = input["spotlight"]?.stringValue {
-            if let p = party.find(n) {
-                party.spotlightID = p.id
-                if p.present { party.activeID = p.id }
-                done.append("spotlight on \(p.name)")
-            } else { unknown.append(n) }
-        }
-        if let r = input["reaction_beat"], let proposal = r["proposal"]?.stringValue {
-            let ids = (r["players"]?.arrayValue ?? []).compactMap { j -> UUID? in
-                guard let n = j.stringValue else { return nil }
-                if let p = party.find(n) { return p.id }
-                unknown.append(n)
-                return nil
-            }
-            if !ids.isEmpty {
-                party.reaction = ReactionBeat(proposal: proposal, players: ids)
-                done.append("reaction beat")
-            }
-        }
-        for item in input["held_decisions"]?.arrayValue ?? [] {
-            guard let p = player(item), let d = item["decision"]?.stringValue, !d.isEmpty else { continue }
-            party.update(p.id) { if !$0.held.contains(d) { $0.held.append(d) } }
-            done.append("held a decision for \(p.name)")
-        }
-        for item in input["resolved_decisions"]?.arrayValue ?? [] {
-            guard let p = player(item), let d = item["decision"]?.stringValue?.lowercased() else { continue }
-            party.update(p.id) { pl in
-                pl.held.removeAll { h in
-                    let h = h.lowercased()
-                    return h == d || h.contains(d) || d.contains(h)
-                }
-            }
-            done.append("resolved a decision for \(p.name)")
-        }
-        for item in input["profiles"]?.arrayValue ?? [] {
-            guard let p = player(item), let text = item["profile"]?.stringValue, !text.isEmpty else { continue }
-            party.update(p.id) { $0.profile = text }
-            done.append("profile for \(p.name)")
-        }
-        for item in input["characters"]?.arrayValue ?? [] {
-            guard let p = player(item), let c = item["character"]?.stringValue, !c.isEmpty else { continue }
-            party.update(p.id) {
-                $0.character = c
-                if let k = item["key"]?.stringValue?.lowercased(), !k.isEmpty { $0.characterKey = k }
-            }
-            done.append("\(p.name) plays \(c)")
-        }
-        saveParty()
-        var out = done.isEmpty ? "Nothing changed." : "Updated: " + done.joined(separator: ", ") + "."
-        if !unknown.isEmpty {
-            out += " No player called \(unknown.joined(separator: ", ")). The players are: \(party.players.map(\.name).joined(separator: ", "))."
-        }
-        return out
     }
 
     // MARK: Helpers
