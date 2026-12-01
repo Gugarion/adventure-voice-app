@@ -1,0 +1,338 @@
+import Foundation
+
+// MARK: Multiplayer (several players sharing this phone)
+
+extension GameSession {
+    func saveParty() { store.saveParty(party, for: story) }
+
+    var isBusy: Bool { phase == .thinking }
+
+    /// Changes the party and saves it. Every change outside the session goes through here.
+    func updateParty(_ change: (inout Party) -> Void) {
+        change(&party)
+        saveParty()
+    }
+
+    /// Sends the moves that players on their own time made this round (they ride along in the table note).
+    func sendOwnTimeRound(actors: [UUID]) {
+        post("The players on their own time have moved.", actors: actors)
+    }
+
+    /// A move from a player on their own phone. Returns false if the DM is busy and it wasn't taken.
+    @discardableResult
+    func act(as id: UUID, _ text: String) -> Bool {
+        guard let p = party.player(id) else { return false }
+        if party.mode == .encounter && party.reaction == nil { declare(id, text); return true }
+        guard !isBusy else { return false }
+        post(text, speaker: p, actors: [id])
+        return true
+    }
+
+    func setActive(_ id: UUID) {
+        party.activeID = id
+        saveParty()
+    }
+
+    // MARK: Players
+
+    func addPlayer(_ p: PartyPlayer) {
+        let wasEmpty = party.players.isEmpty
+        party.players.append(p)
+        if !wasEmpty {
+            if party.players.count == 2, let host = party.players.first {
+                party.notes.append("This story is now multiplayer. \(host.name) has been playing so far. Record who plays which character with update_party.")
+            }
+            party.notes.append("\(p.name) just joined the table. Before their first scene, run a short session zero for them in [brackets]: who their character is, how they fit into the story, how they like to play, and anything to leave out. Then record their character and profile with update_party.")
+        }
+        if party.activeID == nil { party.activeID = p.id }
+        saveParty()
+    }
+
+    /// The story's player character: their name from the bible and, if they have one, their visual guide key.
+    var mainCharacter: (name: String, key: String)? {
+        guard let name = StoryStore.mainCharacter(in: store.bible(for: story)) else { return nil }
+        let first = name.split(separator: " ").first.map(String.init)?.lowercased() ?? ""
+        let entry = visualGuide.entries.first { $0.kind == "character" && ($0.name.lowercased() == name.lowercased() || $0.key == first) }
+        return (entry?.name ?? name, entry?.key ?? "")
+    }
+
+    static var hostName: String {
+        get { UserDefaults.standard.string(forKey: "table.hostName") ?? "Me" }
+        set { UserDefaults.standard.set(newValue, forKey: "table.hostName") }
+    }
+
+    /// A story with no party yet starts with the host (this phone) playing the main character.
+    func ensureHost() {
+        guard party.players.isEmpty else { return }
+        let main = mainCharacter
+        party.players = [PartyPlayer(name: Self.hostName, character: main?.name ?? "", characterKey: main?.key ?? "")]
+        party.activeID = party.players.first?.id
+        saveParty()
+    }
+
+    /// "This is me": that player plays the main character and becomes the host.
+    func makeHost(_ id: UUID, withMainCharacter: Bool) {
+        guard let i = party.players.firstIndex(where: { $0.id == id }) else { return }
+        var p = party.players.remove(at: i)
+        if withMainCharacter {
+            let main = mainCharacter
+            for j in party.players.indices where party.players[j].character == main?.name {
+                party.players[j].character = ""
+                party.players[j].characterKey = ""
+            }
+            p.character = main?.name ?? p.character
+            p.characterKey = main?.key ?? p.characterKey
+            party.notes.append("\(p.name) plays \(p.character.isEmpty ? "the story's main character" : p.character), the character played so far.")
+        }
+        party.players.insert(p, at: 0)
+        if party.isMultiplayer { party.notes.append("\(p.name)'s phone is the host.") }
+        Self.hostName = p.name
+        saveParty()
+    }
+
+    /// The host wasn't in the list yet: add them, playing the main character, at the top.
+    func addHost(named name: String) {
+        let main = mainCharacter
+        for j in party.players.indices where party.players[j].character == main?.name {
+            party.players[j].character = ""
+            party.players[j].characterKey = ""
+        }
+        let p = PartyPlayer(name: name, character: main?.name ?? "", characterKey: main?.key ?? "")
+        party.players.insert(p, at: 0)
+        if party.isMultiplayer {
+            party.notes.append("\(name) plays \(p.character.isEmpty ? "the story's main character" : p.character), the character played so far, from the host phone. Anyone else who was listed as playing that character needs a character of their own.")
+        }
+        if party.activeID == nil { party.activeID = p.id }
+        Self.hostName = name
+        saveParty()
+    }
+
+    func updatePlayer(_ p: PartyPlayer) {
+        if p.id == party.hostID, !p.name.isEmpty { Self.hostName = p.name }
+        party.update(p.id) { $0 = p }
+        saveParty()
+    }
+
+    func removePlayer(_ id: UUID) {
+        guard let p = party.player(id) else { return }
+        party.players.removeAll { $0.id == id }
+        if party.activeID == id { party.activeID = party.present.first?.id }
+        if party.isMultiplayer {
+            party.notes.append("\(p.name) has left the game for good. Write \(p.character.isEmpty ? "their character" : p.character) out gently, or keep them as a background character the DM plays.")
+        }
+        declarations[id] = nil
+        saveParty()
+    }
+
+    func setPresent(_ id: UUID, _ present: Bool) {
+        guard let p = party.player(id), p.present != present else { return }
+        party.update(id) { $0.present = present }
+        party.notes.append(present
+            ? "\(p.name) is back. Catch them up in a sentence or two, then bring up anything held for them."
+            : "\(p.name) stepped away. Keep their character with the group on autopilot.")
+        if !present {
+            declarations[id] = nil
+            if party.activeID == id { party.activeID = party.present.first?.id }
+        }
+        saveParty()
+    }
+
+    func setMode(_ mode: Party.Mode) {
+        guard party.mode != mode else { return }
+        party.mode = mode
+        party.notes.append("The table switched to \(mode.rawValue) mode.")
+        if mode != .encounter { declarations = [:] }
+        saveParty()
+    }
+
+    func setCeiling(_ dial: ContentDial, _ level: Int?) {
+        party.ceiling[dial.rawValue] = level
+        saveParty()
+    }
+
+    // MARK: Encounter mode
+
+    /// Records one player's move this round, then moves on to the next player, or resolves once everyone is in.
+    func declare(_ id: UUID, _ text: String) {
+        declarations[id] = text
+        if let next = party.present.first(where: { declarations[$0.id] == nil }) {
+            party.activeID = next.id
+            saveParty()
+            if handsFreeActive { cue("\(next.name), what do you do?") }
+        } else {
+            resolveEncounter()
+        }
+    }
+
+    func undeclare(_ id: UUID) { declarations[id] = nil }
+
+    /// Sends this round's moves together, even if not everyone has declared.
+    func resolveEncounter() {
+        guard !declarations.isEmpty, phase != .thinking else { return }
+        let moves = declarations
+        let lines = party.players.compactMap { p in moves[p.id].map { "\(p.label): \($0)" } }
+        let missing = party.present.filter { moves[$0.id] == nil }.map(\.name)
+        var text = "Moves this round:\n" + lines.joined(separator: "\n")
+        if !missing.isEmpty { text += "\n(\(missing.joined(separator: ", ")) held back this round.)" }
+        declarations = [:]
+        party.activeID = party.present.first?.id
+        post(text, actors: Array(moves.keys), onFail: { [weak self] in self?.declarations = moves })
+    }
+
+    // MARK: Reaction beats
+
+    static let reactionAnswers = ["goes along", "objects", "wants to do something else"]
+
+    func react(_ id: UUID, _ answer: String) {
+        guard var r = party.reaction else { return }
+        r.answers[id.uuidString] = answer
+        party.reaction = r
+        if answer == Self.reactionAnswers[2] {
+            // They'll say what instead; their next message carries everyone's reactions.
+            party.activeID = id
+            saveParty()
+            return
+        }
+        saveParty()
+        let waiting = r.players.filter { pid in
+            r.answers[pid.uuidString] == nil && (party.player(pid)?.present ?? false)
+        }
+        if waiting.isEmpty && !r.answers.values.contains(Self.reactionAnswers[2]) {
+            post("Everyone has reacted.")
+        }
+    }
+
+    // MARK: Skip and secrets
+
+    /// Asks to move past a moment. Alone, or with only one person here live, it skips right away.
+    /// Otherwise the players who are here vote, and who asked stays hidden.
+    func requestSkip(by id: UUID?) {
+        let voters = party.present.map(\.id)
+        guard party.isMultiplayer, voters.count > 1 else { skipNow(); return }
+        if party.skipVote != nil {
+            if let id { voteSkip(id, true) }
+            return
+        }
+        var vote = SkipVote(voters: voters)
+        if let id, voters.contains(id) { vote.votes[id.uuidString] = true }
+        updateParty { $0.skipVote = vote }
+        skipTimer?.cancel()
+        skipTimer = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(SkipVote.seconds * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            self?.settleSkipVote(timeUp: true)
+        }
+        settleSkipVote(timeUp: false)
+    }
+
+    func voteSkip(_ id: UUID, _ yes: Bool) {
+        guard var v = party.skipVote, v.voters.contains(id) else { return }
+        v.votes[id.uuidString] = yes
+        updateParty { $0.skipVote = v }
+        settleSkipVote(timeUp: false)
+    }
+
+    /// Decides the vote once enough players have answered or the time is up.
+    func settleSkipVote(timeUp: Bool) {
+        guard let v = party.skipVote else { return }
+        // A player who left stops counting, so the vote never waits on someone who isn't here.
+        let here = Set(party.present.map(\.id))
+        var vote = v
+        vote.voters = v.voters.filter { here.contains($0) }
+        let keep = Set(vote.voters.map(\.uuidString))
+        vote.votes = v.votes.filter { entry in keep.contains(entry.key) }
+        guard let skip = vote.outcome(timeUp: timeUp || vote.ends <= Date()) else {
+            if vote != v { updateParty { $0.skipVote = vote } }
+            return
+        }
+        skipTimer?.cancel()
+        skipTimer = nil
+        updateParty { $0.skipVote = nil }
+        guard skip else { notice = "The table voted to keep going."; return }
+        if isBusy {
+            skipAfterTurn = true
+            notice = "The table voted to skip. It happens after this turn."
+        } else {
+            notice = "The table voted to skip."
+            skipNow()
+        }
+    }
+
+    /// Moves past the moment, without saying who asked or why.
+    func skipNow() {
+        skipAfterTurn = false
+        post("[[skip]] Someone at the table wants to skip this moment. Move past it or fade out now, without asking who or why, and keep it out of the story from here on.")
+    }
+
+    func openSecret(for id: UUID) { privateScreen = PrivateScreen(playerID: id, composing: true) }
+
+    /// A move only the DM and that player know about.
+    func sendSecret(from id: UUID, _ text: String) {
+        guard let p = party.player(id) else { return }
+        privateScreen = nil
+        post("[[secret from \(p.name)]] \(p.label) does this in secret, so only they and the DM know: \(text)",
+             actors: [id], onFail: { [weak self] in self?.error = "That secret move didn't go through. Try it again." })
+    }
+
+    // MARK: Private messages
+
+    /// Shows the pass-the-phone screen if a player here has private messages waiting.
+    @discardableResult
+    func offerPrivateScreen() -> Bool {
+        guard party.isMultiplayer, privateScreen == nil,
+              let p = party.present.first(where: { !$0.unread.isEmpty && !table.hasPhone($0.id) && $0.deviceID == nil }) else { return false }
+        privateScreen = PrivateScreen(playerID: p.id)
+        return true
+    }
+
+    func markRead(_ id: UUID) {
+        party.update(id) { p in for i in p.inbox.indices { p.inbox[i].read = true } }
+        saveParty()
+    }
+
+    /// Closes the private screen and shows the next player's, or carries on.
+    func closePrivateScreen() {
+        if let s = privateScreen, !s.composing { markRead(s.playerID) }
+        privateScreen = nil
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 400_000_000)       // let the sheet close first
+            if !offerPrivateScreen(), handsFreeActive, phase == .idle, !story.chapterComplete { listenAutomatically() }
+        }
+    }
+
+    /// Says a short line in the narrator's voice, then listens again when hands-free is on.
+    func cue(_ text: String) {
+        listener.stop()
+        phase = .speaking
+        narrator.speakAll(text)
+    }
+
+    // MARK: Helpers
+
+    /// "Ana: I open the door", "Ana, B" or "this is Ana, ..." -> (Ana, "I open the door").
+    func speakerPrefix(_ heard: String) -> (PartyPlayer, String)? {
+        var s = heard.trimmingCharacters(in: .whitespaces)
+        for lead in ["this is ", "it's ", "its "] where s.lowercased().hasPrefix(lead) { s = String(s.dropFirst(lead.count)) }
+        let lower = s.lowercased()
+        let names = party.players.flatMap { p in [p.name, p.character].filter { !$0.isEmpty }.map { ($0.lowercased(), p) } }
+            .sorted { $0.0.count > $1.0.count }
+        for (name, p) in names where lower.hasPrefix(name) {
+            var rest = s.dropFirst(name.count)
+            guard let first = rest.first, ":,. ".contains(first) else { continue }
+            if rest.lowercased().hasPrefix(" here") { rest = rest.dropFirst(5) }
+            let words = rest.trimmingCharacters(in: CharacterSet(charactersIn: ":,.").union(.whitespaces))
+            return words.isEmpty ? nil : (p, words)
+        }
+        return nil
+    }
+
+    /// What the transcript shows for a player message: secret moves and skips are masked.
+    nonisolated static func publicView(of text: String) -> String {
+        if text.hasPrefix("[[skip]]") { return "Someone asked to skip this moment." }
+        if text.hasPrefix("[[secret from "), let end = text.range(of: "]]") {
+            let name = text[text.index(text.startIndex, offsetBy: 14)..<end.lowerBound]
+            return "\(name) did something in secret."
+        }
+        return text
+    }
+}

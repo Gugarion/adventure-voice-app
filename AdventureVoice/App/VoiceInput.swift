@@ -1,0 +1,212 @@
+import AudioToolbox
+import Foundation
+import UIKit
+
+// Listening on the host's phone: hands-free listening after narration, hearing again once on silence,
+// voice commands, and a spoken reply held for a moment before it goes. The stored state is in GameSession.swift.
+extension GameSession {
+    // MARK: Hands-free
+
+    func narrationFinished() {
+        guard phase == .speaking else { return }
+        phase = .idle
+        prepareLockedVoices()
+        if skipAfterTurn { skipNow(); return }
+        if offerPrivateScreen() { return }
+        if handsFreeActive && !story.chapterComplete { listenAutomatically() }
+    }
+
+    /// Opens the mic after a short pause and a tone, so it's clear when it starts hearing the room.
+    func listenAutomatically(retry: Bool = false) {
+        cancelAutoListen()
+        if !retry { relistened = false }
+        // Never open the mic by itself while the player is in another app.
+        guard UIApplication.shared.applicationState == .active else { return }
+        listenSoon = true
+        autoListenTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 900_000_000)
+            guard let self, !Task.isCancelled, self.listenSoon else { return }
+            self.listenSoon = false
+            guard self.phase == .idle, self.pendingSend == nil, self.privateScreen == nil else { return }
+            AudioServicesPlaySystemSound(1113)     // the system's "begin recording" tone
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            guard !Task.isCancelled, self.phase == .idle else { return }
+            self.listen(auto: true)
+        }
+    }
+
+    /// The mic heard nothing: when it opened by itself, listen once more with the tone; then wait for a tap.
+    func heardNothing() {
+        if phase == .listening { phase = .idle }
+        if autoListening && !relistened && handsFreeActive && phase == .idle {
+            relistened = true
+            listenAutomatically(retry: true)
+        } else {
+            relistened = false
+        }
+    }
+
+    func cancelAutoListen() {
+        autoListenTask?.cancel()
+        autoListenTask = nil
+        listenSoon = false
+    }
+
+    func listen(auto: Bool = false) {
+        cancelAutoListen()
+        autoListening = auto
+        if !auto { relistened = false }
+        cancelPendingSend()
+        narrator.stop()
+        Task {
+            guard await Listener.requestPermissions() else {
+                error = "Allow the microphone and speech recognition in Settings to talk to the story."
+                return
+            }
+            do { try listener.start(); phase = .listening }
+            catch { self.error = error.localizedDescription; phase = .idle }
+        }
+    }
+
+    /// Stops the mic and throws away what it has heard so far. Nothing is sent.
+    func stopListening() { cancelAutoListen(); listener.stop(); if phase != .thinking { phase = .idle } }
+
+    /// Cancels the DM's turn that's on its way. The conversation goes back to before it, and the
+    /// player's words go back into the text box.
+    func cancelTurn() {
+        guard turnRunning else { return }
+        turnTask?.cancel()
+    }
+
+    // MARK: Spoken replies waiting to go
+
+    /// What to do with a reply the mic heard, by the "After I stop talking" setting.
+    /// `typed` is what goes in the text box if it's held back.
+    func deliverHeard(_ shown: String, typed: String, _ send: @escaping () -> Void) {
+        // Hands-free, the player hears that it went.
+        let action = { [weak self] in
+            if self?.handsFreeActive == true { self?.narrator.sayBrief("Sending.") }
+            send()
+        }
+        switch settings.sendMode {
+        case .now:
+            action()
+        case .review:
+            draft = typed
+        case .hold:
+            cancelPendingSend()
+            pendingSend = shown
+            pendingDraft = typed
+            pendingAction = action
+            let seconds = max(1, Int(settings.sendHoldSeconds.rounded()))
+            pendingSecondsLeft = seconds
+            pendingTask = Task { [weak self] in
+                for left in stride(from: seconds, to: 0, by: -1) {
+                    guard let self, !Task.isCancelled else { return }
+                    self.pendingSecondsLeft = left
+                    try? await Task.sleep(nanoseconds: 1_000_000_000)
+                }
+                guard let self, !Task.isCancelled else { return }
+                self.sendPendingNow()
+            }
+        }
+    }
+
+    func sendPendingNow() {
+        guard let action = pendingAction else { return }
+        clearPending()
+        action()
+    }
+
+    /// Drops the held reply. Nothing is sent.
+    func cancelPendingSend() { clearPending() }
+
+    /// Moves the held reply into the text box to change it.
+    func editPendingSend() {
+        guard pendingAction != nil else { return }
+        draft = pendingDraft
+        clearPending()
+    }
+
+    func clearPending() {
+        pendingTask?.cancel()
+        pendingTask = nil
+        pendingAction = nil
+        pendingSend = nil
+        pendingDraft = ""
+        pendingSecondsLeft = 0
+    }
+
+    /// Skip the rest of the narration and start listening right away.
+    func interrupt() {
+        cancelAutoListen()
+        narrator.stop()
+        phase = .idle
+        listen()
+    }
+
+    func repeatLast() {
+        guard let last = latestDMTurn else { return }
+        speak(last)
+    }
+
+    func speak(_ entry: Entry) {
+        guard entry.parsed != nil else { return }
+        phase = .speaking
+        narrator.speakAll(entry.text)          // the raw text keeps the speaker tags; the scene line is skipped
+    }
+
+    func handleHeard(_ heard: String, named: Bool = false) {
+        phase = .idle
+        relistened = false
+        let options = latestDMTurn?.parsed?.options ?? []
+        switch VoiceCommand.parse(heard, options: options.map(\.letter), inVote: party.skipVote != nil) {
+        case .repeatLast: repeatLast(); return
+        case .handsFreeOff: handsFreeActive = false; return
+        case .stopReading: narrator.stop(); return
+        case .skip: requestSkip(by: party.active?.id); return
+        case .vote(let yes):
+            if party.skipVote != nil, let id = party.active?.id ?? party.hostID { voteSkip(id, yes) }
+            return
+        case .nextChapter where awaitingNextChapter:
+            beginNextChapter(); return
+        case .resolve where party.isMultiplayer && party.mode == .encounter:
+            resolveEncounter(); return
+        case .ask(let question):
+            askAloud(question); return
+        case .option(let letter):
+            if let o = options.first(where: { $0.letter == letter }) {
+                deliverHeard("\(o.letter)) \(o.text)", typed: "\(o.letter)) \(o.text)") { [weak self] in self?.choose(o) }
+                return
+            }
+        default:
+            break
+        }
+        if party.isMultiplayer && !named {
+            // "Ana: I open the door", "Ana, B", "this is Ana, ..." switches to that player first.
+            if let named = speakerPrefix(heard) {
+                setActive(named.0.id)
+                handleHeard(named.1, named: true)
+                return
+            }
+        }
+        deliverHeard(heard, typed: heard) { [weak self] in self?.send(heard) }
+    }
+
+    /// "Ask the DM ..." said aloud: the answer is read out, and nothing changes in the story.
+    func askAloud(_ question: String) {
+        let asker = party.isMultiplayer && party.active?.id != party.hostID ? party.active?.id : nil
+        narrator.sayBrief("Asking the DM.")
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                let answer = try await self.askDM(question, asker: asker)
+                guard self.phase == .idle else { return }
+                self.phase = .speaking
+                self.narrator.speakAll(answer)          // listens again afterwards when hands-free is on
+            } catch {
+                self.error = error.localizedDescription
+            }
+        }
+    }
+}
