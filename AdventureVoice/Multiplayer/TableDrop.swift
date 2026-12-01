@@ -36,6 +36,7 @@ struct FolderMove: Codable {
     var name: String
     var message: TableMessage
     var created = Date()
+    var ownTime: Bool? = nil            // over iCloud: the player chose to play on their own time
 }
 
 struct DropFound: Identifiable, Hashable {
@@ -128,7 +129,7 @@ struct FolderDrop: TableDrop {
 /// and (for players on their own time) moves the story on when the round is complete.
 @MainActor
 final class DropHost: ObservableObject {
-    enum Kind { case folder, relay }
+    enum Kind { case folder, relay, cloud }
     let kind: Kind
     @Published private(set) var name: String?            // the folder's name, or the relay's address
     @Published private(set) var lastChecked: Date?
@@ -149,8 +150,15 @@ final class DropHost: ObservableObject {
     init(kind: Kind) { self.kind = kind }
 
     var isConnected: Bool { drop != nil }
-    private var live: Bool { kind == .relay }
-    private var interval: UInt64 { live ? 2_500_000_000 : 20_000_000_000 }
+    /// Live play (moves go to the DM as they come). Over iCloud each player chooses, move by move.
+    private var live: Bool { kind != .folder }
+    private var interval: UInt64 {
+        switch kind {
+        case .relay: return 2_500_000_000
+        case .cloud: return 6_000_000_000          // iCloud's pushes bring moves sooner
+        case .folder: return 20_000_000_000
+        }
+    }
     private var story: String? { session?.story.id.uuidString }
 
     func connect(_ drop: TableDrop, name: String, release: (() -> Void)? = nil) {
@@ -158,7 +166,7 @@ final class DropHost: ObservableObject {
         self.drop = drop
         self.name = name
         self.release = release
-        if live {
+        if kind == .relay {
             StayActive.shared.hold("relay-host")
             // Keep the PC helper from stopping the relay while the table is open.
             if let base = (drop as? RelayDrop)?.base {
@@ -190,7 +198,7 @@ final class DropHost: ObservableObject {
         name = nil
         touchLoop?.cancel()
         touchLoop = nil
-        if live { StayActive.shared.release("relay-host") }
+        if kind == .relay { StayActive.shared.release("relay-host") }
     }
 
     func checkNow() { Task { await check() } }
@@ -199,7 +207,7 @@ final class DropHost: ObservableObject {
         guard drop != nil, !writeScheduled else { return }
         writeScheduled = true
         Task { @MainActor in
-            try? await Task.sleep(nanoseconds: live ? 600_000_000 : 2_000_000_000)
+            try? await Task.sleep(nanoseconds: kind == .relay ? 600_000_000 : kind == .cloud ? 1_500_000_000 : 2_000_000_000)
             writeScheduled = false
             await publish()
         }
@@ -211,12 +219,12 @@ final class DropHost: ObservableObject {
         defer { checking = false }
         await pickUpMoves()
         await publish()
-        if !live { session?.runOwnTimeRoundIfReady() }
+        if kind != .relay { session?.runOwnTimeRoundIfReady() }
         lastChecked = Date()
     }
 
     private func publish() async {
-        guard let s = session, let drop, let story, s.party.isMultiplayer else { return }
+        guard let s = session, let drop, let story, !s.party.players.isEmpty else { return }      // a host alone can be joined
         var claims: [String: UUID] = [:]
         for p in s.party.players { if let d = p.deviceID { claims[d] = p.id } }
         var table = FolderTable(state: s.tableState(for: nil, taken: { id in s.party.player(id)?.deviceID != nil }),
@@ -300,7 +308,8 @@ final class DropHost: ObservableObject {
             // A copy of an earlier move put back in the folder is ignored.
             let at = move.created.timeIntervalSince1970
             if let last = seen[move.phone], at < last { await drop.remove(path); continue }
-            if s.applyRemoteMove(move, live: live) {
+            let moveLive = kind == .cloud ? !(move.ownTime ?? false) : live
+            if s.applyRemoteMove(move, live: moveLive) {
                 seen[move.phone] = at
                 await drop.remove(path)
             } else { break }                       // the DM is busy: keep this and later moves, in order, for next time
@@ -348,11 +357,13 @@ extension GameSession {
             folder.connect(FolderDrop(root: url), name: url.lastPathComponent) { url.stopAccessingSecurityScopedResource() }
         }
         resumeRelay()
+        resumeCloud()
     }
 
     func closeDrops() {
         folder.disconnect()
         relay.disconnect()
+        cloud.disconnect()
     }
 
     /// A move a player made on their own phone, through the folder or the relay. Returns false when it has to
@@ -470,7 +481,10 @@ extension TableGuest {
     func join(_ f: DropFound) {
         dropStory = f.story
         status = .connected
-        let every: UInt64 = dropLive ? 2_500_000_000 : 10_000_000_000
+        Self.activeStory = f.story
+        let cloud = drop is CloudDrop
+        if cloud { CloudTables.shared.guest = self }
+        let every: UInt64 = cloud ? (dropLive ? 5_000_000_000 : 20_000_000_000) : (dropLive ? 2_500_000_000 : 10_000_000_000)
         dropTask = Task { @MainActor [weak self] in
             if self?.dropLive == true { self?.send(.present(true)) }
             while !Task.isCancelled {
@@ -520,7 +534,8 @@ extension TableGuest {
     }
 
     func sendThroughDrop(_ m: TableMessage, drop: TableDrop, story: String) {
-        let move = FolderMove(phone: TableCodec.phoneID, name: Self.savedName.isEmpty ? "Player" : Self.savedName, message: m)
+        var move = FolderMove(phone: TableCodec.phoneID, name: Self.savedName.isEmpty ? "Player" : Self.savedName, message: m)
+        if drop is CloudDrop { move.ownTime = !dropLive }
         let file = "\(TableCodec.phoneID)-\(Int(Date().timeIntervalSince1970 * 1000)).json"
         guard let body = TableCodec.encode(move), let data = TableIdentity.sign(body) else { return }
         Task { await drop.write("\(story)/moves/\(file)", data) }

@@ -82,6 +82,7 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIBackgroundModes: [audio, remote-notification]
         NSSupportsLiveActivities: true
+        CKSharingSupported: true       # iCloud table invites open in the app
         AVSignedBuild: $(AV_SIGNED)
         ITSAppUsesNonExemptEncryption: false
         NSPhotoLibraryAddUsageDescription: Adventure Voice saves story pictures to your Photos when you ask it to.

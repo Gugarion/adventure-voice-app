@@ -127,6 +127,8 @@ struct Party: Codable, Hashable {
     var voicesLocked = true
     /// Phones the host took off the table: their claims and moves over the folder or relay are ignored.
     var removedPhones: [String] = []
+    /// The iCloud invite link while the table is shared over iCloud (signed build).
+    var cloudShareURL: String?
 
     /// Multiplayer features turn on once a second person joins.
     var isMultiplayer: Bool { players.count >= 2 }
@@ -274,5 +276,6 @@ extension Party {
         relayCode = try c.decodeIfPresent(String.self, forKey: .relayCode)
         voicesLocked = try c.decodeIfPresent(Bool.self, forKey: .voicesLocked) ?? true
         removedPhones = try c.decodeIfPresent([String].self, forKey: .removedPhones) ?? []
+        cloudShareURL = try c.decodeIfPresent(String.self, forKey: .cloudShareURL)
     }
 }

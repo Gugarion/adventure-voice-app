@@ -31,6 +31,8 @@ With a paid Apple Developer account, the "TestFlight" workflow signs every build
 
 Make the API key under App Store Connect > Users and Access > Integrations > Team Keys with the **Admin** role: the cloud build signs with an Apple-managed distribution certificate, which only Admin keys can use. The signed build gets push notifications, iCloud (CloudKit) and the extra memory for Qwen voices (`AdventureVoice/AdventureVoiceSigned.entitlements`); the free build below keeps only the extra memory. The signed build also shows a Live Activity while a table is open ("Your turn · 2 waiting" on the Lock Screen and in the Dynamic Island); the free build leaves that widget out, because a free Apple ID counts it as another app.
 
+**iCloud tables and story sync (one-time, in CloudKit Console).** TestFlight builds use iCloud's production environment, whose record types have to be set up once by hand: open icloud.developer.apple.com > CloudKit Console > the app's container (`iCloud.` followed by the bundle ID) > Development > Schema > Record Types, add a record type named `Item` with four fields: `path` (String), `updated` (Date/Time), `data` (Encrypted Bytes) and `file` (Asset). Then choose Deploy Schema Changes to send it to Production. Shared tables (Table > Anywhere, over iCloud) and Sync stories with iCloud (in the Library) need nothing else.
+
 
 GitHub builds the app on its free cloud Macs, and a free Windows tool installs it on your iPhone using your normal Apple ID.
 

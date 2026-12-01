@@ -1,0 +1,82 @@
+import CryptoKit
+import Foundation
+
+/// Plain rules for keeping files in iCloud (CloudKit): shared tables and story sync both store each file as
+/// one record, named after its path. No CloudKit code here, so it's under test.
+enum CloudRules {
+    /// The one record type: a file, with its path, when it last changed, and its bytes (or an asset when big).
+    static let recordType = "Item"
+    /// Files up to this size go inside the record; bigger ones (pictures, voice clips) go as an asset.
+    static let inlineLimit = 200_000
+    /// The private zone holding the owner's stories and universes.
+    static let libraryZone = "library"
+
+    /// A record name for a path: the same on every phone, short, and only letters and digits.
+    static func recordName(_ path: String) -> String {
+        "f" + SHA256.hash(data: Data(path.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// The folder a path is in ("" at the top).
+    static func dir(_ path: String) -> String {
+        guard let slash = path.lastIndex(of: "/") else { return "" }
+        return String(path[..<slash])
+    }
+
+    /// The last part of a path.
+    static func name(_ path: String) -> String {
+        path.lastIndex(of: "/").map { String(path[path.index(after: $0)...]) } ?? path
+    }
+
+    /// Each shared table is its own zone, shared as a whole: "table-<story id>".
+    static func zoneName(_ story: UUID) -> String { "table-" + story.uuidString }
+
+    static func story(fromZone name: String) -> UUID? {
+        guard name.hasPrefix("table-") else { return nil }
+        return UUID(uuidString: String(name.dropFirst(6)))
+    }
+
+    /// Whether a file in the stories folders is synced: not undo history (it stays with the phone it was
+    /// made on), files kept aside after a read error, or bookkeeping.
+    static func syncs(_ path: String) -> Bool {
+        let parts = path.split(separator: "/")
+        guard let last = parts.last, parts.count >= 2 else { return false }
+        if parts.contains("rewind") { return false }
+        if last.contains(".bad-") || last.hasPrefix(".") || last == "format.json" { return false }
+        return true
+    }
+}
+
+/// What a story sync does, worked out from the files on this phone, the files in iCloud (each with when it
+/// last changed) and the paths both had after the last sync. The newer copy wins; a file missing on one side
+/// that both had last time was deleted there, so it's deleted on the other.
+struct SyncPlan: Equatable {
+    var upload: [String] = []
+    var download: [String] = []
+    var deleteLocal: [String] = []
+    var deleteRemote: [String] = []
+
+    /// Copies whose dates are this close are the same copy (file systems round dates differently).
+    static let tolerance: TimeInterval = 1
+
+    static func plan(local: [String: Date], remote: [String: Date], base: Set<String>) -> SyncPlan {
+        var p = SyncPlan()
+        for path in Set(local.keys).union(remote.keys).sorted() {
+            switch (local[path], remote[path]) {
+            case let (l?, r?):
+                if l.timeIntervalSince(r) > tolerance { p.upload.append(path) }
+                else if r.timeIntervalSince(l) > tolerance { p.download.append(path) }
+            case (.some, nil):
+                if base.contains(path) { p.deleteLocal.append(path) } else { p.upload.append(path) }
+            case (nil, .some):
+                if base.contains(path) { p.deleteRemote.append(path) } else { p.download.append(path) }
+            case (nil, nil):
+                break
+            }
+        }
+        return p
+    }
+
+    /// The paths to remember for next time: only those now on both sides. A failed upload or download
+    /// is left out, so next time it's tried again instead of being taken for a deletion.
+    static func base(local: Set<String>, remote: Set<String>) -> Set<String> { local.intersection(remote) }
+}

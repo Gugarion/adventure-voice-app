@@ -432,6 +432,7 @@ final class TableGuest: NSObject, ObservableObject {
     @Published var hostAway = false                       // over the relay: the host's app has stopped updating the table
     var seenNotices: Set<UUID> = []
     var lastRejoin: RejoinLink?
+    @Published var cloudTables: [DropFound] = []         // tables shared with this phone over iCloud
 
     var usesDrop: Bool { dropStory != nil }
 
@@ -671,6 +672,7 @@ final class TableGuest: NSObject, ObservableObject {
         hostAway = false
         tableNotice = nil
         lastRejoin = nil
+        Self.activeStory = nil
         TableActivityController.shared.end()
         StayActive.shared.release("guest")
     }

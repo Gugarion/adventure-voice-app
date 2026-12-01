@@ -65,8 +65,36 @@ extension TableGuest {
                 return
             }
             openFolder(rejoining: link.table.uuidString)
+        case .cloud:
+            guard SignedBuild.isSigned, let zone = CloudTables.savedZone(link.table) else {
+                notice = "Open the host's iCloud invite link once more to find their table."
+                return
+            }
+            open(CloudDrop(db: CloudTables.shared.container.sharedCloudDatabase, zone: zone), live: !Self.cloudOwnTime,
+                 rejoining: link.table.uuidString)
         }
         lastRejoin = link
+    }
+
+    // MARK: iCloud tables
+
+    /// The story this phone is showing a table for right now (no "Your turn" notification for it).
+    static var activeStory: String?
+
+    /// Over iCloud, this phone plays on its own time (moves collected for the round) instead of live.
+    static var cloudOwnTime: Bool {
+        get { UserDefaults.standard.bool(forKey: "cloud.ownTime") }
+        set { UserDefaults.standard.set(newValue, forKey: "cloud.ownTime") }
+    }
+
+    /// The tables shared with this phone over iCloud.
+    func findCloudTables() {
+        Task {
+            cloudTables = await CloudTables.shared.sharedTables()
+            if cloudTables.isEmpty {
+                notice = "No iCloud tables yet. Open the host's invite link on this iPhone and accept it."
+            }
+        }
     }
 
     // MARK: Joins and leaves

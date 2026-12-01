@@ -201,6 +201,7 @@ struct PlayView: View {
         .modifier(AppleImageSheet(session: session))
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true   // keep the screen on while playing
+            StorySync.openStory = session.story.id
             session.start()
         }
         .onDisappear {
@@ -209,6 +210,8 @@ struct PlayView: View {
             session.table.close()
             session.closeDrops()
             TableActivityController.shared.end()
+            StorySync.openStory = nil
+            Task { await StorySync.shared.sync() }
         }
     }
 

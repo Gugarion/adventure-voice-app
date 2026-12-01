@@ -5,6 +5,7 @@ struct AdventureVoiceApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var settings = AppSettings()
     @State private var problem: String?
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
@@ -27,6 +28,10 @@ struct AdventureVoiceApp: App {
                 } message: {
                     Text(problem ?? "")
                 }
+        }
+        // Stories in iCloud: catch up when the app comes forward, send changes when it goes away.
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active || phase == .background { Task { await StorySync.shared.sync() } }
         }
     }
 }

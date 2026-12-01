@@ -84,6 +84,7 @@ final class GameSession: ObservableObject {
     let presence = TablePresence()                           // joins and leaves, told on every phone
     let folder = DropHost(kind: .folder)                     // players on their own time, through a shared folder
     let relay = DropHost(kind: .relay)                       // players live from anywhere, through the host's computer
+    let cloud = DropHost(kind: .cloud)                       // players anywhere, live or on their own time, over iCloud
     let settings: AppSettings
     let store = StoryStore.shared
     var messages: [JSON] = []
@@ -126,10 +127,12 @@ final class GameSession: ObservableObject {
         table.session = self
         folder.session = self
         relay.session = self
+        cloud.session = self
         tableSink = objectWillChange.sink { [weak self] _ in
             self?.table.storyChanged()
             self?.folder.storyChanged()
             self?.relay.storyChanged()
+            self?.cloud.storyChanged()
             self?.refreshTableActivity()
         }
         // Coming back to the app: collect pictures the PC finished meanwhile.

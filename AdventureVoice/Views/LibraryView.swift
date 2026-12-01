@@ -7,6 +7,7 @@ struct LibraryView: View {
     @State private var stories = StoryStore.shared.stories()
     @State private var universes = StoryStore.shared.universes()
     @State private var showSettings = false
+    @AppStorage(StorySync.enabledKey) private var syncStories = true
     @State private var importing = false
     @State private var exportDoc: BackupDocument?
     @State private var exportName = ""
@@ -88,6 +89,15 @@ struct LibraryView: View {
                     Text("A backup is one file with your stories, their chapters, pictures, looks and voices, your universes, the voices you designed or recorded, and framework notes. Save it to Files, then import it into another copy of the app. Stories already on this phone are left as they are. Spoilers stay sealed: the file isn't readable at a glance, so don't go digging in it.")
                 }
 
+                if SignedBuild.isSigned {
+                    Section {
+                        Toggle("Sync stories with iCloud", isOn: $syncStories)
+                            .onChange(of: syncStories) { _, on in if on { Task { await StorySync.shared.sync() } } }
+                    } footer: {
+                        Text("Your stories and universes stay the same on all your devices signed in to your iCloud, in a private part of it only this app can read. The newest change wins. Undo history stays with each device. It uses your iCloud storage.")
+                    }
+                }
+
             }
             .navigationTitle("Adventures")
             .navigationDestination(for: StoryMeta.self) { s in
@@ -99,13 +109,9 @@ struct LibraryView: View {
             }
             .sheet(isPresented: $showSettings) { SettingsView() }
             .fullScreenCover(isPresented: $joiningTable) { JoinTableView(invite: invite) }
-            .onOpenURL { url in
-                guard let i = Invite(url) else { return }
-                invite = i
-                welcome = false
-                UserDefaults.standard.set(true, forKey: "welcome.seen")
-                joiningTable = true
-            }
+            .onOpenURL(perform: openLink)
+            .onReceive(DeepLinks.shared.$url.compactMap { $0 }) { openLink($0) }
+            .onReceive(NotificationCenter.default.publisher(for: StorySync.changed)) { _ in refresh() }
             .fullScreenCover(isPresented: $welcome) {
                 WelcomeView { choice in
                     UserDefaults.standard.set(true, forKey: "welcome.seen")
@@ -208,6 +214,15 @@ struct LibraryView: View {
         } catch {
             backupMessage = error.localizedDescription
         }
+    }
+
+    /// An invite or rejoin link: open the join screen with it.
+    private func openLink(_ url: URL) {
+        guard let i = Invite(url) else { return }
+        invite = i
+        welcome = false
+        UserDefaults.standard.set(true, forKey: "welcome.seen")
+        joiningTable = true
     }
 
     private func refresh() {

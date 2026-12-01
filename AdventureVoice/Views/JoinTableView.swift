@@ -11,6 +11,7 @@ struct JoinTableView: View {
     @State private var pickingFolder = false
     @State private var relayAddress = TableGuest.savedRelay.address
     @State private var relayCode = TableGuest.savedRelay.code
+    @State private var cloudOwnTime = TableGuest.cloudOwnTime
 
     var body: some View {
         NavigationStack {
@@ -128,6 +129,22 @@ struct JoinTableView: View {
 
     private var finder: some View {
         Form {
+            if SignedBuild.isSigned {
+                Section {
+                    Toggle("Play on my own time", isOn: $cloudOwnTime)
+                        .onChange(of: cloudOwnTime) { _, on in TableGuest.cloudOwnTime = on }
+                    Button("Tables shared with me", systemImage: "icloud") { guest.findCloudTables() }
+                    ForEach(guest.cloudTables) { f in
+                        Button(f.title) {
+                            if let story = UUID(uuidString: f.story) { guest.rejoinTable(RejoinLink(table: story, mode: .cloud)) }
+                        }
+                    }
+                } header: {
+                    Text("Over iCloud")
+                } footer: {
+                    Text("Open the host's invite link on this iPhone and accept it; the table opens by itself. Live, your moves go to the story as you make them. On your own time, they're collected and the story moves on when everyone has moved. Either way, your phone tells you when the story needs you, even with the app closed.")
+                }
+            }
             Section {
                 TextField("Your name", text: $name)
                 Button(guest.status == .browsing ? "Looking for tables..." : "Look for tables nearby") {
@@ -199,7 +216,7 @@ struct JoinTableView: View {
 private struct SeatPicker: View {
     @ObservedObject var guest: TableGuest
     let state: TableState
-    let name: String
+    @State var name: String
 
     var body: some View {
         List {
@@ -214,7 +231,14 @@ private struct SeatPicker: View {
                         }
                     }
                 }
-                Button("I'm new: join as \(name)", systemImage: "person.badge.plus") { guest.send(.newPlayer(name)) }
+                // Coming from an invite link, the name may not have been asked yet.
+                if TableGuest.savedName.isEmpty { TextField("Your name", text: $name) }
+                Button("I'm new: join as \(name)", systemImage: "person.badge.plus") {
+                    let n = name.trimmingCharacters(in: .whitespaces)
+                    TableGuest.savedName = n
+                    guest.send(.newPlayer(n))
+                }
+                .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
     }

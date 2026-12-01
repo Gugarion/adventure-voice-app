@@ -62,6 +62,7 @@ struct PartyView: View {
                 }
 
                 NearbyPhonesSection(table: session.table, session: session)
+                if SignedBuild.isSigned { CloudSection(cloud: session.cloud, session: session) }
                 OwnTimeSection(folder: session.folder, session: session)
                 RelaySection(relay: session.relay, session: session)
 
@@ -541,6 +542,46 @@ private struct OwnTimeSection: View {
             Text("Over days")
         } footer: {
             Text("In the Files app, make a folder in iCloud Drive and share it with your friends (Share > Collaborate), then pick it here. Friends pick the same folder under Join a friend's game > Over days. Their moves arrive whenever they play, and the story moves on once everyone on their own time has moved, or when the round ends, the next time your phone has this story open. You can keep playing live meanwhile: their moves join your next turn. Anyone with access to the folder could open its files, so share it only with the players.")
+        }
+    }
+}
+
+/// Friends playing from anywhere, live or on their own time, through a table shared over iCloud.
+private struct CloudSection: View {
+    @ObservedObject var cloud: DropHost
+    @ObservedObject var session: GameSession
+    @State private var working = false
+    @State private var problem: String?
+
+    var body: some View {
+        Section {
+            if cloud.isConnected {
+                if let link = session.party.cloudShareURL.flatMap(URL.init(string:)) {
+                    ShareLink(item: link, message: Text("Join my Adventure Voice game: open this link on your iPhone and accept it.")) {
+                        Label("Invite", systemImage: "person.badge.plus")
+                    }
+                }
+                Button("Check for moves now", systemImage: "arrow.clockwise") { cloud.checkNow() }
+                Button("Stop sharing over iCloud", role: .destructive) {
+                    working = true
+                    Task { await session.stopCloudTable(); working = false }
+                }
+                .disabled(working)
+            } else {
+                Button(working ? "Setting up..." : "Share this table over iCloud", systemImage: "icloud") {
+                    working = true
+                    Task {
+                        problem = await session.useCloudTable()
+                        working = false
+                    }
+                }
+                .disabled(working || session.party.players.isEmpty)
+            }
+            if let problem { Text(problem).font(.caption).foregroundStyle(.red) }
+        } header: {
+            Text("Anywhere, over iCloud")
+        } footer: {
+            Text("Friends open your invite link on their iPhone and accept it; no computer or extra apps needed. Each plays live or on their own time, and iCloud tells their phone when the story needs them, even with the app closed. The table lives in your iCloud; stopping sharing deletes it there (the story stays on this phone). Anyone with the link can join, so send it only to the players.")
         }
     }
 }

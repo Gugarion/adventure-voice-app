@@ -1,9 +1,9 @@
 import Foundation
 
-/// How a player's phone reaches the table: nearby (same room), the relay on the host's computer, or a
-/// shared folder (on their own time).
+/// How a player's phone reaches the table: nearby (same room), the relay on the host's computer, a
+/// shared folder (on their own time), or a table shared over iCloud.
 enum RejoinMode: String, Codable, CaseIterable {
-    case nearby, relay, folder
+    case nearby, relay, folder, cloud
 
     /// The way a seated player plays, from their seat: own time is the folder, another phone live is the
     /// relay, and anyone else is nearby.
@@ -13,7 +13,7 @@ enum RejoinMode: String, Codable, CaseIterable {
     }
 }
 
-/// The link in a turn alert: adventurevoice://rejoin?table=<story id>&mode=<nearby|relay|folder>.
+/// The link in a turn alert: adventurevoice://rejoin?table=<story id>&mode=<nearby|relay|folder|cloud>.
 /// Opening it takes the phone straight back to its seat at that table, with no list to pick from.
 struct RejoinLink: Equatable, Hashable {
     var table: UUID

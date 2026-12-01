@@ -65,6 +65,7 @@ enum RewindRules {
         p.voicesLocked = current.voicesLocked
         p.planSeconds = current.planSeconds
         p.removedPhones = current.removedPhones
+        p.cloudShareURL = current.cloudShareURL
         p.skipVote = nil
         p.players = current.players.map { now in
             guard var then = saved.player(now.id) else { return now }
