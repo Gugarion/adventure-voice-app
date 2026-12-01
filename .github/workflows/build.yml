@@ -28,7 +28,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO build 2>&1 | tee "$RUNNER_TEMP/build.log" | tail -n 200
           status=${PIPESTATUS[0]}
           echo "---- compiler errors ----"
-          grep -E ": error: " "$RUNNER_TEMP/build.log" | sort -u | head -n 60 || true
+          grep -E "(^|: )error: " "$RUNNER_TEMP/build.log" | sort -u | head -n 60 || true
           exit $status
 
   # The unit tests run on the Mac itself (no simulator), separately from the compile check.
