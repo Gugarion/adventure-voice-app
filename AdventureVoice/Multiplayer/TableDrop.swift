@@ -4,8 +4,9 @@ import Foundation
 /// a shared iCloud Drive folder (players on their own time) or the relay on the host's computer (live).
 /// The host's phone still runs the story. Each story has its own folder inside:
 ///   <story id>/table.json              written by the host: the shared story and who plays from which phone
-///   <story id>/players/<id>.json       written by the host: one player's record, with their private messages
-///   <story id>/moves/<phone>-<n>.json  written by players' phones, read and removed by the host
+///   <story id>/players/<id>.json       written by the host: one player's record, with their private messages,
+///                                      sealed so only that player's phone can open it (TableCrypto.swift)
+///   <story id>/moves/<phone>-<n>.json  written by players' phones, signed, read and removed by the host
 protocol TableDrop: Sendable {
     func read(_ path: String) async -> Data?
     func write(_ path: String, _ data: Data) async
@@ -21,6 +22,7 @@ struct FolderTable: Codable {
     var claims: [String: UUID]          // phone id -> player id
     var deadline: Date?
     var updated = Date()
+    var hostKey: String? = nil          // the host phone's public key, to open this phone's sealed player file
 }
 
 struct FolderSeat: Codable {
@@ -53,13 +55,8 @@ enum TableCodec {
         return try? d.decode(T.self, from: data)
     }
 
-    /// This phone's id for remote play (random, not tied to the person or the device).
-    static var phoneID: String {
-        if let id = UserDefaults.standard.string(forKey: "table.phoneID") { return id }
-        let id = UUID().uuidString
-        UserDefaults.standard.set(id, forKey: "table.phoneID")
-        return id
-    }
+    /// This phone's id for remote play: its public keys (not tied to the person or the device).
+    static var phoneID: String { TableIdentity.phoneID }
 }
 
 // MARK: Shared iCloud Drive folder
@@ -145,6 +142,7 @@ final class DropHost: ObservableObject {
     private var checking = false
     private var sharedPictures: Set<String>?        // pictures already in the drop's images folder
     private var sharedVoices: Set<String>?          // voice clips already in the drop's voices folder
+    private var toldUnsigned = false
 
     init(kind: Kind) { self.kind = kind }
 
@@ -219,13 +217,16 @@ final class DropHost: ObservableObject {
         guard let s = session, let drop, let story, s.party.isMultiplayer else { return }
         var claims: [String: UUID] = [:]
         for p in s.party.players { if let d = p.deviceID { claims[d] = p.id } }
-        let table = FolderTable(state: s.tableState(for: nil, taken: { id in s.party.player(id)?.deviceID != nil }),
+        var table = FolderTable(state: s.tableState(for: nil, taken: { id in s.party.player(id)?.deviceID != nil }),
                                 claims: claims, deadline: s.party.onOwnTime.isEmpty ? nil : s.party.deadline)
+        table.hostKey = TableIdentity.hostKey
         guard let data = TableCodec.encode(table) else { return }
         await drop.write("\(story)/table.json", data)
-        for p in s.party.players where p.deviceID != nil {
-            if let seat = TableCodec.encode(FolderSeat(player: p, move: s.declarations[p.id] ?? s.party.ownTimeMoves[p.id.uuidString])) {
-                await drop.write("\(story)/players/\(p.id.uuidString).json", seat)
+        for p in s.party.players {
+            guard let phone = p.deviceID else { continue }
+            if let seat = TableCodec.encode(FolderSeat(player: p, move: s.declarations[p.id] ?? s.party.ownTimeMoves[p.id.uuidString])),
+               let sealed = TableIdentity.seal(seat, for: phone) {
+                await drop.write("\(story)/players/\(p.id.uuidString).json", sealed)
             }
         }
         await sharePictures(table.state.pictures, drop: drop, story: story, session: s)
@@ -274,12 +275,30 @@ final class DropHost: ObservableObject {
 
     private func pickUpMoves() async {
         guard let s = session, let drop, let story else { return }
+        let seenKey = "drop.lastMove.\(story)"
+        var seen = UserDefaults.standard.dictionary(forKey: seenKey) as? [String: Double] ?? [:]
+        defer { UserDefaults.standard.set(seen, forKey: seenKey) }
         for name in await drop.list("\(story)/moves") {
             let path = "\(story)/moves/\(name)"
             let data = await drop.read(path)
-            guard let move = TableCodec.decode(FolderMove.self, data) else { continue }  // not fully there yet
-            if s.applyRemoteMove(move, live: live) { await drop.remove(path) }
-            else { break }                         // the DM is busy: keep this and later moves, in order, for next time
+            guard let move = TableIdentity.verify(data) else {
+                // Not fully synced yet, or not signed by the phone it claims to be from.
+                if let data, JSON.parse(data) != nil {
+                    await drop.remove(path)
+                    if TableCodec.decode(FolderMove.self, data) != nil, !toldUnsigned {
+                        toldUnsigned = true
+                        s.notice = "A player's phone has an older version of Adventure Voice. They need the latest build to play."
+                    }
+                }
+                continue
+            }
+            // A copy of an earlier move put back in the folder is ignored.
+            let at = move.created.timeIntervalSince1970
+            if let last = seen[move.phone], at < last { await drop.remove(path); continue }
+            if s.applyRemoteMove(move, live: live) {
+                seen[move.phone] = at
+                await drop.remove(path)
+            } else { break }                       // the DM is busy: keep this and later moves, in order, for next time
         }
     }
 }
@@ -311,6 +330,15 @@ extension GameSession {
 
     /// Picks the saved folder (and relay) back up when the story opens.
     func resumeDrops() {
+        // Seats taken before moves were signed are freed once, so their players claim them again from the new build.
+        if party.players.contains(where: { $0.deviceID.map { !TableIdentity.isSigned($0) } ?? false }) {
+            updateParty { party in
+                for p in party.players where p.deviceID.map({ !TableIdentity.isSigned($0) }) ?? false {
+                    party.update(p.id) { $0.deviceID = nil }
+                }
+            }
+            notice = "Players on their own phones over the folder or relay pick their character again once they have the latest build."
+        }
         if !folder.isConnected, let data = party.folderBookmark, let url = FolderDrop.resolve(data) {
             folder.connect(FolderDrop(root: url), name: url.lastPathComponent) { url.stopAccessingSecurityScopedResource() }
         }
@@ -480,7 +508,9 @@ extension TableGuest {
         var s = table.state
         let mine = table.claims[TableCodec.phoneID]
         var seatData: Data?
-        if let mine { seatData = await drop.read("\(story)/players/\(mine.uuidString).json") }
+        if let mine, let hostKey = table.hostKey {
+            seatData = TableIdentity.open(await drop.read("\(story)/players/\(mine.uuidString).json"), hostKey: hostKey)
+        }
         if let mine, let seat = TableCodec.decode(FolderSeat.self, seatData) {
             s.you = seat.player
             s.yourMove = seat.move ?? (state?.you?.id == mine ? state?.yourMove : nil)
@@ -506,7 +536,7 @@ extension TableGuest {
     func sendThroughDrop(_ m: TableMessage, drop: TableDrop, story: String) {
         let move = FolderMove(phone: TableCodec.phoneID, name: Self.savedName.isEmpty ? "Player" : Self.savedName, message: m)
         let file = "\(TableCodec.phoneID)-\(Int(Date().timeIntervalSince1970 * 1000)).json"
-        guard let data = TableCodec.encode(move) else { return }
+        guard let body = TableCodec.encode(move), let data = TableIdentity.sign(body) else { return }
         Task { await drop.write("\(story)/moves/\(file)", data) }
         switch m {
         case .claim, .newPlayer:
