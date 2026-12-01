@@ -26,13 +26,6 @@ final class StayActive {
 
     private init() {
         let center = NotificationCenter.default
-        observers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { note in
-            let ended = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == AVAudioSession.InterruptionType.ended.rawValue
-            Task { @MainActor in if ended { StayActive.shared.restart() } }
-        })
-        observers.append(center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { _ in
-            Task { @MainActor in StayActive.shared.player = nil; StayActive.shared.update() }
-        })
         observers.append(center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
             Task { @MainActor in StayActive.shared.enteredBackground() }
         })
@@ -73,10 +66,17 @@ final class StayActive {
         player = nil
     }
 
-    private func restart() {
+    /// After an interruption ends (called by the audio coordinator).
+    func restart() {
         guard player != nil else { return }
         try? AVAudioSession.sharedInstance().setActive(true)
         player?.play()
+    }
+
+    /// iOS reset its audio services: the old player is gone (called by the audio coordinator).
+    func servicesReset() {
+        player = nil
+        update()
     }
 
     /// In the background, mix with other apps so music or the camera work as usual.

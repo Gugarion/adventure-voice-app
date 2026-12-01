@@ -100,6 +100,12 @@ final class GameSession: ObservableObject {
         narrator.pronunciations = Pronunciation.effective(pronunciations)
         narrator.onFinished = { [weak self] in self?.narrationFinished() }
         narrator.onNotice = { [weak self] text in self?.notice = text }
+        narrator.onInterrupted = { [weak self] in
+            guard let self else { return }
+            if self.phase == .speaking { self.phase = .idle }
+            self.cancelAutoListen()
+            self.notice = "Narration stopped for a call or a change of headphones. Tap Repeat to hear it again."
+        }
         narrator.resolveVoice = { [weak self] key in
             self?.voiceFor(key) ?? VoiceProfile(engine: .apple, voice: "")
         }

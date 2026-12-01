@@ -582,9 +582,18 @@ final class NeuralAudioPlayer {
     private var connectedRate: Double = 0
     private var pending: OnceContinuation?
 
+    private var configObserver: NSObjectProtocol?
+
     init() {
         engine.attach(player)
         engine.attach(timePitch)
+        // When the audio route changes (headphones, Bluetooth, a call), iOS stops the engine and a line that was
+        // playing never reports finishing. Count it as finished and rewire for the next line.
+        configObserver = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine,
+                                                                queue: .main) { [weak self] _ in
+            self?.connectedRate = 0
+            self?.stop()
+        }
     }
 
     /// Plays to the end (or until `stop()`).

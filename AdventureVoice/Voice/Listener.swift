@@ -23,6 +23,14 @@ final class Listener: ObservableObject {
     /// and its partial results then hold only the words since the pause, so earlier words are kept here.
     private var committed = ""
     private var lastPartial = ""
+    private var interruptions: NSObjectProtocol?
+
+    init() {
+        // A call or lost headphones ends listening: what was heard so far is delivered, or it gives up.
+        interruptions = NotificationCenter.default.addObserver(forName: .storyAudioInterrupted, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.finish() }
+        }
+    }
 
     static func requestPermissions() async -> Bool {
         let speech = await withCheckedContinuation { c in
@@ -144,16 +152,5 @@ final class Listener: ObservableObject {
             guard !Task.isCancelled else { return }
             self?.finish()
         }
-    }
-}
-
-/// Audio session shared by speaking and listening.
-enum AudioSessionSetup {
-    /// `mixing` plays alongside other apps without lowering them (used in the background at a table).
-    static func configure(mixing: Bool = false) {
-        let s = AVAudioSession.sharedInstance()
-        let shared: AVAudioSession.CategoryOptions = mixing ? .mixWithOthers : .duckOthers
-        try? s.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothA2DP, shared])
-        try? s.setActive(true)
     }
 }

@@ -45,6 +45,9 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     var rate: Float = AVSpeechUtteranceDefaultSpeechRate
     /// Called once everything queued has been spoken and `finishTurn()` was called.
     var onFinished: (() -> Void)?
+    /// Narration was cut off by a call, Siri or lost headphones (it stopped; Repeat reads the turn again).
+    var onInterrupted: (() -> Void)?
+    private var interruptionObserver: NSObjectProtocol?
     /// When false, the A/B/C option lines are left out of the narration.
     var readOptions = true
     /// Short, readable messages, such as "Downloading the Kokoro voice".
@@ -114,6 +117,13 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     override init() {
         super.init()
         synth.delegate = self
+        interruptionObserver = NotificationCenter.default.addObserver(forName: .storyAudioInterrupted, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.isSpeaking else { return }
+                self.stop()
+                self.onInterrupted?()
+            }
+        }
     }
 
     // MARK: Voices
