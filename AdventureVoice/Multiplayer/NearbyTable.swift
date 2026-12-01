@@ -230,7 +230,8 @@ final class TableHost: NSObject, ObservableObject {
         func tell(_ text: String) { send(.notice(text), to: peer) }
         switch m {
         case .claim(let id):
-            if s.party.player(id) == nil || id == s.party.hostID || phones.contains(where: { $0.playerID == id && $0.peer != peer }) {
+            let elsewhere = phones.contains { $0.playerID == id && $0.peer != peer }
+            if !TableMoveRules.canClaim(id, party: s.party, heldByAnotherPhone: elsewhere) {
                 tell("Someone else is already playing them.")
             } else {
                 phones[i].playerID = id
@@ -239,44 +240,16 @@ final class TableHost: NSObject, ObservableObject {
         case .newPlayer(let name):
             let n = name.trimmingCharacters(in: .whitespaces)
             guard !n.isEmpty else { break }
-            if let existing = s.party.find(n), existing.name.lowercased() == n.lowercased() {
+            if let existing = TableMoveRules.nameTaken(n, in: s.party) {
                 tell("There's already a player called \(existing.name). If that's you, pick them from the list.")
             } else {
                 let p = PartyPlayer(name: n)
                 s.addPlayer(p)
                 phones[i].playerID = p.id
             }
-        case .say(let text):
-            guard let pid else { break }
-            if !s.act(as: pid, text) { tell("The DM is still busy. Try again in a moment.") }
-        case .secret(let text):
-            guard let pid else { break }
-            if s.isBusy { tell("The DM is still busy. Try your secret move again in a moment.") }
-            else { s.sendSecret(from: pid, text) }
-        case .react(let answer):
-            if let pid { s.react(pid, answer) }
-        case .skip:
-            if let pid { s.requestSkip(by: pid) }
-        case .skipVote(let yes):
-            if let pid { s.voteSkip(pid, yes) }
-        case .readInbox:
-            if let pid { s.markRead(pid) }
-        case .present(let here):
-            if let pid { s.setPresent(pid, here) }
-        case .limits(let dials, let hardLines, let autopilot):
-            if let pid, var p = s.party.player(pid) {
-                p.dials = dials
-                p.hardLines = hardLines
-                p.autopilot = autopilot
-                s.updatePlayer(p)
-            }
         case .leave:
             if let pid { s.setPresent(pid, false) }
             phones[i].playerID = nil
-        case .ask(let question, let term):
-            guard let pid else { break }
-            s.answerQuestion(from: pid, question, term: term)
-            return
         case .wantPictures(let ids):
             // Pictures go only to a phone at the table, and only ones this table shows.
             for id in ids.prefix(6) {
@@ -288,8 +261,14 @@ final class TableHost: NSObject, ObservableObject {
                 if let c = s.tableVoiceClip(id) { send(.voiceClip(c), to: peer) }
             }
             return
-        case .state, .notice, .picture, .voiceClip:
-            break
+        default:
+            // Everything a player does at the table follows the same rules as over the folder or relay.
+            guard let move = TableMove(m) else { break }
+            let action = TableMoveRules.action(for: move, player: pid, live: true, party: s.party)
+            if !s.perform(action) {
+                tell(action.isSecret ? "The DM is still busy. Try your secret move again in a moment." : "The DM is still busy. Try again in a moment.")
+            }
+            if case .ask = action { return }       // the answer comes later, in their private messages
         }
         push(to: phones[i])
         storyChanged()

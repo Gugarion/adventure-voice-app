@@ -1,0 +1,72 @@
+import Foundation
+
+/// A move a player makes from their own phone, however it arrives (nearby, the shared folder or the relay).
+enum TableMove: Equatable {
+    case say(String)
+    case secret(String)
+    case react(String)
+    case skip
+    case skipVote(Bool)
+    case readInbox
+    case ask(question: String, term: String?)
+    case present(Bool)
+    case limits(dials: [String: Int], hardLines: String, autopilot: String)
+}
+
+/// What the host's phone does with a move.
+enum TableAction: Equatable {
+    case none
+    case act(UUID, String)                      // live: the move goes to the DM (waits while the DM is busy)
+    case secret(UUID, String)                   // live: a secret move (waits while the DM is busy)
+    case ownTimeMove(UUID, String)              // on their own time: kept for the round
+    case ownTimeSecret(UUID, String)
+    case react(UUID, String)
+    case requestSkip(UUID)
+    case ownTimeSkip(UUID)
+    case voteSkip(UUID, Bool)
+    case ownTimeSkipVote(UUID, Bool)
+    case markRead(UUID)
+    case ask(UUID, question: String, term: String?)
+    case setPresent(UUID, Bool)
+    case setOwnTime(UUID, Bool)                 // on their own time: back, or taking a break
+    case limits(UUID, dials: [String: Int], hardLines: String, autopilot: String)
+
+    /// A secret move, for the "still busy" message.
+    var isSecret: Bool { if case .secret = self { return true }; return false }
+}
+
+/// The table's rules for moves from other phones, the same for every way of joining. The transports only
+/// work out which seat a move came from (a nearby phone's connection, or a signed folder or relay move)
+/// and deliver it.
+enum TableMoveRules {
+    /// The action for a move from the phone playing `player` (nil: it hasn't picked a character yet).
+    static func action(for move: TableMove, player: UUID?, live: Bool, party: Party) -> TableAction {
+        guard let id = player else { return .none }
+        switch move {
+        case .say(let text): return live ? .act(id, text) : .ownTimeMove(id, text)
+        case .secret(let text): return live ? .secret(id, text) : .ownTimeSecret(id, text)
+        case .react(let answer): return .react(id, answer)
+        case .skip:
+            if live { return .requestSkip(id) }
+            return party.ownTimeSkips.contains(id.uuidString) ? .none : .ownTimeSkip(id)
+        case .skipVote(let yes): return live ? .voteSkip(id, yes) : .ownTimeSkipVote(id, yes)
+        case .readInbox: return .markRead(id)
+        case .ask(let q, let term): return .ask(id, question: q, term: term)
+        case .present(let here): return live ? .setPresent(id, here) : .setOwnTime(id, here)
+        case .limits(let dials, let hardLines, let autopilot):
+            return .limits(id, dials: dials, hardLines: hardLines, autopilot: autopilot)
+        }
+    }
+
+    /// Whether a phone may take a player's seat: the player exists, isn't the host, and no other phone has it.
+    static func canClaim(_ id: UUID, party: Party, heldByAnotherPhone: Bool) -> Bool {
+        party.player(id) != nil && id != party.hostID && !heldByAnotherPhone
+    }
+
+    /// The player already called exactly this (ignoring case), so a new player can't take the name.
+    static func nameTaken(_ name: String, in party: Party) -> PartyPlayer? {
+        let n = name.trimmingCharacters(in: .whitespaces)
+        guard let existing = party.find(n), existing.name.lowercased() == n.lowercased() else { return nil }
+        return existing
+    }
+}

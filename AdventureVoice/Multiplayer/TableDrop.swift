@@ -359,7 +359,8 @@ extension GameSession {
         let mine = party.players.first { $0.deviceID == m.phone }
         switch m.message {
         case .claim(let id):
-            guard let p = party.player(id), id != party.hostID, p.deviceID == nil || p.deviceID == m.phone else { return true }
+            let elsewhere = party.player(id).map { $0.deviceID != nil && $0.deviceID != m.phone } ?? false
+            guard TableMoveRules.canClaim(id, party: party, heldByAnotherPhone: elsewhere), let p = party.player(id) else { return true }
             for other in party.players where other.deviceID == m.phone && other.id != id {
                 updateParty { party in party.update(other.id) { pl in pl.deviceID = nil; pl.ownTime = false } }
             }
@@ -372,58 +373,17 @@ extension GameSession {
             if live { setPresent(id, true) }
         case .newPlayer(let name):
             let n = name.trimmingCharacters(in: .whitespaces)
-            guard mine == nil, !n.isEmpty, party.find(n)?.name.lowercased() != n.lowercased() else { return true }
+            guard mine == nil, !n.isEmpty, TableMoveRules.nameTaken(n, in: party) == nil else { return true }
             addPlayer(PartyPlayer(name: n, present: live, ownTime: !live, deviceID: m.phone))
-        case .say(let text):
-            guard let p = mine else { return true }
-            if live { return act(as: p.id, text) }
-            updateParty { $0.ownTimeMoves[p.id.uuidString] = text }
-        case .secret(let text):
-            guard let p = mine else { return true }
-            if live {
-                guard !isBusy else { return false }
-                sendSecret(from: p.id, text)
-            } else {
-                updateParty { $0.ownTimeSecrets[p.id.uuidString] = text }
-            }
-        case .react(let answer):
-            if let p = mine { react(p.id, answer) }
-        case .skip:
-            guard let p = mine else { return true }
-            if live { requestSkip(by: p.id) }
-            else if !party.ownTimeSkips.contains(p.id.uuidString) { updateParty { $0.ownTimeSkips.append(p.id.uuidString) } }
-        case .skipVote(let yes):
-            guard let p = mine else { return true }
-            if live { voteSkip(p.id, yes) }
-            else {
-                updateParty { party in
-                    party.ownTimeSkips.removeAll { $0 == p.id.uuidString }
-                    if yes { party.ownTimeSkips.append(p.id.uuidString) }
-                }
-            }
-        case .readInbox:
-            if let p = mine { markRead(p.id) }
-        case .ask(let question, let term):
-            if let p = mine { answerQuestion(from: p.id, question, term: term) }
-        case .present(let here):
-            guard let p = mine else { return true }
-            if live { setPresent(p.id, here) }
-            else {
-                updateParty { party in
-                    party.update(p.id) { pl in pl.ownTime = here }
-                    party.notes.append(here ? "\(p.name) is playing on their own time again."
-                                            : "\(p.name) is taking a break. Keep their character with the group on autopilot.")
-                }
-            }
-        case .limits(let dials, let hardLines, let autopilot):
-            guard let p = mine else { return true }
-            updateParty { party in party.update(p.id) { pl in pl.dials = dials; pl.hardLines = hardLines; pl.autopilot = autopilot } }
         case .leave:
             guard let p = mine else { return true }
             if live { setPresent(p.id, false) }
             updateParty { party in party.update(p.id) { pl in pl.deviceID = nil; pl.ownTime = false } }
-        case .state, .notice, .picture, .wantPictures, .wantVoices, .voiceClip:
-            break                                  // pictures go through the drop's images folder instead
+        default:
+            // Everything a player does at the table follows the same rules as nearby.
+            // Pictures and voices go through the drop's own folders instead of requests.
+            guard let move = TableMove(m.message) else { break }
+            return perform(TableMoveRules.action(for: move, player: mine?.id, live: live, party: party))
         }
         return true
     }

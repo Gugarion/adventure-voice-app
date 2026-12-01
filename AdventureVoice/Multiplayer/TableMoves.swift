@@ -1,0 +1,69 @@
+import Foundation
+
+extension TableMove {
+    /// The player's move in a message from another phone, or nil for anything else (claims, requests...).
+    init?(_ m: TableMessage) {
+        switch m {
+        case .say(let t): self = .say(t)
+        case .secret(let t): self = .secret(t)
+        case .react(let a): self = .react(a)
+        case .skip: self = .skip
+        case .skipVote(let y): self = .skipVote(y)
+        case .readInbox: self = .readInbox
+        case .ask(let q, let term): self = .ask(question: q, term: term)
+        case .present(let h): self = .present(h)
+        case .limits(let d, let h, let a): self = .limits(dials: d, hardLines: h, autopilot: a)
+        case .state, .notice, .picture, .voiceClip, .claim, .newPlayer, .wantPictures, .wantVoices, .leave: return nil
+        }
+    }
+}
+
+/// One place where moves from other phones change the story, whichever way they arrived.
+extension GameSession {
+    /// Does what TableMoveRules decided. Returns false when the DM is busy and the move has to wait.
+    @discardableResult
+    func perform(_ action: TableAction) -> Bool {
+        switch action {
+        case .none:
+            break
+        case .act(let id, let text):
+            return act(as: id, text)
+        case .secret(let id, let text):
+            guard !isBusy else { return false }
+            sendSecret(from: id, text)
+        case .ownTimeMove(let id, let text):
+            updateParty { $0.ownTimeMoves[id.uuidString] = text }
+        case .ownTimeSecret(let id, let text):
+            updateParty { $0.ownTimeSecrets[id.uuidString] = text }
+        case .react(let id, let answer):
+            react(id, answer)
+        case .requestSkip(let id):
+            requestSkip(by: id)
+        case .ownTimeSkip(let id):
+            updateParty { $0.ownTimeSkips.append(id.uuidString) }
+        case .voteSkip(let id, let yes):
+            voteSkip(id, yes)
+        case .ownTimeSkipVote(let id, let yes):
+            updateParty { party in
+                party.ownTimeSkips.removeAll { $0 == id.uuidString }
+                if yes { party.ownTimeSkips.append(id.uuidString) }
+            }
+        case .markRead(let id):
+            markRead(id)
+        case .ask(let id, let question, let term):
+            answerQuestion(from: id, question, term: term)
+        case .setPresent(let id, let here):
+            setPresent(id, here)
+        case .setOwnTime(let id, let here):
+            guard let p = party.player(id) else { break }
+            updateParty { party in
+                party.update(id) { pl in pl.ownTime = here }
+                party.notes.append(here ? "\(p.name) is playing on their own time again."
+                                        : "\(p.name) is taking a break. Keep their character with the group on autopilot.")
+            }
+        case .limits(let id, let dials, let hardLines, let autopilot):
+            updateParty { party in party.update(id) { pl in pl.dials = dials; pl.hardLines = hardLines; pl.autopilot = autopilot } }
+        }
+        return true
+    }
+}
