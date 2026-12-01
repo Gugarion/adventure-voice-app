@@ -60,5 +60,9 @@ targets:
         NSSpeechRecognitionUsageDescription: Your spoken replies are turned into text on your iPhone and sent to the story.
         NSLocalNetworkUsageDescription: Adventure Voice finds phones nearby for shared games, and can ask your PC to draw scene illustrations.
         NSBonjourServices: [_adv-table._tcp, _adv-table._udp]
+        # Invite links and QR codes (adventurevoice://join?...) open the join screen with everything filled in.
+        CFBundleURLTypes:
+          - CFBundleURLName: adventurevoice
+            CFBundleURLSchemes: [adventurevoice]
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true

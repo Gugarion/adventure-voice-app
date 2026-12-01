@@ -98,7 +98,9 @@ struct PlayView: View {
                     .padding(.horizontal).padding(.top, 4)
                     .onTapGesture { session.notice = nil }
                     .task(id: notice) {
-                        try? await Task.sleep(nanoseconds: 8_000_000_000)
+                        // Announced for VoiceOver, and left up longer while it's on.
+                        UIAccessibility.post(notification: .announcement, argument: notice)
+                        try? await Task.sleep(nanoseconds: UIAccessibility.isVoiceOverRunning ? 20_000_000_000 : 8_000_000_000)
                         if session.notice == notice { session.notice = nil }
                     }
             }

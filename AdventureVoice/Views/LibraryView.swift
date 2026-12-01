@@ -18,6 +18,8 @@ struct LibraryView: View {
     @State private var pendingUniverseDelete: UniverseMeta?
     @State private var notesFor: UniverseMeta?
     @State private var joiningTable = false
+    @State private var invite: Invite?
+    @State private var welcome = !UserDefaults.standard.bool(forKey: "welcome.seen") && StoryStore.shared.stories().isEmpty
 
     /// Which universe a new story starts in (nil universe = standalone or pick in the sheet).
     struct NewStoryTarget: Identifiable {
@@ -62,7 +64,7 @@ struct LibraryView: View {
                 }
 
                 Section {
-                    Button("Join a friend's game", systemImage: "person.3") { joiningTable = true }
+                    Button("Join a friend's game", systemImage: "person.3") { invite = nil; joiningTable = true }
                 } header: { Text("Play with friends") } footer: {
                     Text("No API key needed to join: the host's phone runs the story. To host, open a story, then Table in its menu.")
                 }
@@ -99,7 +101,29 @@ struct LibraryView: View {
                 Button { showSettings = true } label: { Image(systemName: "gearshape").accessibilityLabel("Settings") }
             }
             .sheet(isPresented: $showSettings) { SettingsView() }
-            .fullScreenCover(isPresented: $joiningTable) { JoinTableView() }
+            .fullScreenCover(isPresented: $joiningTable) { JoinTableView(invite: invite) }
+            .onOpenURL { url in
+                guard let i = Invite(url) else { return }
+                invite = i
+                welcome = false
+                UserDefaults.standard.set(true, forKey: "welcome.seen")
+                joiningTable = true
+            }
+            .fullScreenCover(isPresented: $welcome) {
+                WelcomeView { choice in
+                    UserDefaults.standard.set(true, forKey: "welcome.seen")
+                    welcome = false
+                    Task {
+                        try? await Task.sleep(nanoseconds: 500_000_000)
+                        switch choice {
+                        case .ownStory: quickStart()
+                        case .join: joiningTable = true
+                        case nil: break
+                        }
+                    }
+                }
+                .environmentObject(settings)
+            }
             .fileExporter(isPresented: Binding(get: { exportDoc != nil }, set: { if !$0 { exportDoc = nil } }),
                           document: exportDoc, contentType: .json, defaultFilename: exportName) { result in
                 if case .failure(let e) = result { backupMessage = "Couldn't save the backup: \(e.localizedDescription)" }
@@ -190,6 +214,13 @@ struct LibraryView: View {
             Button("Export this story", systemImage: "square.and.arrow.up") { export(s) }
             Button("Delete story", systemImage: "trash", role: .destructive) { pendingDelete = s }
         }
+    }
+
+    /// The welcome screen's "Start a story": a standalone quick-start story, opened straight away.
+    private func quickStart() {
+        let story = StoryStore.shared.createStory(title: "New adventure", bible: "", openingNote: "Quick start.")
+        refresh()
+        path.append(story)
     }
 
     private func export(_ story: StoryMeta?) {

@@ -69,6 +69,10 @@ final class AppSettings: ObservableObject {
     private let d = UserDefaults.standard
 
     init() {
+        // A new install starts with what works on every phone without downloads: Apple voices, no pictures.
+        // Earlier installs keep what they had.
+        let fresh = d.object(forKey: "settings.installed") == nil && StoryStore.shared.stories().isEmpty
+        if d.object(forKey: "settings.installed") == nil { d.set(Date(), forKey: "settings.installed") }
         apiKey = Keychain.get("anthropic-api-key") ?? ""
         model = d.string(forKey: "model") ?? "claude-opus-5-5"
         effort = d.string(forKey: "effort") ?? "medium"     // GUESS: medium balances speed and story quality
@@ -77,8 +81,9 @@ final class AppSettings: ObservableObject {
         voiceID = d.string(forKey: "voiceID") ?? (Narrator.bestDefaultVoice()?.identifier ?? "")
         speechRate = d.object(forKey: "speechRate") as? Double ?? Double(AVSpeechUtteranceDefaultSpeechRate)
         narratorProfile = d.data(forKey: "narratorProfile").flatMap { try? JSONDecoder().decode(VoiceProfile.self, from: $0) }
-            ?? VoiceProfile(engine: .kokoro, voice: VoiceCatalog.defaultVoice(for: .kokoro))
-        characterEngine = TTSEngine(rawValue: d.string(forKey: "characterEngine") ?? "") ?? .kokoro
+            ?? (fresh ? VoiceProfile(engine: .apple, voice: d.string(forKey: "voiceID") ?? (Narrator.bestDefaultVoice()?.identifier ?? ""))
+                      : VoiceProfile(engine: .kokoro, voice: VoiceCatalog.defaultVoice(for: .kokoro)))
+        characterEngine = TTSEngine(rawValue: d.string(forKey: "characterEngine") ?? "") ?? (fresh ? .apple : .kokoro)
         kokoroRepo = d.string(forKey: "kokoroRepo") ?? Self.defaultKokoroRepo
         // Earlier builds defaulted to the full-precision model, which didn't fit; move those to 8-bit.
         cloneRepo = d.string(forKey: "cloneRepo") ?? Self.defaultCloneRepo
@@ -93,7 +98,7 @@ final class AppSettings: ObservableObject {
         sendHoldSeconds = d.object(forKey: "sendHoldSeconds") as? Double ?? 3
         silenceSeconds = d.object(forKey: "silenceSeconds") as? Double ?? 2.5
         let savedBackend = d.string(forKey: "imageBackend") ?? ""
-        imageBackend = ImageBackendKind(rawValue: savedBackend)?.rawValue ?? ImageBackendKind.apple.rawValue
+        imageBackend = ImageBackendKind(rawValue: savedBackend)?.rawValue ?? (fresh ? ImageBackendKind.off : ImageBackendKind.apple).rawValue
         autoIllustrate = d.object(forKey: "autoIllustrate") as? Bool ?? true
         comfyURL = d.string(forKey: "comfyURL") ?? ""
         comfyWorkflow = d.string(forKey: "comfyWorkflow") ?? ""

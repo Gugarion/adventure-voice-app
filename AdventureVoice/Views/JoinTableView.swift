@@ -3,6 +3,8 @@ import UniformTypeIdentifiers
 
 /// On a friend's phone: find a story table nearby, pick who you play, and play along.
 struct JoinTableView: View {
+    /// From an invite link: look nearby, or open the host's relay with the address and code filled in.
+    var invite: Invite? = nil
     @StateObject private var guest = TableGuest()
     @Environment(\.dismiss) private var dismiss
     @State private var name = TableGuest.savedName
@@ -56,11 +58,29 @@ struct JoinTableView: View {
             } message: { Text(guest.notice ?? "") }
         }
         .onDisappear { guest.leave() }
+        .onAppear {
+            if let relay = invite?.relay, let code = invite?.code { relayAddress = relay; relayCode = code }
+            findAutomatically()
+        }
         .fileImporter(isPresented: $pickingFolder, allowedContentTypes: [.folder]) { result in
             if case .success(let url) = result {
                 TableGuest.savedName = name.trimmingCharacters(in: .whitespaces)
                 guest.openFolder(url)
             }
+        }
+    }
+
+    /// One "Find a game" screen: it looks nearby by itself, and opens an invite's relay straight away.
+    private func findAutomatically() {
+        let n = name.trimmingCharacters(in: .whitespaces)
+        guard guest.status == .idle, !n.isEmpty else { return }
+        TableGuest.savedName = n
+        if let relay = invite?.relay, let code = invite?.code {
+            relayAddress = relay
+            relayCode = code
+            guest.openRelay(address: relay, code: code)
+        } else {
+            guest.browse(as: n)
         }
     }
 
@@ -392,10 +412,13 @@ private struct GuestPlayView: View {
                 if let me, v.voters.contains(me.id) {
                     let mine = v.votes[me.id.uuidString]
                     HStack {
-                        Button("Skip") { guest.send(.skipVote(true)) }
+                        // The vote shows by a tick as well as by colour.
+                        Button(mine == true ? "Skip ✓" : "Skip") { guest.send(.skipVote(true)) }
                             .tint(mine == true ? Color.accentColor : Color.secondary)
-                        Button("Keep going") { guest.send(.skipVote(false)) }
+                            .accessibilityValue(mine == true ? "Your vote" : "")
+                        Button(mine == false ? "Keep going ✓" : "Keep going") { guest.send(.skipVote(false)) }
                             .tint(mine == false ? Color.accentColor : Color.secondary)
+                            .accessibilityValue(mine == false ? "Your vote" : "")
                     }
                     .buttonStyle(.bordered)
                     .font(.caption)

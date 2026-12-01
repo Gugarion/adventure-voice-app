@@ -326,9 +326,9 @@ private struct SkipVoteCard: View {
                 HStack {
                     Text(p.name).font(.caption)
                     Spacer()
-                    Button("Skip") { session.voteSkip(p.id, true) }
+                    Button(mine == true ? "Skip ✓" : "Skip") { session.voteSkip(p.id, true) }
                         .tint(mine == true ? Color.accentColor : Color.secondary)
-                    Button("Keep going") { session.voteSkip(p.id, false) }
+                    Button(mine == false ? "Keep going ✓" : "Keep going") { session.voteSkip(p.id, false) }
                         .tint(mine == false ? Color.accentColor : Color.secondary)
                 }
                 .buttonStyle(.bordered)
@@ -438,11 +438,16 @@ struct PrivateScreenView: View {
 private struct NearbyPhonesSection: View {
     @ObservedObject var table: TableHost
     @ObservedObject var session: GameSession
+    @State private var inviting: Invite?
 
     var body: some View {
         Section {
             Toggle("Let phones nearby join", isOn: Binding(get: { table.isOpen }, set: { $0 ? table.open() : table.close() }))
                 .disabled(session.party.players.isEmpty)
+                .sheet(item: $inviting) { InviteView(invite: $0) }
+            if table.isOpen {
+                Button("Invite", systemImage: "qrcode") { inviting = Invite() }
+            }
             ForEach(table.requests) { r in
                 HStack {
                     Text("\(r.peer.displayName) wants to join")
@@ -512,15 +517,14 @@ private struct RelaySection: View {
     @State private var code = ""
     @State private var connecting = false
     @State private var problem: String?
+    @State private var inviting: Invite?
 
     var body: some View {
         Section {
             if relay.isConnected, let a = session.party.relayAddress, let c = session.party.relayCode {
                 LabeledContent("Relay", value: relay.name ?? a)
                 LabeledContent("Table code", value: c).textSelection(.enabled)
-                ShareLink(item: "Join my Adventure Voice story: open the app, tap Join a friend's game, then under Anywhere, live enter\nRelay address: \(a)\nTable code: \(c)") {
-                    Label("Share the address and code", systemImage: "square.and.arrow.up")
-                }
+                Button("Invite", systemImage: "qrcode") { inviting = Invite(relay: a, code: c) }
                 Button("Stop using the relay", role: .destructive) { session.forgetRelay() }
             } else {
                 TextField("Relay address, like my-pc.tailnet.ts.net", text: $address)
@@ -545,6 +549,7 @@ private struct RelaySection: View {
         } footer: {
             Text("Run the table relay (relay.py, in the app's repository under tools) on a computer that stays on, and make it reachable with Tailscale, for example with tailscale serve. With the PC helper running there (set it up in Settings > Playing with friends), the relay starts when you connect and stops after it sits idle. Friends anywhere then join with the address and code and play live on their own phone. Anyone with both could read this table's files on the relay, so share them only with the players.")
         }
+        .sheet(item: $inviting) { InviteView(invite: $0) }
         .onAppear {
             if address.isEmpty { address = session.party.relayAddress ?? "" }
             if code.isEmpty { code = session.party.relayCode ?? RelayDrop.newCode() }
