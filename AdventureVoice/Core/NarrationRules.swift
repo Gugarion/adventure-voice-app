@@ -2,22 +2,75 @@ import Foundation
 
 /// When the narration starts playing, set in Settings > Voices.
 enum NarrationStart: String, CaseIterable, Identifiable {
-    case wholeTurn, firstParagraph, rightAway
+    case smart, wholeTurn, firstParagraph, rightAway
     var id: String { rawValue }
     static let key = "narrationStart"
 
     var label: String {
         switch self {
-        case .wholeTurn: return "Whole turn ready (smoothest)"
+        case .smart: return "Smart (never stalls)"
+        case .wholeTurn: return "Whole turn ready"
         case .firstParagraph: return "First paragraph ready"
         case .rightAway: return "Right away"
         }
     }
 
-    /// The saved choice. The whole turn is the default: a longer wait at the start, then no gaps.
+    /// The saved choice. Smart is the default: it starts as soon as the voices can keep ahead of the reading.
     static var saved: NarrationStart {
-        UserDefaults.standard.string(forKey: key).flatMap(NarrationStart.init(rawValue:)) ?? .wholeTurn
+        UserDefaults.standard.string(forKey: key).flatMap(NarrationStart.init(rawValue:)) ?? .smart
     }
+}
+
+/// How fast one kind of voice is on this phone: seconds to make a second of audio, and seconds of audio
+/// per character of text. Learned from every line and kept on this phone only.
+struct VoicePace: Codable, Equatable {
+    var realTime: Double          // synthesis seconds per audio second (0: made as it plays, like Apple voices)
+    var perCharacter: Double      // audio seconds per character
+
+    static let key = "narration.pace"
+
+    /// First guesses until this phone has measured each kind.
+    static func seed(_ kind: String) -> VoicePace {
+        switch kind {
+        case "apple": return VoicePace(realTime: 0, perCharacter: 0.065)
+        case "kokoro": return VoicePace(realTime: 0.3, perCharacter: 0.065)
+        default: return VoicePace(realTime: 1.5, perCharacter: 0.07)        // Qwen3, cloned and steady voices
+        }
+    }
+
+    /// Folds in one measured line (a rolling average that follows the phone's current speed).
+    func updated(synthSeconds: Double, audioSeconds: Double, characters: Int) -> VoicePace {
+        guard audioSeconds > 0.2, characters > 0 else { return self }
+        let rate = min(max(synthSeconds / audioSeconds, 0), 8)
+        let perChar = min(max(audioSeconds / Double(characters), 0.03), 0.25)
+        return VoicePace(realTime: realTime * 0.7 + rate * 0.3, perCharacter: perCharacter * 0.7 + perChar * 0.3)
+    }
+
+    /// After the reading caught up with the voice: expect it to be slower from now on.
+    func slower() -> VoicePace { VoicePace(realTime: max(realTime * 1.2, realTime + 0.1), perCharacter: perCharacter) }
+}
+
+/// When to start playing so the reading never catches up with the voices still being made.
+enum NarrationPacing {
+    struct Line: Equatable {
+        var duration: Double      // seconds it plays (measured, or predicted from its length)
+        var synth: Double         // seconds still needed to make it (0 when it's ready or read live)
+    }
+
+    /// Seconds from now until playback can start. Lines are made one after another, in order; line i must be
+    /// ready (with a safety margin) by the time the lines before it have played. 0: start now.
+    static func startDelay(_ lines: [Line], margin: Double = 1.15) -> Double {
+        var finish = 0.0, played = 0.0, start = 0.0
+        for line in lines {
+            finish += line.synth
+            start = max(start, finish * margin - played)
+            played += line.duration
+        }
+        return max(0, start)
+    }
+
+    /// While the DM is still writing, the rest of the turn is guessed as about one more paragraph.
+    static let paragraphGuess = 250
 }
 
 /// Plain rules for turning the DM's text into clean lines for the voices, and for spotting a clip that came

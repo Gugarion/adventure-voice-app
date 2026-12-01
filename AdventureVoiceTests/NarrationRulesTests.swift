@@ -49,8 +49,38 @@ final class NarrationRulesTests: XCTestCase {
         XCTAssertEqual(NarrationRules.maxCodecTokens(characters: 300), Int((300 * 0.25 + 2) * 12.5))
     }
 
-    func testDefaultStartIsWholeTurn() {
+    func testDefaultStartIsSmart() {
         UserDefaults.standard.removeObject(forKey: NarrationStart.key)
-        XCTAssertEqual(NarrationStart.saved, .wholeTurn)
+        XCTAssertEqual(NarrationStart.saved, .smart)
+    }
+
+    // Scripted speeds: three 5-second lines.
+    private func lines(synth: [Double]) -> [NarrationPacing.Line] { synth.map { .init(duration: 5, synth: $0) } }
+
+    func testFastVoicesStartAtOnce() {
+        // Already made, or made much faster than they play: start now.
+        XCTAssertEqual(NarrationPacing.startDelay(lines(synth: [0, 0, 0])), 0)
+        XCTAssertEqual(NarrationPacing.startDelay([.init(duration: 5, synth: 0)] + lines(synth: [1, 1])), 0)
+    }
+
+    func testSlowVoicesWaitJustEnough() {
+        // Each line takes 7.5 s to make and 5 s to play: the last line decides.
+        // Line i is ready at 7.5*(i+1) (x1.15) and plays at start + 5*i, so start = max(8.625, 12.25, 15.875).
+        XCTAssertEqual(NarrationPacing.startDelay(lines(synth: [7.5, 7.5, 7.5])), 15.875, accuracy: 0.001)
+        // A slow line late in the turn pushes the start back only as far as it needs.
+        XCTAssertEqual(NarrationPacing.startDelay(lines(synth: [1, 1, 20])), 22 * 1.15 - 10, accuracy: 0.001)
+        // No margin: exactly in time.
+        XCTAssertEqual(NarrationPacing.startDelay(lines(synth: [5, 5, 5]), margin: 1), 5, accuracy: 0.001)
+    }
+
+    func testPaceLearnsAndSlowsDown() {
+        var p = VoicePace.seed("kokoro")
+        XCTAssertEqual(p.realTime, 0.3)
+        p = p.updated(synthSeconds: 10, audioSeconds: 5, characters: 70)     // this phone: 2x real time
+        XCTAssertEqual(p.realTime, 0.3 * 0.7 + 2 * 0.3, accuracy: 0.0001)
+        XCTAssertEqual(p.updated(synthSeconds: 1, audioSeconds: 0.1, characters: 2), p)   // too short to tell
+        XCTAssertGreaterThan(p.slower().realTime, p.realTime)
+        XCTAssertEqual(VoicePace.seed("apple").realTime, 0)
+        XCTAssertEqual(VoicePace.seed("qwen3").realTime, 1.5)
     }
 }

@@ -192,6 +192,14 @@ struct StoryGuideView: View {
 struct NarrationPrep: View {
     @ObservedObject var narrator: Narrator
 
+    static func caption(_ p: Narrator.Preparing) -> String {
+        if let wait = p.startsIn, wait >= 1 {
+            return "Preparing narration: starting in about \(Int(wait.rounded())) s"
+        }
+        if p.startsIn != nil { return "Preparing narration: starting now" }
+        return p.textDone ? "Preparing narration: \(p.ready) of \(p.total) lines" : "Preparing narration: \(p.ready) lines ready"
+    }
+
     var body: some View {
         if let p = narrator.preparing {
             VStack(alignment: .leading, spacing: 2) {
@@ -200,8 +208,7 @@ struct NarrationPrep: View {
                 } else {
                     ProgressView().controlSize(.small)
                 }
-                Text(p.textDone ? "Preparing narration: \(p.ready) of \(p.total) lines" : "Preparing narration: \(p.ready) lines ready")
-                    .font(.caption).foregroundStyle(.secondary)
+                Text(Self.caption(p)).font(.caption).foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }

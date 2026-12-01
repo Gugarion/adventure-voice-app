@@ -23,6 +23,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         var ready: Int
         var total: Int
         var textDone: Bool       // the DM has finished writing, so the total is final
+        var startsIn: Double?    // Smart start: about how long until it starts playing
     }
 
     struct Reading: Equatable {
@@ -148,6 +149,16 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     private var lastPlayed: VoiceProfile?
     private var turnStart = Date()
     private var warming: Set<String> = []      // model repos being loaded ahead of their first line
+    private var producingSeg: Segment?         // the line being voiced now, and since when
+    private var producingSince: Date?
+    private var paceTimer: Task<Void, Never>?  // Smart start: looks again when it should be able to start
+    private var stalledOn: UUID?               // the line the reading had to wait for (counted once)
+    /// How fast each kind of voice is on this phone ("apple", "kokoro", "qwen3", "custom").
+    private var paces: [String: VoicePace] = {
+        guard let data = UserDefaults.standard.data(forKey: VoicePace.key),
+              let saved = try? JSONDecoder().decode([String: VoicePace].self, from: data) else { return [:] }
+        return saved
+    }()
     private var generation = 0
     private var turnClosed = true
     private var muted = false          // set once the hidden [[scene: ...]] line starts
@@ -262,6 +273,10 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         playing = false
         preparing = nil
         currentLine = nil
+        producingSeg = nil
+        producingSince = nil
+        paceTimer?.cancel()
+        paceTimer = nil
         let w = wake
         wake = nil
         w?.resume()
@@ -416,6 +431,10 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     private func produce(_ gen: Int) async {
         while gen == generation, let seg = takeNext() {
             let t0 = Date()
+            producingSeg = seg
+            producingSince = t0
+            // Only lines from a voice that was already loaded say how fast it is (not ones that waited for a load).
+            let measurable = turnUsesNeural[seg.profile.engine] != nil && warming.isEmpty
             var audio: TTSHost.Audio?
             var retries = 0
             var appleOnly = false
@@ -440,7 +459,12 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
                 outcome = appleOnly ? "odd audio, Apple stand-in" : "redone"
             }
             guard gen == generation else { return }
+            producingSeg = nil
+            producingSince = nil
             let seconds = audio.map { Double($0.samples.count) / Double(max($0.sampleRate, 1)) } ?? 0
+            if audio != nil, outcome == "ok", measurable, retries == 0 {
+                learn(kind(seg), synthSeconds: Date().timeIntervalSince(t0), audioSeconds: seconds, characters: seg.text.count)
+            }
             NarrationLog.shared.add(.init(voice: Self.describe(seg.profile, anchor: seg.anchor), characters: seg.text.count,
                                           synthSeconds: Date().timeIntervalSince(t0), audioSeconds: seconds,
                                           retries: retries, outcome: outcome))
@@ -472,11 +496,15 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     }
 
     /// Whether enough is voiced to start playing, by the "Start reading when" setting.
+    private var startMode: NarrationStart {
+        let neural = narratorProfile.engine.isNeural || castUsesNeural
+        return previewing || !neural ? .rightAway : NarrationStart.saved
+    }
+
     private var bufferDone: Bool {
         let allIn = turnClosed && queue.isEmpty && !producing
-        let neural = narratorProfile.engine.isNeural || castUsesNeural
-        let mode: NarrationStart = previewing || !neural ? .rightAway : NarrationStart.saved
-        switch mode {
+        switch startMode {
+        case .smart: return allIn || smartDelay() <= 0.05
         case .rightAway: return true
         case .firstParagraph: return allIn || ready.contains { paragraphEnds.contains($0.seg.id) }
         case .wholeTurn: return allIn
@@ -485,7 +513,9 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
 
     private func startPlaybackIfReady() {
         if playing { signal(); return }
-        guard !ready.isEmpty, playbackStarted || bufferDone else { return }
+        guard !ready.isEmpty, playbackStarted || bufferDone else { scheduleRecheck(); return }
+        paceTimer?.cancel()
+        paceTimer = nil
         if !playbackStarted && !previewing { NarrationLog.shared.lastWait = Date().timeIntervalSince(turnStart) }
         playbackStarted = true
         preparing = nil
@@ -500,13 +530,88 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
             return
         }
         let total = ready.count + queue.count + (producing ? 1 : 0)
-        preparing = Preparing(ready: ready.count, total: max(total, 1), textDone: turnClosed)
+        preparing = Preparing(ready: ready.count, total: max(total, 1), textDone: turnClosed,
+                              startsIn: startMode == .smart ? smartDelay() : nil)
+    }
+
+    // MARK: Smart start
+
+    /// Which pace a line goes at: its engine's, or an Apple voice's when it's read by a stand-in.
+    private func kind(_ seg: Segment) -> String {
+        let e = seg.profile.engine
+        guard e.isNeural, turnUsesNeural[e] != false else { return "apple" }
+        return e.rawValue
+    }
+
+    private func pace(_ kind: String) -> VoicePace { paces[kind] ?? VoicePace.seed(kind) }
+
+    private func learn(_ kind: String, synthSeconds: Double, audioSeconds: Double, characters: Int) {
+        paces[kind] = pace(kind).updated(synthSeconds: synthSeconds, audioSeconds: audioSeconds, characters: characters)
+        savePaces()
+    }
+
+    private func savePaces() {
+        if let data = try? JSONEncoder().encode(paces) { UserDefaults.standard.set(data, forKey: VoicePace.key) }
+    }
+
+    private func playSeconds(_ item: Prepared) -> Double {
+        let seg = item.seg
+        let standIn = seg.profile.engine.isNeural && turnUsesNeural[seg.profile.engine] == false
+        if let a = item.audio, !item.appleOnly, !standIn {
+            let speed = seg.profile.engine == .kokoro ? 1.0 : min(max(seg.profile.speed, 0.5), 2.0)
+            return Double(a.samples.count) / Double(max(a.sampleRate, 1)) / speed
+        }
+        return Double(seg.text.count) * pace("apple").perCharacter
+    }
+
+    private func predicted(_ seg: Segment, characters: Int? = nil) -> NarrationPacing.Line {
+        let p = pace(kind(seg))
+        let duration = Double(characters ?? seg.text.count) * p.perCharacter
+        return NarrationPacing.Line(duration: duration, synth: p.realTime * duration)
+    }
+
+    /// Seconds until playback can start without the reading catching up with the voices: lines ready now,
+    /// the one being made, the ones waiting and, while the DM is still writing, about one more paragraph.
+    private func smartDelay() -> Double {
+        var lines = ready.map { NarrationPacing.Line(duration: playSeconds($0), synth: 0) }
+        if let seg = producingSeg {
+            var line = predicted(seg)
+            line.synth = max(0, line.synth - (producingSince.map { Date().timeIntervalSince($0) } ?? 0))
+            lines.append(line)
+        }
+        lines += queue.map { predicted($0) }
+        if !turnClosed {
+            lines.append(predicted(locked(Segment(text: "", profile: narratorProfile, mood: nil, pause: 0)),
+                                   characters: NarrationPacing.paragraphGuess))
+        }
+        return NarrationPacing.startDelay(lines)
+    }
+
+    /// Smart start: looks again once enough should be made, so it starts on time even when nothing else happens.
+    private func scheduleRecheck() {
+        guard startMode == .smart, !playbackStarted, producing || !queue.isEmpty || !ready.isEmpty else { return }
+        let wait = min(max(smartDelay(), 0.2), 3)
+        let gen = generation
+        paceTimer?.cancel()
+        paceTimer = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+            guard !Task.isCancelled, let self, gen == self.generation else { return }
+            self.updatePreparing()
+            self.startPlaybackIfReady()
+        }
     }
 
     private func playLoop(_ gen: Int) async {
         while gen == generation {
             if ready.isEmpty {
                 if turnClosed && queue.isEmpty && !producing { break }
+                // The reading caught up with the voice (between lines, never mid-word): it's slower than
+                // expected on this phone, so the next turn waits a little longer.
+                if startMode == .smart, let seg = producingSeg, stalledOn != seg.id {
+                    stalledOn = seg.id
+                    let k = kind(seg)
+                    if k != "apple" { paces[k] = pace(k).slower(); savePaces() }
+                }
                 await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in wake = OnceContinuation(c) }
                 continue
             }
