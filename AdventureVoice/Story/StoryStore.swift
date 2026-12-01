@@ -252,6 +252,7 @@ final class StoryStore {
             let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
             try? fm.createDirectory(at: dir(u).appendingPathComponent("history"), withIntermediateDirectories: true)
             try? fm.copyItem(at: url, to: dir(u).appendingPathComponent("history/\(stamp).md"))
+            pruneHistory(dir(u).appendingPathComponent("history"))
         }
         writeText(text, to: url)
         save(u)
@@ -286,6 +287,7 @@ final class StoryStore {
             let backup = dir(s).appendingPathComponent("bible-history/\(stamp).md")
             try? fm.createDirectory(at: backup.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? fm.copyItem(at: url, to: backup)
+            pruneHistory(backup.deletingLastPathComponent())
         }
         writeText(text, to: url)
     }

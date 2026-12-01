@@ -49,6 +49,8 @@ enum StoryBackup {
         for url in single + folders.flatMap(allFiles) {
             let path = url.standardizedFileURL.path
             if tableCopies.contains(where: { path.hasPrefix($0) }) { continue }
+            // Earlier bible versions stay on the phone; the backup carries the current one.
+            if path.contains("/bible-history/") || (path.contains("/Universes/") && path.contains("/history/")) { continue }
             guard let rel = relativePath(url), let data = try? Data(contentsOf: url) else { continue }
             files[rel] = data
         }

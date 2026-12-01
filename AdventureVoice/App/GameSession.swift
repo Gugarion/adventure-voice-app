@@ -21,7 +21,18 @@ final class GameSession: ObservableObject {
     @Published private(set) var story: StoryMeta
     @Published private(set) var entries: [Entry] = []
     @Published private(set) var phase: Phase = .idle
-    @Published private(set) var liveText = ""               // DM text while it streams
+    /// The DM's text while it streams. It lives in its own small object so each new word redraws only the
+    /// streaming text, not the whole story; `streaming` tells everything else when a turn starts and ends.
+    let live = LiveTurn()
+    @Published private(set) var streaming = false
+    private(set) var liveText: String {
+        get { live.text }
+        set {
+            live.text = newValue
+            if streaming == newValue.isEmpty { streaming = !newValue.isEmpty }
+            table.storyChanged(); folder.storyChanged(); relay.storyChanged()     // joined phones see it grow
+        }
+    }
     /// A problem to show. With hands-free on it's also said aloud, since the player may not be looking.
     @Published var error: String? { didSet { if let e = error, e != oldValue, handsFreeActive { narrator.sayBrief(e) } } }
     @Published var draft = ""                                // typed reply box
@@ -1893,4 +1904,10 @@ extension GameSession {
             notice = "This chapter is getting long, so the DM will bring it to a close in the next few turns."
         }
     }
+}
+
+/// The DM's turn as it streams in.
+@MainActor
+final class LiveTurn: ObservableObject {
+    @Published fileprivate(set) var text = ""
 }

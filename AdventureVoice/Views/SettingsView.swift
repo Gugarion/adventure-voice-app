@@ -15,6 +15,8 @@ struct SettingsView: View {
     @State private var keyCheck: String?
     @State private var checkingKey = false
     @State private var storage: String?
+    @State private var cleaning = false
+    @State private var cleanResult: String?
     @AppStorage("highlightReading") private var highlightReading = true
     @AppStorage("preciseWords") private var preciseWords = true
 
@@ -158,17 +160,36 @@ struct SettingsView: View {
     private var backups: some View {
         Section {
             LabeledContent("Stories and pictures", value: storage ?? "...")
+            Button {
+                cleaning = true
+                Task {
+                    let freed = await Task.detached { StoryStore.shared.cleanUp() }.value
+                    cleanResult = freed > 0 ? "Freed \(ModelStorage.label(freed))." : "Nothing to clear."
+                    cleaning = false
+                    await measureStorage()
+                }
+            } label: {
+                HStack {
+                    Text("Free up space")
+                    Spacer()
+                    if cleaning { ProgressView() } else if let cleanResult { Text(cleanResult).foregroundStyle(.secondary) }
+                }
+            }
+            .disabled(cleaning)
             NavigationLink("Downloaded voice models") { Form { DownloadedModelsSection() }.navigationTitle("Voice models") }
         } header: { Text("Backups and storage") } footer: {
-            Text("Back up or restore your stories from the Library: Backups at the bottom, or press and hold a story to export just that one.")
+            Text("Back up or restore your stories from the Library: Backups at the bottom, or press and hold a story to export just that one. Free up space keeps the newest \(StoryStore.keptBibleVersions) versions of each story's notes, removes picture files nothing uses, and drops pictures from tables you haven't joined for a month. Your stories, chosen pictures and looks stay.")
         }
-        .task {
-            let root = StoryStore.shared.root.deletingLastPathComponent()
-            let bytes = await Task.detached {
-                ModelStorage.size(of: root.appendingPathComponent("Stories")) + ModelStorage.size(of: root.appendingPathComponent("Universes"))
-            }.value
-            storage = ModelStorage.label(bytes)
-        }
+        .task { await measureStorage() }
+    }
+
+    private func measureStorage() async {
+        let root = StoryStore.shared.root.deletingLastPathComponent()
+        let bytes = await Task.detached {
+            ModelStorage.size(of: root.appendingPathComponent("Stories")) + ModelStorage.size(of: root.appendingPathComponent("Universes"))
+                + ModelStorage.size(of: root.appendingPathComponent("TablePictures"))
+        }.value
+        storage = ModelStorage.label(bytes)
     }
 
     private var illustrationFooter: String {

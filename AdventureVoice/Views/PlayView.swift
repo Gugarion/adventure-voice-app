@@ -36,10 +36,8 @@ struct PlayView: View {
                                       ask: { asking = AskRequest(about: $0) })
                                 .id(entry.id)
                         }
-                        if !session.liveText.isEmpty {
-                            ReadingText(text: TurnParser.parse(Self.withoutPartialTag(session.liveText.components(separatedBy: "[[")[0])).body,
-                                        lore: [], narrator: session.narrator, active: true)
-                                .id("live")
+                        if session.streaming {
+                            LiveTurnText(live: session.live, narrator: session.narrator).id("live")
                         } else if session.phase == .thinking {
                             ProgressView("The DM is thinking...").id("live")
                         }
@@ -87,8 +85,8 @@ struct PlayView: View {
                     }
                 }
                 // A turn streaming in shows from its start; the reader scrolls on from there.
-                .onChange(of: session.liveText.isEmpty) { _, empty in
-                    if !empty && atBottom { followingTurn = true; withAnimation { proxy.scrollTo("live", anchor: .top) } }
+                .onChange(of: session.streaming) { _, streaming in
+                    if streaming && atBottom { followingTurn = true; withAnimation { proxy.scrollTo("live", anchor: .top) } }
                 }
             }
 
@@ -171,11 +169,6 @@ struct PlayView: View {
         }
     }
 
-    /// Hides a speaker tag that is still streaming in, like "{mi".
-    private static func withoutPartialTag(_ s: String) -> String {
-        guard let open = s.lastIndex(of: "{"), !s[open...].contains("}") else { return s }
-        return String(s[..<open])
-    }
 
     private var controls: some View {
         VStack(spacing: 8) {
@@ -311,7 +304,7 @@ private struct EntryView: View {
                 if let turn = entry.dmTurn { IllustrationStrip(session: session, entry: entry, turn: turn) }
                 let passage = entry.parsed?.body ?? entry.text
                 ReadingText(text: passage, lore: session.lore, narrator: session.narrator,
-                            active: isLatest && session.liveText.isEmpty)
+                            active: isLatest && !session.streaming)
                     .contextMenu {
                         Button("Ask about this", systemImage: "questionmark.bubble") { ask(passage) }
                         Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = passage }
@@ -601,5 +594,22 @@ private struct PaintQueueView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
         }
+    }
+}
+
+/// The DM's turn while it streams. Only this redraws as words arrive.
+private struct LiveTurnText: View {
+    @ObservedObject var live: LiveTurn
+    let narrator: Narrator
+
+    var body: some View {
+        ReadingText(text: TurnParser.parse(Self.withoutPartialTag(live.text.components(separatedBy: "[[")[0])).body,
+                    lore: [], narrator: narrator, active: true)
+    }
+
+    /// Hides a speaker tag that is still streaming in, like "{mi".
+    private static func withoutPartialTag(_ s: String) -> String {
+        guard let open = s.lastIndex(of: "{"), !s[open...].contains("}") else { return s }
+        return String(s[..<open])
     }
 }
