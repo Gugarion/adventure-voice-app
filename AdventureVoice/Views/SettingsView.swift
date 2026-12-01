@@ -218,7 +218,6 @@ struct SettingsView: View {
     }
 }
 
-}
 
 /// Best, balanced or cheapest storytelling, which sets the model and effort together.
 enum QualityPreset: String, CaseIterable, Identifiable {
