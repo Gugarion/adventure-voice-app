@@ -22,7 +22,8 @@ final class GameSession: ObservableObject {
     @Published private(set) var entries: [Entry] = []
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var liveText = ""               // DM text while it streams
-    @Published var error: String?
+    /// A problem to show. With hands-free on it's also said aloud, since the player may not be looking.
+    @Published var error: String? { didSet { if let e = error, e != oldValue, handsFreeActive { narrator.sayBrief(e) } } }
     @Published var draft = ""                                // typed reply box
     @Published var handsFreeActive: Bool { didSet { if settings.handsFree != handsFreeActive { settings.handsFree = handsFreeActive } } }
     @Published private(set) var visualGuide: VisualGuide
@@ -50,6 +51,8 @@ final class GameSession: ObservableObject {
     private var skipTimer: Task<Void, Never>?
     private var skipAfterTurn = false          // the table voted to skip while the DM was busy
     private var contextWarned = false          // the host was told this chapter is getting long
+    private var autoListening = false          // the mic opened by itself after narration
+    private var relistened = false             // and already listened again once after hearing nothing
 
     /// A screen only one player should look at: their private messages, or a secret move.
     struct PrivateScreen: Identifiable, Hashable {
@@ -101,7 +104,7 @@ final class GameSession: ObservableObject {
             self?.voiceFor(key) ?? VoiceProfile(engine: .apple, voice: "")
         }
         listener.onFinal = { [weak self] heard in self?.handleHeard(heard) }
-        listener.onGaveUp = { [weak self] in self?.phase = .idle }
+        listener.onGaveUp = { [weak self] in self?.heardNothing() }
         // Show the live transcript while listening.
         listenerSink = listener.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         table.session = self
@@ -346,8 +349,9 @@ final class GameSession: ObservableObject {
     }
 
     /// Opens the mic after a short pause and a tone, so it's clear when it starts hearing the room.
-    func listenAutomatically() {
+    func listenAutomatically(retry: Bool = false) {
         cancelAutoListen()
+        if !retry { relistened = false }
         // Never open the mic by itself while the player is in another app.
         guard UIApplication.shared.applicationState == .active else { return }
         listenSoon = true
@@ -359,7 +363,18 @@ final class GameSession: ObservableObject {
             AudioServicesPlaySystemSound(1113)     // the system's "begin recording" tone
             try? await Task.sleep(nanoseconds: 350_000_000)
             guard !Task.isCancelled, self.phase == .idle else { return }
-            self.listen()
+            self.listen(auto: true)
+        }
+    }
+
+    /// The mic heard nothing: when it opened by itself, listen once more with the tone; then wait for a tap.
+    private func heardNothing() {
+        if phase == .listening { phase = .idle }
+        if autoListening && !relistened && handsFreeActive && phase == .idle {
+            relistened = true
+            listenAutomatically(retry: true)
+        } else {
+            relistened = false
         }
     }
 
@@ -369,8 +384,10 @@ final class GameSession: ObservableObject {
         listenSoon = false
     }
 
-    func listen() {
+    func listen(auto: Bool = false) {
         cancelAutoListen()
+        autoListening = auto
+        if !auto { relistened = false }
         cancelPendingSend()
         narrator.stop()
         Task {
@@ -399,7 +416,12 @@ final class GameSession: ObservableObject {
 
     /// What to do with a reply the mic heard, by the "After I stop talking" setting.
     /// `typed` is what goes in the text box if it's held back.
-    private func deliverHeard(_ shown: String, typed: String, _ action: @escaping () -> Void) {
+    private func deliverHeard(_ shown: String, typed: String, _ send: @escaping () -> Void) {
+        // Hands-free, the player hears that it went.
+        let action = { [weak self] in
+            if self?.handsFreeActive == true { self?.narrator.sayBrief("Sending.") }
+            send()
+        }
         switch settings.sendMode {
         case .now:
             action()
@@ -470,20 +492,31 @@ final class GameSession: ObservableObject {
 
     private func handleHeard(_ heard: String, named: Bool = false) {
         phase = .idle
-        let t = heard.lowercased()
-            .trimmingCharacters(in: .punctuationCharacters.union(.whitespaces))
-            .replacingOccurrences(of: "option ", with: "")
-            .replacingOccurrences(of: "choice ", with: "")
-        let letters: [String: [String]] = [
-            "A": ["a", "hey", "eh", "ay", "aye"],
-            "B": ["b", "bee", "be"],
-            "C": ["c", "see", "sea", "si"],
-        ]
-        if ["repeat", "repeat that", "say that again", "again"].contains(t) { repeatLast(); return }
-        if ["stop listening", "hands free off", "go quiet"].contains(t) { handsFreeActive = false; return }
-        if ["skip", "skip this", "skip it", "skip this scene"].contains(t) { requestSkip(by: party.active?.id); return }
+        relistened = false
+        let options = latestDMTurn?.parsed?.options ?? []
+        switch VoiceCommand.parse(heard, options: options.map(\.letter), inVote: party.skipVote != nil) {
+        case .repeatLast: repeatLast(); return
+        case .handsFreeOff: handsFreeActive = false; return
+        case .stopReading: narrator.stop(); return
+        case .skip: requestSkip(by: party.active?.id); return
+        case .vote(let yes):
+            if party.skipVote != nil, let id = party.active?.id ?? party.hostID { voteSkip(id, yes) }
+            return
+        case .nextChapter where awaitingNextChapter:
+            beginNextChapter(); return
+        case .resolve where party.isMultiplayer && party.mode == .encounter:
+            resolveEncounter(); return
+        case .ask(let question):
+            askAloud(question); return
+        case .option(let letter):
+            if let o = options.first(where: { $0.letter == letter }) {
+                deliverHeard("\(o.letter)) \(o.text)", typed: "\(o.letter)) \(o.text)") { [weak self] in self?.choose(o) }
+                return
+            }
+        default:
+            break
+        }
         if party.isMultiplayer && !named {
-            if party.mode == .encounter, ["resolve", "resolve now", "resolve it"].contains(t) { resolveEncounter(); return }
             // "Ana: I open the door", "Ana, B", "this is Ana, ..." switches to that player first.
             if let named = speakerPrefix(heard) {
                 setActive(named.0.id)
@@ -491,15 +524,24 @@ final class GameSession: ObservableObject {
                 return
             }
         }
-        if let options = latestDMTurn?.parsed?.options, !options.isEmpty {
-            for (letter, sounds) in letters where sounds.contains(t) {
-                if let o = options.first(where: { $0.letter == letter }) {
-                    deliverHeard("\(o.letter)) \(o.text)", typed: "\(o.letter)) \(o.text)") { [weak self] in self?.choose(o) }
-                    return
-                }
+        deliverHeard(heard, typed: heard) { [weak self] in self?.send(heard) }
+    }
+
+    /// "Ask the DM ..." said aloud: the answer is read out, and nothing changes in the story.
+    private func askAloud(_ question: String) {
+        let asker = party.isMultiplayer && party.active?.id != party.hostID ? party.active?.id : nil
+        narrator.sayBrief("Asking the DM.")
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                let answer = try await self.askDM(question, asker: asker)
+                guard self.phase == .idle else { return }
+                self.phase = .speaking
+                self.narrator.speakAll(answer)          // listens again afterwards when hands-free is on
+            } catch {
+                self.error = error.localizedDescription
             }
         }
-        deliverHeard(heard, typed: heard) { [weak self] in self?.send(heard) }
     }
 
     // MARK: Tools the DM calls

@@ -1,0 +1,80 @@
+import Foundation
+
+/// Talking on a joined phone, the same way as on the host's: the mic with Cancel and Send, a spoken reply held
+/// for a moment before it goes, listening automatically after the story is read, and the voice commands.
+extension TableGuest {
+    /// Called once from init.
+    func setUpTalk() {
+        talk.onHeard = { [weak self] heard in self?.heard(heard) }
+        talk.beforeListening = { [weak self] in self?.narrator.stop() }
+        talk.onSending = { [weak self] in self?.narrator.sayBrief("Sending.") }
+        talk.onProblem = { [weak self] text in
+            guard let self else { return }
+            self.notice = text
+            if self.talk.handsFree { self.narrator.sayBrief(text) }
+        }
+        talk.mayListen = { [weak self] in
+            guard let self, let s = self.state, s.you != nil else { return false }
+            return !self.narrator.isSpeaking && (!s.busy || s.mode == .encounter || self.usesDrop)
+        }
+        narrator.onFinished = { [weak self] in
+            guard let self, self.talk.handsFree, self.state?.you != nil else { return }
+            self.talk.listenAutomatically()
+        }
+    }
+
+    /// Sends a move to the host, unless the DM is still busy with the last one (then it goes back in the text box).
+    @discardableResult
+    func say(_ text: String) -> Bool {
+        if let s = state, s.busy && s.mode != .encounter && !usesDrop {
+            notice = "The DM is still telling the story. Try again in a moment."
+            draft = text
+            return false
+        }
+        send(.say(text))
+        return true
+    }
+
+    /// What the mic heard: a command this phone handles, or a move for the story.
+    func heard(_ heard: String) {
+        let options = state?.entries.last(where: \.dm)?.options ?? []
+        switch VoiceCommand.parse(heard, options: options.map(\.letter), inVote: state?.skipVote != nil) {
+        case .repeatLast:
+            if let last = state?.entries.last(where: \.dm) { prepareNarrator(); narrator.speakAll(last.spoken ?? last.text) }
+        case .handsFreeOff:
+            talk.handsFree = false
+        case .stopReading:
+            narrator.stop()
+        case .skip:
+            send(.skip)
+        case .vote(let yes):
+            if state?.skipVote != nil { send(.skipVote(yes)) } else { deliverMove(heard) }
+        case .ask(let question):
+            askAloud(question)
+        case .option(let letter):
+            if let o = options.first(where: { $0.letter == letter }) { deliverMove("\(o.letter)) \(o.text)") } else { deliverMove(heard) }
+        case .nextChapter, .resolve, .say:
+            deliverMove(heard)          // starting chapters and resolving rounds are the host's
+        }
+    }
+
+    private func deliverMove(_ text: String) {
+        talk.deliver(text, typed: text, review: { [weak self] in self?.draft = $0 }) { [weak self] in self?.say(text) }
+    }
+
+    /// "Ask the DM ..." said aloud: the answer comes back privately and is read out when it arrives.
+    func askAloud(_ question: String) {
+        askedAloudAfter = state?.you?.inbox.last(where: { $0.question != nil })?.id ?? UUID()
+        narrator.sayBrief("Asking the DM.")
+        send(.ask(question: question, term: nil))
+    }
+
+    /// Called with each new state: reads out the answer to a question asked aloud.
+    func readAnswerIfAsked(_ s: TableState) {
+        guard let before = askedAloudAfter,
+              let answer = s.you?.inbox.last(where: { $0.question != nil }), answer.id != before else { return }
+        askedAloudAfter = nil
+        prepareNarrator()
+        narrator.speakAll(answer.text)
+    }
+}

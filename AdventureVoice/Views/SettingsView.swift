@@ -120,10 +120,11 @@ struct SettingsView: View {
                             Slider(value: $s.sendHoldSeconds, in: 2...8, step: 1)
                         }
                     }
+                    NavigationLink("Voice commands") { VoiceCommandsView() }
                 } header: {
                     Text("Listening")
                 } footer: {
-                    Text("When listening is automatic, a short tone plays just before the mic opens. While it listens you can cancel or send early, and while the DM is thinking you can cancel the turn to get your words back.")
+                    Text("With hands-free on, a short tone plays just before the mic opens; if it hears nothing it listens once more, then waits for a tap. Problems are read out too. While it listens you can cancel or send early, and while the DM is thinking you can cancel the turn to get your words back. These settings apply when you join a friend's game as well.")
                 }
 
                 Section {
@@ -238,5 +239,24 @@ struct SettingsView: View {
         previewNarrator.onNotice = { note in previewNote = note }
         previewNote = nil
         previewNarrator.preview(text, profile: profile)
+    }
+}
+
+/// Everything the app does when you say it, instead of sending it to the story.
+struct VoiceCommandsView: View {
+    var body: some View {
+        List {
+            Section {
+                ForEach(VoiceCommand.help, id: \.said) { c in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(c.said).font(.callout.bold())
+                        Text(c.does).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            } footer: {
+                Text("Say one on its own when the mic is open. Anything else goes to the story as your move. They work the same on a joined phone, except the host-only ones.")
+            }
+        }
+        .navigationTitle("Voice commands")
     }
 }

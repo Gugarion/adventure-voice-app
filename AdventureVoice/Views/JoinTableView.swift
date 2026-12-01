@@ -162,8 +162,7 @@ private struct SeatPicker: View {
 private struct GuestPlayView: View {
     @ObservedObject var guest: TableGuest
     let state: TableState
-    @StateObject private var listener = Listener()
-    @State private var draft = ""
+    @ObservedObject private var talk: TalkInput
     @State private var showInbox = false
     @State private var showSecret = false
     @State private var showLimits = false
@@ -176,8 +175,15 @@ private struct GuestPlayView: View {
     @State private var followingTurn = false       // a turn started streaming while the reader was at the latest
     @State private var lastWhenLeft = 0
     @State private var lastSeen: Int?          // the last entry they saw, for "new since you last looked"
+    @FocusState private var typing: Bool
 
     private var me: PartyPlayer? { state.you }
+
+    init(guest: TableGuest, state: TableState) {
+        self._guest = ObservedObject(wrappedValue: guest)
+        self.state = state
+        self._talk = ObservedObject(wrappedValue: guest.talk)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -203,7 +209,7 @@ private struct GuestPlayView: View {
                                             Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = e.text }
                                         }
                                     ForEach(e.options, id: \.letter) { o in
-                                        Button { say("\(o.letter)) \(o.text)") } label: {
+                                        Button { guest.say("\(o.letter)) \(o.text)") } label: {
                                             HStack(alignment: .top) {
                                                 Text(o.letter).bold().frame(width: 22)
                                                 Text(o.text).multilineTextAlignment(.leading)
@@ -280,6 +286,7 @@ private struct GuestPlayView: View {
                 Button("Private messages", systemImage: "lock") { showInbox = true }
                 Button("Do something in secret", systemImage: "eye.slash") { showSecret = true }
                 Button("My limits and autopilot", systemImage: "slider.horizontal.3") { showLimits = true }
+                Toggle("Hands-free", isOn: Binding(get: { talk.handsFree }, set: { talk.handsFree = $0 }))
                 let here = me.map { $0.present || $0.ownTime } ?? true
                 Button(here ? "Step away (autopilot)" : "I'm back", systemImage: "figure.walk") {
                     guest.send(.present(!here))
@@ -298,11 +305,6 @@ private struct GuestPlayView: View {
         }
         .onChange(of: me?.unread.count ?? 0) { old, new in if new > old { showInbox = true } }
         .onAppear {
-            let g = guest
-            listener.onFinal = { heard in
-                let options = g.state?.entries.last?.options ?? []
-                g.send(.say(Self.letter(heard, options: options) ?? heard))
-            }
             if (me?.unread.count ?? 0) > 0 { showInbox = true }
             if let id = state.storyID, let seen = UserDefaults.standard.object(forKey: "table.seen.\(id)") as? Int,
                seen < (state.entries.last?.id ?? 0) {
@@ -310,7 +312,7 @@ private struct GuestPlayView: View {
             }
         }
         .onDisappear {
-            listener.stop()
+            talk.stop()
             if let id = state.storyID, let last = guest.state?.entries.last?.id {
                 UserDefaults.standard.set(last, forKey: "table.seen.\(id)")
             }
@@ -327,28 +329,33 @@ private struct GuestPlayView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             banner
-            if listener.isListening {
-                Text(listener.transcript.isEmpty ? "Listening..." : listener.transcript)
-                    .font(.callout).foregroundStyle(.secondary).lineLimit(3)
-            }
+            TalkStatus(talk: talk, edit: { guest.draft = $0; typing = true })
             HStack(spacing: 10) {
-                TextField(state.mode == .encounter ? "Your move" : "Type anything, or tap the mic", text: $draft, axis: .vertical)
+                TextField(state.mode == .encounter ? "Your move" : "Type anything, or tap the mic", text: $guest.draft, axis: .vertical)
                     .textFieldStyle(.roundedBorder)
                     .lineLimit(1...4)
+                    .focused($typing)
                     .onSubmit(sendDraft)
-                if !draft.isEmpty {
+                    .onChange(of: typing) { _, on in
+                        guard on else { return }
+                        if let held = talk.editPendingSend() { guest.draft = held }
+                        talk.stop()
+                    }
+                if !guest.draft.isEmpty {
                     Button(action: sendDraft) { Image(systemName: "arrow.up.circle.fill").font(.title) }
+                        .accessibilityLabel("Send")
                 }
                 Button {
-                    if listener.isListening { listener.finish() } else { startListening() }
+                    if talk.listening { talk.finish() } else { talk.listen() }
                 } label: {
-                    Image(systemName: listener.isListening ? "waveform.circle.fill" : "mic.circle.fill")
+                    Image(systemName: talk.listening ? "waveform.circle.fill" : "mic.circle.fill")
                         .font(.system(size: 40))
-                        .symbolEffect(.pulse, isActive: listener.isListening)
+                        .symbolEffect(.pulse, isActive: talk.listening)
                 }
+                .accessibilityLabel(talk.listening ? "Send what I said" : "Talk")
             }
             HStack {
-                Button("Skip", systemImage: "forward") { guest.send(.skip) }
+                Button("Skip this scene", systemImage: "forward") { guest.send(.skip) }
                 GuestReadAloudButton(guest: guest, narrator: guest.narrator)
                 if !state.pictures.isEmpty {
                     Button("Pictures", systemImage: "photo.stack") { showPictures = true }
@@ -419,38 +426,56 @@ private struct GuestPlayView: View {
     }
 
     private func sendDraft() {
-        let t = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let t = guest.draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
-        draft = ""
-        say(t)
+        guest.draft = ""
+        guest.say(t)
     }
+}
 
-    private func say(_ text: String) {
-        if state.busy && state.mode != .encounter && !guest.usesDrop { guest.notice = "The DM is still telling the story. Try again in a moment."; draft = text; return }
-        guest.send(.say(text))
-    }
+/// While listening: what's heard, with Cancel and Send. A spoken reply waiting a moment before it goes:
+/// Cancel, Edit and Send now. Listening about to start by itself: Not now. The same on every phone.
+struct TalkStatus: View {
+    @ObservedObject var talk: TalkInput
+    var edit: (String) -> Void
 
-    private func startListening() {
-        Task {
-            guard await Listener.requestPermissions() else {
-                guest.notice = "Allow the microphone and speech recognition in Settings to speak your moves."
-                return
+    var body: some View {
+        if talk.listening {
+            HStack(alignment: .top) {
+                Text(talk.transcript.isEmpty ? "Listening..." : talk.transcript)
+                    .font(.callout).foregroundStyle(.secondary).lineLimit(3)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button("Cancel", role: .cancel) { talk.stop() }
+                    .buttonStyle(.bordered)
+                if !talk.transcript.isEmpty {
+                    Button("Send") { talk.finish() }
+                        .buttonStyle(.borderedProminent)
+                }
             }
-            guest.narrator.stop()            // don't let the story's voice talk over the mic
-            AudioSessionSetup.configure()
-            do { try listener.start() } catch { guest.notice = error.localizedDescription }
+            .font(.footnote)
+        } else if let heard = talk.pendingSend {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Sending in \(talk.pendingSecondsLeft)...").font(.caption).foregroundStyle(.secondary)
+                Text(heard).font(.callout).lineLimit(3)
+                HStack {
+                    Button("Cancel", role: .destructive) { talk.cancelPendingSend() }
+                    Button("Edit") { if let t = talk.editPendingSend() { edit(t) } }
+                    Spacer()
+                    Button("Send now") { talk.sendPendingNow() }.buttonStyle(.borderedProminent)
+                }
+                .buttonStyle(.bordered)
+                .font(.footnote)
+            }
+            .padding(10)
+            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 10))
+        } else if talk.listenSoon {
+            HStack {
+                Text("Listening in a moment...").font(.callout).foregroundStyle(.secondary)
+                Spacer()
+                Button("Not now") { talk.cancelAutoListen() }.buttonStyle(.bordered)
+            }
+            .font(.footnote)
         }
-    }
-
-    /// "B", "bee", "option B" -> that option's line.
-    static func letter(_ heard: String, options: [TableOption]) -> String? {
-        let t = heard.lowercased().trimmingCharacters(in: .punctuationCharacters.union(.whitespaces))
-            .replacingOccurrences(of: "option ", with: "")
-        let sounds: [String: [String]] = ["A": ["a", "hey", "eh", "ay", "aye"], "B": ["b", "bee", "be"], "C": ["c", "see", "sea", "si"]]
-        for (letter, s) in sounds where s.contains(t) {
-            if let o = options.first(where: { $0.letter == letter }) { return "\(o.letter)) \(o.text)" }
-        }
-        return nil
     }
 }
 

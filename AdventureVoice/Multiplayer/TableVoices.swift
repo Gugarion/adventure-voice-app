@@ -201,9 +201,13 @@ extension TableGuest {
         guard !s.busy, let last = s.entries.last(where: \.dm) else { return }
         let mark = "\(s.chapter):\(last.id)"
         defer { lastRead = mark }
-        guard let before = lastRead, before != mark, TableVoices.readAloud else { return }
+        guard let before = lastRead, before != mark else { return }
         if let b = before.split(separator: ":").first.flatMap({ Int($0) }), b == s.chapter,
            let id = before.split(separator: ":").last.flatMap({ Int($0) }), id > last.id { return }
+        guard TableVoices.readAloud else {
+            if talk.handsFree && s.you != nil { talk.listenAutomatically() }     // nothing to wait for
+            return
+        }
         prepareNarrator()
         narrator.speakAll(last.spoken ?? last.text)
     }

@@ -416,6 +416,9 @@ final class TableGuest: NSObject, ObservableObject {
     @Published private(set) var pictureTick = 0          // bumps when a shared picture arrives
     private var picturesAsked: Set<String> = []
     let narrator = Narrator()                             // reads the story aloud on this phone
+    let talk = TalkInput()                                // the mic, held replies and hands-free (GuestTalk.swift)
+    @Published var draft = ""                             // the text box
+    var askedAloudAfter: UUID?                            // a question asked aloud: the newest answer before it
     var voicesAsked: Set<String> = []
     var lastRead: String?                                 // "chapter:entry" of the last DM turn read aloud
     private var foreground: NSObjectProtocol?
@@ -439,6 +442,7 @@ final class TableGuest: NSObject, ObservableObject {
                                                             object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.cameBack() }
         }
+        setUpTalk()
     }
 
     /// Back from another app: if the host's phone dropped meanwhile, find it again.
@@ -494,6 +498,7 @@ final class TableGuest: NSObject, ObservableObject {
         state = s
         if !usesDrop { askForPictures(); askForVoices() }
         readNewTurn(s)
+        readAnswerIfAsked(s)
     }
 
     /// The table's pictures this phone doesn't have yet.
@@ -579,6 +584,9 @@ final class TableGuest: NSObject, ObservableObject {
         voicesAsked = []
         lastRead = nil
         narrator.stop()
+        talk.stop()
+        talk.cancelPendingSend()
+        askedAloudAfter = nil
         TableVoices.purgeLeftovers()          // the host's voices stay with the table
         rejoinDeadline?.cancel()
         reconnecting = false

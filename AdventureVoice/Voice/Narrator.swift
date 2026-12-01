@@ -176,6 +176,18 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         turnClosed = true
     }
 
+    private let briefSynth = AVSpeechSynthesizer()
+
+    /// A short spoken notice ("Sending.", an error) in the Apple narrator voice, apart from the story:
+    /// no highlighting, and it doesn't count as the narration finishing.
+    func sayBrief(_ text: String) {
+        let u = AVSpeechUtterance(string: text)
+        u.voice = AVSpeechSynthesisVoice(identifier: voiceIdentifier ?? "") ?? Self.bestDefaultVoice()
+        u.rate = min(max(rate, AVSpeechUtteranceMinimumSpeechRate), AVSpeechUtteranceMaximumSpeechRate)
+        briefSynth.stopSpeaking(at: .immediate)
+        briefSynth.speak(u)
+    }
+
     func stop() {
         generation += 1
         queue.removeAll()
