@@ -22,6 +22,7 @@ jobs:
         env:
           BUNDLE_ID: com.adventurevoice.app   # Sideloadly/AltStore rewrite this to fit your Apple ID
           TEAM_ID: ""
+          APP_ENTITLEMENTS: ""
         run: xcodegen generate
       - name: Build without signing
         run: |

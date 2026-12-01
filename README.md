@@ -22,7 +22,15 @@ Status: first version, written without a Mac, so it has never been compiled. The
 
 Since iOS 27, Apple only lets apps use its generator through its own Image Playground screen (Apple discontinued the background ImageCreator API: developer.apple.com/news/?id=dz9wvq0r), so Apple pictures take one tap each. If it says Image Playground isn't available: turn on Apple Intelligence (Settings > Apple Intelligence & Siri) with a language that matches your iPhone's, open Apple's Image Playground app once so it finishes downloading, and check Screen Time isn't blocking Image Creation. Apple's generator is free and private, but it only has a few cartoon-like styles (Illustration, Animation, Sketch), it won't do photorealistic people, and it keeps a character only roughly the same from picture to picture, even with the fixed looks and a reference image. If consistency matters most, use your PC: ComfyUI with a character LoRA or IP-Adapter, driven by the same visual guide, gives much tighter control. The app already talks to ComfyUI; you'd export your workflow in API format, put `"%PROMPT%"` and `"%SEED%"` (and optionally `%REF_IMAGE%`) in it, and paste it into Settings. Away from home, Tailscale on the PC and phone lets the phone reach it.
 
-## Getting it onto your iPhone for free (no Mac, no developer account)
+## Installing through TestFlight (with an Apple Developer account)
+
+With a paid Apple Developer account, the "TestFlight" workflow signs every build of main and uploads it to TestFlight, so you and your friends install and update from the TestFlight app: no sideloading, no 7-day refresh. It stays switched off until the repository has:
+
+- **Secrets** (Settings > Secrets and variables > Actions > Secrets): `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8` (the whole contents of the App Store Connect API key's .p8 file) and `APPLE_TEAM_ID`. Secrets never appear in the repo or in build logs.
+- **Variable** (same page > Variables): `BUNDLE_ID`, the bundle ID of the app record in App Store Connect.
+
+Make the API key under App Store Connect > Users and Access > Integrations > Team Keys with the **Admin** role: the cloud build signs with an Apple-managed distribution certificate, which only Admin keys can use. The signed build gets push notifications, iCloud (CloudKit) and the extra memory for Qwen voices (`AdventureVoice/AdventureVoiceSigned.entitlements`); the free build below keeps only the extra memory.
+
 
 GitHub builds the app on its free cloud Macs, and a free Windows tool installs it on your iPhone using your normal Apple ID.
 

@@ -20,6 +20,7 @@ jobs:
         env:
           BUNDLE_ID: com.adventurevoice.ci
           TEAM_ID: ""
+          APP_ENTITLEMENTS: ""
         run: xcodegen generate
       - name: Compile for iPhone
         run: |
@@ -46,6 +47,7 @@ jobs:
         env:
           BUNDLE_ID: com.adventurevoice.ci
           TEAM_ID: ""
+          APP_ENTITLEMENTS: ""
         run: xcodegen generate
       - name: Run the unit tests
         run: |

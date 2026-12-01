@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Only for the signed TestFlight build (.github/workflows/testflight.yml). The AltStore build keeps
+	     AdventureVoice.entitlements, which has the memory limit alone. -->
+	<!-- More memory, so the on-device Qwen3-TTS voice has room to speak. -->
+	<key>com.apple.developer.kernel.increased-memory-limit</key>
+	<true/>
+	<!-- Push notifications: turn alerts and iCloud shared-table changes. Export for TestFlight sets production. -->
+	<key>aps-environment</key>
+	<string>development</string>
+	<!-- iCloud (CloudKit): shared tables and story sync, in the app's own container. -->
+	<key>com.apple.developer.icloud-container-identifiers</key>
+	<array>
+		<string>iCloud.$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	</array>
+	<key>com.apple.developer.icloud-services</key>
+	<array>
+		<string>CloudKit</string>
+	</array>
+	<!-- Shared with the widget extension (Live Activity). -->
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	</array>
+</dict>
+</plist>
