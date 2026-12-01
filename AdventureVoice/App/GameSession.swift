@@ -187,6 +187,18 @@ final class GameSession: ObservableObject {
         }
     }
 
+    /// Settings changed from inside the story: pick up the voices, listening and hands-free choices.
+    func settingsChanged() {
+        narrator.voiceIdentifier = settings.voiceID.isEmpty ? nil : settings.voiceID
+        narrator.rate = Float(settings.speechRate)
+        narrator.narratorProfile = settings.narratorProfile
+        narrator.repos = settings.ttsRepos
+        narrator.readOptions = settings.readOptions
+        listener.silenceTimeout = settings.silenceSeconds
+        if handsFreeActive != settings.handsFree { handsFreeActive = settings.handsFree }
+        voiceSetCache = nil
+    }
+
     func stopAll() {
         cancelPendingSend()
         cancelAutoListen()

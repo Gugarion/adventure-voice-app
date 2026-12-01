@@ -37,7 +37,7 @@ struct VoiceEditor: View {
         }
         if profile.engine == .custom {
             if CustomVoices.all().isEmpty {
-                Text("No voices yet. Design or record one in Settings > My voices.").font(.caption).foregroundStyle(.secondary)
+                Text("No voices yet. Design or record one in Settings > Voices > Voice library.").font(.caption).foregroundStyle(.secondary)
             } else {
                 Text("A designed or cloned voice keeps the delivery of its sample, so the DM's moods don't change it.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -70,7 +70,7 @@ struct CastVoicesView: View {
                                                                               set: { session.setVoicesLocked($0) }))
                     } footer: {
                         Text(session.party.voicesLocked
-                             ? "Joined phones read the story in these voices and your narrator, including voices from My voices (they get a copy of the clip while they're at the table)."
+                             ? "Joined phones read the story in these voices and your narrator, including voices from your Voice library (they get a copy of the clip while they're at the table)."
                              : "Players can pick their own voices on their phone. Any voice they don't change still follows yours.")
                     }
                 }
@@ -106,7 +106,7 @@ struct CastVoicesView: View {
                 }
                 .padding().frame(maxWidth: .infinity).background(.bar)
             }
-            .navigationTitle("Character voices")
+            .navigationTitle("Voices")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
             .onDisappear {
@@ -316,12 +316,12 @@ struct DownloadedModelsSection: View {
                 LabeledContent("Total", value: ModelStorage.label(items.reduce(0) { $0 + $1.bytes }))
             }
             if clips.anchors > 0 { LabeledContent("Locked Qwen3 voices", value: ModelStorage.label(clips.anchors)) }
-            if clips.mine > 0 { LabeledContent("My voices clips", value: ModelStorage.label(clips.mine)) }
+            if clips.mine > 0 { LabeledContent("Voice library clips", value: ModelStorage.label(clips.mine)) }
             if let problem { Text(problem).font(.caption).foregroundStyle(.red) }
         } header: {
             Text("Downloaded models")
         } footer: {
-            Text("Delete a model to free space. It downloads again (on Wi-Fi, ideally) the next time a voice needs it. Locked voices and My voices are small and kept; delete My voices from Settings > My voices. Pictures don't use downloaded models on this phone.")
+            Text("Delete a model to free space. It downloads again (on Wi-Fi, ideally) the next time a voice needs it. Locked voices and your Voice library are small and kept; delete library voices from Settings > Voices > Voice library. Pictures don't use downloaded models on this phone.")
         }
         .task { await refresh() }
         .confirmationDialog("Delete \(pending?.repo.components(separatedBy: "/").last ?? "this model")?",

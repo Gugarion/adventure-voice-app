@@ -167,3 +167,23 @@ private struct PronunciationEditor: View {
         }
     }
 }
+
+// MARK: Story guide
+
+/// The story's notes (no spoilers), its lore glossary and how names are said, as tabs of one screen.
+struct StoryGuideView: View {
+    enum Tab: String, Identifiable { case notes, lore, sayings; var id: String { rawValue } }
+    @ObservedObject var session: GameSession
+    @State var tab: Tab
+
+    var body: some View {
+        TabView(selection: $tab) {
+            StoryNotesView(story: session.story)
+                .tabItem { Label("Notes", systemImage: "book") }.tag(Tab.notes)
+            LoreListView(session: session)
+                .tabItem { Label("Lore", systemImage: "character.book.closed") }.tag(Tab.lore)
+            PronunciationsView(session: session)
+                .tabItem { Label("Pronunciations", systemImage: "textformat.abc") }.tag(Tab.sayings)
+        }
+    }
+}

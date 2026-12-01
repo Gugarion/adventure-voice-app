@@ -65,6 +65,25 @@ struct ClaudeClient {
         return .object(b)
     }
 
+    /// Checks an API key by listing the models, which costs nothing. Returns a sentence for the player.
+    static func checkKey(_ key: String) async -> String {
+        var request = URLRequest(url: URL(string: "https://api.anthropic.com/v1/models?limit=1")!)
+        request.timeoutInterval = 15
+        request.setValue(key.trimmingCharacters(in: .whitespacesAndNewlines), forHTTPHeaderField: "x-api-key")
+        request.setValue("2026-10-21", forHTTPHeaderField: "anthropic-version")
+        do {
+            let (_, response) = try await URLSession.shared.data(for: request)
+            switch (response as? HTTPURLResponse)?.statusCode ?? 0 {
+            case 200: return "The key works."
+            case 401: return "Anthropic didn't accept that key. Check it was copied in full."
+            case 403: return "That key isn't allowed to use the API. Check its permissions at console.anthropic.com."
+            case let code: return "Anthropic answered with an error (\(code)). Try again in a moment."
+            }
+        } catch {
+            return "Couldn't reach Anthropic: \(error.localizedDescription)"
+        }
+    }
+
     /// Sends one request and streams the reply. `onText` gets each narration text delta as it arrives.
     func stream(system: JSON, messages: [JSON], tools: JSON, maxTokens: Int = 32000,
                 onText: @escaping @MainActor (String) -> Void) async throws -> Reply {

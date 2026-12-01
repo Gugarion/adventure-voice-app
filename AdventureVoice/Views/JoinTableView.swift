@@ -44,7 +44,7 @@ struct JoinTableView: View {
                     finder
                 }
             }
-            .navigationTitle(guest.state?.title ?? "Join a table")
+            .navigationTitle(guest.state?.title ?? "Join a friend's game")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -73,7 +73,7 @@ struct JoinTableView: View {
                 }
                 .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
             } footer: {
-                Text("The host opens their story, then Players > Let phones nearby join. Both phones need Wi-Fi or Bluetooth on, and iPhone may ask to allow Local Network.")
+                Text("The host opens their story, then Table > Let phones nearby join. Both phones need Wi-Fi or Bluetooth on, and iPhone may ask to allow Local Network.")
             }
             Section {
                 Button("Choose the shared folder", systemImage: "folder.badge.person.crop") { pickingFolder = true }
@@ -86,7 +86,7 @@ struct JoinTableView: View {
                     .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             } header: {
-                Text("Play on your own time")
+                Text("Over days")
             } footer: {
                 Text("If the host shared an iCloud Drive folder with you, accept it in the Files app, then choose it here. You can make your move whenever you like.")
             }
@@ -101,7 +101,7 @@ struct JoinTableView: View {
                 }
                 .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || relayAddress.isEmpty || relayCode.isEmpty)
             } header: {
-                Text("Play live from anywhere")
+                Text("Anywhere, live")
             } footer: {
                 Text("If the host runs the table relay on their computer, they can share its address and a table code with you.")
             }
@@ -113,10 +113,10 @@ struct JoinTableView: View {
                 }
             }
             if guest.status == .browsing {
-                Section("Tables nearby") {
+                Section("Same room") {
                     if guest.found.isEmpty {
                         Text("None yet. Keep this screen open.").foregroundStyle(.secondary)
-                        Text("Not showing up? On both phones, check iPhone Settings > Privacy & Security > Local Network > Adventure Voice is on, and that Wi-Fi and Bluetooth are on. The host's phone needs to stay unlocked on the story, with Players > Let phones nearby join switched on.")
+                        Text("Not showing up? On both phones, check iPhone Settings > Privacy & Security > Local Network > Adventure Voice is on, and that Wi-Fi and Bluetooth are on. The host's phone needs to stay unlocked on the story, with Table > Let phones nearby join switched on.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     ForEach(guest.found) { f in
@@ -176,6 +176,8 @@ private struct GuestPlayView: View {
     @State private var lastWhenLeft = 0
     @State private var lastSeen: Int?          // the last entry they saw, for "new since you last looked"
     @FocusState private var typing: Bool
+    @State private var showSettings = false
+    @EnvironmentObject private var settings: AppSettings
 
     private var me: PartyPlayer? { state.you }
 
@@ -279,17 +281,28 @@ private struct GuestPlayView: View {
             controls
         }
         .toolbar {
+            // The same sections as on the host's phone: Talk, Story, Table, Customize.
             Menu {
-                Button("Ask the DM", systemImage: "questionmark.bubble") { asking = AskRequest() }
-                Button("Voices", systemImage: "person.wave.2") { showVoices = true }
-                Button("Lore", systemImage: "character.book.closed") { showLore = true }
-                Button("Private messages", systemImage: "lock") { showInbox = true }
-                Button("Do something in secret", systemImage: "eye.slash") { showSecret = true }
-                Button("My limits and autopilot", systemImage: "slider.horizontal.3") { showLimits = true }
-                Toggle("Hands-free", isOn: Binding(get: { talk.handsFree }, set: { talk.handsFree = $0 }))
-                let here = me.map { $0.present || $0.ownTime } ?? true
-                Button(here ? "Step away (autopilot)" : "I'm back", systemImage: "figure.walk") {
-                    guest.send(.present(!here))
+                Section("Talk") {
+                    Button("Ask the DM", systemImage: "questionmark.bubble") { asking = AskRequest() }
+                    Toggle("Hands-free", isOn: Binding(get: { talk.handsFree }, set: { talk.handsFree = $0 }))
+                }
+                Section("Story") {
+                    Button("Lore", systemImage: "character.book.closed") { showLore = true }
+                    Button("Pictures", systemImage: "photo.stack") { showPictures = true }
+                }
+                Section("Table") {
+                    Button("Private messages", systemImage: "lock") { showInbox = true }
+                    Button("Do something in secret", systemImage: "eye.slash") { showSecret = true }
+                    Button("My limits and autopilot", systemImage: "slider.horizontal.3") { showLimits = true }
+                    let here = me.map { $0.present || $0.ownTime } ?? true
+                    Button(here ? "Step away (autopilot)" : "I'm back", systemImage: "figure.walk") {
+                        guest.send(.present(!here))
+                    }
+                }
+                Section("Customize") {
+                    Button("Voices", systemImage: "person.wave.2") { showVoices = true }
+                    Button("Settings", systemImage: "gearshape") { showSettings = true }
                 }
             } label: { Image(systemName: "ellipsis.circle").accessibilityLabel("Story menu") }
         }
@@ -297,6 +310,7 @@ private struct GuestPlayView: View {
         .sheet(isPresented: $showSecret) { SecretMove(guest: guest) }
         .sheet(item: $asking) { GuestAskView(guest: guest, request: $0) }
         .sheet(isPresented: $showVoices) { GuestVoicesView(guest: guest) }
+        .sheet(isPresented: $showSettings) { SettingsView().environmentObject(settings) }
         .sheet(isPresented: $showLore) { GuestLoreView(guest: guest) }
         .sheet(item: $loreShown) { GuestLoreView(guest: guest, open: $0.id) }
         .sheet(isPresented: $showLimits) { if let me { GuestLimits(guest: guest, player: me) } }
@@ -357,9 +371,7 @@ private struct GuestPlayView: View {
             HStack {
                 Button("Skip this scene", systemImage: "forward") { guest.send(.skip) }
                 GuestReadAloudButton(guest: guest, narrator: guest.narrator)
-                if !state.pictures.isEmpty {
-                    Button("Pictures", systemImage: "photo.stack") { showPictures = true }
-                }
+                Button("Secret", systemImage: "eye.slash") { showSecret = true }
                 Spacer()
                 if let me, !me.unread.isEmpty {
                     Button("\(me.unread.count) private", systemImage: "lock.fill") { showInbox = true }

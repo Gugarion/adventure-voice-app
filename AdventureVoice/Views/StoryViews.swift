@@ -78,7 +78,7 @@ struct VisualGuideView: View {
                     }
                 }
             }
-            .navigationTitle("Visual guide")
+            .navigationTitle("Looks")
             .toolbar { Button("Done") { dismiss() } }
             .sheet(item: $editing) { e in LookEditor(session: session, entry: e) }
         }
@@ -174,7 +174,7 @@ struct MemoriesView: View {
                 }
                 .padding()
             }
-            .navigationTitle("Memories")
+            .navigationTitle("Pictures")
             .toolbar { Button("Done") { dismiss() } }
         }
     }

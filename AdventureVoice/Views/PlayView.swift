@@ -9,12 +9,12 @@ struct PlayView: View {
     @State private var countWhenLeft = 0
     @State private var showVisuals = false
     @State private var showMemories = false
-    @State private var showNotes = false
     @State private var showVoices = false
     @State private var showParty = false
     @State private var asking: AskRequest?
-    @State private var showLore = false
-    @State private var showPronunciations = false
+    @State private var guideTab: StoryGuideView.Tab?
+    @State private var showSettings = false
+    @EnvironmentObject private var settings: AppSettings
     @State private var loreShown: LoreLink?
     @FocusState private var typing: Bool
     @State private var confirmLeave = false
@@ -111,16 +111,24 @@ struct PlayView: View {
         .navigationTitle("\(session.story.title) · Ch. \(session.story.chapter)")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            // The same sections on every phone: Talk, Story, Table, Customize.
             Menu {
-                Button("Ask the DM", systemImage: "questionmark.bubble") { asking = AskRequest() }
-                Button("Lore", systemImage: "character.book.closed") { showLore = true }
-                Button("Story notes (no spoilers)", systemImage: "book") { showNotes = true }
-                Button("Pronunciations", systemImage: "textformat.abc") { showPronunciations = true }
-                Button("Visual guide", systemImage: "paintpalette") { showVisuals = true }
-                Button("Character voices", systemImage: "person.wave.2") { showVoices = true }
-                Button("Players", systemImage: "person.3") { showParty = true }
-                Button("Memories", systemImage: "photo.stack") { showMemories = true }
-                Toggle("Hands-free", isOn: $session.handsFreeActive)
+                Section("Talk") {
+                    Button("Ask the DM", systemImage: "questionmark.bubble") { asking = AskRequest() }
+                    Toggle("Hands-free", isOn: $session.handsFreeActive)
+                }
+                Section("Story") {
+                    Button("Story guide", systemImage: "book") { guideTab = .notes }
+                    Button("Pictures", systemImage: "photo.stack") { showMemories = true }
+                }
+                Section("Table") {
+                    Button("Table", systemImage: "person.3") { showParty = true }
+                }
+                Section("Customize") {
+                    Button("Voices", systemImage: "person.wave.2") { showVoices = true }
+                    Button("Looks", systemImage: "paintpalette") { showVisuals = true }
+                    Button("Settings", systemImage: "gearshape") { showSettings = true }
+                }
             } label: { Image(systemName: "ellipsis.circle").accessibilityLabel("Story menu") }
         }
         // Leaving the story closes a table other phones are playing at, so ask first.
@@ -139,13 +147,12 @@ struct PlayView: View {
             Text("Players on other phones are connected. Leaving closes the table for them until you open the story again.")
         }
         .sheet(item: $asking) { AskDMView(session: session, request: $0) }
-        .sheet(isPresented: $showLore) { LoreListView(session: session) }
-        .sheet(isPresented: $showPronunciations) { PronunciationsView(session: session) }
+        .sheet(item: $guideTab) { StoryGuideView(session: session, tab: $0) }
+        .sheet(isPresented: $showSettings, onDismiss: session.settingsChanged) { SettingsView().environmentObject(settings) }
         .sheet(item: $loreShown) { LoreSheet(session: session, id: $0.id) }
         .sheet(isPresented: $showVisuals) { VisualGuideView(session: session) }
         .sheet(isPresented: $showPaintQueue) { PaintQueueView(session: session) }
         .sheet(isPresented: $showMemories) { MemoriesView(session: session) }
-        .sheet(isPresented: $showNotes) { StoryNotesView(story: session.story) }
         .sheet(isPresented: $showVoices) { CastVoicesView(session: session) }
         .sheet(isPresented: $showParty, onDismiss: reofferPrivateScreen) { PartyView(session: session) }
         .sheet(item: $session.privateScreen) { PrivateScreenView(session: session, screen: $0).presentationDetents([.large]) }

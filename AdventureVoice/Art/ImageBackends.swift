@@ -121,7 +121,7 @@ struct ComfyUIBackend: ImageBackend {
         workflow = workflow.replacingOccurrences(of: "\"%SEED%\"", with: String(p.seed))
         if workflow.contains("%REF_IMAGE%") {
             guard let ref = p.references.first else {
-                throw ImageError(message: "This workflow needs a reference picture. Pick one in the Visual guide first.")
+                throw ImageError(message: "This workflow needs a reference picture. Pick one in Looks first.")
             }
             let uploaded = try await upload(ref)
             workflow = workflow.replacingOccurrences(of: "%REF_IMAGE%", with: uploaded)

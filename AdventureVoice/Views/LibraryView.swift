@@ -64,7 +64,7 @@ struct LibraryView: View {
                 Section {
                     Button("Join a friend's game", systemImage: "person.3") { joiningTable = true }
                 } header: { Text("Play with friends") } footer: {
-                    Text("No API key needed to join: the host's phone runs the story. To host, open a story, then Players.")
+                    Text("No API key needed to join: the host's phone runs the story. To host, open a story, then Table in its menu.")
                 }
 
                 Section("Add") {

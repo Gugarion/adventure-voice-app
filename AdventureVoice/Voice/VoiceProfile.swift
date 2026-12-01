@@ -11,7 +11,7 @@ enum TTSEngine: String, Codable, CaseIterable, Identifiable {
         case .kokoro: return "Kokoro (on-device, natural)"
         case .apple: return "Apple voices (built in)"
         case .qwen3: return "Qwen3-TTS (on-device, expressive)"
-        case .custom: return "My voices (designed or cloned)"
+        case .custom: return "Voice library (designed or cloned)"
         case .design: return "Qwen3 voice designer"
         }
     }
@@ -44,7 +44,7 @@ struct VoiceProfile: Codable, Hashable {
         case .custom: name = CustomVoices.voice(voice)?.name ?? "Missing voice"
         default: name = voice
         }
-        return "\(name) · \(engine == .custom ? "My voices" : engine.displayName)"
+        return "\(name) · \(engine == .custom ? "Voice library" : engine.displayName)"
     }
 }
 

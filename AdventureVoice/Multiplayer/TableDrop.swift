@@ -479,7 +479,7 @@ extension TableGuest {
             if found.isEmpty {
                 notice = live
                     ? "No stories on the host's relay yet. The host opens the story with the relay switched on. Check the address and table code too."
-                    : "No stories in that folder yet. The host picks the same folder in Players > Play over the day, with the story open. If they just did, give iCloud a minute and try again."
+                    : "No stories in that folder yet. The host picks the same folder in Table > Over days, with the story open. If they just did, give iCloud a minute and try again."
             }
         }
     }

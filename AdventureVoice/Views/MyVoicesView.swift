@@ -83,7 +83,7 @@ struct MyVoicesView: View {
                 } footer: { Text("Switched off after the app closed twice while loading it.") }
             }
         }
-        .navigationTitle("My voices")
+        .navigationTitle("Voice library")
         .navigationDestination(item: $rerolling) { v in VoiceDesignerView(existing: v) { _ in refresh() } }
         .onAppear(perform: refresh)
         .onDisappear { narrator.stop(); player.stop() }

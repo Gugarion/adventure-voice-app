@@ -95,7 +95,7 @@ struct PartyView: View {
                     }
                 }
             }
-            .navigationTitle("Players")
+            .navigationTitle("Table")
             .onAppear { session.ensureHost() }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
@@ -278,9 +278,18 @@ struct PartyBar: View {
                             }
                         }
                     }
-                    Button("Skip", systemImage: "forward") { session.requestSkip(by: party.active?.id) }
+                    Button("Skip this scene", systemImage: "forward") { session.requestSkip(by: party.active?.id) }
                         .font(.caption).buttonStyle(.bordered)
                         .disabled(party.skipVote != nil)
+                    // Visible, not only on a long press: the player whose turn it is acts in secret or reads their messages.
+                    if let a = party.active {
+                        Button("Secret", systemImage: "eye.slash") { session.openSecret(for: a.id) }
+                            .font(.caption).buttonStyle(.bordered)
+                        if !a.inbox.isEmpty {
+                            Button("Messages", systemImage: "lock") { session.privateScreen = GameSession.PrivateScreen(playerID: a.id) }
+                                .font(.caption).buttonStyle(.bordered)
+                        }
+                    }
                 }
             }
             if party.mode == .encounter && !session.declarations.isEmpty {
@@ -451,11 +460,11 @@ private struct NearbyPhonesSection: View {
                                value: session.party.player(phone.playerID)?.name ?? "choosing a player")
             }
         } header: {
-            Text("Players' own phones")
+            Text("Same room")
         } footer: {
             Text(session.party.players.isEmpty
                  ? "Add yourself as a player first."
-                 : "Friends in the same room open Adventure Voice, tap Join a table nearby, and you let them in here. They see the story and play their own character on their phone, and their private messages go only to them. No internet or accounts needed between phones, but your phone still runs the story. The table closes when you leave this story.")
+                 : "Friends in the same room open Adventure Voice, tap Join a friend's game, and you let them in here. They see the story and play their own character on their phone, and their private messages go only to them. No internet or accounts needed between phones, but your phone still runs the story. The table closes when you leave this story.")
         }
     }
 }
@@ -488,9 +497,9 @@ private struct OwnTimeSection: View {
                     }
             }
         } header: {
-            Text("Play over the day")
+            Text("Over days")
         } footer: {
-            Text("In the Files app, make a folder in iCloud Drive and share it with your friends (Share > Collaborate), then pick it here. Friends pick the same folder from Join a table. Their moves arrive whenever they play, and the story moves on once everyone on their own time has moved, or when the round ends, the next time your phone has this story open. You can keep playing live meanwhile: their moves join your next turn. Anyone with access to the folder could open its files, so share it only with the players.")
+            Text("In the Files app, make a folder in iCloud Drive and share it with your friends (Share > Collaborate), then pick it here. Friends pick the same folder under Join a friend's game > Over days. Their moves arrive whenever they play, and the story moves on once everyone on their own time has moved, or when the round ends, the next time your phone has this story open. You can keep playing live meanwhile: their moves join your next turn. Anyone with access to the folder could open its files, so share it only with the players.")
         }
     }
 }
@@ -509,7 +518,7 @@ private struct RelaySection: View {
             if relay.isConnected, let a = session.party.relayAddress, let c = session.party.relayCode {
                 LabeledContent("Relay", value: relay.name ?? a)
                 LabeledContent("Table code", value: c).textSelection(.enabled)
-                ShareLink(item: "Join my Adventure Voice story: open the app, tap Join a table nearby, then under Play live from anywhere enter\nRelay address: \(a)\nTable code: \(c)") {
+                ShareLink(item: "Join my Adventure Voice story: open the app, tap Join a friend's game, then under Anywhere, live enter\nRelay address: \(a)\nTable code: \(c)") {
                     Label("Share the address and code", systemImage: "square.and.arrow.up")
                 }
                 Button("Stop using the relay", role: .destructive) { session.forgetRelay() }
@@ -532,9 +541,9 @@ private struct RelaySection: View {
                 if let problem { Text(problem).font(.caption).foregroundStyle(.red) }
             }
         } header: {
-            Text("Friends elsewhere, live")
+            Text("Anywhere, live")
         } footer: {
-            Text("Run the table relay (relay.py, in the app's repository under tools) on a computer that stays on, and make it reachable with Tailscale, for example with tailscale serve. With the PC helper running there (set it up in Settings > Your PC), the relay starts when you connect and stops after it sits idle. Friends anywhere then join with the address and code and play live on their own phone. Anyone with both could read this table's files on the relay, so share them only with the players.")
+            Text("Run the table relay (relay.py, in the app's repository under tools) on a computer that stays on, and make it reachable with Tailscale, for example with tailscale serve. With the PC helper running there (set it up in Settings > Playing with friends), the relay starts when you connect and stops after it sits idle. Friends anywhere then join with the address and code and play live on their own phone. Anyone with both could read this table's files on the relay, so share them only with the players.")
         }
         .onAppear {
             if address.isEmpty { address = session.party.relayAddress ?? "" }
