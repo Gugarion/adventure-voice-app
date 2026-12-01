@@ -9,7 +9,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.5"
+    MARKETING_VERSION: "0.9"
     CURRENT_PROJECT_VERSION: "1"
 packages:
   # On-device neural voices (Kokoro, Qwen3-TTS). Models download inside the app; none are bundled.

@@ -338,6 +338,16 @@ final class StoryStore {
     }
 
     /// Saves each entry where it belongs: with the story, its universe, or for every story.
+    /// Names saved with a story before pronunciations had a scope move to its universe, once.
+    func moveOldPronunciations(for s: StoryMeta) {
+        let moved = "pronunciations.toUniverse.\(s.id.uuidString)"
+        guard s.universeID != nil, !UserDefaults.standard.bool(forKey: moved) else { return }
+        UserDefaults.standard.set(true, forKey: moved)
+        let list = pronunciations(for: s)
+        guard list.contains(where: { $0.where_ == .story }) else { return }
+        savePronunciations(list.map { var p = $0; if p.where_ == .story { p.scope = .universe }; return p }, for: s)
+    }
+
     func savePronunciations(_ p: [Pronunciation], for s: StoryMeta) {
         let u = universe(s.universeID)
         func scope(_ x: Pronunciation) -> Pronunciation.Scope { x.where_ == .universe && u == nil ? .story : x.where_ }

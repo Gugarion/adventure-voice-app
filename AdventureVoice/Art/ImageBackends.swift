@@ -53,10 +53,8 @@ enum ImageBackendKind: String, CaseIterable, Identifiable {
     var isAutomatic: Bool { self == .web || self == .comfyUI }
 }
 
-struct ImageError: LocalizedError {
-    var message: String
-    var errorDescription: String? { message }
-}
+/// Picture and voice-model problems use the app's one error type.
+typealias ImageError = DMError
 
 // MARK: - Apple Image Playground
 //

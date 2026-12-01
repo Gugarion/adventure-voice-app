@@ -188,7 +188,7 @@ struct PlayView: View {
                     Text(session.listener.transcript.isEmpty ? "Listening..." : session.listener.transcript)
                         .font(.callout).foregroundStyle(.secondary).lineLimit(3)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    Button("Cancel", role: .cancel) { session.cancelListening() }
+                    Button("Cancel", role: .cancel) { session.stopListening() }
                         .buttonStyle(.bordered)
                     if !session.listener.transcript.isEmpty {
                         Button("Send") { session.listener.finish() }

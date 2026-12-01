@@ -96,16 +96,8 @@ final class GameSession: ObservableObject {
         self.party = StoryStore.shared.party(for: story)
         self.lore = StoryStore.shared.lore(for: story)
         self.hostNotes = StoryStore.shared.hostNotes(for: story)
+        StoryStore.shared.moveOldPronunciations(for: story)
         self.pronunciations = StoryStore.shared.pronunciations(for: story)
-        // Names saved with a story before pronunciations had a scope move to its universe, once.
-        let moved = "pronunciations.toUniverse.\(story.id.uuidString)"
-        if story.universeID != nil, !UserDefaults.standard.bool(forKey: moved) {
-            UserDefaults.standard.set(true, forKey: moved)
-            if pronunciations.contains(where: { $0.where_ == .story }) {
-                pronunciations = pronunciations.map { var p = $0; if p.where_ == .story { p.scope = .universe }; return p }
-                StoryStore.shared.savePronunciations(pronunciations, for: story)
-            }
-        }
         loadChapter()
 
         narrator.pronunciations = Pronunciation.effective(pronunciations)
@@ -429,10 +421,8 @@ final class GameSession: ObservableObject {
         }
     }
 
+    /// Stops the mic and throws away what it has heard so far. Nothing is sent.
     func stopListening() { cancelAutoListen(); listener.stop(); if phase != .thinking { phase = .idle } }
-
-    /// Throws away what the mic has heard so far. Nothing is sent.
-    func cancelListening() { stopListening() }
 
     /// Cancels the DM's turn that's on its way. The conversation goes back to before it, and the
     /// player's words go back into the text box.
@@ -1173,10 +1163,6 @@ final class GameSession: ObservableObject {
     }
 }
 
-struct DMError: LocalizedError {
-    var message: String
-    var errorDescription: String? { message }
-}
 
 // MARK: Multiplayer (several players sharing this phone)
 
