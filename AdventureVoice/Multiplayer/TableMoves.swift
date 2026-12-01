@@ -60,6 +60,7 @@ extension GameSession {
             answerQuestion(from: id, question, term: term)
         case .setPresent(let id, let here):
             setPresent(id, here)
+            if here { presenceArrived(id) }
         case .setOwnTime(let id, let here):
             guard let p = party.player(id) else { break }
             updateParty { party in

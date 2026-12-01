@@ -23,6 +23,7 @@ struct FolderTable: Codable {
     var deadline: Date?
     var updated = Date()
     var hostKey: String? = nil          // the host phone's public key, to open this phone's sealed player file
+    var removed: [String]? = nil        // phones the host took off the table
 }
 
 struct FolderSeat: Codable {
@@ -221,6 +222,7 @@ final class DropHost: ObservableObject {
         var table = FolderTable(state: s.tableState(for: nil, taken: { id in s.party.player(id)?.deviceID != nil }),
                                 claims: claims, deadline: s.party.onOwnTime.isEmpty ? nil : s.party.deadline)
         table.hostKey = TableIdentity.hostKey
+        table.removed = s.party.removedPhones.isEmpty ? nil : s.party.removedPhones
         guard let data = TableCodec.encode(table) else { return }
         await drop.write("\(story)/table.json", data)
         for p in s.party.players {
@@ -356,6 +358,7 @@ extension GameSession {
     /// A move a player made on their own phone, through the folder or the relay. Returns false when it has to
     /// wait (the DM is busy), so it's kept and tried again.
     func applyRemoteMove(_ m: FolderMove, live: Bool) -> Bool {
+        if party.removedPhones.contains(m.phone) { return true }      // the host took this phone off the table
         let mine = party.players.first { $0.deviceID == m.phone }
         switch m.message {
         case .claim(let id):
@@ -371,13 +374,17 @@ extension GameSession {
                                         : "\(p.name) now plays on their own time from their phone. Their moves arrive between turns.")
             }
             if live { setPresent(id, true) }
+            presenceArrived(id)
         case .newPlayer(let name):
             let n = name.trimmingCharacters(in: .whitespaces)
             guard mine == nil, !n.isEmpty, TableMoveRules.nameTaken(n, in: party) == nil else { return true }
-            addPlayer(PartyPlayer(name: n, present: live, ownTime: !live, deviceID: m.phone))
+            let newcomer = PartyPlayer(name: n, present: live, ownTime: !live, deviceID: m.phone)
+            addPlayer(newcomer)
+            presenceArrived(newcomer.id)
         case .leave:
             guard let p = mine else { return true }
             if live { setPresent(p.id, false) }
+            presenceDeparted(p.id, .left)
             updateParty { party in party.update(p.id) { pl in pl.deviceID = nil; pl.ownTime = false } }
         default:
             // Everything a player does at the table follows the same rules as nearby.
@@ -411,7 +418,7 @@ extension TableGuest {
     }
 
     /// Looks for stories in a shared folder the player picked (or the one picked last time).
-    func openFolder(_ picked: URL? = nil) {
+    func openFolder(_ picked: URL? = nil, rejoining story: String? = nil) {
         var url = picked
         if let picked {
             _ = picked.startAccessingSecurityScopedResource()
@@ -420,12 +427,13 @@ extension TableGuest {
             url = FolderDrop.resolve(data)
         }
         guard let url else { return }
-        open(FolderDrop(root: url), live: false) { url.stopAccessingSecurityScopedResource() }
+        open(FolderDrop(root: url), live: false, rejoining: story) { url.stopAccessingSecurityScopedResource() }
     }
 
-    /// Lists the stories in a drop.
-    func open(_ d: TableDrop, live: Bool, release: (() -> Void)? = nil) {
+    /// Lists the stories in a drop. `rejoining`: a story to go straight back into (from a turn alert).
+    func open(_ d: TableDrop, live: Bool, rejoining: String? = nil, release: (() -> Void)? = nil) {
         stop()
+        if rejoining != nil { status = .rejoining("the table") }
         // Through a shared folder files can take minutes to sync, so keep asking for longer than nearby.
         voiceTries = FetchTries(retryAfter: 15, maxTries: 40)
         pictureTries = FetchTries(retryAfter: 15, maxTries: 40)
@@ -442,6 +450,15 @@ extension TableGuest {
                 }
             }
             dropTables = found
+            if let rejoining {
+                guard case .rejoining = status else { return }          // cancelled meanwhile
+                if let f = found.first(where: { $0.story == rejoining }) { join(f) }
+                else {
+                    status = .ended(live ? RejoinRules.hostClosed
+                                         : "That story isn't in the shared folder on this phone yet. Give iCloud a minute and try again.")
+                }
+                return
+            }
             if found.isEmpty {
                 notice = live
                     ? "No stories on the host's relay yet. The host opens the story with the relay switched on. Check the address and table code too."
@@ -471,6 +488,8 @@ extension TableGuest {
             if let tableData, JSON.parse(tableData) != nil { checkVersion(nil) }
             return
         }
+        if table.removed?.contains(TableCodec.phoneID) == true { wasRemoved(); return }
+        hostAway = dropLive && RejoinRules.hostAway(updated: table.updated, now: Date())
         var s = table.state
         let mine = table.claims[TableCodec.phoneID]
         var seatData: Data?

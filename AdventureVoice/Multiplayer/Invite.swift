@@ -6,7 +6,8 @@ import SwiftUI
 struct Invite: Equatable, Identifiable {
     var relay: String?
     var code: String?
-    var id: String { (relay ?? "") + (code ?? "") }
+    var rejoin: RejoinLink? = nil          // from a turn alert: straight back to this phone's seat
+    var id: String { (relay ?? "") + (code ?? "") + (rejoin?.url.absoluteString ?? "") }
 
     var url: URL {
         var c = URLComponents()
@@ -21,7 +22,12 @@ struct Invite: Equatable, Identifiable {
         self.code = code
     }
 
+    init(rejoin: RejoinLink) {
+        self.rejoin = rejoin
+    }
+
     init?(_ url: URL) {
+        if let link = RejoinLink(url) { rejoin = link; return }
         guard url.scheme == "adventurevoice", url.host == "join" else { return nil }
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         relay = items.first { $0.name == "relay" }?.value

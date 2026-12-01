@@ -6,6 +6,7 @@ struct PartyView: View {
     @ObservedObject var session: GameSession
     @Environment(\.dismiss) private var dismiss
     @State private var adding = false
+    @State private var removing: PartyPlayer?
 
     var body: some View {
         NavigationStack {
@@ -29,13 +30,21 @@ struct PartyView: View {
                             if p.id != session.party.hostID {
                                 Button("Make host") { session.makeHost(p.id, withMainCharacter: false) }.tint(.blue)
                             }
+                            if session.playsOnOwnPhone(p) {
+                                Button("Remove from table") { removing = p }.tint(.red)
+                            }
                         }
                     }
                     Button("Add a player", systemImage: "person.badge.plus") { adding = true }
+                    if !session.party.removedPhones.isEmpty {
+                        Button("Let removed phones join again (\(session.party.removedPhones.count))", systemImage: "person.crop.circle.badge.checkmark") {
+                            session.allowRemovedPhonesBack()
+                        }
+                    }
                 } header: {
                     Text("Players")
                 } footer: {
-                    Text("The host is this phone's owner and starts out playing the story's main character. Add everyone else sharing this phone: each gets a new character and a short session zero from the DM. Swipe a player to mark them away (their character stays with the group on autopilot, and big personal choices wait) or to make them host.")
+                    Text("The host is this phone's owner and starts out playing the story's main character. Add everyone else sharing this phone: each gets a new character and a short session zero from the DM. Swipe a player to mark them away (their character stays with the group on autopilot, and big personal choices wait), to make them host, or to remove their phone from the table. A phone that has had a seat here comes back in without asking.")
                 }
 
                 if let main = session.mainCharacter, !session.party.players.contains(where: { $0.character == main.name }) {
@@ -99,6 +108,13 @@ struct PartyView: View {
                 }
             }
             .navigationTitle("Table")
+            .confirmationDialog("Remove \(removing?.name ?? "them") from the table?",
+                                isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+                                titleVisibility: .visible, presenting: removing) { p in
+                Button("Remove from table", role: .destructive) { session.removeFromTable(p.id) }
+            } message: { _ in
+                Text("Their phone is disconnected and won't be let back in by itself. Their character stays with the group on autopilot. To delete the player from the story too, open them and choose Remove from this story.")
+            }
             .onAppear { session.ensureHost() }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }

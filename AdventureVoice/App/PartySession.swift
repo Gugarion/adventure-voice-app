@@ -159,6 +159,7 @@ extension GameSession {
             if party.activeID == id { party.activeID = party.present.first?.id }
         }
         saveParty()
+        if !present { presenceDeparted(id, .away) }      // told on every phone if they don't come back soon
     }
 
     func setMode(_ mode: Party.Mode) {

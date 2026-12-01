@@ -44,12 +44,12 @@ final class TurnAlerts {
 
     /// Alerts one player, at most once every two minutes, and reminds them once after half an hour if they
     /// haven't come back. `topic` gives their topic at that moment (nil once they're back in the app).
-    func notify(_ id: UUID, _ reason: TurnAlertReason, topic: @escaping @MainActor () -> String?) {
+    func notify(_ id: UUID, _ reason: TurnAlertReason, link: URL? = nil, topic: @escaping @MainActor () -> String?) {
         let now = Date()
         guard let t = topic(), TurnAlertRules.canSend(reason, lastSent: lastSent[id], now: now) else { return }
         lastSent[id] = now
         waitingSince[id] = now
-        Task { _ = await Self.post(topic: t, reason: reason) }
+        Task { _ = await Self.post(topic: t, reason: reason, link: link) }
         reminders[id]?.cancel()
         reminders[id] = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(TurnAlertRules.reminderAfter * 1_000_000_000))
@@ -57,7 +57,7 @@ final class TurnAlerts {
                   TurnAlertRules.reminderDue(alertedAt: now, waitingSince: self.waitingSince[id], now: Date()),
                   let t = topic() else { return }
             self.waitingSince[id] = nil
-            _ = await Self.post(topic: t, reason: .reminder)
+            _ = await Self.post(topic: t, reason: .reminder, link: link)
         }
     }
 
@@ -68,14 +68,15 @@ final class TurnAlerts {
     }
 
     /// Posts one alert. Returns whether the server took it.
-    static func post(topic: String, reason: TurnAlertReason) async -> Bool {
+    static func post(topic: String, reason: TurnAlertReason, link: URL? = nil) async -> Bool {
         guard let url = TurnAlertRules.url(server: server, topic: topic) else { return false }
         let m = TurnAlertRules.message(reason, table: tableName)
         var r = URLRequest(url: url, timeoutInterval: 15)
         r.httpMethod = "POST"
         r.httpBody = Data(m.body.utf8)
         r.setValue(m.title, forHTTPHeaderField: "Title")
-        r.setValue("adventurevoice://open", forHTTPHeaderField: "Click")     // tapping it opens the app
+        // Tapping it takes the player straight back to their seat (or just opens the app, for a test).
+        r.setValue((link ?? URL(string: "adventurevoice://open")!).absoluteString, forHTTPHeaderField: "Click")
         guard let (_, response) = try? await URLSession.shared.data(for: r) else { return false }
         return ((response as? HTTPURLResponse)?.statusCode ?? 0) / 100 == 2
     }
@@ -87,7 +88,8 @@ extension GameSession {
         guard party.isMultiplayer else { return }
         for p in party.players where p.id != party.hostID && p.alertTopic != nil && (ids?.contains(p.id) ?? true) {
             let id = p.id
-            TurnAlerts.shared.notify(id, reason) { [weak self] in self?.party.player(id)?.alertTopic }
+            let link = RejoinLink(table: story.id, mode: RejoinMode.of(ownTime: p.ownTime, deviceID: p.deviceID)).url
+            TurnAlerts.shared.notify(id, reason, link: link) { [weak self] in self?.party.player(id)?.alertTopic }
         }
     }
 

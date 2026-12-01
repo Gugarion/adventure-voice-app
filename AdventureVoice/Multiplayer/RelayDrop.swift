@@ -105,12 +105,12 @@ extension TableGuest {
         }
     }
 
-    func openRelay(address: String, code: String) {
+    func openRelay(address: String, code: String, rejoining story: String? = nil) {
         guard let r = RelayDrop(address: address, code: code) else {
             notice = "That address or code doesn't look right. Ask the host to share them again."
             return
         }
         Self.savedRelay = (address, code)
-        open(r, live: true)
+        open(r, live: true, rejoining: story)
     }
 }

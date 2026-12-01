@@ -125,6 +125,8 @@ struct Party: Codable, Hashable {
     var relayCode: String?
     /// Joined phones use the host's voices (locked), or each player may pick their own.
     var voicesLocked = true
+    /// Phones the host took off the table: their claims and moves over the folder or relay are ignored.
+    var removedPhones: [String] = []
 
     /// Multiplayer features turn on once a second person joins.
     var isMultiplayer: Bool { players.count >= 2 }
@@ -271,5 +273,6 @@ extension Party {
         relayAddress = try c.decodeIfPresent(String.self, forKey: .relayAddress)
         relayCode = try c.decodeIfPresent(String.self, forKey: .relayCode)
         voicesLocked = try c.decodeIfPresent(Bool.self, forKey: .voicesLocked) ?? true
+        removedPhones = try c.decodeIfPresent([String].self, forKey: .removedPhones) ?? []
     }
 }

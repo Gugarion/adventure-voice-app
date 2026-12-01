@@ -36,16 +36,29 @@ struct JoinTableView: View {
                         Text("Waiting for \(host) to let you in...")
                         Button("Cancel") { guest.stop() }
                     }
+                case .rejoining(let table):
+                    VStack(spacing: 12) {
+                        ProgressView()
+                        Text("Going back to your seat at \(table)...").multilineTextAlignment(.center)
+                        Button("Cancel") { guest.stop() }
+                    }
+                    .padding()
                 case .ended(let why):
                     VStack(spacing: 12) {
                         Text(why).multilineTextAlignment(.center)
-                        Button("Look again") { guest.stop() }.buttonStyle(.borderedProminent)
+                        if let again = guest.lastRejoin {
+                            Button("Try again") { guest.rejoinTable(again) }.buttonStyle(.borderedProminent)
+                            Button("Look for other tables") { guest.stop() }
+                        } else {
+                            Button("Look again") { guest.stop() }.buttonStyle(.borderedProminent)
+                        }
                     }
                     .padding()
                 case .idle, .browsing:
                     finder
                 }
             }
+            .safeAreaInset(edge: .top) { tableBanner }
             .navigationTitle(guest.state?.title ?? "Join a friend's game")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -65,6 +78,10 @@ struct JoinTableView: View {
             if let relay = invite?.relay, let code = invite?.code { relayAddress = relay; relayCode = code }
             findAutomatically()
         }
+        // A turn alert tapped while this screen was already open.
+        .onChange(of: invite) { _, new in
+            if let link = new?.rejoin { guest.rejoinTable(link) }
+        }
         .fileImporter(isPresented: $pickingFolder, allowedContentTypes: [.folder]) { result in
             if case .success(let url) = result {
                 TableGuest.savedName = name.trimmingCharacters(in: .whitespaces)
@@ -75,6 +92,7 @@ struct JoinTableView: View {
 
     /// One "Find a game" screen: it looks nearby by itself, and opens an invite's relay straight away.
     private func findAutomatically() {
+        if let link = invite?.rejoin, guest.status == .idle { guest.rejoinTable(link); return }
         let n = name.trimmingCharacters(in: .whitespaces)
         guard guest.status == .idle, !n.isEmpty else { return }
         TableGuest.savedName = n
@@ -84,6 +102,27 @@ struct JoinTableView: View {
             guest.openRelay(address: relay, code: code)
         } else {
             guest.browse(as: n)
+        }
+    }
+
+    /// Joins and leaves at the table, and a word when the host's app isn't open over the relay.
+    @ViewBuilder private var tableBanner: some View {
+        if guest.status == .connected, guest.hostAway || guest.tableNotice != nil {
+            VStack(spacing: 4) {
+                if let n = guest.tableNotice {
+                    Label(n, systemImage: "person.2").font(.subheadline)
+                }
+                if guest.hostAway {
+                    Label("\(RejoinRules.hostClosed) Your moves wait until it is.", systemImage: "moon.zzz")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6)
+            .background(.thinMaterial)
+            .accessibilityElement(children: .combine)
+            .transition(.move(edge: .top).combined(with: .opacity))
+            .animation(.default, value: guest.tableNotice)
         }
     }
 

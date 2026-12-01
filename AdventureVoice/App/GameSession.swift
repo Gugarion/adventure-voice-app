@@ -81,6 +81,7 @@ final class GameSession: ObservableObject {
     let narrator = Narrator()
     let listener = Listener()
     let table = TableHost()                                  // other phones in the room, when the host opens the table
+    let presence = TablePresence()                           // joins and leaves, told on every phone
     let folder = DropHost(kind: .folder)                     // players on their own time, through a shared folder
     let relay = DropHost(kind: .relay)                       // players live from anywhere, through the host's computer
     let settings: AppSettings

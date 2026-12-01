@@ -68,6 +68,8 @@ struct TableState: Codable {
     var planSpan: String? = nil                  // planning round: the stretch of story time it covers
     var planEnds: Date? = nil                    // planning round: when the DM gets the plans that are in
     var undo: UndoProposal? = nil                // the host is stepping the story back; anyone may object
+    var notices: [TableNotice]? = nil            // recent joins and leaves, shown briefly on every phone
+    var removed: Bool? = nil                     // the host took this phone off the table
 }
 
 enum TableMessage: Codable {
@@ -147,13 +149,47 @@ final class TableHost: NSObject, ObservableObject {
         if let t = tokens.first(where: { $0.value == id })?.key { return t }
         let t = UUID().uuidString + UUID().uuidString
         tokens[t] = id
+        saveTokens()
         return t
+    }
+
+    /// Tokens are kept with the story, so a phone that has had a seat is let straight back in any time,
+    /// even after either app was closed, until the host removes it.
+    private static func tokensKey(_ story: UUID) -> String { "table.tokens.\(story.uuidString)" }
+
+    static func savedTokens(_ story: UUID) -> [String: UUID] {
+        (UserDefaults.standard.dictionary(forKey: tokensKey(story)) as? [String: String] ?? [:]).compactMapValues(UUID.init(uuidString:))
+    }
+
+    private func saveTokens() {
+        guard let story = session?.story.id else { return }
+        UserDefaults.standard.set(tokens.mapValues(\.uuidString), forKey: Self.tokensKey(story))
     }
 
     func hasPhone(_ playerID: UUID) -> Bool { phones.contains { $0.playerID == playerID } }
 
+    /// Takes a player's phone off the table: its token stops working and its connection is dropped.
+    func remove(_ id: UUID) {
+        tokens = tokens.filter { $0.value != id }
+        saveTokens()
+        awayTimers.removeValue(forKey: id)?.cancel()
+        guard let s = session else { return }
+        for i in phones.indices where phones[i].playerID == id {
+            let peer = phones[i].peer
+            var state = s.tableState(for: nil, taken: { _ in true })
+            state.removed = true
+            send(.state(state), to: peer)
+            phones[i].playerID = nil
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                self?.mc?.cancelConnectPeer(peer)
+            }
+        }
+    }
+
     func open() {
         guard !isOpen, let s = session else { return }
+        tokens = Self.savedTokens(s.story.id)
         let host = s.party.players.first?.name ?? "Host"
         let me = MCPeerID(displayName: String("\(host)'s table".prefix(60)))
         let mc = MCSession(peer: me, securityIdentity: nil, encryptionPreference: .required)
@@ -177,6 +213,7 @@ final class TableHost: NSObject, ObservableObject {
         mc?.disconnect()
         mc = nil
         for p in phones { if let id = p.playerID { session?.setPresent(id, false) } }
+        session?.presenceTableClosed()
         phones = []
         isOpen = false
         for t in awayTimers.values { t.cancel() }
@@ -241,6 +278,7 @@ final class TableHost: NSObject, ObservableObject {
             } else {
                 phones[i].playerID = id
                 s.setPresent(id, true)
+                s.presenceArrived(id)
             }
         case .newPlayer(let name):
             let n = name.trimmingCharacters(in: .whitespaces)
@@ -251,9 +289,10 @@ final class TableHost: NSObject, ObservableObject {
                 let p = PartyPlayer(name: n)
                 s.addPlayer(p)
                 phones[i].playerID = p.id
+                s.presenceArrived(p.id)
             }
         case .leave:
-            if let pid { s.setPresent(pid, false) }
+            if let pid { s.setPresent(pid, false); s.presenceDeparted(pid, .left) }
             phones[i].playerID = nil
         case .wantPictures(let ids):
             // Pictures go only to a phone at the table, and only ones this table shows.
@@ -286,6 +325,7 @@ final class TableHost: NSObject, ObservableObject {
             phones[i].playerID = id
             awayTimers.removeValue(forKey: id)?.cancel()
             session?.setPresent(id, true)
+            session?.presenceArrived(id)
         }
         session?.objectWillChange.send()
         if let p = phones.first(where: { $0.peer == peer }) { push(to: p) }
@@ -372,7 +412,7 @@ final class TableGuest: NSObject, ObservableObject {
         let story: String
         var id: String { peer.displayName + "\(peer.hash)" }
     }
-    enum Status: Equatable { case idle, browsing, asking(String), connected, ended(String) }
+    enum Status: Equatable { case idle, browsing, asking(String), rejoining(String), connected, ended(String) }
 
     @Published private(set) var found: [Found] = []
     @Published var status: Status = .idle
@@ -387,6 +427,11 @@ final class TableGuest: NSObject, ObservableObject {
     var dropTask: Task<Void, Never>?
     var dropRelease: (() -> Void)?
     @Published var waitingToBeAdded = false
+    // Coming back from a turn alert, and the joins and leaves the host tells every phone (GuestRejoin.swift)
+    @Published var tableNotice: String?
+    @Published var hostAway = false                       // over the relay: the host's app has stopped updating the table
+    var seenNotices: Set<UUID> = []
+    var lastRejoin: RejoinLink?
 
     var usesDrop: Bool { dropStory != nil }
 
@@ -469,6 +514,8 @@ final class TableGuest: NSObject, ObservableObject {
     func applyState(_ incoming: TableState) {
         // The host sends the latest 40 turns. Keep the earlier ones already here, so the story doesn't
         // shift up under the reader each time a turn is added.
+        if case .ended = status { return }
+        if incoming.removed == true { wasRemoved(); return }
         var s = incoming
         checkVersion(incoming.version ?? 1)
         if let old = state, old.storyID == s.storyID, old.chapter == s.chapter, let first = s.entries.first?.id {
@@ -479,7 +526,10 @@ final class TableGuest: NSObject, ObservableObject {
             let kept = Set(s.entries.map(\.id))
             s.pictures += old.pictures.filter { p in p.entry.map { $0 < first && kept.contains($0) } ?? false }
         }
-        if let t = s.rejoinToken, let h = host { rejoin = (h.displayName, t) }
+        if let t = s.rejoinToken, let h = host {
+            rejoin = (h.displayName, t)
+            if let story = s.storyID { Self.saveSeat(story, host: h.displayName, token: t) }
+        }
         if let last = s.entries.last, last.dm, last.id > lastAlerted, state != nil {
             let body = last.text.split(separator: "\n").first.map(String.init) ?? last.text
             StayActive.alert(s.title, body, id: "table-turn")
@@ -488,6 +538,7 @@ final class TableGuest: NSObject, ObservableObject {
         if s.storyID != state?.storyID { notes = "" }       // another table's notes never stay
         if let n = s.notes, n != notes { notes = n }
         state = s
+        showNotices(s)
         syncAlerts()
         if !usesDrop { askForPictures(); askForVoices() }
         readNewTurn(s)
@@ -535,7 +586,40 @@ final class TableGuest: NSObject, ObservableObject {
         guard let mc, let browser else { return }
         host = f.peer
         status = .asking(f.peer.displayName)
-        browser.invitePeer(f.peer, to: mc, withContext: nil, timeout: 90)
+        // A phone that has had a seat at this host's table comes straight in, without asking again.
+        let token = Self.savedToken(forHost: f.peer.displayName)
+        browser.invitePeer(f.peer, to: mc, withContext: token.map { Data($0.utf8) }, timeout: 90)
+    }
+
+    /// From a turn alert: looks for the host's table nearby and takes this phone's seat again with its token.
+    func startNearbyRejoin(host name: String, token: String) {
+        browse(as: Self.savedName.isEmpty ? "Player" : Self.savedName)
+        rejoin = (name, token)
+        reconnecting = true
+        status = .rejoining(name)
+        rejoinDeadline?.cancel()
+        rejoinDeadline = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(RejoinRules.nearbyWait * 1_000_000_000))
+            guard let self, !Task.isCancelled, self.reconnecting, case .rejoining = self.status else { return }
+            self.browser?.stopBrowsingForPeers()
+            self.reconnecting = false
+            self.status = .ended(RejoinRules.hostClosed)
+        }
+    }
+
+    /// The host took this phone off the table: forget its seat and stop.
+    func wasRemoved() {
+        if let story = state?.storyID ?? dropStory.flatMap(UUID.init(uuidString:)) { Self.forgetSeat(story) }
+        dropTask?.cancel()
+        dropTask = nil
+        rejoin = nil
+        rejoinDeadline?.cancel()
+        reconnecting = false
+        lastRejoin = nil
+        state = nil
+        status = .ended(RejoinRules.removed)
+        browser?.stopBrowsingForPeers()
+        mc?.disconnect()
     }
 
     func send(_ m: TableMessage) {
@@ -583,6 +667,9 @@ final class TableGuest: NSObject, ObservableObject {
         rejoinDeadline?.cancel()
         reconnecting = false
         lastAlerted = 0
+        hostAway = false
+        tableNotice = nil
+        lastRejoin = nil
         StayActive.shared.release("guest")
     }
 
@@ -693,6 +780,7 @@ extension GameSession {
         state.planSpan = party.planSpan
         state.planEnds = planEnds
         state.undo = undoProposal
+        state.notices = tableNotices
         // The notes can be long, so they go between turns rather than with every streamed word.
         if phase != .thinking && liveText.isEmpty {
             state.notes = StoryStore.playerView(of: StoryStore.shared.bible(for: story)).trimmingCharacters(in: .whitespacesAndNewlines)
