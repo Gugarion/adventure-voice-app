@@ -130,6 +130,7 @@ final class GameSession: ObservableObject {
             self?.table.storyChanged()
             self?.folder.storyChanged()
             self?.relay.storyChanged()
+            self?.refreshTableActivity()
         }
         // Coming back to the app: collect pictures the PC finished meanwhile.
         foregroundSink = NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)

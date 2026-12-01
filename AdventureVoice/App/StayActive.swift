@@ -99,12 +99,14 @@ final class StayActive {
 
     /// A banner while the app is in the background ("Mira joined", "The DM answered").
     /// Nothing is shown while the app is on screen.
-    static func alert(_ title: String, _ body: String, id: String = UUID().uuidString) {
+    /// `link`: where tapping it goes (a rejoin link takes a joined phone straight back to its seat).
+    static func alert(_ title: String, _ body: String, id: String = UUID().uuidString, link: URL? = nil) {
         guard UIApplication.shared.applicationState != .active else { return }
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = String(body.prefix(180))
         content.sound = .default
+        if let link { content.userInfo = ["link": link.absoluteString] }
         let request = UNNotificationRequest(identifier: id, content: content, trigger: nil)
         UNUserNotificationCenter.current().add(request)
     }

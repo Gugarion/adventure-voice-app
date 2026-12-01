@@ -208,6 +208,7 @@ struct PlayView: View {
             session.stopAll()
             session.table.close()
             session.closeDrops()
+            TableActivityController.shared.end()
         }
     }
 

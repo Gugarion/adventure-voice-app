@@ -12,6 +12,7 @@ settings:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "0.9"
     CURRENT_PROJECT_VERSION: "1"
+    AV_SIGNED: "NO"              # YES only in the signed TestFlight build (push, iCloud)
 packages:
   # On-device neural voices (Kokoro, Qwen3-TTS). Models download inside the app; none are bundled.
   MLXAudio:
@@ -63,6 +64,7 @@ targets:
         product: MLX
       - package: SwiftHuggingFace
         product: HuggingFace
+      - target: AdventureVoiceWidget
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: ${BUNDLE_ID}
@@ -78,7 +80,9 @@ targets:
         CFBundleDisplayName: Adventure Voice
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
-        UIBackgroundModes: [audio]
+        UIBackgroundModes: [audio, remote-notification]
+        NSSupportsLiveActivities: true
+        AVSignedBuild: $(AV_SIGNED)
         ITSAppUsesNonExemptEncryption: false
         NSPhotoLibraryAddUsageDescription: Adventure Voice saves story pictures to your Photos when you ask it to.
         NSMicrophoneUsageDescription: Adventure Voice listens so you can answer the story by speaking.
@@ -91,3 +95,24 @@ targets:
             CFBundleURLSchemes: [adventurevoice]
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
+  # The Live Activity ("Your turn · 2 waiting" on the Lock Screen and in the Dynamic Island).
+  # The AltStore build leaves it out (extensions count against a free Apple ID's app limit).
+  AdventureVoiceWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: AdventureVoiceWidget
+      - path: AdventureVoice/Shared
+      - path: AdventureVoice/Core/TableActivityStatus.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ${BUNDLE_ID}.widget
+        DEVELOPMENT_TEAM: ${TEAM_ID}
+        CODE_SIGN_STYLE: Automatic
+        TARGETED_DEVICE_FAMILY: "1"
+    info:
+      path: AdventureVoiceWidget/Info.plist
+      properties:
+        CFBundleDisplayName: Adventure Voice
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension

@@ -4,8 +4,8 @@ import UIKit
 
 /// "Sam wants to join": a notification with Allow and Not now while the host's phone is in another app
 /// (the table stays open in the background with Stay at the table on). Inside the app, a banner on the
-/// story screen asks instead. When the app is fully closed nobody can join, and real push notifications
-/// would need a paid Apple developer account, which a sideloaded app doesn't have.
+/// story screen asks instead. Also the app's one notification delegate: tapping any other notification
+/// that carries a link (a turn alert's rejoin link) opens it.
 @MainActor
 final class JoinAlerts: NSObject, UNUserNotificationCenterDelegate {
     static let shared = JoinAlerts()
@@ -46,7 +46,13 @@ final class JoinAlerts: NSObject, UNUserNotificationCenterDelegate {
                                             withCompletionHandler completionHandler: @escaping () -> Void) {
         let action = response.actionIdentifier
         let id = (response.notification.request.content.userInfo["request"] as? String).flatMap(UUID.init(uuidString:))
+        let link = (response.notification.request.content.userInfo["link"] as? String).flatMap(URL.init(string:))
         Task { @MainActor in
+            if let link, action == UNNotificationDefaultActionIdentifier {
+                UIApplication.shared.open(link)
+                completionHandler()
+                return
+            }
             if let id, let table = self.table, let r = table.requests.first(where: { $0.id == id }) {
                 if action == Self.allow { table.answer(r, allow: true) }
                 else if action == Self.notNow { table.answer(r, allow: false) }

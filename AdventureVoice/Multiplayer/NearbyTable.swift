@@ -532,13 +532,14 @@ final class TableGuest: NSObject, ObservableObject {
         }
         if let last = s.entries.last, last.dm, last.id > lastAlerted, state != nil {
             let body = last.text.split(separator: "\n").first.map(String.init) ?? last.text
-            StayActive.alert(s.title, body, id: "table-turn")
+            StayActive.alert(s.title, body, id: "table-turn", link: s.storyID.map { RejoinLink(table: $0, mode: rejoinMode).url })
         }
         lastAlerted = s.entries.last?.id ?? lastAlerted
         if s.storyID != state?.storyID { notes = "" }       // another table's notes never stay
         if let n = s.notes, n != notes { notes = n }
         state = s
         showNotices(s)
+        refreshActivity()
         syncAlerts()
         if !usesDrop { askForPictures(); askForVoices() }
         readNewTurn(s)
@@ -670,6 +671,7 @@ final class TableGuest: NSObject, ObservableObject {
         hostAway = false
         tableNotice = nil
         lastRejoin = nil
+        TableActivityController.shared.end()
         StayActive.shared.release("guest")
     }
 

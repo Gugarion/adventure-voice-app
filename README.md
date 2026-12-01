@@ -29,7 +29,7 @@ With a paid Apple Developer account, the "TestFlight" workflow signs every build
 - **Secrets** (Settings > Secrets and variables > Actions > Secrets): `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8` (the whole contents of the App Store Connect API key's .p8 file) and `APPLE_TEAM_ID`. Secrets never appear in the repo or in build logs.
 - **Variable** (same page > Variables): `BUNDLE_ID`, the bundle ID of the app record in App Store Connect.
 
-Make the API key under App Store Connect > Users and Access > Integrations > Team Keys with the **Admin** role: the cloud build signs with an Apple-managed distribution certificate, which only Admin keys can use. The signed build gets push notifications, iCloud (CloudKit) and the extra memory for Qwen voices (`AdventureVoice/AdventureVoiceSigned.entitlements`); the free build below keeps only the extra memory.
+Make the API key under App Store Connect > Users and Access > Integrations > Team Keys with the **Admin** role: the cloud build signs with an Apple-managed distribution certificate, which only Admin keys can use. The signed build gets push notifications, iCloud (CloudKit) and the extra memory for Qwen voices (`AdventureVoice/AdventureVoiceSigned.entitlements`); the free build below keeps only the extra memory. The signed build also shows a Live Activity while a table is open ("Your turn · 2 waiting" on the Lock Screen and in the Dynamic Island); the free build leaves that widget out, because a free Apple ID counts it as another app.
 
 
 GitHub builds the app on its free cloud Macs, and a free Windows tool installs it on your iPhone using your normal Apple ID.

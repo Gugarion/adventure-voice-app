@@ -42,6 +42,8 @@ jobs:
           # Ad-hoc sign so the app carries its entitlements (the increased memory limit).
           # Sideloadly/AltStore replace this signature with your Apple ID's when installing.
           APP="$RUNNER_TEMP/ipa/Payload/AdventureVoice.app"
+          # The Live Activity widget is for the TestFlight build; a free Apple ID counts it as another app.
+          rm -rf "$APP/PlugIns"
           for f in "$APP"/Frameworks/*; do [ -e "$f" ] && codesign --force --sign - "$f"; done
           codesign --force --sign - --entitlements AdventureVoice/AdventureVoice.entitlements "$APP"
           codesign -d --entitlements :- "$APP"
