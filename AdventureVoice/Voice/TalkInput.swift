@@ -36,7 +36,11 @@ final class TalkInput: ObservableObject {
     private var d: UserDefaults { .standard }
     var handsFree: Bool {
         get { d.object(forKey: "handsFree.v2") as? Bool ?? false }
-        set { d.set(newValue, forKey: "handsFree.v2"); objectWillChange.send() }
+        set {
+            d.set(newValue, forKey: "handsFree.v2")
+            objectWillChange.send()
+            NotificationCenter.default.post(name: .handsFreeChanged, object: nil)     // Settings shows the same switch
+        }
     }
     private var sendMode: HeardSendMode { HeardSendMode(rawValue: d.string(forKey: "sendMode") ?? "") ?? .hold }
     private var holdSeconds: Double { d.object(forKey: "sendHoldSeconds") as? Double ?? 3 }

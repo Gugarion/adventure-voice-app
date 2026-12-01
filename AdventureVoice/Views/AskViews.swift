@@ -378,7 +378,7 @@ struct GuestReadAloudButton: View {
 struct GuestVoicesView: View {
     @ObservedObject var guest: TableGuest
     @Environment(\.dismiss) private var dismiss
-    @State private var readAloud = TableVoices.readAloud
+    @AppStorage("table.readAloud") private var readAloud = true
     @State private var mine = VoiceOverrides()
     @AppStorage("highlightReading") private var highlightReading = true
 
@@ -392,10 +392,7 @@ struct GuestVoicesView: View {
                 Section {
                     Toggle("Read the story aloud", isOn: $readAloud)
                     Toggle("Highlight words as they're read", isOn: $highlightReading)
-                        .onChange(of: readAloud) { _, on in
-                            TableVoices.readAloud = on
-                            if !on { guest.narrator.stop() }
-                        }
+                        .onChange(of: readAloud) { _, on in if !on { guest.narrator.stop() } }
                 } footer: {
                     Text(locked
                          ? "The host has locked voices for this story, so you hear them the way the host set them up."
@@ -476,5 +473,54 @@ struct GuestVoicesView: View {
         guard let story = guest.state?.storyID else { return }
         TableVoices.saveOverrides(mine, story: story)
         guest.objectWillChange.send()
+    }
+}
+
+/// The Story guide on a joined phone, with the same tabs as the host's: the story notes (nothing from the
+/// DM Vault), the lore, and the pronunciation guide (the host keeps it, so it's read-only here).
+struct GuestStoryGuide: View {
+    @ObservedObject var guest: TableGuest
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        TabView {
+            NavigationStack {
+                ScrollView {
+                    Text(guest.notes.isEmpty ? "The host's phone hasn't sent the story notes yet." : guest.notes)
+                        .font(.callout)
+                        .foregroundStyle(guest.notes.isEmpty ? .secondary : .primary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding()
+                }
+                .navigationTitle("Story notes")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { Button("Done") { dismiss() } }
+            }
+            .tabItem { Label("Notes", systemImage: "book") }
+            GuestLoreView(guest: guest)
+                .tabItem { Label("Lore", systemImage: "character.book.closed") }
+            NavigationStack {
+                let list = (guest.state?.pronunciations ?? [])
+                    .sorted { $0.term.localizedCaseInsensitiveCompare($1.term) == .orderedAscending }
+                List {
+                    if list.isEmpty {
+                        Text("Nothing here yet. The DM adds invented names as they come up.").foregroundStyle(.secondary)
+                    }
+                    ForEach(list) { p in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(p.term).font(.headline)
+                            Text(p.sounds + (p.ipa.map { " · /\($0)/" } ?? "")).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    Section {} footer: {
+                        Text("The host keeps this guide, and every phone at the table says names this way.")
+                    }
+                }
+                .navigationTitle("Pronunciations")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { Button("Done") { dismiss() } }
+            }
+            .tabItem { Label("Pronunciations", systemImage: "textformat.abc") }
+        }
     }
 }

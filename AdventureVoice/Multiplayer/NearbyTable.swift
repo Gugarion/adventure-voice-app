@@ -64,6 +64,7 @@ struct TableState: Codable {
     var voices: TableVoiceSet? = nil   // the host's voices, and whether players may change them
     var pronunciations: [Pronunciation]? = nil   // the story's pronunciation guide, so every phone says names the same
     var version: Int? = nil                      // the host's TableWire.version
+    var notes: String? = nil                     // the story notes without the DM Vault; sent between turns only
 }
 
 enum TableMessage: Codable {
@@ -388,6 +389,7 @@ final class TableGuest: NSObject, ObservableObject {
     @Published private(set) var found: [Found] = []
     @Published var status: Status = .idle
     @Published var state: TableState?
+    @Published private(set) var notes = ""               // the story notes, kept from the last state that had them
     @Published var notice: String?
     // Playing through a shared folder or the relay instead (see TableDrop.swift)
     @Published var dropTables: [DropFound] = []
@@ -495,6 +497,8 @@ final class TableGuest: NSObject, ObservableObject {
             StayActive.alert(s.title, body, id: "table-turn")
         }
         lastAlerted = s.entries.last?.id ?? lastAlerted
+        if s.storyID != state?.storyID { notes = "" }       // another table's notes never stay
+        if let n = s.notes, n != notes { notes = n }
         state = s
         if !usesDrop { askForPictures(); askForVoices() }
         readNewTurn(s)
@@ -697,6 +701,10 @@ extension GameSession {
         state.voices = tableVoices
         state.pronunciations = pronunciations.isEmpty ? nil : Pronunciation.effective(pronunciations)
         state.version = TableWire.version
+        // The notes can be long, so they go between turns rather than with every streamed word.
+        if phase != .thinking && liveText.isEmpty {
+            state.notes = StoryStore.playerView(of: StoryStore.shared.bible(for: story)).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
         return state
     }
 }

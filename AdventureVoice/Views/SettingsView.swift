@@ -1,7 +1,8 @@
 import SwiftUI
 import AVFoundation
 
-/// Settings in six groups, everyday choices first and technical ones under Advanced.
+/// Settings in seven groups, everyday choices first and technical ones under Advanced.
+/// Each control lives in exactly one place.
 /// Reachable from the Library and from inside a story.
 struct SettingsView: View {
     @EnvironmentObject var s: AppSettings
@@ -9,8 +10,6 @@ struct SettingsView: View {
     @StateObject private var previewNarrator = Narrator()
     @State private var previewNote: String?
     @State private var stayActive = StayActive.enabled
-    @State private var helperAddress = PCHelper.address
-    @State private var helperToken = PCHelper.token
     @State private var joinName = TableGuest.savedName
     @State private var keyCheck: String?
     @State private var checkingKey = false
@@ -19,6 +18,8 @@ struct SettingsView: View {
     @State private var cleanResult: String?
     @AppStorage("highlightReading") private var highlightReading = true
     @AppStorage("preciseWords") private var preciseWords = true
+    @AppStorage("table.readAloud") private var readAloudJoined = true
+    @AppStorage(YourPC.hostKey) private var pcHost = ""
 
     var body: some View {
         NavigationStack {
@@ -27,6 +28,7 @@ struct SettingsView: View {
                 voices
                 handsFree
                 pictures
+                yourPC
                 friends
                 backups
             }
@@ -84,13 +86,14 @@ struct SettingsView: View {
             }
             NavigationLink("Voice library: design or clone") { MyVoicesView() }
             Toggle("Read the A/B/C options aloud", isOn: $s.readOptions)
+            Toggle("Read the story aloud on joined phones", isOn: $readAloudJoined)
             Toggle("Highlight words as they're read", isOn: $highlightReading)
             if highlightReading {
                 Toggle("Precise word highlighting for AI voices", isOn: $preciseWords)
             }
             NavigationLink("Advanced") { VoicesAdvanced() }
         } header: { Text("Voices") } footer: {
-            Text("Kokoro and Qwen3-TTS run on your iPhone; each downloads once (use Wi-Fi) and Apple voices read until it's ready. Each character gets their own voice the first time they speak; change them in a story under Customize > Voices. Precise highlighting listens to each line on the phone to find the words, and highlights the sentence when it can't be sure.")
+            Text("Kokoro and Qwen3-TTS run on your iPhone; each downloads once (use Wi-Fi) and Apple voices read until it's ready. This narrator is the default for every story; a story can have its own, and each character gets their own voice the first time they speak (both in the story's menu, under Customize > Voices). Precise highlighting listens to each line on the phone to find the words, and highlights the sentence when it can't be sure.")
         }
     }
 
@@ -122,14 +125,14 @@ struct SettingsView: View {
 
     private var pictures: some View {
         Section {
-            Picker("Drawn by", selection: $s.imageBackend) {
-                ForEach(ImageBackendKind.allCases) { Text($0.rawValue).tag($0.rawValue) }
+            Picker("Drawn by", selection: Binding(get: { s.backendKind }, set: { s.imageBackend = $0.rawValue })) {
+                ForEach(ImageBackendKind.allCases) { Text($0.label).tag($0) }
             }
             if s.backendKind.isAutomatic {
                 Toggle("Paint every turn", isOn: $s.autoIllustrate)
             }
-            if s.imageBackend == ImageBackendKind.comfyUI.rawValue {
-                NavigationLink("My PC") { MyPCSettings() }
+            if s.backendKind == .comfyUI {
+                NavigationLink("Pictures on my PC") { MyPCSettings() }
             }
         } header: { Text("Pictures") } footer: {
             Text(illustrationFooter)
@@ -144,14 +147,20 @@ struct SettingsView: View {
                 .onChange(of: joinName) { _, n in TableGuest.savedName = n.trimmingCharacters(in: .whitespaces) }
             Toggle("Stay at the table in the background", isOn: $stayActive)
                 .onChange(of: stayActive) { _, on in StayActive.enabled = on }
-            TextField("PC helper address (optional)", text: $helperAddress)
-                .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-                .onChange(of: helperAddress) { _, a in PCHelper.address = a }
-            SecureField("PC helper token (if you set one)", text: $helperToken)
-                .textInputAutocapitalization(.never).autocorrectionDisabled()
-                .onChange(of: helperToken) { _, t in PCHelper.token = t }
         } header: { Text("Playing with friends") } footer: {
-            Text("While you host or join, switching to another app keeps you at the table; narration uses Apple voices until you're back. The PC helper starts ComfyUI and the table relay on your PC when needed and stops them when idle. Leave its address empty to use the same computer as ComfyUI or the relay, on port 8444, and type the token if you started it with one.")
+            Text("While you host or join, switching to another app keeps you at the table; narration uses Apple voices until you're back. Friends playing from anywhere connect through the relay on your PC.")
+        }
+    }
+
+    // MARK: Your PC
+
+    private var yourPC: some View {
+        Section {
+            NavigationLink { YourPCSettings() } label: {
+                LabeledContent("Your PC", value: pcHost.isEmpty ? "Not set" : YourPC.displayName)
+            }
+        } header: { Text("Your PC") } footer: {
+            Text("Optional. One address for the computer that paints pictures (ComfyUI), runs the PC helper, and hosts the table relay for friends who play from anywhere.")
         }
     }
 
@@ -159,6 +168,7 @@ struct SettingsView: View {
 
     private var backups: some View {
         Section {
+            BackupControls()
             LabeledContent("Stories and pictures", value: storage ?? "...")
             Button {
                 cleaning = true
@@ -176,9 +186,8 @@ struct SettingsView: View {
                 }
             }
             .disabled(cleaning)
-            NavigationLink("Downloaded voice models") { Form { DownloadedModelsSection() }.navigationTitle("Voice models") }
         } header: { Text("Backups and storage") } footer: {
-            Text("Back up or restore your stories from the Library: Backups at the bottom, or press and hold a story to export just that one. Free up space keeps the newest \(StoryStore.keptBibleVersions) versions of each story's notes, removes picture files nothing uses, and drops pictures from tables you haven't joined for a month. Your stories, chosen pictures and looks stay.")
+            Text("A backup is one file with all your stories, pictures, looks and voices; press and hold a story in the Library to back up just that one. Free up space keeps the newest \(StoryStore.keptBibleVersions) versions of each story's notes, removes picture files nothing uses, and drops pictures from tables you haven't joined for a month. Your stories, chosen pictures and looks stay.")
         }
         .task { await measureStorage() }
     }
@@ -200,7 +209,7 @@ struct SettingsView: View {
             return "Free and automatic, with no account. The scene description (never names or story text) is sent to pollinations.ai, a third-party service. Consistency comes from the fixed style and looks; it can't use reference pictures."
         case .comfyUI:
             return s.comfyPreset == .qwenEdit
-                ? "The PC helper, if you run it, starts ComfyUI when a picture is needed and stops it after it sits idle. Best consistency. Your PC draws each character once on a reference sheet (front, three-quarter and profile), then paints every scene from those sheets, so faces and outfits stay the same. Each picture takes a minute or two, so they paint in the background while the story goes on. Re-roll or replace a sheet in Looks."
+                ? "Best consistency. The PC helper, if you run it, starts ComfyUI when a picture is needed and stops it after it sits idle. Your PC draws each character once on a reference sheet (front, three-quarter and profile), then paints every scene from those sheets, so faces and outfits stay the same. Each picture takes a minute or two, so they paint in the background while the story goes on. Re-roll or replace a sheet in Looks."
                 : "Run ComfyUI on your PC and paste a workflow (Export API) with \"%PROMPT%\", \"%SEED%\" and optionally %REF_IMAGE% placeholders."
         case .off:
             return "No pictures."
@@ -279,7 +288,7 @@ struct StorytellerAdvanced: View {
     }
 }
 
-/// The Apple fallback voice, Qwen3 locking, engine tests, downloaded models and model names.
+/// The Apple fallback voice, steady Qwen3 voices, engine tests, downloaded models and model names.
 struct VoicesAdvanced: View {
     @EnvironmentObject var s: AppSettings
     @State private var voices = Narrator.availableVoices()
@@ -303,12 +312,12 @@ struct VoicesAdvanced: View {
                 Text("Used when the narrator is set to Apple, and as the backup while a neural voice downloads, when memory is short, or in the background. For the best ones, download a Premium voice in iPhone Settings > Accessibility > Read & Speak > Voices > English, then tap Refresh.")
             }
             Section {
-                Toggle("Lock Qwen3 voices (steadier)", isOn: $lockQwen)
+                Toggle("Steady Qwen3 voices", isOn: $lockQwen)
                 NavigationLink("Test voice engines") { VoiceEngineTestView() }
+                NavigationLink("Downloaded voice models") { Form { DownloadedModelsSection() }.navigationTitle("Voice models") }
             } footer: {
-                Text("Locking records each Qwen3 voice once and speaks every line from that recording, so a character sounds the same all story.")
+                Text("Steady voices record each Qwen3 voice once and speak every line from that recording, so a character sounds the same all story. Downloaded voice models shows what's on this phone and lets you delete them.")
             }
-            DownloadedModelsSection()
             Section {
                 TextField("Kokoro model", text: $s.kokoroRepo)
                     .textInputAutocapitalization(.never).autocorrectionDisabled().font(.caption.monospaced())
@@ -332,17 +341,24 @@ struct VoicesAdvanced: View {
     }
 }
 
-/// ComfyUI on the player's PC: address, picture preset, workflow, test and fallback.
+/// Pictures on the player's PC: picture preset, workflow, sheets, fallback and a check of the models.
+/// The PC's address is in Your PC.
 struct MyPCSettings: View {
     @EnvironmentObject var s: AppSettings
     @State private var pcCheck: String?
     @State private var checkingPC = false
+    @AppStorage(YourPC.hostKey) private var pcHost = ""
 
     var body: some View {
         Form {
             Section {
-                TextField("PC address, like https://my-pc.tailnet.ts.net", text: $s.comfyURL)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                NavigationLink { YourPCSettings() } label: {
+                    LabeledContent("Your PC", value: pcHost.isEmpty ? "Not set" : YourPC.displayName)
+                }
+            } footer: {
+                Text(pcHost.isEmpty ? "Add your PC's address first." : "Change the address, token or ports here.")
+            }
+            Section {
                 Picker("Pictures made with", selection: $s.comfyPreset) {
                     ForEach(ComfyPreset.allCases) { Text($0.label).tag($0) }
                 }
@@ -357,17 +373,15 @@ struct MyPCSettings: View {
                     testPC()
                 } label: {
                     HStack {
-                        Text("Test connection")
+                        Text(s.comfyPreset == .qwenEdit ? "Check the picture models" : "Check ComfyUI")
                         if checkingPC { Spacer(); ProgressView() }
                     }
                 }
                 .disabled(checkingPC || s.comfyBaseURL == nil)
                 if let pcCheck { Text(pcCheck).font(.caption).foregroundStyle(.secondary) }
-            } footer: {
-                Text("The PC helper address and token are under Settings > Playing with friends.")
             }
         }
-        .navigationTitle("My PC")
+        .navigationTitle("Pictures on my PC")
     }
 
     /// Asks the PC what it is and, for the built-in pictures, whether the model files are there.
@@ -418,5 +432,88 @@ struct VoiceCommandsView: View {
             }
         }
         .navigationTitle("Voice commands")
+    }
+}
+
+/// The player's computer: one address for pictures, the PC helper and the table relay, the helper's token,
+/// a connection test, and the ports for anyone who set things up differently.
+struct YourPCSettings: View {
+    @AppStorage(YourPC.hostKey) private var host = ""
+    @AppStorage("pcHelperToken") private var token = ""
+    @AppStorage(YourPC.comfyPortKey) private var comfyPort = YourPC.defaultComfyPort
+    @AppStorage(YourPC.helperPortKey) private var helperPort = YourPC.defaultHelperPort
+    @AppStorage(YourPC.relayPortKey) private var relayPort = YourPC.defaultRelayPort
+    @State private var result: String?
+    @State private var testing = false
+
+    var body: some View {
+        Form {
+            Section {
+                TextField("PC address, like my-pc.tailnet.ts.net", text: $host)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                    .onSubmit { host = YourPC.clean(host) }
+                SecureField("PC helper token (if you set one)", text: $token)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                Button {
+                    test()
+                } label: {
+                    HStack { Text("Test connection"); if testing { Spacer(); ProgressView() } }
+                }
+                .disabled(testing || YourPC.url(port: nil) == nil)
+                if let result { Text(result).font(.caption).foregroundStyle(.secondary) }
+            } footer: {
+                Text("Your PC's name on your tailnet (or its address at home). Pictures from ComfyUI, the PC helper and the table relay all use it. Type the token if you started the PC helper with one.")
+            }
+            Section {
+                DisclosureGroup("Ports") {
+                    port("Pictures (ComfyUI)", $comfyPort, YourPC.defaultComfyPort)
+                    port("PC helper", $helperPort, YourPC.defaultHelperPort)
+                    port("Table relay", $relayPort, YourPC.defaultRelayPort)
+                    Button("Reset to defaults") {
+                        comfyPort = YourPC.defaultComfyPort
+                        helperPort = YourPC.defaultHelperPort
+                        relayPort = YourPC.defaultRelayPort
+                    }
+                }
+            } header: { Text("Advanced") } footer: {
+                Text("Only change these if you set up your PC differently from the guide in the app's repository.")
+            }
+        }
+        .navigationTitle("Your PC")
+        .onDisappear { host = YourPC.clean(host) }
+    }
+
+    private func port(_ label: String, _ value: Binding<Int>, _ usual: Int) -> some View {
+        LabeledContent(label) {
+            TextField(String(usual), value: value, format: .number.grouping(.never))
+                .keyboardType(.numberPad).multilineTextAlignment(.trailing).frame(maxWidth: 90)
+        }
+    }
+
+    /// Asks the PC helper what's running, then checks ComfyUI itself.
+    private func test() {
+        host = YourPC.clean(host)
+        testing = true
+        result = nil
+        Task {
+            defer { testing = false }
+            var lines: [String] = []
+            let status = await PCHelper.status()
+            func word(_ w: String?) -> String { w == "running" ? "running" : "stopped (starts when needed)" }
+            if let status {
+                lines.append("PC helper: answering. Pictures: \(word(status["comfy"]?.stringValue)). Table relay: \(word(status["relay"]?.stringValue)).")
+            } else {
+                lines.append("PC helper: no answer on port \(YourPC.helperPort) (or the token doesn't match). Without it, start ComfyUI and the relay on the PC yourself.")
+            }
+            if let url = YourPC.comfyURL, status == nil || status?["comfy"]?.stringValue == "running" {
+                do {
+                    let about = try await ComfyClient(baseURL: url).systemStats()
+                    lines.append("Pictures: connected to ComfyUI, \(about).")
+                } catch {
+                    lines.append("Pictures: ComfyUI didn't answer on port \(YourPC.comfyPort).")
+                }
+            }
+            result = lines.joined(separator: "\n")
+        }
     }
 }

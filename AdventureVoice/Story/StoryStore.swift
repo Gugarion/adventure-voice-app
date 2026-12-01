@@ -12,6 +12,7 @@ struct StoryMeta: Codable, Identifiable, Hashable {
     var universeSummary: String?      // the DM's spoiler-free summary for other stories in the universe
     var openingNote: String?          // extra words for the first "Begin Chapter 1" (e.g. quick start)
     var contextTokens: Int?           // how big this chapter's conversation was at the last turn, in tokens
+    var narratorVoice: VoiceProfile?  // this story's own narrator; nil uses the default from Settings
 }
 
 /// A shared world that several stories (and series) can live in.
@@ -485,6 +486,7 @@ struct Lossy<T: Decodable>: Decodable {
 extension StoryMeta {
     enum CodingKeys: String, CodingKey {
         case id, title, chapter, chapterComplete, created, updated, universeID, universeSummary, openingNote, contextTokens
+        case narratorVoice
     }
 
     init(from decoder: Decoder) throws {
@@ -499,6 +501,7 @@ extension StoryMeta {
         universeSummary = try c.decodeIfPresent(String.self, forKey: .universeSummary)
         openingNote = try c.decodeIfPresent(String.self, forKey: .openingNote)
         contextTokens = try c.decodeIfPresent(Int.self, forKey: .contextTokens)
+        narratorVoice = try? c.decodeIfPresent(VoiceProfile.self, forKey: .narratorVoice)
     }
 }
 

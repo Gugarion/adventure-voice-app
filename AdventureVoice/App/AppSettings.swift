@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import Security
 import AVFoundation
@@ -58,7 +59,6 @@ final class AppSettings: ObservableObject {
 
     @Published var imageBackend: String { didSet { d.set(imageBackend, forKey: "imageBackend") } }
     @Published var autoIllustrate: Bool { didSet { d.set(autoIllustrate, forKey: "autoIllustrate") } }
-    @Published var comfyURL: String { didSet { d.set(comfyURL, forKey: "comfyURL") } }
     @Published var comfyWorkflow: String { didSet { d.set(comfyWorkflow, forKey: "comfyWorkflow") } }
     @Published var comfyPreset: ComfyPreset { didSet { d.set(comfyPreset.rawValue, forKey: "comfyPreset") } }
     /// Draw characters' reference sheets on the PC by themselves, once each.
@@ -67,6 +67,7 @@ final class AppSettings: ObservableObject {
     @Published var comfyFallbackWeb: Bool { didSet { d.set(comfyFallbackWeb, forKey: "comfyFallbackWeb") } }
 
     private let d = UserDefaults.standard
+    private var handsFreeSink: AnyCancellable?
 
     init() {
         // A new install starts with what works on every phone without downloads: Apple voices, no pictures.
@@ -98,13 +99,23 @@ final class AppSettings: ObservableObject {
         sendHoldSeconds = d.object(forKey: "sendHoldSeconds") as? Double ?? 3
         silenceSeconds = d.object(forKey: "silenceSeconds") as? Double ?? 2.5
         let savedBackend = d.string(forKey: "imageBackend") ?? ""
-        imageBackend = ImageBackendKind(rawValue: savedBackend)?.rawValue ?? (fresh ? ImageBackendKind.off : ImageBackendKind.apple).rawValue
+        let backend = ImageBackendKind(stored: savedBackend)?.rawValue ?? (fresh ? ImageBackendKind.off : ImageBackendKind.apple).rawValue
+        if backend != savedBackend { d.set(backend, forKey: "imageBackend") }     // earlier versions saved the long names
+        imageBackend = backend
+        YourPC.migrate()
         autoIllustrate = d.object(forKey: "autoIllustrate") as? Bool ?? true
-        comfyURL = d.string(forKey: "comfyURL") ?? ""
         comfyWorkflow = d.string(forKey: "comfyWorkflow") ?? ""
         comfyPreset = ComfyPreset(rawValue: d.string(forKey: "comfyPreset") ?? "") ?? .qwenEdit
         autoSheets = d.object(forKey: "autoSheets") as? Bool ?? true
         comfyFallbackWeb = d.bool(forKey: "comfyFallbackWeb")
+        // A joined phone's "go quiet" voice command turns hands-free off; keep this switch the same.
+        handsFreeSink = NotificationCenter.default.publisher(for: .handsFreeChanged)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                let on = self.d.object(forKey: "handsFree.v2") as? Bool ?? false
+                if self.handsFree != on { self.handsFree = on }
+            }
     }
 
     var client: ClaudeClient {
@@ -126,16 +137,13 @@ final class AppSettings: ObservableObject {
 
     var ttsRepos: [TTSEngine: String] { [.kokoro: kokoroRepo, .qwen3: qwenRepo, .custom: cloneRepo, .design: designRepo] }
 
-    var comfyBaseURL: URL? {
-        let t = comfyURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty else { return nil }
-        return URL(string: t.contains("://") ? t : "https://" + t)
-    }
+    /// ComfyUI on the player's PC (Settings > Your PC).
+    var comfyBaseURL: URL? { YourPC.comfyURL }
 
     /// The built-in PC graph keeps characters consistent from their reference sheets.
     var usesReferenceSheets: Bool { backendKind == .comfyUI && comfyPreset == .qwenEdit && comfyBaseURL != nil }
 
-    var backendKind: ImageBackendKind { ImageBackendKind(rawValue: imageBackend) ?? .apple }
+    var backendKind: ImageBackendKind { ImageBackendKind(stored: imageBackend) ?? .apple }
 
     /// The automatic image engine, or nil when pictures come from Apple's sheet (or are off).
     var backend: ImageBackend? {
@@ -195,4 +203,9 @@ enum ComfyPreset: String, CaseIterable, Identifiable {
         case .custom: "Custom workflow"
         }
     }
+}
+
+extension Notification.Name {
+    /// Hands-free was switched somewhere other than this settings object (a joined phone's voice command).
+    static let handsFreeChanged = Notification.Name("adventureVoice.handsFreeChanged")
 }

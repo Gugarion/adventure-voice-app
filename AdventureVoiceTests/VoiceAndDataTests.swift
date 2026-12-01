@@ -65,3 +65,32 @@ final class JSONTests: XCTestCase {
         XCTAssertEqual(value["content"]?.arrayValue?.first?["type"]?.stringValue, "thinking")
     }
 }
+
+final class YourPCTests: XCTestCase {
+    override func tearDown() {
+        for k in [YourPC.hostKey, YourPC.comfyPortKey, YourPC.helperPortKey, YourPC.relayPortKey] {
+            UserDefaults.standard.removeObject(forKey: k)
+        }
+    }
+
+    func testCleaning() {
+        XCTAssertEqual(YourPC.clean(" https://my-pc.example.ts.net:8443/ "), "my-pc.example.ts.net")
+        XCTAssertEqual(YourPC.clean("my-pc.example.ts.net"), "my-pc.example.ts.net")
+        XCTAssertEqual(YourPC.clean("http://192.168.1.20:8188"), "http://192.168.1.20")
+    }
+
+    func testOneAddressGivesEveryService() {
+        YourPC.host = "my-pc.example.ts.net"
+        XCTAssertEqual(YourPC.comfyURL?.absoluteString, "https://my-pc.example.ts.net:8443")
+        XCTAssertEqual(YourPC.helperURL?.absoluteString, "https://my-pc.example.ts.net:8444")
+        XCTAssertEqual(YourPC.relayURL?.absoluteString, "https://my-pc.example.ts.net")
+        UserDefaults.standard.set(9000, forKey: YourPC.comfyPortKey)
+        XCTAssertEqual(YourPC.comfyURL?.absoluteString, "https://my-pc.example.ts.net:9000")
+    }
+
+    func testNotSet() {
+        YourPC.host = ""
+        XCTAssertNil(YourPC.comfyURL)
+        XCTAssertFalse(YourPC.isSet)
+    }
+}

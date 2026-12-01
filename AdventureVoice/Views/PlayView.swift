@@ -123,6 +123,13 @@ struct PlayView: View {
                 }
                 Section("Table") {
                     Button("Table", systemImage: "person.3") { showParty = true }
+                    // The same as on a joined phone, for the character whose turn it is on this phone.
+                    if session.party.isMultiplayer, let me = session.party.active {
+                        Button("Private messages", systemImage: "lock") {
+                            session.privateScreen = GameSession.PrivateScreen(playerID: me.id)
+                        }
+                        Button("Do something in secret", systemImage: "eye.slash") { session.openSecret(for: me.id) }
+                    }
                 }
                 Section("Customize") {
                     Button("Voices", systemImage: "person.wave.2") { showVoices = true }

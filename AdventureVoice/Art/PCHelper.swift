@@ -5,19 +5,12 @@ import CoreGraphics
 /// and the table relay only when the app asks, and stops them after they sit idle. Without a helper, or
 /// when it can't be reached, the app talks to ComfyUI and the relay directly, as before.
 enum PCHelper {
-    static let port = 8444
     private static var lastMiss: Date?
-
-    /// What the player typed in Settings. Empty means "the same computer as ComfyUI (or the relay), port 8444".
-    static var address: String {
-        get { UserDefaults.standard.string(forKey: "pcHelper") ?? "" }
-        set { UserDefaults.standard.set(newValue, forKey: "pcHelper") }
-    }
 
     /// The shared secret the helper checks (its --token), sent in the X-Adventure-Token header. Empty: none.
     static let tokenHeader = "X-Adventure-Token"
     static var token: String {
-        get { UserDefaults.standard.string(forKey: "pcHelperToken") ?? "" }
+        get { (UserDefaults.standard.string(forKey: "pcHelperToken") ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
         set { UserDefaults.standard.set(newValue.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "pcHelperToken") }
     }
 
@@ -28,12 +21,11 @@ enum PCHelper {
         return req
     }
 
-    /// The helper's address: the one in Settings, or the given service's computer on port 8444.
+    /// The helper on Your PC, or, before that's set, on the given service's computer at the helper's port.
     static func base(near service: URL?) -> URL? {
-        let typed = address.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !typed.isEmpty { return URL(string: typed.contains("://") ? typed : "https://" + typed) }
+        if let pc = YourPC.helperURL { return pc }
         guard let service, var c = URLComponents(url: service, resolvingAgainstBaseURL: false), c.host != nil else { return nil }
-        c.port = port
+        c.port = YourPC.helperPort
         c.path = ""
         c.query = nil
         return c.url
@@ -45,7 +37,7 @@ enum PCHelper {
     static func wake(_ what: String, near service: URL?, waiting: @MainActor () -> Void = {}) async -> Bool {
         guard let helper = base(near: service) else { return true }
         // No helper there a moment ago: talk to the service directly without waiting on it again.
-        if let miss = lastMiss, Date().timeIntervalSince(miss) < 600, address.isEmpty { return true }
+        if let miss = lastMiss, Date().timeIntervalSince(miss) < 600 { return true }
         guard let first = await call(helper, "start", what) else { lastMiss = Date(); return true }
         lastMiss = nil
         if first[what]?.stringValue == "running" { return true }
@@ -56,6 +48,13 @@ enum PCHelper {
             if let s = await call(helper, "status", nil), s[what]?.stringValue == "running" { return true }
         }
         return false
+    }
+
+    /// What the helper on Your PC says is running ("comfy" and "relay": "running" or "stopped"), or nil when
+    /// no helper answers. For Settings > Your PC > Test connection.
+    static func status() async -> JSON? {
+        guard let helper = base(near: nil) else { return nil }
+        return await call(helper, "status", nil)
     }
 
     /// Tells the helper a service is still in use, so it isn't stopped while a table is open.

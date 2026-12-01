@@ -11,7 +11,7 @@ import UserNotifications
 final class StayActive {
     static let shared = StayActive()
 
-    /// Settings > Multiplayer: "Stay active in the background while at a table".
+    /// Settings > Playing with friends: "Stay at the table in the background".
     static var enabled: Bool {
         get { UserDefaults.standard.object(forKey: "stayActive") as? Bool ?? true }
         set { UserDefaults.standard.set(newValue, forKey: "stayActive"); shared.update() }

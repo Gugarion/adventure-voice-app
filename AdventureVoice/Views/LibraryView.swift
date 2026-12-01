@@ -8,7 +8,6 @@ struct LibraryView: View {
     @State private var universes = StoryStore.shared.universes()
     @State private var showSettings = false
     @State private var importing = false
-    @State private var importingBackup = false
     @State private var exportDoc: BackupDocument?
     @State private var exportName = ""
     @State private var backupMessage: String?
@@ -83,9 +82,7 @@ struct LibraryView: View {
                 }
 
                 Section {
-                    Button("Back up all stories", systemImage: "externaldrive") { export(nil) }
-                        .disabled(stories.isEmpty && universes.isEmpty)
-                    Button("Import a story backup", systemImage: "arrow.down.doc") { importingBackup = true }
+                    BackupControls(canBackUp: !(stories.isEmpty && universes.isEmpty), onRestore: refresh)
                     if let m = backupMessage { Text(m).font(.footnote).foregroundStyle(.secondary) }
                 } header: { Text("Backups") } footer: {
                     Text("A backup is one file with your stories, their chapters, pictures, looks and voices, your universes, the voices you designed or recorded, and framework notes. Save it to Files, then import it into another copy of the app. Stories already on this phone are left as they are. Spoilers stay sealed: the file isn't readable at a glance, so don't go digging in it.")
@@ -146,25 +143,6 @@ struct LibraryView: View {
                     ?? url.deletingPathExtension().lastPathComponent
                 StoryStore.shared.createStory(title: title, bible: text)
                 refresh()
-            }
-            .background {
-                // A second importer can't share a view with the bible importer, so it hangs off its own view.
-                Color.clear.fileImporter(isPresented: $importingBackup, allowedContentTypes: [.json]) { result in
-                    guard case .success(let url) = result else { return }
-                    let ok = url.startAccessingSecurityScopedResource()
-                    defer { if ok { url.stopAccessingSecurityScopedResource() } }
-                    do {
-                        let r = try StoryBackup.restore(try Data(contentsOf: url))
-                        var parts = ["Restored \(r.stories) \(r.stories == 1 ? "story" : "stories")"]
-                        if r.universes > 0 { parts.append("\(r.universes) \(r.universes == 1 ? "universe" : "universes")") }
-                        if r.voices > 0 { parts.append("\(r.voices) \(r.voices == 1 ? "voice" : "voices")") }
-                        backupMessage = parts.joined(separator: " and ") + "."
-                            + (r.skipped > 0 ? " \(r.skipped) already on this phone were left as they are." : "")
-                    } catch {
-                        backupMessage = error.localizedDescription
-                    }
-                    refresh()
-                }
             }
             .confirmationDialog(
                 "Delete \u{201C}\(pendingDelete?.title ?? "")\u{201D}?",

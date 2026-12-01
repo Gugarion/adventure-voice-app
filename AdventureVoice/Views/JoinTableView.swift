@@ -111,7 +111,7 @@ struct JoinTableView: View {
                 Text("If the host shared an iCloud Drive folder with you, accept it in the Files app, then choose it here. You can make your move whenever you like.")
             }
             Section {
-                TextField("Relay address, like my-pc.tailnet.ts.net", text: $relayAddress)
+                TextField("Host's address (from their invite)", text: $relayAddress)
                     .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
                 TextField("Table code", text: $relayCode)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -123,7 +123,7 @@ struct JoinTableView: View {
             } header: {
                 Text("Anywhere, live")
             } footer: {
-                Text("If the host runs the table relay on their computer, they can share its address and a table code with you.")
+                Text("Open the host's invite link or scan their QR code and both fill in by themselves. Or type the address and table code they sent.")
             }
             if !guest.dropTables.isEmpty {
                 Section("Stories found") {
@@ -189,7 +189,7 @@ private struct GuestPlayView: View {
     @State private var showPictures = false
     @State private var asking: AskRequest?
     @State private var showVoices = false
-    @State private var showLore = false
+    @State private var showGuide = false
     @State private var loreShown: PlayView.LoreLink?
     @State private var atBottom = true
     @State private var followingTurn = false       // a turn started streaming while the reader was at the latest
@@ -305,10 +305,11 @@ private struct GuestPlayView: View {
             Menu {
                 Section("Talk") {
                     Button("Ask the DM", systemImage: "questionmark.bubble") { asking = AskRequest() }
-                    Toggle("Hands-free", isOn: Binding(get: { talk.handsFree }, set: { talk.handsFree = $0 }))
+                    Toggle("Hands-free", isOn: Binding(get: { settings.handsFree },
+                                                       set: { settings.handsFree = $0; if !$0 { talk.cancelAutoListen() } }))
                 }
                 Section("Story") {
-                    Button("Lore", systemImage: "character.book.closed") { showLore = true }
+                    Button("Story guide", systemImage: "book") { showGuide = true }
                     Button("Pictures", systemImage: "photo.stack") { showPictures = true }
                 }
                 Section("Table") {
@@ -331,7 +332,7 @@ private struct GuestPlayView: View {
         .sheet(item: $asking) { GuestAskView(guest: guest, request: $0) }
         .sheet(isPresented: $showVoices) { GuestVoicesView(guest: guest) }
         .sheet(isPresented: $showSettings) { SettingsView().environmentObject(settings) }
-        .sheet(isPresented: $showLore) { GuestLoreView(guest: guest) }
+        .sheet(isPresented: $showGuide) { GuestStoryGuide(guest: guest) }
         .sheet(item: $loreShown) { GuestLoreView(guest: guest, open: $0.id) }
         .sheet(isPresented: $showLimits) { if let me { GuestLimits(guest: guest, player: me) } }
         .sheet(isPresented: $showPictures) {

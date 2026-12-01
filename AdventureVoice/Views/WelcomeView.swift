@@ -89,12 +89,12 @@ private struct OwnStorySetup: View {
             Section {
                 Picker("Pictures", selection: $pictures) {
                     Text("Off").tag(ImageBackendKind.off)
-                    Text("Free web generator").tag(ImageBackendKind.web)
-                    Text("My PC (ComfyUI)").tag(ImageBackendKind.comfyUI)
+                    Text("Free web").tag(ImageBackendKind.web)
+                    Text("My PC").tag(ImageBackendKind.comfyUI)
                 }
                 .pickerStyle(.inline)
             } header: { Text("4. Pictures of scenes") } footer: {
-                Text("The free generator gets only the scene's description, never names or story text. My PC needs ComfyUI set up; add its address in Settings > Pictures.")
+                Text("The free generator gets only the scene's description, never names or story text. My PC needs ComfyUI set up; add its address in Settings > Your PC.")
             }
             Section {
                 Button("Start a story") { apply(); done() }

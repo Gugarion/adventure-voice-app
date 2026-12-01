@@ -44,11 +44,26 @@ protocol ImageBackend {
 }
 
 enum ImageBackendKind: String, CaseIterable, Identifiable {
-    case apple = "Apple Image Playground (one tap per picture)"
-    case web = "Free web generator (automatic)"
-    case comfyUI = "My PC (ComfyUI, automatic)"
-    case off = "Off"
+    case apple, web, comfyUI = "pc", off
     var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .apple: "On iPhone (Apple)"
+        case .web: "Free web"
+        case .comfyUI: "My PC"
+        case .off: "Off"
+        }
+    }
+    /// A saved choice, including the long names earlier versions saved.
+    init?(stored: String) {
+        switch stored {
+        case "Apple Image Playground (one tap per picture)": self = .apple
+        case "Free web generator (automatic)": self = .web
+        case "My PC (ComfyUI, automatic)": self = .comfyUI
+        case "Off": self = .off
+        default: self.init(rawValue: stored)
+        }
+    }
     /// Apple only allows its generator through its own on-screen sheet, so it can't run unattended.
     var isAutomatic: Bool { self == .web || self == .comfyUI }
 }
@@ -223,7 +238,7 @@ struct ComfyClient {
 
     struct QwenModels { var unet, lora, clip, vae: String }
 
-    /// What the PC says about itself, for Settings > Test connection.
+    /// What the PC says about itself, for Settings > Your PC > Test connection.
     func systemStats() async throws -> String {
         var req = URLRequest(url: baseURL.appendingPathComponent("system_stats"))
         req.timeoutInterval = 10

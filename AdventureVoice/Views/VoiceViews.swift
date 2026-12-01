@@ -29,7 +29,7 @@ struct VoiceEditor: View {
             TextField("How it sounds, e.g. low, gravelly, weary", text: $profile.style, axis: .vertical)
                 .lineLimit(1...3)
             if VoiceAnchors.enabled {
-                Text("Locked voice: the first line makes a short sample of this speaker and description, and every line after copies it, so the voice stays the same. Moods don't change a locked voice.")
+                Text("Steady voice: the first line makes a short sample of this speaker and description, and every line after copies it, so the voice stays the same. Moods don't change a steady voice.")
                     .font(.caption).foregroundStyle(.secondary)
                 Button("Re-roll this voice", systemImage: "dice") { VoiceAnchors.remove(profile) }
                     .font(.callout)
@@ -44,7 +44,7 @@ struct VoiceEditor: View {
             }
         }
         if TTSHost.isDisabled(profile.engine) {
-            Text("This engine is switched off because the app ran out of memory loading it. Apple voices read instead. Turn it back on in Settings > Test voice engines.")
+            Text("This engine is switched off because the app ran out of memory loading it. Apple voices read instead. Turn it back on in Settings > Voices > Advanced > Test voice engines.")
                 .font(.caption).foregroundStyle(.orange)
         }
     }
@@ -64,6 +64,18 @@ struct CastVoicesView: View {
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    NavigationLink {
+                        StoryNarratorEditor(session: session)
+                    } label: {
+                        VStack(alignment: .leading) {
+                            Text("Narrator").font(.headline)
+                            Text(session.story.narratorVoice == nil ? "Your default (\(session.narratorProfile.summary))"
+                                                                    : session.narratorProfile.summary)
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
                 if session.party.isMultiplayer {
                     Section {
                         Toggle("Lock voices for joined phones", isOn: Binding(get: { session.party.voicesLocked },
@@ -115,6 +127,42 @@ struct CastVoicesView: View {
                 Task { await TTSHost.shared.finishDesigning(repo: repo) }
             }
         }
+    }
+}
+
+/// This story's narrator. Settings > Voices keeps the default every story starts with.
+private struct StoryNarratorEditor: View {
+    @ObservedObject var session: GameSession
+    @State private var profile: VoiceProfile
+    @State private var own: Bool
+
+    init(session: GameSession) {
+        self.session = session
+        _profile = State(initialValue: session.narratorProfile)
+        _own = State(initialValue: session.story.narratorVoice != nil)
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Use my default narrator", isOn: Binding(get: { !own }, set: { useDefault in
+                    own = !useDefault
+                    if useDefault { session.setStoryNarrator(nil); profile = session.narratorProfile }
+                    else { session.setStoryNarrator(profile) }
+                }))
+            } footer: {
+                Text("The default narrator is the one in Settings > Voices. A narrator picked here is only for this story.")
+            }
+            if own {
+                Section { VoiceEditor(profile: $profile) }
+            }
+            Section {
+                Button("Hear it", systemImage: "play.circle") { session.previewVoice(profile, name: "Narrator") }
+            }
+        }
+        .navigationTitle("Narrator")
+        .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: profile) { _, p in if own { session.setStoryNarrator(p) } }
     }
 }
 
@@ -217,7 +265,6 @@ struct VoiceEngineTestView: View {
     @State private var player = NeuralAudioPlayer()
     @State private var freeNow = TTSHost.availableMemoryMB()
     @State private var disabled: Set<TTSEngine> = Set(TTSEngine.allCases.filter(TTSHost.isDisabled))
-    @AppStorage("tts.lockQwen") private var lockQwen = true
 
     var body: some View {
         Form {
@@ -228,14 +275,12 @@ struct VoiceEngineTestView: View {
                         .foregroundStyle(.orange)
                         .textSelection(.enabled)
                 }
-                Toggle("Lock Qwen3 voices (steadier)", isOn: $lockQwen)
                 Button("Free the voice models from memory") {
                     Task { await TTSHost.shared.unloadAll(); freeNow = TTSHost.availableMemoryMB() }
                 }
             } footer: {
                 Text("Kokoro needs about \(TTSHost.memoryNeededMB[.kokoro] ?? 0) MB and Qwen3-TTS about \(TTSHost.memoryNeededMB[.qwen3] ?? 0) MB. Models download once from Hugging Face (Kokoro about 350 MB, Qwen3-TTS about 2 GB), so use Wi-Fi. Qwen3 fits best on its own: use it for both narrator and characters, or Kokoro for both.")
             }
-            DownloadedModelsSection()
             ForEach([TTSEngine.kokoro, .qwen3]) { e in
                 Section(e == .kokoro ? "Kokoro" : "Qwen3-TTS") {
                     if disabled.contains(e) {
@@ -315,13 +360,13 @@ struct DownloadedModelsSection: View {
             if loaded && !items.isEmpty {
                 LabeledContent("Total", value: ModelStorage.label(items.reduce(0) { $0 + $1.bytes }))
             }
-            if clips.anchors > 0 { LabeledContent("Locked Qwen3 voices", value: ModelStorage.label(clips.anchors)) }
+            if clips.anchors > 0 { LabeledContent("Steady Qwen3 voices", value: ModelStorage.label(clips.anchors)) }
             if clips.mine > 0 { LabeledContent("Voice library clips", value: ModelStorage.label(clips.mine)) }
             if let problem { Text(problem).font(.caption).foregroundStyle(.red) }
         } header: {
             Text("Downloaded models")
         } footer: {
-            Text("Delete a model to free space. It downloads again (on Wi-Fi, ideally) the next time a voice needs it. Locked voices and your Voice library are small and kept; delete library voices from Settings > Voices > Voice library. Pictures don't use downloaded models on this phone.")
+            Text("Delete a model to free space. It downloads again (on Wi-Fi, ideally) the next time a voice needs it. Steady voices and your Voice library are small and kept; delete library voices from Settings > Voices > Voice library. Pictures don't use downloaded models on this phone.")
         }
         .task { await refresh() }
         .confirmationDialog("Delete \(pending?.repo.components(separatedBy: "/").last ?? "this model")?",

@@ -130,6 +130,17 @@ final class GameSession: ObservableObject {
             .sink { [weak self] _ in self?.collectFinishedPictures() }
     }
 
+    /// Who narrates this story: its own narrator if one was picked under Customize > Voices, else the default.
+    var narratorProfile: VoiceProfile { story.narratorVoice ?? settings.narratorProfile }
+
+    /// Gives this story its own narrator, or (nil) goes back to the default from Settings.
+    func setStoryNarrator(_ profile: VoiceProfile?) {
+        story.narratorVoice = profile
+        store.save(story)
+        narrator.narratorProfile = narratorProfile
+        if let p = profile, p.engine.isNeural, let repo = settings.ttsRepos[p.engine] { narrator.prepareInBackground(p.engine, repo: repo) }
+    }
+
     var latestDMTurn: Entry? { entries.last { $0.role == .dm } }
     var awaitingNextChapter: Bool { story.chapterComplete }
 
@@ -168,11 +179,11 @@ final class GameSession: ObservableObject {
     func start() {
         narrator.voiceIdentifier = settings.voiceID.isEmpty ? nil : settings.voiceID
         narrator.rate = Float(settings.speechRate)
-        narrator.narratorProfile = settings.narratorProfile
+        narrator.narratorProfile = narratorProfile
         narrator.repos = settings.ttsRepos
         if let n = settings.launchNotice { notice = n; settings.launchNotice = nil }
         // Start fetching the neural voices now, so they're ready by the first lines (Apple reads until then).
-        for engine in Set([settings.narratorProfile.engine, settings.characterEngine]) where engine.isNeural {
+        for engine in Set([narratorProfile.engine, settings.characterEngine]) where engine.isNeural {
             if let repo = settings.ttsRepos[engine] { narrator.prepareInBackground(engine, repo: repo) }
         }
         listener.silenceTimeout = settings.silenceSeconds
@@ -194,7 +205,7 @@ final class GameSession: ObservableObject {
     func settingsChanged() {
         narrator.voiceIdentifier = settings.voiceID.isEmpty ? nil : settings.voiceID
         narrator.rate = Float(settings.speechRate)
-        narrator.narratorProfile = settings.narratorProfile
+        narrator.narratorProfile = narratorProfile
         narrator.repos = settings.ttsRepos
         narrator.readOptions = settings.readOptions
         listener.silenceTimeout = settings.silenceSeconds
@@ -694,7 +705,7 @@ final class GameSession: ObservableObject {
         let entry = visualGuide.entry(key)
         let description = entry?.voice ?? ""
         var used = Set(voices.values.map(\.voice))
-        used.insert(settings.narratorProfile.voice)
+        used.insert(narratorProfile.voice)
         let profile = VoiceCatalog.cast(key: key, description: description,
                                         engine: settings.characterEngine, avoid: used)
         voices[key] = profile
@@ -709,12 +720,12 @@ final class GameSession: ObservableObject {
         guard VoiceAnchors.enabled, let q = settings.ttsRepos[.qwen3], let c = settings.ttsRepos[.custom],
               TTSHost.wasDownloaded(q), !TTSHost.isDisabled(.qwen3), !TTSHost.isDisabled(.custom) else { return }
         var sources = voices.values.filter { $0.engine == .qwen3 }
-        if settings.narratorProfile.engine == .qwen3 { sources.append(settings.narratorProfile) }
+        if narratorProfile.engine == .qwen3 { sources.append(narratorProfile) }
         let todo = sources.filter { !VoiceAnchors.exists($0) }
         guard !todo.isEmpty else { return }
         Task {
             let made = await TTSHost.shared.ensureAnchors(todo, qwenRepo: q, cloneRepo: c)
-            if made > 0 { notice = made == 1 ? "Locked a Qwen3 voice so it sounds the same every line." : "Locked \(made) Qwen3 voices so they sound the same every line." }
+            if made > 0 { notice = made == 1 ? "Made a steady Qwen3 voice so it sounds the same every line." : "Made \(made) steady Qwen3 voices so they sound the same every line." }
         }
     }
 
@@ -727,7 +738,7 @@ final class GameSession: ObservableObject {
     func recast(_ key: String, engine: TTSEngine) {
         voices[key] = nil
         let entry = visualGuide.entry(key)
-        let used = Set(voices.values.map(\.voice)).union([settings.narratorProfile.voice])
+        let used = Set(voices.values.map(\.voice)).union([narratorProfile.voice])
         setVoice(VoiceCatalog.cast(key: key, description: entry?.voice ?? "", engine: engine, avoid: used), for: key)
     }
 
@@ -781,7 +792,7 @@ final class GameSession: ObservableObject {
             break
         }
         guard settings.backend != nil else {
-            error = "Add your PC's address in Settings > Illustrations first."
+            error = "Add your PC's address in Settings > Your PC first."
             return
         }
         queueScene(chapter: chapter, turn: turn, scene: scene)
@@ -1579,11 +1590,11 @@ extension GameSession {
     /// (or every half minute, to pick up newly locked Qwen3 clips).
     var tableVoices: TableVoiceSet {
         var h = Hasher()
-        h.combine(voices); h.combine(settings.narratorProfile); h.combine(party.voicesLocked)
+        h.combine(voices); h.combine(narratorProfile); h.combine(party.voicesLocked)
         h.combine(Int(Date().timeIntervalSince1970 / 30))
         let key = h.finalize()
         if let c = voiceSetCache, c.key == key { return c.set }
-        let set = makeTableVoices(narrator: settings.narratorProfile)
+        let set = makeTableVoices(narrator: narratorProfile)
         voiceSetCache = (set, key)
         return set
     }
@@ -1608,7 +1619,7 @@ extension GameSession {
         if phase == .speaking { phase = .idle }
         narrator.repos = settings.ttsRepos
         narrator.pronunciations = [p] + Pronunciation.effective(pronunciations.filter { $0.id != p.id && $0.term != p.term })
-        narrator.preview(p.term + ".", profile: settings.narratorProfile)
+        narrator.preview(p.term + ".", profile: narratorProfile)
     }
 
     /// Back to the saved guide after hearing an edit.
