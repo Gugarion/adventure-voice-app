@@ -6,8 +6,9 @@ import UserNotifications
 /// push can't do that, and a shared database only allows whole-database subscriptions, which can't be aimed at
 /// one player. So the host's phone leaves each player who is up a small `Nudge` record in the app's public
 /// database (one per player per table, overwritten each turn), and each phone subscribes to the nudges
-/// addressed to it, which iCloud shows as a normal notification. A nudge holds only the table's title, a line
-/// like "Your turn", the story id and the phone id; it's found only by someone who knows that phone's random id.
+/// addressed to it, which iCloud shows as a normal notification. Anyone using the app can read the public
+/// database, so a nudge holds nothing about the story: the app's name, a line like "Your turn", and the random
+/// story and phone ids. Tapping it opens the table.
 extension CloudTables {
     static let nudgeType = "Nudge"
     static let nudgeCategory = "nudge"
@@ -41,6 +42,15 @@ extension CloudTables {
         let statuses = table.claims.mapValues { table.state.activityStatus(mine: $0) }
         let sentKey = "nudge.sent.\(story)"
         var sent = UserDefaults.standard.dictionary(forKey: sentKey) as? [String: String] ?? [:]
+        // Players who left the table: their last nudge goes.
+        let gone = sent.keys.filter { table.claims[$0] == nil }
+        if !gone.isEmpty {
+            let ids = gone.map { CKRecord.ID(recordName: NudgeRules.recordName(story: story, phone: $0)) }
+            if (try? await container.publicCloudDatabase.modifyRecords(saving: [], deleting: ids)) != nil {
+                for phone in gone { sent[phone] = nil }
+                UserDefaults.standard.set(sent, forKey: sentKey)
+            }
+        }
         let last = table.state.entries.last
         let due = NudgeRules.due(statuses: statuses, chapter: table.state.chapter, lastEntry: last?.id, text: last?.text ?? "",
                                  anyoneCanAct: table.state.mode == .narrative,
@@ -51,7 +61,7 @@ extension CloudTables {
                              recordID: CKRecord.ID(recordName: NudgeRules.recordName(story: story, phone: n.phone)))
             r["to"] = n.phone as CKRecordValue
             r["story"] = story as CKRecordValue
-            r["title"] = (table.state.title.isEmpty ? "Adventure Together" : table.state.title) as CKRecordValue
+            r["title"] = "Adventure Together" as CKRecordValue        // never the story's title: the public database is readable
             r["body"] = n.body as CKRecordValue
             return r
         }
@@ -64,7 +74,7 @@ extension CloudTables {
         UserDefaults.standard.set(sent, forKey: sentKey)
     }
 
-    /// The table stopped being shared: its nudges go too.
+    /// The table ended: its nudges go too.
     func clearNudges(story: String, phones: [String]) async {
         UserDefaults.standard.removeObject(forKey: "nudge.sent.\(story)")
         let ids = phones.map { CKRecord.ID(recordName: NudgeRules.recordName(story: story, phone: $0)) }

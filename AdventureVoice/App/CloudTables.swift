@@ -48,6 +48,14 @@ final class CloudTables {
         return .newData
     }
 
+    /// A shared table ended (sharing stopped, or the story was deleted): its zone, invite and nudges leave iCloud.
+    func endTable(_ story: UUID, phones: [String]) async {
+        guard await isAvailable() else { return }
+        await clearNudges(story: story.uuidString, phones: phones)
+        let zone = CKRecordZone.ID(zoneName: CloudRules.zoneName(story), ownerName: CKCurrentUserDefaultName)
+        _ = try? await container.privateCloudDatabase.modifyRecordZones(saving: [], deleting: [zone])
+    }
+
     // MARK: Joining (player's phone)
 
     /// The player accepted an invite: join the shared zone, remember it, and go to the table.
@@ -139,9 +147,8 @@ extension GameSession {
     /// Stops sharing: the table's zone (and the invite) is deleted from iCloud. The story stays on this phone.
     func stopCloudTable() async {
         cloud.disconnect()
-        await CloudTables.shared.clearNudges(story: story.id.uuidString, phones: party.players.compactMap(\.deviceID))
         updateParty { $0.cloudShareURL = nil }
-        _ = try? await CloudTables.shared.container.privateCloudDatabase.modifyRecordZones(saving: [], deleting: [cloudZone])
+        await CloudTables.shared.endTable(story.id, phones: party.players.compactMap(\.deviceID))
     }
 
     /// Picks the shared table back up when the story opens.

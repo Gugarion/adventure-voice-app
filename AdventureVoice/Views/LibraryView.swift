@@ -157,6 +157,11 @@ struct LibraryView: View {
                 presenting: pendingDelete
             ) { s in
                 Button("Delete forever", role: .destructive) {
+                    let party = StoryStore.shared.party(for: s)
+                    if party.cloudShareURL != nil {         // a shared table ends with it
+                        let phones = party.players.compactMap(\.deviceID)
+                        Task { await CloudTables.shared.endTable(s.id, phones: phones) }
+                    }
                     StoryStore.shared.delete(s)
                     pendingDelete = nil
                     refresh()
