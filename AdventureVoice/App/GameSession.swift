@@ -36,7 +36,12 @@ final class GameSession: ObservableObject {
     /// A problem to show. With hands-free on it's also said aloud, since the player may not be looking.
     @Published var error: String? { didSet { if let e = error, e != oldValue, handsFreeActive { narrator.sayBrief(e) } } }
     @Published var draft = ""                                // typed reply box
-    @Published var handsFreeActive: Bool { didSet { if settings.handsFree != handsFreeActive { settings.handsFree = handsFreeActive } } }
+    @Published var handsFreeActive: Bool {
+        didSet {
+            if settings.handsFree != handsFreeActive { settings.handsFree = handsFreeActive }
+            narrator.skipDownloadingVoices = handsFreeActive
+        }
+    }
     @Published var visualGuide: VisualGuide
     @Published var illustrations: [Illustration]
     @Published var illustrating: Set<Int> = []  // DM turns being drawn
@@ -217,6 +222,7 @@ final class GameSession: ObservableObject {
         }
         listener.silenceTimeout = settings.silenceSeconds
         narrator.readOptions = settings.readOptions
+        narrator.skipDownloadingVoices = handsFreeActive
         collectFinishedPictures()
         makeMissingSheets()
         if party.skipVote != nil { updateParty { $0.skipVote = nil } }   // a vote left open when the story closed

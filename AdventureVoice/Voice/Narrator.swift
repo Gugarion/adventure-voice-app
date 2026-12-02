@@ -138,6 +138,11 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     /// For each engine, whether this turn uses it or its Apple stand-in. Decided once per turn, so a voice
     /// never switches to the stand-in halfway through (for example while another model is loading).
     private var turnUsesNeural: [TTSEngine: Bool] = [:]
+    /// Engines this turn skips because their voice is still downloading and a hands-free player shouldn't wait.
+    private var turnSilent: Set<TTSEngine> = []
+    /// Hands-free play: a voice that still has to download doesn't hold up listening. Its lines are skipped
+    /// (never read in another voice) while it downloads, and the first turn after it's ready reads normally.
+    var skipDownloadingVoices = false
     private var queue: [Segment] = []          // lines waiting to be voiced
     private var ready: [Prepared] = []         // voiced lines waiting to be played
     private var producing = false              // the voicing loop is running
@@ -201,6 +206,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         quoteMode = nil
         inQuote = false
         turnUsesNeural = [:]
+        turnSilent = []
         muted = false
         skippingOptions = false
         turnClosed = false
@@ -273,6 +279,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         stop()
         turnClosed = false
         turnUsesNeural = [:]
+        turnSilent = []
         announced = false
         previewing = true
         playbackStarted = false
@@ -587,6 +594,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
 
     private func playSeconds(_ item: Prepared) -> Double {
         let seg = item.seg
+        if turnSilent.contains(seg.profile.engine) { return 0 }
         let standIn = seg.profile.engine.isNeural && turnUsesNeural[seg.profile.engine] == false
         if let a = item.audio, !item.appleOnly, !standIn {
             let speed = seg.profile.engine == .kokoro ? 1.0 : min(max(seg.profile.speed, 0.5), 2.0)
@@ -669,6 +677,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         lastPlayed = seg.profile
         if pause > 0 { try? await Task.sleep(nanoseconds: UInt64(pause * 1_000_000_000)) }
         guard gen == generation else { return }
+        if turnSilent.contains(seg.profile.engine) { return }       // its voice is still downloading
         // An engine that failed later in the turn reads the whole turn with its stand-in, not half of it.
         let standIn = seg.profile.engine.isNeural && turnUsesNeural[seg.profile.engine] == false
         if let audio = item.audio, !item.appleOnly, !standIn {
@@ -740,6 +749,13 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         // for the whole turn (switching mid-turn is what made voices drift).
         if turnUsesNeural[engine] == nil {
             let ready = await TTSHost.shared.isReady(engine, repo: repo)
+            if !ready && skipDownloadingVoices && !seg.waitForModel && !TTSHost.wasDownloaded(repo) {
+                turnUsesNeural[engine] = false
+                turnSilent.insert(engine)
+                prepareInBackground(engine, repo: repo)
+                onNotice?("The \(engine.displayName) voice is downloading. Its lines are skipped until it's ready, so you can answer straight away.")
+                return nil
+            }
             turnUsesNeural[engine] = true
             if !ready {
                 onNotice?(TTSHost.wasDownloaded(repo) ? "Loading the \(engine.displayName) voice."

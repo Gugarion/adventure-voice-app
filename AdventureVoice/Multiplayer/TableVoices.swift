@@ -244,6 +244,7 @@ extension TableGuest {
             return me.character.isEmpty ? me.name : me.character
         }
         narrator.repos = AppSettings.savedRepos
+        narrator.skipDownloadingVoices = talk.handsFree
         narrator.pronunciations = state?.pronunciations ?? []
         let id = d.string(forKey: "voiceID") ?? ""
         narrator.voiceIdentifier = id.isEmpty ? nil : id
