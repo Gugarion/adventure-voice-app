@@ -78,6 +78,8 @@ targets:
       path: AdventureVoice/Info.plist
       properties:
         CFBundleDisplayName: Adventure Together
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIBackgroundModes: [audio, remote-notification]
@@ -116,5 +118,7 @@ targets:
       path: AdventureVoiceWidget/Info.plist
       properties:
         CFBundleDisplayName: Adventure Together
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
