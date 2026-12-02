@@ -233,6 +233,7 @@ final class DropHost: ObservableObject {
         table.removed = s.party.removedPhones.isEmpty ? nil : s.party.removedPhones
         guard let data = TableCodec.encode(table) else { return }
         await drop.write("\(story)/table.json", data)
+        if kind == .cloud { await CloudTables.shared.sendNudges(table, story: story) }
         for p in s.party.players {
             guard let phone = p.deviceID else { continue }
             if let seat = TableCodec.encode(FolderSeat(player: p, move: s.declarations[p.id] ?? s.party.ownTimeMoves[p.id.uuidString])),

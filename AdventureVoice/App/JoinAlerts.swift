@@ -46,7 +46,9 @@ final class JoinAlerts: NSObject, UNUserNotificationCenterDelegate {
                                             withCompletionHandler completionHandler: @escaping () -> Void) {
         let action = response.actionIdentifier
         let id = (response.notification.request.content.userInfo["request"] as? String).flatMap(UUID.init(uuidString:))
-        let link = (response.notification.request.content.userInfo["link"] as? String).flatMap(URL.init(string:))
+        let userInfo = response.notification.request.content.userInfo
+        let link = (userInfo["link"] as? String).flatMap(URL.init(string:))
+            ?? CloudTables.nudgeStory(userInfo).map { RejoinLink(table: $0, mode: .cloud).url }      // "Your turn" from iCloud
         Task { @MainActor in
             if let link, action == UNNotificationDefaultActionIdentifier {
                 UIApplication.shared.open(link)
@@ -64,8 +66,13 @@ final class JoinAlerts: NSObject, UNUserNotificationCenterDelegate {
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                             withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-        // Join requests show as a banner in the app itself; other alerts appear as usual.
-        let join = notification.request.content.categoryIdentifier == Self.category
-        completionHandler(join ? [] : [.banner, .sound])
+        // Join requests show as a banner in the app itself, and "Your turn" isn't needed for the table on screen;
+        // other alerts appear as usual.
+        let content = notification.request.content
+        let join = content.categoryIdentifier == Self.category
+        let nudge = CloudTables.nudgeStory(content.userInfo)?.uuidString
+        Task { @MainActor in
+            completionHandler(join || (nudge != nil && nudge == TableGuest.activeStory) ? [] : [.banner, .sound])
+        }
     }
 }

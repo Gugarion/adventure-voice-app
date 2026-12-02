@@ -35,9 +35,10 @@ Make the API key under App Store Connect > Users and Access > Integrations > Tea
 
 **iCloud tables and story sync (one-time, in CloudKit Console).** TestFlight builds use iCloud's production environment, whose record types have to be set up once by hand: open icloud.developer.apple.com > CloudKit Console > the app's container (`iCloud.` followed by the bundle ID) > Development > Schema > Record Types, add:
 - a record type named `Item` with four fields: `path` (String), `updated` (Date/Time), `data` (Encrypted Bytes) and `file` (Asset);
-- the share record type `cloudkit.share`, which sharing a table creates. Production can't create it on the fly ("Cannot create new type cloudkit.share in production schema"), so it has to be in the Development schema before deploying. It needs no fields of its own.
+- the share record type `cloudkit.share`, which sharing a table creates. Production can't create it on the fly ("Cannot create new type cloudkit.share in production schema"), so it has to be in the Development schema before deploying. It needs no fields of its own;
+- a record type named `Nudge` with four String fields: `to`, `story`, `title` and `body`. Then under Schema > Indexes, add a **Queryable** index on `Nudge`'s `to` field. Nudges are the "Your turn" notifications: the host's phone leaves one in the public database for the player who is up, and each phone subscribes to the ones addressed to it, so the alert arrives even when the app was swiped away.
 
-Then choose Deploy Schema Changes to send both to Production. Nothing needs an index: the app reads by record name and by zone changes, never by query, and its push subscriptions are whole-database ones. Shared tables (Table > Anywhere, over iCloud) and Sync stories with iCloud (in the Library) need nothing else.
+Then choose Deploy Schema Changes to send all three to Production. That one index is the only one needed: everything else is read by record name and by zone changes. Shared tables (Table > Anywhere, over iCloud) and Sync stories with iCloud (in the Library) need nothing else.
 
 
 GitHub builds the app on its free cloud Macs, and a free Windows tool installs it on your iPhone using your normal Apple ID.
