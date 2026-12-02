@@ -20,10 +20,10 @@ struct AdventureVoiceApp: App {
                     TableActivityController.shared.start()
                     TableVoices.purgeLeftovers()
                     if StoryStore.shared.savedByNewerApp {
-                        problem = "Your stories were saved by a newer version of Adventure Voice. Install the latest build before playing, so nothing is lost."
+                        problem = "Your stories were saved by a newer version of Adventure Together. Install the latest build before playing, so nothing is lost."
                     }
                 }
-                .alert("Adventure Voice", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
+                .alert("Adventure Together", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
                     Button("OK", role: .cancel) {}
                 } message: {
                     Text(problem ?? "")

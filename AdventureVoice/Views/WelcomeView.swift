@@ -27,7 +27,7 @@ struct WelcomeView: View {
             Spacer()
             Image(systemName: "theatermasks.fill").font(.system(size: 56)).foregroundStyle(.orange)
                 .accessibilityHidden(true)
-            Text("Adventure Voice").font(.largeTitle.bold())
+            Text("Adventure Together").font(.largeTitle.bold())
             Text("Stories told aloud by an AI Dungeon Master. Speak or tap your choices.")
                 .multilineTextAlignment(.center).foregroundStyle(.secondary)
             Spacer()

@@ -15,7 +15,7 @@ final class TurnAlertRulesTests: XCTestCase {
     func testAlertsCarryNoStory() {
         for reason: TurnAlertReason in [.turn, .vote, .privateMessage, .answer, .reminder] {
             let m = TurnAlertRules.message(reason, table: "Friday crew\nThe dragon wakes")
-            XCTAssertEqual(m.title, "Adventure Voice")
+            XCTAssertEqual(m.title, "Adventure Together")
             XCTAssertTrue(m.body.hasSuffix("Friday crew"), m.body)        // only the table's name, one line
             XCTAssertFalse(m.body.contains("dragon"))
         }

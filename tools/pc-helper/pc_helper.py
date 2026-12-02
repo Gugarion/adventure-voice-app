@@ -1,4 +1,4 @@
-"""Adventure Voice PC helper: starts ComfyUI and the table relay when the app asks, and stops them when idle.
+"""Adventure Together PC helper: starts ComfyUI and the table relay when the app asks, and stops them when idle.
 
 Uses only Python's standard library. It is tiny and idle most of the time, so it can be left running;
 the heavy programs (ComfyUI holds the graphics card) only run while you're playing.
@@ -206,7 +206,7 @@ def main():
         def log_message(self, fmt, *args):
             pass
 
-    print(f"Adventure Voice PC helper on http://127.0.0.1:{a.port}; stops services after {a.idle_minutes} idle minutes"
+    print(f"Adventure Together PC helper on http://127.0.0.1:{a.port}; stops services after {a.idle_minutes} idle minutes"
           + ("; requests need the token" if token else "; no token set, so anyone who can reach it may use it"), flush=True)
     ThreadingHTTPServer(("127.0.0.1", a.port), Handler).serve_forever()
 

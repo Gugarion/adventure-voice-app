@@ -187,7 +187,7 @@ struct SettingsView: View {
                     .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
             }
         } header: { Text("Playing with friends") } footer: {
-            Text("While you host or join, switching to another app keeps you at the table; narration uses Apple voices until you're back. Friends playing from anywhere connect through the relay on your PC. Turn alerts reach you even when Adventure Voice is closed: install the free ntfy app, subscribe once with Set up in ntfy, and the host's phone tells you when it's your turn. Alerts only say \u{201C}Your turn at\u{201D} and the table's name, never anything from the story.")
+            Text("While you host or join, switching to another app keeps you at the table; narration uses Apple voices until you're back. Friends playing from anywhere connect through the relay on your PC. Turn alerts reach you even when Adventure Together is closed: install the free ntfy app, subscribe once with Set up in ntfy, and the host's phone tells you when it's your turn. Alerts only say \u{201C}Your turn at\u{201D} and the table's name, never anything from the story.")
         }
     }
 

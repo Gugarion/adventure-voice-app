@@ -1,4 +1,4 @@
-# Adventure Voice
+# Adventure Together
 
 A small iPhone app for playing the choose-your-own-adventure stories. Claude is the Dungeon Master; your iPhone's own Apple voice reads every turn aloud; you answer by tapping A, B or C, saying a letter, typing, or just talking. Each scene can be illustrated on the phone, and the pictures you keep become a timeline of the story.
 

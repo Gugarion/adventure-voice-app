@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Adventure Voice table relay.
+"""Adventure Together table relay.
 
 A tiny file drop that lets friends who aren't in the same room play a story live. The host's phone and
 each friend's phone read and write small JSON files here; the host's phone still runs the story.
@@ -148,7 +148,7 @@ def tidy(root):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Adventure Voice table relay")
+    ap = argparse.ArgumentParser(description="Adventure Together table relay")
     ap.add_argument("--host", default="127.0.0.1", help="address to listen on (default 127.0.0.1, for Tailscale Funnel or Serve)")
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--dir", default="tables", help="where table files are kept")
@@ -156,7 +156,7 @@ def main():
     os.makedirs(args.dir, exist_ok=True)
     Relay.root = os.path.abspath(args.dir)
     threading.Thread(target=tidy, args=(Relay.root,), daemon=True).start()
-    print(f"Adventure Voice relay on http://{args.host}:{args.port}, files in {Relay.root}")
+    print(f"Adventure Together relay on http://{args.host}:{args.port}, files in {Relay.root}")
     ThreadingHTTPServer((args.host, args.port), Relay).serve_forever()
 
 

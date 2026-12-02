@@ -35,12 +35,12 @@ enum TurnAlertRules {
     static func message(_ reason: TurnAlertReason, table: String) -> (title: String, body: String) {
         let at = tableName(table)
         switch reason {
-        case .turn: return ("Adventure Voice", "Your turn at \(at)")
-        case .vote: return ("Adventure Voice", "A quick vote is open at \(at)")
-        case .privateMessage: return ("Adventure Voice", "You have a private message at \(at)")
-        case .answer: return ("Adventure Voice", "The DM answered your question at \(at)")
-        case .reminder: return ("Adventure Voice", "Still waiting for you at \(at)")
-        case .test: return ("Adventure Voice", "Turn alerts are working.")
+        case .turn: return ("Adventure Together", "Your turn at \(at)")
+        case .vote: return ("Adventure Together", "A quick vote is open at \(at)")
+        case .privateMessage: return ("Adventure Together", "You have a private message at \(at)")
+        case .answer: return ("Adventure Together", "The DM answered your question at \(at)")
+        case .reminder: return ("Adventure Together", "Still waiting for you at \(at)")
+        case .test: return ("Adventure Together", "Turn alerts are working.")
         }
     }
 

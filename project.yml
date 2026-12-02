@@ -73,11 +73,11 @@ targets:
         CODE_SIGN_ENTITLEMENTS: ${APP_ENTITLEMENTS}
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        INFOPLIST_KEY_CFBundleDisplayName: Adventure Voice
+        INFOPLIST_KEY_CFBundleDisplayName: Adventure Together
     info:
       path: AdventureVoice/Info.plist
       properties:
-        CFBundleDisplayName: Adventure Voice
+        CFBundleDisplayName: Adventure Together
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIBackgroundModes: [audio, remote-notification]
@@ -85,11 +85,11 @@ targets:
         CKSharingSupported: true       # iCloud table invites open in the app
         AVSignedBuild: $(AV_SIGNED)
         ITSAppUsesNonExemptEncryption: false
-        NSPhotoLibraryAddUsageDescription: Adventure Voice saves story pictures to your Photos when you ask it to.
-        NSCameraUsageDescription: Adventure Voice uses the camera when you take a photo to draw your character from.
-        NSMicrophoneUsageDescription: Adventure Voice listens so you can answer the story by speaking.
+        NSPhotoLibraryAddUsageDescription: Adventure Together saves story pictures to your Photos when you ask it to.
+        NSCameraUsageDescription: Adventure Together uses the camera when you take a photo to draw your character from.
+        NSMicrophoneUsageDescription: Adventure Together listens so you can answer the story by speaking.
         NSSpeechRecognitionUsageDescription: Your spoken replies are turned into text on your iPhone and sent to the story.
-        NSLocalNetworkUsageDescription: Adventure Voice finds phones nearby for shared games, and can ask your PC to draw scene illustrations.
+        NSLocalNetworkUsageDescription: Adventure Together finds phones nearby for shared games, and can ask your PC to draw scene illustrations.
         NSBonjourServices: [_adv-table._tcp, _adv-table._udp]
         # Invite links and QR codes (adventurevoice://join?...) open the join screen with everything filled in.
         CFBundleURLTypes:
@@ -115,6 +115,6 @@ targets:
     info:
       path: AdventureVoiceWidget/Info.plist
       properties:
-        CFBundleDisplayName: Adventure Voice
+        CFBundleDisplayName: Adventure Together
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension

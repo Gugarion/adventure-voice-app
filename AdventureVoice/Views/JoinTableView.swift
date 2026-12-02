@@ -195,7 +195,7 @@ struct JoinTableView: View {
                 Section("Same room") {
                     if guest.found.isEmpty {
                         Text("None yet. Keep this screen open.").foregroundStyle(.secondary)
-                        Text("Not showing up? On both phones, check iPhone Settings > Privacy & Security > Local Network > Adventure Voice is on, and that Wi-Fi and Bluetooth are on. The host's phone needs to stay unlocked on the story, with Table > Let phones nearby join switched on.")
+                        Text("Not showing up? On both phones, check iPhone Settings > Privacy & Security > Local Network > Adventure Together is on, and that Wi-Fi and Bluetooth are on. The host's phone needs to stay unlocked on the story, with Table > Let phones nearby join switched on.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     ForEach(guest.found) { f in

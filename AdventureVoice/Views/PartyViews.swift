@@ -508,7 +508,7 @@ private struct NearbyPhonesSection: View {
         } footer: {
             Text(session.party.players.isEmpty
                  ? "Add yourself as a player first."
-                 : "Friends in the same room open Adventure Voice, tap Join a friend's game, and you let them in: from a banner on the story screen, or from a notification while you're in another app (with Stay at the table on). While Adventure Voice is fully closed nobody can join; push notifications would need a paid Apple developer account. They see the story and play their own character on their phone, and their private messages go only to them. No internet or accounts needed between phones, but your phone still runs the story. The table closes when you leave this story.")
+                 : "Friends in the same room open Adventure Together, tap Join a friend's game, and you let them in: from a banner on the story screen, or from a notification while you're in another app (with Stay at the table on). While Adventure Together is fully closed nobody can join; push notifications would need a paid Apple developer account. They see the story and play their own character on their phone, and their private messages go only to them. No internet or accounts needed between phones, but your phone still runs the story. The table closes when you leave this story.")
         }
     }
 }
@@ -559,7 +559,7 @@ private struct CloudSection: View {
         Section {
             if cloud.isConnected {
                 if let link = session.party.cloudShareURL.flatMap(URL.init(string:)) {
-                    ShareLink(item: link, message: Text("Join my Adventure Voice game: open this link on your iPhone and accept it.")) {
+                    ShareLink(item: link, message: Text("Join my Adventure Together game: open this link on your iPhone and accept it.")) {
                         Label("Invite", systemImage: "person.badge.plus")
                     }
                 }

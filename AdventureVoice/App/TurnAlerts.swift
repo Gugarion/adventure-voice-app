@@ -1,6 +1,6 @@
 import Foundation
 
-/// Sends turn alerts through ntfy (a free push service with its own app), so a player whose Adventure Voice
+/// Sends turn alerts through ntfy (a free push service with its own app), so a player whose Adventure Together
 /// is closed hears that the table needs them. The host's phone sends; each player sets up their own private
 /// topic in Settings > Playing with friends. No account, no keys.
 @MainActor

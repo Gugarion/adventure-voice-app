@@ -300,7 +300,7 @@ final class DropHost: ObservableObject {
                     await drop.remove(path)
                     if TableCodec.decode(FolderMove.self, data) != nil, !toldUnsigned {
                         toldUnsigned = true
-                        s.notice = "A player's phone has an older version of Adventure Voice. They need the latest build to play."
+                        s.notice = "A player's phone has an older version of Adventure Together. They need the latest build to play."
                     }
                 }
                 continue

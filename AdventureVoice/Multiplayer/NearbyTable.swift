@@ -9,7 +9,7 @@ enum TableWire {
     static let service = "adv-table"           // also listed under NSBonjourServices in project.yml
     /// Raise when phones on different builds could misunderstand each other. Builds before this had none (1).
     static let version = 6                     // 3: planning rounds; 4: undo with objections; 5: turn alerts; 6: character photos
-    static let mismatch = "The phones at this table have different versions of Adventure Voice. Update every phone to the latest build so nothing goes missing."
+    static let mismatch = "The phones at this table have different versions of Adventure Together. Update every phone to the latest build so nothing goes missing."
 
     static func encode(_ m: TableMessage) -> Data? {
         let e = JSONEncoder(); e.dateEncodingStrategy = .iso8601
@@ -371,7 +371,7 @@ extension TableHost: MCNearbyServiceAdvertiserDelegate, MCSessionDelegate {
     nonisolated func advertiser(_ advertiser: MCNearbyServiceAdvertiser, didNotStartAdvertisingPeer error: Error) {
         let text = error.localizedDescription
         Task { @MainActor in
-            self.problem = "Other phones can't see this table: \(text). Allow Local Network for Adventure Voice in iPhone Settings > Privacy & Security > Local Network, then turn this off and on."
+            self.problem = "Other phones can't see this table: \(text). Allow Local Network for Adventure Together in iPhone Settings > Privacy & Security > Local Network, then turn this off and on."
             self.close()
         }
     }
@@ -470,7 +470,7 @@ final class TableGuest: NSObject, ObservableObject {
         if let v = hostVersion, v < TableWire.version {
             notice = "The host's app is older than yours. Ask them to update to the latest build so everything works."
         } else {
-            notice = "The host has a newer version of Adventure Voice. Update this app to the latest build so everything works."
+            notice = "The host has a newer version of Adventure Together. Update this app to the latest build so everything works."
         }
     }
 
@@ -699,7 +699,7 @@ extension TableGuest: MCNearbyServiceBrowserDelegate, MCSessionDelegate {
 
     nonisolated func browser(_ browser: MCNearbyServiceBrowser, didNotStartBrowsingForPeers error: Error) {
         Task { @MainActor in
-            self.status = .ended("Couldn't look for tables nearby. Allow Local Network for Adventure Voice in iPhone Settings > Privacy & Security.")
+            self.status = .ended("Couldn't look for tables nearby. Allow Local Network for Adventure Together in iPhone Settings > Privacy & Security.")
         }
     }
 

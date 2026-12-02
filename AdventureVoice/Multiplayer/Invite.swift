@@ -37,8 +37,8 @@ struct Invite: Equatable, Identifiable {
     /// The message that goes with the link.
     var message: String {
         relay == nil
-            ? "Join my Adventure Voice game: open this link on your iPhone, or open the app and tap Join a friend's game. Be in the same room as me."
-            : "Join my Adventure Voice game from anywhere: open this link on your iPhone, or in the app tap Join a friend's game > Anywhere, live and enter\nRelay address: \(relay ?? "")\nTable code: \(code ?? "")"
+            ? "Join my Adventure Together game: open this link on your iPhone, or open the app and tap Join a friend's game. Be in the same room as me."
+            : "Join my Adventure Together game from anywhere: open this link on your iPhone, or in the app tap Join a friend's game > Anywhere, live and enter\nRelay address: \(relay ?? "")\nTable code: \(code ?? "")"
     }
 
     /// A QR code of the link, for a friend to scan with their camera.

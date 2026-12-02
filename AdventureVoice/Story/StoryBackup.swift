@@ -63,7 +63,7 @@ enum StoryBackup {
 
     static func filename(for story: StoryMeta?) -> String {
         let day = Date().formatted(.iso8601.year().month().day())
-        guard let story else { return "Adventure Voice backup \(day)" }
+        guard let story else { return "Adventure Together backup \(day)" }
         let safe = story.title.components(separatedBy: CharacterSet(charactersIn: "/\\:?%*|\"<>")).joined()
         return "\(safe) backup \(day)"
     }
@@ -87,7 +87,7 @@ enum StoryBackup {
         let d = JSONDecoder()
         d.dateDecodingStrategy = .iso8601
         guard let archive = try? d.decode(Archive.self, from: data), archive.format == "adventure-voice-backup" else {
-            throw DMError(message: "That file isn't an Adventure Voice backup.")
+            throw DMError(message: "That file isn't an Adventure Together backup.")
         }
         guard archive.version <= 1 else {
             throw DMError(message: "That backup was made by a newer version of the app. Update the app first.")
