@@ -51,8 +51,8 @@ struct PlayView: View {
                                 .frame(maxWidth: .infinity)
                         }
                         Color.clear.frame(height: 1).id("bottom")
-                            .onAppear { atBottom = true }
-                            .onDisappear { atBottom = false; countWhenLeft = session.entries.count }
+                            .onAppear { if !atBottom { atBottom = true } }
+                            .onDisappear { if atBottom { atBottom = false; countWhenLeft = session.entries.count } }
                     }
                     .padding()
                 }
@@ -80,7 +80,21 @@ struct PlayView: View {
                     else { proxy.scrollTo("bottom", anchor: .bottom) }
                 }
                 // Follow the story only while the player is at the bottom, so reading back isn't interrupted.
-                .onChange(of: session.entries.count) { _, _ in
+                .onChange(of: session.entries.count) { before, now in
+                    if now < before {
+                        // The story stepped back. An animated jump while the lazy list is still re-measuring the
+                        // turns that went can leave it laying itself out forever, freezing the screen. Wait for
+                        // it to settle, then jump once without animation.
+                        followingTurn = false
+                        countWhenLeft = min(countWhenLeft, now)
+                        Task { @MainActor in
+                            try? await Task.sleep(nanoseconds: 300_000_000)
+                            var t = Transaction()
+                            t.disablesAnimations = true
+                            withTransaction(t) { proxy.scrollTo("bottom", anchor: .bottom) }
+                        }
+                        return
+                    }
                     guard atBottom || followingTurn, let last = session.entries.last else { return }
                     if last.role == .dm { followingTurn = false }
                     // A new DM turn opens at its start; a player's message just keeps the bottom in view.

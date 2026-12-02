@@ -17,6 +17,14 @@ enum ModelStorage {
         UserDefaults.standard.set(modelRoot(for: dir).path, forKey: "tts.dir.\(repo)")
     }
 
+    /// Deletes a model's whole folder (with the cache's shared copies of its files, which a damaged download
+    /// would otherwise be rebuilt from), so the next use downloads it fresh.
+    static func forget(_ repo: String, dir: URL) {
+        try? fm.removeItem(at: modelRoot(for: dir))
+        UserDefaults.standard.removeObject(forKey: "tts.dir.\(repo)")
+        UserDefaults.standard.removeObject(forKey: "tts.downloaded.\(repo)")
+    }
+
     /// A Hugging Face style cache keeps each model in "models--org--name" (with snapshots inside);
     /// other layouts keep it in ".../org/name". Either way, the whole model folder is what to delete.
     private static func modelRoot(for dir: URL) -> URL {

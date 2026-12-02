@@ -83,7 +83,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         var profile: VoiceProfile
         var mood: String?
         var pause: Double          // seconds of silence before it
-        var waitForModel = false   // previews wait for a download; the story never does
+        var waitForModel = false   // a preview: it may push other voices out of memory (story lines wait without doing so)
         var isNarrator = false
         var id = UUID()
         var anchor: VoiceProfile?  // a locked Qwen3 voice: the profile its anchor is made from
@@ -735,15 +735,15 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         guard engine.isNeural, !TTSHost.isDisabled(engine), let repo = repos[engine] else { return nil }
         // iOS doesn't let apps use the GPU in the background.
         guard UIApplication.shared.applicationState != .background, !TTSHost.isPaused else { return nil }
-        // Decide once per turn per engine: the neural voice (waiting for it if it's on the phone already)
-        // or its Apple stand-in for the whole turn. Switching mid-turn is what made voices drift.
+        // The chosen voice, waiting for it to download and load if it isn't ready, rather than reading in another
+        // voice. Decided once per turn per engine; a voice that still fails after a fresh download falls back
+        // for the whole turn (switching mid-turn is what made voices drift).
         if turnUsesNeural[engine] == nil {
             let ready = await TTSHost.shared.isReady(engine, repo: repo)
-            turnUsesNeural[engine] = ready || seg.waitForModel || TTSHost.wasDownloaded(repo)
-            if !ready && seg.waitForModel {
-                onNotice?("Getting the \(engine.displayName) voice ready. The first time, it downloads the model.")
-            } else if !ready && turnUsesNeural[engine] == false {
-                prepareInBackground(engine, repo: repo)
+            turnUsesNeural[engine] = true
+            if !ready {
+                onNotice?(TTSHost.wasDownloaded(repo) ? "Loading the \(engine.displayName) voice."
+                          : "Getting the \(engine.displayName) voice ready. The first time, it downloads the model.")
             }
         }
         guard turnUsesNeural[engine] == true else { return nil }

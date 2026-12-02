@@ -265,9 +265,7 @@ struct PartyBar: View {
                         }
                     }
                     Spacer()
-                    if let ends = session.planEnds, ends > Date() {
-                        Text(timerInterval: Date()...ends, countsDown: true).font(.caption.monospacedDigit())
-                    }
+                    if let ends = session.planEnds { CountdownText(ends: ends).font(.caption.monospacedDigit()) }
                     Button("Resolve now") { session.resolveEncounter() }
                         .font(.caption)
                         .disabled(session.declarations.isEmpty || session.phase == .thinking)

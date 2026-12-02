@@ -211,7 +211,7 @@ final class GameSession: ObservableObject {
         narrator.optionsHeader = { [weak self] key in self?.optionsHeader(key) }
         if let n = settings.launchNotice { notice = n; settings.launchNotice = nil }
         refreshRewind()
-        // Start fetching the neural voices now, so they're ready by the first lines (Apple reads until then).
+        // Start fetching the neural voices now, so the first lines wait as little as possible.
         for engine in Set([narratorProfile.engine, settings.characterEngine]) where engine.isNeural {
             if let repo = settings.ttsRepos[engine] { narrator.prepareInBackground(engine, repo: repo) }
         }

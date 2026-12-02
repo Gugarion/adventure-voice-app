@@ -79,7 +79,7 @@ private struct OwnStorySetup: View {
                 }
                 .pickerStyle(.inline)
             } header: { Text("2. The storyteller's voice") } footer: {
-                Text("Kokoro runs on your iPhone. It downloads the first time it's needed, so use Wi-Fi; an Apple voice reads until then. Change it any time in Settings > Voices.")
+                Text("Kokoro runs on your iPhone. It downloads the first time it's needed, so use Wi-Fi; the story waits for it the first time. Change it any time in Settings > Voices.")
             }
             Section {
                 Toggle("Hands-free", isOn: $s.handsFree)

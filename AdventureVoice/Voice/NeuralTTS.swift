@@ -215,7 +215,16 @@ actor TTSHost {
             // Only the load itself counts as a possible out-of-memory crash, not the download.
             UserDefaults.standard.set(e.rawValue, forKey: Self.loadingMarker)
             Self.step(e, "loading the model into memory")
-            let m = try await TTS.loadModel(modelRepo: repo)
+            let m: SpeechGenerationModel
+            do {
+                // MLX's default error handler closes the app on any error (a damaged download, or Metal running
+                // out of memory). withError turns those into thrown errors so the app can recover.
+                m = try await withError { try await TTS.loadModel(modelRepo: repo) }
+            } catch {
+                UserDefaults.standard.removeObject(forKey: Self.loadingMarker)
+                Self.stepDone()
+                throw Self.loadFailed(e, repo: repo, dir: dir, error: error)
+            }
             Self.step(e, "model loaded")
             return ModelBox(m)
         }
@@ -253,6 +262,17 @@ actor TTSHost {
     private func dropOthers(keeping repo: String) {
         guard models.keys.contains(where: { $0 != repo }) else { return }
         unloadAll()
+    }
+
+    /// A model that failed to load. Out of memory: the files are fine, so they stay. Anything else is most likely
+    /// a damaged download, so it's deleted; the narrator's retry downloads it fresh and waits for it.
+    nonisolated static func loadFailed(_ e: TTSEngine, repo: String, dir: URL, error: Error) -> ImageError {
+        let text = "\(error)".lowercased()
+        if text.contains("memory") || text.contains("alloc") {
+            return ImageError(message: "Not enough memory to load the \(e.displayName) voice right now. Apple voices read instead.")
+        }
+        ModelStorage.forget(repo, dir: dir)
+        return ImageError(message: "The \(e.displayName) voice files were damaged, so they were cleared and are downloading again.")
     }
 
     /// Checks a downloaded model folder has everything the loader needs (mlx-audio-swift 0.2.1 crashes
@@ -391,7 +411,7 @@ actor TTSHost {
     // MARK: Speaking
 
     /// Synthesizes one line. Returns nil (and never crashes) if the engine isn't usable right now.
-    /// `wait` is true for previews: they wait for a download. Story lines don't; Apple reads them instead.
+    /// `wait`: wait for a download and load (story lines and previews do); false returns nil unless it's loaded.
     /// `attempt` above 0 is a second try at a line whose audio came out wrong: steady voices use a new seed.
     func synthesize(_ text: String, profile: VoiceProfile, mood: String?, repo: String,
                     wait: Bool = false, evict: Bool = true, attempt: Int = 0) async -> Audio? {

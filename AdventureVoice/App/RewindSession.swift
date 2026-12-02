@@ -69,6 +69,15 @@ extension GameSession {
         }
     }
 
+    /// The host doesn't want to wait for objections: step back now.
+    func undoNow() {
+        guard let p = undoProposal else { return }
+        undoTimer?.cancel()
+        undoTimer = nil
+        undoProposal = nil
+        performUndo(p.pointID, redo: p.redo)
+    }
+
     /// A player objected (or the host changed their mind): nothing is undone.
     func objectToUndo(by id: UUID?) {
         guard undoProposal != nil else { return }

@@ -65,12 +65,23 @@ struct UndoWaitBanner: View {
                     Text("Anyone at the table can object. " + u.label).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
                 }
                 Spacer()
-                if u.ends > Date() {
-                    Text(timerInterval: Date()...u.ends, countsDown: true).font(.caption.monospacedDigit())
-                }
+                CountdownText(ends: u.ends).font(.caption.monospacedDigit())
+                Button(u.redo ? "Now" : "Undo now") { session.undoNow() }
+                    .buttonStyle(.borderedProminent).font(.caption)
                 Button("Cancel") { session.objectToUndo(by: nil) }
                     .buttonStyle(.bordered).font(.caption)
             }
         }
+    }
+}
+
+/// A countdown to `ends`, or nothing once it has passed. Takes "now" once, so the range can't run backwards
+/// (a range whose start is after its end closes the app).
+struct CountdownText: View {
+    var ends: Date
+
+    var body: some View {
+        let now = Date()
+        if ends > now { Text(timerInterval: now...ends, countsDown: true) }
     }
 }

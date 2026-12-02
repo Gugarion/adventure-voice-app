@@ -485,9 +485,7 @@ private struct GuestPlayView: View {
                     Text(u.label).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
                 }
                 Spacer()
-                if u.ends > Date() {
-                    Text(timerInterval: Date()...u.ends, countsDown: true).font(.caption.monospacedDigit())
-                }
+                CountdownText(ends: u.ends).font(.caption.monospacedDigit())
                 Button("Object") { guest.send(.objectUndo) }
                     .buttonStyle(.bordered).font(.caption)
             }
@@ -538,9 +536,7 @@ private struct GuestPlayView: View {
                     if !waiting.isEmpty { Text("Waiting for: " + waiting.joined(separator: ", ")).font(.caption2).foregroundStyle(.secondary) }
                 }
                 Spacer()
-                if let ends = state.planEnds, ends > Date() {
-                    Text(timerInterval: Date()...ends, countsDown: true).font(.caption.monospacedDigit())
-                }
+                if let ends = state.planEnds { CountdownText(ends: ends).font(.caption.monospacedDigit()) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         } else if state.mode == .encounter {
