@@ -347,7 +347,14 @@ private struct NewStorySheet: View {
                          : "Play on your own, or add friends at any time.")
                 }
                 Section {
-                    Toggle("Quick start", isOn: $quickStart)
+                    Picker("Setup", selection: $quickStart) {
+                        Text("Full setup (about 10 questions)").tag(false)
+                        Text("Quick start (3 questions)").tag(true)
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                } header: {
+                    Text("How the DM sets it up")
                 } footer: {
                     Text(quickStart
                          ? "The DM asks only the essentials (your character, hard lines, length) and fills in the rest."

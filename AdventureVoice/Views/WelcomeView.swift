@@ -17,7 +17,14 @@ struct WelcomeView: View {
                 }
             }
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Skip") { done(nil) } }
+                // The first screen can be skipped; the setup forms go back to it instead.
+                ToolbarItem(placement: .cancellationAction) {
+                    if step == nil {
+                        Button("Look around first") { done(nil) }
+                    } else {
+                        Button("Back", systemImage: "chevron.left") { step = nil }
+                    }
+                }
             }
         }
     }
@@ -51,61 +58,97 @@ private struct OwnStorySetup: View {
     @EnvironmentObject var s: AppSettings
     var done: () -> Void
     @State private var keyCheck: String?
+    @State private var keyOK = false
     @State private var checking = false
     @State private var voice = 0            // 0: Apple now, 1: download Kokoro on Wi-Fi
     @State private var pictures = ImageBackendKind.off
+    @State private var micNote: String?
+    @FocusState private var keyFocused: Bool
 
     var body: some View {
         Form {
             Section {
-                SecureField("Anthropic API key (sk-ant-...)", text: $s.apiKey)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
-                Button {
-                    checking = true
-                    let key = s.apiKey
-                    Task { keyCheck = await ClaudeClient.checkKey(key); checking = false }
-                } label: {
-                    HStack { Text("Test the key"); if checking { Spacer(); ProgressView() } }
+                HStack {
+                    SecureField("Anthropic API key (sk-ant-...)", text: $s.apiKey)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .focused($keyFocused)
+                    Button("Paste") {
+                        if let text = UIPasteboard.general.string { s.apiKey = text.trimmingCharacters(in: .whitespacesAndNewlines) }
+                        testKey()
+                    }
+                    .buttonStyle(.bordered)
                 }
-                .disabled(s.apiKey.isEmpty || checking)
-                if let keyCheck { Text(keyCheck).font(.caption).foregroundStyle(.secondary) }
+                if checking {
+                    HStack { ProgressView(); Text("Checking the key...").foregroundStyle(.secondary) }
+                } else if let keyCheck {
+                    Label(keyCheck, systemImage: keyOK ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                        .font(.callout).foregroundStyle(keyOK ? Color.green : Color.orange)
+                }
             } header: { Text("1. Your API key") } footer: {
-                Text("Create one at console.anthropic.com. It stays in your iPhone's Keychain and is only sent to Anthropic. Testing it costs nothing.")
+                VStack(alignment: .leading, spacing: 4) {
+                    Link("Get a key at console.anthropic.com", destination: URL(string: "https://console.anthropic.com/settings/keys")!)
+                    Text("Anthropic bills you for what the story uses. The key stays in your iPhone's Keychain and is only sent to Anthropic; checking it costs nothing.")
+                }
             }
+            .onChange(of: keyFocused) { _, focused in if !focused { testKey() } }
+            .onChange(of: s.apiKey) { _, _ in keyOK = false; keyCheck = nil }
             Section {
                 Picker("Narrator", selection: $voice) {
                     Text("Apple voice, ready now").tag(0)
                     Text("Kokoro, more natural (350 MB download)").tag(1)
                 }
                 .pickerStyle(.inline)
-            } header: { Text("2. The storyteller's voice") } footer: {
-                Text("Kokoro runs on your iPhone. It downloads the first time it's needed, so use Wi-Fi. Until it has downloaded, the story is shown but not read. Change it any time in Settings > Narrator voice.")
+            } header: { Text("2. The narrator's voice") } footer: {
+                Text("Kokoro runs on your iPhone and downloads once, so use Wi-Fi. Until a voice has downloaded, its lines are shown but not read.")
             }
             Section {
                 Toggle("Hands-free", isOn: $s.handsFree)
+                    .onChange(of: s.handsFree) { _, on in if on { askForMic() } }
+                if let micNote { Text(micNote).font(.caption).foregroundStyle(.orange) }
             } header: { Text("3. Play without touching the phone") } footer: {
-                Text("After each turn is read, a tone plays and the mic opens: say A, B or C, or anything you like. Say \"repeat\" to hear it again.")
+                Text("After each turn is read, a tone plays and the mic opens: say A, B or C, or anything you like. Say \"repeat\" to hear it again. Your iPhone asks once for the microphone and speech recognition.")
             }
             Section {
                 Picker("Pictures", selection: $pictures) {
                     Text("Off").tag(ImageBackendKind.off)
-                    Text("On iPhone").tag(ImageBackendKind.phone)
-                    Text("Free web").tag(ImageBackendKind.web)
-                    Text("My PC").tag(ImageBackendKind.comfyUI)
+                    Text("On this iPhone (\(PictureModel.downloadLabel) download)").tag(ImageBackendKind.phone)
                 }
                 .pickerStyle(.inline)
             } header: { Text("4. Pictures of scenes") } footer: {
-                Text("On iPhone paints on this phone with a free model, which starts downloading once you start (\(PictureModel.downloadLabel), best on Wi-Fi). The free generator gets only the scene's description, never names or story text. My PC needs ComfyUI set up; add its address in Settings > Pictures > Pictures on my PC.")
+                Text("On this iPhone paints with a free model, with no internet needed once it's downloaded (best on Wi-Fi). More choices in Settings > Pictures.")
             }
             Section {
                 Button("Start a story") { apply(); done() }
-                    .disabled(s.apiKey.isEmpty)
+                    .disabled(!keyOK)
             } footer: {
-                Text("A quick-start story begins right away; the DM asks a few questions as you go.")
+                Text(keyOK ? "A quick-start story begins right away; the DM asks a few questions as you go."
+                           : "Start a story once the key has been checked.")
             }
         }
         .navigationTitle("Your own story")
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear { if !s.apiKey.isEmpty { testKey() } }
+    }
+
+    /// Checks the key when it's pasted or the field is left, so a typo shows here rather than mid-story.
+    private func testKey() {
+        let key = s.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty, !checking else { return }
+        checking = true
+        Task {
+            let result = await ClaudeClient.checkKey(key)
+            keyCheck = result
+            keyOK = result == ClaudeClient.keyWorks
+            checking = false
+        }
+    }
+
+    /// Asks for the microphone and speech recognition now, while the reason is on screen.
+    private func askForMic() {
+        Task {
+            let ok = await Listener.requestPermissions()
+            micNote = ok ? nil : "The microphone or speech recognition is off for this app. Turn them on in iPhone Settings > Adventure Together to talk to the story."
+        }
     }
 
     private func apply() {

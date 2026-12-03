@@ -7,7 +7,7 @@ struct JoinTableView: View {
     @StateObject private var guest = TableGuest()
     @Environment(\.dismiss) private var dismiss
     @State private var name = TableGuest.savedName
-    @State private var cloudOwnTime = TableGuest.cloudOwnTime
+    @State private var choosingCloud: String?          // an iCloud table picked, before choosing live or own time
 
     var body: some View {
         NavigationStack {
@@ -109,37 +109,22 @@ struct JoinTableView: View {
         }
     }
 
+    /// In the order a player thinks: their name, tables nearby (already searching), then an iCloud invite.
     private var finder: some View {
         Form {
             Section {
-                Toggle("Play on my own time", isOn: $cloudOwnTime)
-                    .onChange(of: cloudOwnTime) { _, on in TableGuest.cloudOwnTime = on }
-                Button("Tables shared with me", systemImage: "icloud") { guest.findCloudTables() }
-                ForEach(guest.cloudTables) { f in
-                    Button(f.title) {
-                        if let story = UUID(uuidString: f.story) { guest.rejoinTable(RejoinLink(table: story, mode: .cloud)) }
-                    }
-                }
-            } header: {
-                Text("Over iCloud")
+                TextField("Your name", text: $name)
+                    .onSubmit { findAutomatically() }
             } footer: {
-                Text("Open the host's invite link on this iPhone and accept it; the table opens by itself. Live, your moves go to the story as you make them. On your own time, they're collected and the story moves on when everyone has moved. Either way, your phone tells you when the story needs you, even with the app closed.")
+                Text("Friends at the table see this name.")
             }
             Section {
-                TextField("Your name", text: $name)
-                Button(guest.status == .browsing ? "Looking for tables..." : "Look for tables nearby") {
-                    guest.browse(as: name.trimmingCharacters(in: .whitespaces))
-                }
-                .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
-            } footer: {
-                Text("The host opens their story, taps Invite, then Let phones nearby join. Both phones need Wi-Fi or Bluetooth on, and iPhone may ask to allow Local Network.")
-            }
-            if guest.status == .browsing {
-                Section("Same room") {
+                if guest.status == .browsing {
                     if guest.found.isEmpty {
-                        Text("None yet. Keep this screen open.").foregroundStyle(.secondary)
-                        Text("Not showing up? On both phones, check iPhone Settings > Privacy & Security > Local Network > Adventure Together is on, and that Wi-Fi and Bluetooth are on. The host's phone needs to stay unlocked on the story, with Table > Let phones nearby join switched on.")
-                            .font(.caption).foregroundStyle(.secondary)
+                        HStack(spacing: 8) {
+                            ProgressView()
+                            Text("Looking for tables nearby...").foregroundStyle(.secondary)
+                        }
                     }
                     ForEach(guest.found) { f in
                         Button { guest.join(f) } label: {
@@ -149,9 +134,43 @@ struct JoinTableView: View {
                             }
                         }
                     }
+                } else {
+                    Button("Look for tables nearby") { guest.browse(as: name.trimmingCharacters(in: .whitespaces)) }
+                        .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
+            } header: {
+                Text("Tables nearby")
+            } footer: {
+                Text(guest.status == .browsing && guest.found.isEmpty
+                     ? "The host opens their story, taps Invite, then Let phones nearby join. Not showing up? On both phones, check Wi-Fi and Bluetooth are on, and iPhone Settings > Privacy & Security > Local Network > Adventure Together."
+                     : "The host opens their story, taps Invite, then Let phones nearby join.")
+            }
+            Section {
+                Button("Tables shared with me", systemImage: "icloud") { guest.findCloudTables() }
+                ForEach(guest.cloudTables) { f in
+                    Button(f.title) { choosingCloud = f.story }
+                }
+            } header: {
+                Text("Have an invite link?")
+            } footer: {
+                Text("Open the host's invite link on this iPhone and accept it; the table opens by itself. Your phone tells you when the story needs you, even with the app closed.")
             }
         }
+        .confirmationDialog("How will you play?", isPresented: Binding(get: { choosingCloud != nil }, set: { if !$0 { choosingCloud = nil } }),
+                            titleVisibility: .visible) {
+            Button("Live, with the others") { openCloud(ownTime: false) }
+            Button("On my own time") { openCloud(ownTime: true) }
+            Button("Cancel", role: .cancel) { choosingCloud = nil }
+        } message: {
+            Text("Live, your moves go to the story as you make them. On your own time, they're collected and the story moves on when everyone has moved.")
+        }
+    }
+
+    private func openCloud(ownTime: Bool) {
+        guard let id = choosingCloud.flatMap(UUID.init(uuidString:)) else { return }
+        choosingCloud = nil
+        TableGuest.cloudOwnTime = ownTime
+        guest.rejoinTable(RejoinLink(table: id, mode: .cloud))
     }
 }
 

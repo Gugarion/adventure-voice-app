@@ -66,6 +66,8 @@ struct ClaudeClient {
     }
 
     /// Checks an API key by listing the models, which costs nothing. Returns a sentence for the player.
+    static let keyWorks = "The key works."
+
     static func checkKey(_ key: String) async -> String {
         var request = URLRequest(url: URL(string: "https://api.anthropic.com/v1/models?limit=1")!)
         request.timeoutInterval = 15
@@ -74,7 +76,7 @@ struct ClaudeClient {
         do {
             let (_, response) = try await URLSession.shared.data(for: request)
             switch (response as? HTTPURLResponse)?.statusCode ?? 0 {
-            case 200: return "The key works."
+            case 200: return keyWorks
             case 401: return "Anthropic didn't accept that key. Check it was copied in full."
             case 403: return "That key isn't allowed to use the API. Check its permissions at console.anthropic.com."
             case let code: return "Anthropic answered with an error (\(code)). Try again in a moment."
