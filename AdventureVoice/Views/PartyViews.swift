@@ -585,7 +585,7 @@ private extension PlayerEditor {
         } header: {
             Text("Character photo")
         } footer: {
-            Text("Their character is drawn to look like the person in the photo (on your PC with Qwen Edit; otherwise from a description of it). The photo stays on this phone.")
+            Text("Their character is drawn to look like the person in the photo (with On iPhone pictures or your PC with Qwen Edit; otherwise from a description of it). The photo stays on this phone.")
         }
     }
 }

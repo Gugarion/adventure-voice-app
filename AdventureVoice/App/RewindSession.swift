@@ -118,6 +118,7 @@ extension GameSession {
         hostNotes = point.hostNotes
         store.saveHostNotes(hostNotes, for: story)
         declarations = [:]
+        repeats = RepeatGuard()                     // a move given back may be sent again straight away
         stopPlanTimer()
         skipTimer?.cancel()
         party = RewindRules.mergeParty(current: party, saved: point.party)

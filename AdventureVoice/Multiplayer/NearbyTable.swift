@@ -458,6 +458,7 @@ final class TableGuest: NSObject, ObservableObject {
     var lastRead: String?                                 // "chapter:entry" of the last DM turn read aloud
     private var foreground: NSObjectProtocol?
     private var lastAlerted = 0
+    private var repeats = RepeatGuard()      // a move tapped once goes once
     private var toldVersion = false
 
     /// Tells the player once when the host's app is a different version (nil: a message this app couldn't read).
@@ -623,6 +624,12 @@ final class TableGuest: NSObject, ObservableObject {
     }
 
     func send(_ m: TableMessage) {
+        switch m {
+        case .say(let t): guard repeats.allow(RepeatGuard.key("say", player: nil, t)) else { return }
+        case .secret(let t): guard repeats.allow(RepeatGuard.key("secret", player: nil, t)) else { return }
+        case .ask(let q, let term): guard repeats.allow(RepeatGuard.key("ask", player: nil, q + (term ?? ""))) else { return }
+        default: break
+        }
         if let drop, let dropStory { sendThroughDrop(m, drop: drop, story: dropStory); return }
         guard let mc, let host, let data = TableWire.encode(m) else { return }
         do { try mc.send(data, toPeers: [host], with: .reliable) }

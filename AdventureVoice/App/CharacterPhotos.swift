@@ -33,7 +33,7 @@ extension GameSession {
     /// Draws the character's reference sheet again from its photo (PC with reference sheets only).
     func redrawFromPhoto(_ key: String) {
         guard canMakeSheets else {
-            notice = "Drawing from the photo needs your PC (ComfyUI with Qwen Edit). Pictures follow the description for now."
+            notice = "Drawing from the photo needs On iPhone pictures or your PC (ComfyUI with Qwen Edit). Pictures follow the description for now."
             return
         }
         sheetsTried.insert(key)

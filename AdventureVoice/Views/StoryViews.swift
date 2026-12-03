@@ -153,8 +153,8 @@ private struct LookEditor: View {
                         Text("Drawn from a photo")
                     } footer: {
                         Text(session.canMakeSheets
-                             ? "Your PC draws \(entry.name) to look like the person in the photo, and the look above is rewritten to match. The photo stays on this phone."
-                             : "Drawing from a photo needs your PC (ComfyUI with Qwen Edit). Until then the look above is rewritten to match the photo, and pictures follow it. The photo stays on this phone.")
+                             ? "\(session.painterAtStart) draws \(entry.name) to look like the person in the photo, and the look above is rewritten to match. The photo stays on this phone."
+                             : "Drawing from a photo needs On iPhone pictures or your PC (ComfyUI with Qwen Edit). Until then the look above is rewritten to match the photo, and pictures follow it. The photo stays on this phone.")
                     }
                 }
                 if session.canMakeSheets || current?.referenceImage != nil {
@@ -164,7 +164,7 @@ private struct LookEditor: View {
                                 .frame(maxWidth: .infinity).frame(height: 220)
                         }
                         if session.paintingSheets.contains(entry.key) {
-                            HStack { ProgressView().controlSize(.small); Text("Your PC is painting the sheet...").font(.caption) }
+                            HStack { ProgressView().controlSize(.small); Text("\(session.painterAtStart) is painting the sheet...").font(.caption) }
                         } else if session.canMakeSheets {
                             Button(current?.sheet == true ? "Re-roll the reference sheet" : "Draw a reference sheet",
                                    systemImage: "paintbrush") {

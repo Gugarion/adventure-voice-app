@@ -212,7 +212,9 @@ final class DropHost: ObservableObject {
             }
             // A copy of an earlier move put back in the folder is ignored.
             let at = move.created.timeIntervalSince1970
-            if let last = seen[move.phone], at < last { await drop.remove(path); continue }
+            // A copy of a move already taken (iCloud can still list a file for a while after it was removed) is
+            // dropped too, not taken again.
+            if let last = seen[move.phone], at <= last { await drop.remove(path); continue }
             if s.applyRemoteMove(move, live: !(move.ownTime ?? false)) {
                 seen[move.phone] = at
                 await drop.remove(path)

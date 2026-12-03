@@ -30,9 +30,13 @@ extension GameSession {
         case .none:
             break
         case .act(let id, let text):
-            return act(as: id, text)
+            let key = RepeatGuard.key("act", player: id, text)
+            guard !repeats.isRepeat(key) else { return true }        // already taken: drop the copy
+            guard act(as: id, text) else { return false }            // the DM is busy: it comes back later
+            repeats.note(key)
         case .secret(let id, let text):
             guard !isBusy else { return false }
+            guard repeats.allow(RepeatGuard.key("secret", player: id, text)) else { return true }
             sendSecret(from: id, text)
         case .ownTimeMove(let id, let text):
             updateParty { $0.ownTimeMoves[id.uuidString] = text }
@@ -54,6 +58,7 @@ extension GameSession {
         case .markRead(let id):
             markRead(id)
         case .ask(let id, let question, let term):
+            guard repeats.allow(RepeatGuard.key("ask", player: id, question + (term ?? ""))) else { break }
             answerQuestion(from: id, question, term: term)
         case .setPresent(let id, let here):
             setPresent(id, here)

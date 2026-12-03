@@ -61,16 +61,17 @@ enum LookRules {
         pictures.filter { $0.chosen && $0.shows && $0.chapter >= (chapter ?? .min) }.map(\.id)
     }
 
-    /// Roughly how long redrawing takes on the PC, for the host's card.
+    /// Roughly how long redrawing takes, for the host's card: on the PC, or on the iPhone (`minutesOnPhone`).
     static let minutesEach = (low: 4, high: 26)
-    static func estimate(_ count: Int) -> String {
+    static let minutesOnPhone = (low: 1, high: 2)
+    static func estimate(_ count: Int, each: (low: Int, high: Int) = minutesEach) -> String {
         guard count > 0 else { return "" }
-        let low = count * minutesEach.low, high = count * minutesEach.high
+        let low = count * each.low, high = count * each.high
         func hours(_ m: Int) -> String {
             let x = Double(m) / 60
             return x < 10 ? String(format: "%.1f", x).replacingOccurrences(of: ".0", with: "") : String(Int(x.rounded()))
         }
-        if high < 60 { return "about \(low) to \(high) minutes" }
+        if high < 60 { return low == high ? "about \(low) minute\(low == 1 ? "" : "s")" : "about \(low) to \(high) minutes" }
         if low < 60 { return "about \(low) minutes to \(hours(high)) hours" }
         return "about \(hours(low)) to \(hours(high)) hours"
     }

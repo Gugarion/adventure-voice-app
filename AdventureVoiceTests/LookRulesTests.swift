@@ -61,6 +61,8 @@ final class LookRulesTests: XCTestCase {
         XCTAssertEqual(LookRules.estimate(1), "about 4 to 26 minutes")
         XCTAssertEqual(LookRules.estimate(3), "about 12 minutes to 1.3 hours")
         XCTAssertEqual(LookRules.estimate(30), "about 2 to 13 hours")
+        XCTAssertEqual(LookRules.estimate(3, each: LookRules.minutesOnPhone), "about 3 to 6 minutes")
+        XCTAssertEqual(LookRules.estimate(1, each: (low: 1, high: 1)), "about 1 minute")
     }
 
     func testPlayersLookChangesAreChecked() {

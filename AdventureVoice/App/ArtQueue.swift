@@ -75,6 +75,20 @@ extension GameSession {
 
     var canMakeSheets: Bool { settings.usesReferenceSheets }
     var onPC: Bool { settings.backendKind == .comfyUI }
+    /// What paints the pictures, for status lines: "your PC", "this iPhone", or the web generator.
+    var painter: String {
+        switch settings.backendKind {
+        case .comfyUI: "your PC"
+        case .phone: "this iPhone"
+        default: "the picture generator"
+        }
+    }
+    /// The same, to start a sentence: "Your PC", "This iPhone".
+    var painterAtStart: String { painter.prefix(1).uppercased() + painter.dropFirst() }
+    /// Roughly how long redrawing `count` pictures takes with the current painter.
+    func redrawEstimate(_ count: Int) -> String {
+        LookRules.estimate(count, each: settings.backendKind == .phone ? LookRules.minutesOnPhone : LookRules.minutesEach)
+    }
     var pendingURL: URL { store.dir(story).appendingPathComponent("pending-pictures.json") }
 
     func queueScene(chapter: Int, turn: Int, scene: SceneLine) {

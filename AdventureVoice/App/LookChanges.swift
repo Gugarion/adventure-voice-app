@@ -117,7 +117,7 @@ extension GameSession {
     func redraw(_ offer: RedrawOffer, from chapter: Int?) {
         redrawOffer = nil
         guard settings.backendKind.isAutomatic, settings.backend != nil else {
-            error = "Redrawing needs your PC or the web generator (Settings > Pictures)."
+            error = "Redrawing needs pictures that paint by themselves: On iPhone, My PC or Free web (Settings > Pictures)."
             return
         }
         if offer.key == nil, !visualGuide.entries.contains(where: { staleSheets.contains($0.key) }) { redrawSheets() }
@@ -125,7 +125,7 @@ extension GameSession {
         for p in illustrations where ids.contains(p.id) {
             addArt(PendingArt(chapter: p.chapter, turn: p.turn, scene: p.scene, cast: p.cast, place: p.place, redraw: true))
         }
-        notice = "Redrawing \(ids.count) picture\(ids.count == 1 ? "" : "s"), \(LookRules.estimate(ids.count)). The old ones stay a swipe away."
+        notice = "Redrawing \(ids.count) picture\(ids.count == 1 ? "" : "s"), \(redrawEstimate(ids.count)). The old ones stay a swipe away."
     }
 
     /// Redraws still on the way.

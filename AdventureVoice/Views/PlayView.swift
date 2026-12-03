@@ -712,7 +712,7 @@ private struct RedrawCard: View {
                 Label("\(offer.title): \(offer.all) picture\(offer.all == 1 ? " shows" : "s show") the old \(offer.key == nil ? "style" : "look").",
                       systemImage: "paintbrush.pointed")
                     .font(.callout)
-                Text("Redraw them? Each one takes your PC a few minutes (\(LookRules.estimate(offer.all)) for all). The old pictures stay a swipe away.")
+                Text("Redraw them? That takes \(session.painter) \(session.redrawEstimate(offer.all)) for all of them. The old pictures stay a swipe away.")
                     .font(.caption).foregroundStyle(.secondary)
                 HStack {
                     Button("All \(offer.all)") { session.redraw(offer, from: nil) }.buttonStyle(.borderedProminent)
@@ -730,7 +730,7 @@ private struct RedrawCard: View {
         } else if session.redrawsLeft > 0 {
             HStack {
                 ProgressView().controlSize(.small)
-                Text("Redrawing \(session.redrawsLeft) picture\(session.redrawsLeft == 1 ? "" : "s") (\(LookRules.estimate(session.redrawsLeft)))")
+                Text("Redrawing \(session.redrawsLeft) picture\(session.redrawsLeft == 1 ? "" : "s") (\(session.redrawEstimate(session.redrawsLeft)))")
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button("Stop") { session.cancelRedraws() }.font(.caption).buttonStyle(.bordered)
