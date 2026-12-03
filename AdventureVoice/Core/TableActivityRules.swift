@@ -32,7 +32,7 @@ enum TableActivityRules {
         }
         if let v = vote, !mode.collectsMoves {
             // This phone has voted: the table waits on whoever hasn't.
-            let open = v.voters.filter { !v.voted.contains($0) && here.contains(where: { s in s.id == $0 }) }
+            let open = v.voters.filter { voter in !v.voted.contains(voter) && here.contains(where: { s in s.id == voter }) }
             return TableActivityStatus(phase: .waiting, waitingOn: open.flatMap { name($0) }, ends: v.ends)
         }
         if mode.collectsMoves {
