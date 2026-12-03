@@ -3,6 +3,7 @@ import SwiftUI
 /// Settings > Pictures when the iPhone paints: download the picture model once, see its progress, or delete it.
 struct PictureModelRow: View {
     @ObservedObject private var model = PictureModel.shared
+    @AppStorage(PhonePainter.touchUpKey) private var touchUpFaces = true
 
     var body: some View {
         Group {
@@ -19,6 +20,11 @@ struct PictureModelRow: View {
                 }
             } else if model.downloaded {
                 LabeledContent("Picture model", value: "Downloaded")
+                VStack(alignment: .leading, spacing: 4) {
+                    Toggle("Touch up faces", isOn: $touchUpFaces)
+                    Text("Paints each small face in a scene again, larger, so eyes come out right. Adds about half a minute per face (two at most).")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 Button("Delete picture model", role: .destructive) { model.delete() }
             } else {
                 Button("Download picture model (\(PictureModel.downloadLabel))", systemImage: "arrow.down.circle") { model.download() }

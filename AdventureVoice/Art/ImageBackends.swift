@@ -209,7 +209,7 @@ struct QwenEditBackend: ImageBackend {
                     : CharacterPhotoRules.sheetPrompt(name: l.name, look: l.look, style: style)
             }
             let who = p.looks.first.map { "\($0.name), \($0.look)" } ?? p.scene
-            return "\(style). Character sheet: \(who). Three views side by side: front, three-quarter, profile, full body, neutral grey background, consistent design. No text."
+            return "\(style). Character sheet: \(who). \(CharacterPhotoRules.sheetLayout)"
         case .placeSheet:
             if p.fromEarlierSheet, !p.references.isEmpty, let l = p.looks.first {
                 return LookRules.changedSheetPrompt(name: l.name, look: l.look, style: style, character: false)

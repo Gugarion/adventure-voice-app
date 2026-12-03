@@ -3,6 +3,7 @@ import Foundation
 import HuggingFace
 import MLX
 import UIKit
+import Vision
 
 // Pictures painted on the iPhone itself with FLUX.2 klein 4B (Apache 2.0), run by MLX.
 // The model downloads once (about 4.6 GB, from Settings > Pictures). Each picture borrows the memory the
@@ -136,11 +137,87 @@ struct PhonePainter: ImageBackend {
 
         d.set(true, forKey: Self.paintingKey)
         defer { d.removeObject(forKey: Self.paintingKey) }
+        let touchUp = p.kind == .scene && !small && Self.touchesUpFaces
+        let style = p.style.isEmpty ? ImagePrompt.defaultStyle : p.style
         let job = Task.detached(priority: .userInitiated) { () throws -> CGImage in
             defer { Memory.clearCache() }
-            return try Self.paint(prompt: prompt, folder: folder, width: size.width, height: size.height, references: refs, seed: seed)
+            let image = try Self.paint(prompt: prompt, folder: folder, width: size.width, height: size.height, references: refs, seed: seed)
+            return touchUp ? try Self.touchUpFaces(image, style: style, folder: folder, seed: seed) : image
         }
         return try await withTaskCancellationHandler { try await job.value } onCancel: { job.cancel() }
+    }
+
+    // MARK: Faces
+
+    /// Whether faces in scenes are painted again larger afterwards (Settings > Pictures; on unless turned off).
+    static let touchUpKey = "picture.faceTouchUp"
+    static var touchesUpFaces: Bool { UserDefaults.standard.object(forKey: touchUpKey) as? Bool ?? true }
+
+    /// Finds the faces in a finished scene and paints each small one again at 512 x 512 from its own cut-out,
+    /// then blends it back with a soft edge (see FaceTouchUp). If the touch-up can't finish (a voice needs the
+    /// memory, or something goes wrong), the picture is kept as it was painted.
+    private static func touchUpFaces(_ image: CGImage, style: String, folder: URL, seed: UInt64) throws -> CGImage {
+        let request = VNDetectFaceRectanglesRequest()
+        try? VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+        let faces = (request.results ?? []).map(\.boundingBox)
+        var result = image
+        for (i, square) in FaceTouchUp.regions(faces: faces, width: image.width, height: image.height).enumerated() {
+            if Task.isCancelled { throw CancellationError() }
+            guard let crop = image.cropping(to: square),
+                  let big = resized(crop, side: FaceTouchUp.patchSize),
+                  let reference = pixels(big, maxPixels: FaceTouchUp.patchSize * FaceTouchUp.patchSize) else { continue }
+            do {
+                let patch = try paint(prompt: FaceTouchUp.prompt(style: style), folder: folder,
+                                      width: FaceTouchUp.patchSize, height: FaceTouchUp.patchSize,
+                                      references: [reference], seed: seed &+ UInt64(i + 1))
+                result = blend(patch, into: result, at: square) ?? result
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                return result               // paused for a voice, or failed: keep what's done
+            }
+            Memory.clearCache()
+        }
+        return result
+    }
+
+    /// A picture scaled to a square of `side` pixels.
+    private static func resized(_ image: CGImage, side: Int) -> CGImage? {
+        guard let ctx = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        ctx.interpolationQuality = .high
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+        return ctx.makeImage()
+    }
+
+    /// Puts a repainted face back over `square` (pixels from the top-left), fading out towards its edge.
+    private static func blend(_ patch: CGImage, into image: CGImage, at square: CGRect) -> CGImage? {
+        let w = image.width, h = image.height
+        let side = Int(square.width)
+        guard side > 0,
+              let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue),
+              let maskCtx = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue),
+              let gradient = CGGradient(colorSpace: CGColorSpaceCreateDeviceGray(),
+                                        colorComponents: [1, 1, 1, 1, 0, 1], locations: [0, 0.55, 1], count: 3)
+        else { return nil }
+        // White in the middle (the new face), fading to black (the old picture) at the square's edge.
+        maskCtx.setFillColor(gray: 0, alpha: 1)
+        maskCtx.fill(CGRect(x: 0, y: 0, width: side, height: side))
+        let centre = CGPoint(x: Double(side) / 2, y: Double(side) / 2)
+        maskCtx.drawRadialGradient(gradient, startCenter: centre, startRadius: 0, endCenter: centre,
+                                   endRadius: Double(side) / 2, options: [])
+        guard let mask = maskCtx.makeImage() else { return nil }
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        // The context's origin is bottom-left; the square's is top-left.
+        let target = CGRect(x: square.minX, y: CGFloat(h) - square.maxY, width: square.width, height: square.height)
+        ctx.saveGState()
+        ctx.clip(to: target, mask: mask)
+        ctx.interpolationQuality = .high
+        ctx.draw(patch, in: target)
+        ctx.restoreGState()
+        return ctx.makeImage()
     }
 
     /// Stops between steps when a voice is waiting, the app left the screen, or the picture was cancelled.

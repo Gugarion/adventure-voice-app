@@ -22,6 +22,7 @@ final class CharacterPhotoRulesTests: XCTestCase {
         XCTAssertTrue(p.hasPrefix("Oil painting."))
         XCTAssertTrue(p.contains("person in picture 1 into Mira, tall smuggler in a long coat"))
         XCTAssertTrue(p.contains("face shape, hair, skin tone and build"))
+        XCTAssertTrue(p.hasSuffix(CharacterPhotoRules.sheetLayout))      // the large portrait keeps eyes clear
     }
 
     func testDescriptionKeepsCostumeAndNeverIdentifies() {

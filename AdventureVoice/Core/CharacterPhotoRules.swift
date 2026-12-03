@@ -23,10 +23,15 @@ enum CharacterPhotoRules {
 
     static func isPhotoFile(_ name: String) -> Bool { name.hasPrefix(filePrefix) }
 
+    /// How every character sheet is laid out. The face gets a large portrait of its own: in three small
+    /// full-body views it's only a few dozen pixels high, which is where eyes come out wrong, and scenes copy
+    /// the face from the sheet.
+    static let sheetLayout = "On the left, a large head-and-shoulders portrait facing the viewer, with clear, detailed, well-formed eyes; on the right, full-body front and profile views. Neutral grey background, consistent design. No text."
+
     /// The reference sheet prompt when the character has a photo: the person in picture 1 becomes the character.
     static func sheetPrompt(name: String, look: String, style: String) -> String {
         let who = look.isEmpty ? name : "\(name), \(look)"
-        return "\(style). Character sheet: turn the person in picture 1 into \(who). Keep their face shape, hair, skin tone and build, so they're clearly recognisable. Three views side by side: front, three-quarter, profile, full body, neutral grey background, consistent design. No text."
+        return "\(style). Character sheet: turn the person in picture 1 into \(who). Keep their face shape, hair, skin tone and build, so they're clearly recognisable. \(sheetLayout)"
     }
 
     /// What Claude is asked when it looks at the photo, to write the character's fixed look to match.
