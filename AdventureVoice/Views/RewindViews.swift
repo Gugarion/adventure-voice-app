@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// "Step back further": every restore point, newest first, with when it was and the move it came before.
+/// "Go back further": every restore point, newest first, with when it was and the move it came before.
 struct RewindListView: View {
     @ObservedObject var session: GameSession
     @Environment(\.dismiss) private var dismiss
@@ -27,17 +27,17 @@ struct RewindListView: View {
             }
             .overlay {
                 if session.rewindList.isEmpty {
-                    ContentUnavailableView("Nothing to step back to", systemImage: "clock.arrow.circlepath",
+                    ContentUnavailableView("Nothing to go back to", systemImage: "clock.arrow.circlepath",
                                            description: Text("Each turn from now on can be undone."))
                 }
             }
-            .navigationTitle("Step back")
+            .navigationTitle("Go back")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
-            .alert("Step back to before this move?", isPresented: Binding(get: { choice != nil }, set: { if !$0 { choice = nil } }),
+            .alert("Go back to before this move?", isPresented: Binding(get: { choice != nil }, set: { if !$0 { choice = nil } }),
                    presenting: choice) { e in
                 TextField("Why? (optional, helps the DM)", text: $reason)
-                Button("Step back", role: .destructive) {
+                Button("Go back", role: .destructive) {
                     // Close this sheet first and step back once the alert and sheet have finished animating
                     // away: rebuilding the whole story mid-dismissal could leave the screen unresponsive.
                     let id = e.id, why = reason

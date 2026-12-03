@@ -71,7 +71,7 @@ struct LibraryView: View {
 
                 Section("Add") {
                     Button("New story", systemImage: "sparkles") { newStoryIn = NewStoryTarget(universe: nil) }
-                    Button("Import a story bible file", systemImage: "square.and.arrow.down") { importing = true }
+                    Button("Import a story from a file", systemImage: "square.and.arrow.down") { importing = true }
                     ForEach(StoryStore.bundledBibles(), id: \.title) { b in
                         if !stories.contains(where: { $0.title == b.title }) {
                             Button("Install \u{201C}\(b.title)\u{201D}") {
@@ -166,7 +166,7 @@ struct LibraryView: View {
                 }
                 Button("Cancel", role: .cancel) { pendingDelete = nil }
             } message: { _ in
-                Text("This wipes the story from your phone: the bible, every chapter, the visual guide and all its pictures. It can't be undone.")
+                Text("This wipes the story from your phone: its story notes, every chapter, its looks and all its pictures. It can't be undone.")
             }
             .confirmationDialog(
                 "Delete the universe \u{201C}\(pendingUniverseDelete?.name ?? "")\u{201D}?",
@@ -181,7 +181,7 @@ struct LibraryView: View {
                 }
                 Button("Cancel", role: .cancel) { pendingUniverseDelete = nil }
             } message: { _ in
-                Text("This deletes the shared universe bible. Its stories are kept and become standalone. It can't be undone.")
+                Text("This deletes the shared universe notes. Its stories are kept and become standalone. It can't be undone.")
             }
         }
     }

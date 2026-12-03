@@ -134,7 +134,7 @@ extension GameSession {
         if canMakeSheets && ReactionFaceArt.on {
             queueFaces(owner)
         } else {
-            notice = "The faces are painted once reaction faces are on and On iPhone pictures or your PC with Qwen Edit is set up (Settings > Pictures)."
+            notice = "The faces are painted once reaction faces are on and On this iPhone pictures or your PC with Qwen Edit are set up (Settings > Pictures)."
         }
     }
 

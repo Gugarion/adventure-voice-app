@@ -364,9 +364,9 @@ struct GuestReadAloudButton: View {
 
     var body: some View {
         if narrator.isSpeaking {
-            Button("Stop", systemImage: "speaker.slash") { narrator.stop() }
+            Button("Stop reading", systemImage: "speaker.slash") { narrator.stop() }
         } else if let last = guest.state?.entries.last(where: \.dm) {
-            Button("Read", systemImage: "speaker.wave.2") {
+            Button("Repeat", systemImage: "arrow.counterclockwise") {
                 guest.prepareNarrator()
                 narrator.speakAll(last.spoken ?? last.text)
             }

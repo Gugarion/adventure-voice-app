@@ -36,7 +36,7 @@ struct OwnFaceSection: View {
                 Button("Delete my photo and faces", systemImage: "trash", role: .destructive, action: delete)
             } else {
                 Toggle("Paint my reaction faces from a photo of me", isOn: $consent)
-                if consent { CharacterPhotoButtons(hasPhoto: false, onPick: pick) }
+                if consent { CharacterPhotoButtons(hasPhoto: false, describedByAI: false, onPick: pick) }
             }
         } header: {
             Text("Your reaction faces")

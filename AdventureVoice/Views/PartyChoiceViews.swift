@@ -35,7 +35,7 @@ struct PartyChoiceCard: View {
             if let me, choice.voters.contains(me) || choice.decider == me { tableMenu(me) }
             let others = choice.writing.filter { $0 != me }
             if !others.isEmpty {
-                Text(others.map(name).joined(separator: ", ") + (others.count == 1 ? " is" : " are") + " writing an option…")
+                Text(others.map(name).joined(separator: ", ") + (others.count == 1 ? " is" : " are") + " writing an option...")
                     .font(.caption2).foregroundStyle(.secondary)
             }
             if canGoOn {
@@ -51,7 +51,7 @@ struct PartyChoiceCard: View {
     private var header: some View {
         let waiting = choice.decider.map { d in choice.votes[d.uuidString] == nil ? [d] : [] }
             ?? choice.voters.filter { choice.votes[$0.uuidString] == nil }
-        let title = choice.decider.map { $0 == me ? "Your decision. The table can lean." : "\(name($0))'s call. Lean, help or hinder." }
+        let title = choice.decider.map { $0 == me ? "Your decision. The table can lean." : "\(name($0)) decides. You can lean, help or hinder." }
             ?? "What does the party do?"
         return VStack(alignment: .leading, spacing: 2) {
             HStack {
@@ -205,7 +205,7 @@ struct PartyChoiceCard: View {
         }
         if editingMeanwhile {
             HStack {
-                TextField("Meanwhile, I…", text: $meanwhileText, axis: .vertical)
+                TextField("Meanwhile, I...", text: $meanwhileText, axis: .vertical)
                     .textFieldStyle(.roundedBorder)
                 Button("Save") {
                     send(.meanwhile(meanwhileText))
@@ -219,7 +219,7 @@ struct PartyChoiceCard: View {
             }
             .buttonStyle(.plain)
         } else {
-            Button("Meanwhile…", systemImage: "eye.slash") { meanwhileText = ""; editingMeanwhile = true }
+            Button("Meanwhile...", systemImage: "eye.slash") { meanwhileText = ""; editingMeanwhile = true }
                 .font(.caption).buttonStyle(.bordered)
         }
         Text("Meanwhile moves are seen only by the DM, who works them into the same scene.")

@@ -25,7 +25,7 @@ struct PartyView: View {
                             }
                         }
                         .swipeActions {
-                            Button(p.present ? "Away" : "Back") { session.setPresent(p.id, !p.present) }.tint(.orange)
+                            Button(p.present ? "Step away" : "I'm back") { session.setPresent(p.id, !p.present) }.tint(.orange)
                             if p.id != session.party.hostID {
                                 Button("Make host") { session.makeHost(p.id, withMainCharacter: false) }.tint(.blue)
                             }
@@ -139,7 +139,7 @@ struct PartyView: View {
         var bits = [p.present ? "Here" : "Away, on autopilot"]
         bits.append("\(p.turns) turns")
         if !p.held.isEmpty { bits.append("\(p.held.count) waiting") }
-        if !p.unread.isEmpty { bits.append("\(p.unread.count) private") }
+        if !p.unread.isEmpty { bits.append("\(p.unread.count) private message\(p.unread.count == 1 ? "" : "s")") }
         return bits.joined(separator: " · ")
     }
 }
@@ -194,7 +194,7 @@ private struct PlayerEditor: View {
                         }
                     } label: { Image(systemName: "person.crop.circle.badge.questionmark") }
                 }
-                Toggle("Here now", isOn: $player.present)
+                Toggle("Here", isOn: $player.present)
             }
             if !isNew { photoSection }
             if !isNew, session.party.isMultiplayer {
@@ -315,7 +315,7 @@ struct PartyBar: View {
                     }
                     Spacer()
                     if let ends = session.planEnds { CountdownText(ends: ends).font(.caption.monospacedDigit()) }
-                    Button("Resolve now") { session.resolveEncounter() }
+                    Button("Go on without them") { session.resolveEncounter() }
                         .font(.caption)
                         .disabled(session.declarations.isEmpty || session.phase == .thinking)
                 }
@@ -323,7 +323,7 @@ struct PartyBar: View {
                 HStack {
                     Text("Encounter: \(session.declarations.count) of \(party.present.count) moves in").font(.caption).bold()
                     Spacer()
-                    Button("Resolve now") { session.resolveEncounter() }
+                    Button("Go on without them") { session.resolveEncounter() }
                         .font(.caption)
                         .disabled(session.declarations.isEmpty || session.phase == .thinking)
                 }
@@ -351,7 +351,7 @@ struct PartyBar: View {
                         .buttonStyle(.plain)
                         .disabled(!p.present)
                         .contextMenu {
-                            Button("Do something in secret", systemImage: "eye.slash") { session.openSecret(for: p.id) }
+                            Button("Secret move", systemImage: "eye.slash") { session.openSecret(for: p.id) }
                             if !p.inbox.isEmpty {
                                 Button("Private messages", systemImage: "lock") {
                                     session.privateScreen = GameSession.PrivateScreen(playerID: p.id)
@@ -364,15 +364,15 @@ struct PartyBar: View {
                             }
                         }
                     }
-                    Button("Skip this scene", systemImage: "forward") { session.requestSkip(by: party.active?.id) }
+                    Button("Skip this moment", systemImage: "forward") { session.requestSkip(by: party.active?.id) }
                         .font(.caption).buttonStyle(.bordered)
                         .disabled(party.skipVote != nil)
                     // Visible, not only on a long press: the player whose turn it is acts in secret or reads their messages.
                     if let a = party.active {
-                        Button("Secret", systemImage: "eye.slash") { session.openSecret(for: a.id) }
+                        Button("Secret move", systemImage: "eye.slash") { session.openSecret(for: a.id) }
                             .font(.caption).buttonStyle(.bordered)
                         if !a.inbox.isEmpty {
-                            Button("Messages", systemImage: "lock") { session.privateScreen = GameSession.PrivateScreen(playerID: a.id) }
+                            Button("Private messages", systemImage: "lock") { session.privateScreen = GameSession.PrivateScreen(playerID: a.id) }
                                 .font(.caption).buttonStyle(.bordered)
                         }
                     }
@@ -410,7 +410,7 @@ private struct SkipVoteCard: View {
                 Text("Someone wants to skip this moment").font(.caption).bold()
                 Spacer()
                 if let ends = vote.ends { CountdownText(ends: ends).font(.caption2.monospacedDigit()).foregroundStyle(.secondary) }
-                Button("Decide now") { session.settleSkipVote(timeUp: true) }
+                Button("Go on without them") { session.settleSkipVote(timeUp: true) }
                     .font(.caption2)
             }
             Text("\(vote.yes) to skip, \(vote.no) to keep going, \(vote.voters.count - vote.votes.count) still to vote")
@@ -504,7 +504,7 @@ struct PrivateScreenView: View {
                         Section {
                             TextField(screen.composing ? "What do you do, in secret?" : "Reply in secret (optional)", text: $reply, axis: .vertical)
                                 .lineLimit(2...5)
-                            Button("Send in secret", systemImage: "eye.slash") {
+                            Button("Send secret move", systemImage: "eye.slash") {
                                 let t = reply.trimmingCharacters(in: .whitespacesAndNewlines)
                                 if !screen.composing { session.markRead(screen.playerID) }
                                 session.sendSecret(from: screen.playerID, t)
@@ -516,7 +516,7 @@ struct PrivateScreenView: View {
                     }
                 }
             }
-            .navigationTitle(revealed ? "For \(name) only" : "")
+            .navigationTitle(revealed ? "\(name)'s private messages" : "")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 Button(revealed ? "Done, hide it" : "Not now") {
@@ -645,7 +645,7 @@ private extension PlayerEditor {
         } header: {
             Text("Character photo")
         } footer: {
-            Text("Their character is drawn to look like the person in the photo (with On iPhone pictures or your PC with Qwen Edit; otherwise from a description of it). The photo stays on this phone.")
+            Text("Their character is painted to look like the person in the photo (with On this iPhone pictures or your PC with Qwen Edit; otherwise from a description of it). \(PhotoConsent.footer)")
         }
     }
 }

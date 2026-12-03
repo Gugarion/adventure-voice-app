@@ -26,7 +26,7 @@ enum PhonePainterError: LocalizedError {
         case .damaged(let why):
             return "The iPhone picture model files look damaged (\(why)). Delete it in Settings > Pictures and download it again."
         case .noMemory(let free, let need):
-            return "Not enough memory to paint on the iPhone right now (\(free) MB free, about \(need) MB needed). Close other apps and try Re-illustrate."
+            return "Not enough memory to paint on the iPhone right now (\(free) MB free, about \(need) MB needed). Close other apps and try Paint again."
         case .paused:
             return "The picture was paused so the story could be read."
         }

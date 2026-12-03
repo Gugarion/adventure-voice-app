@@ -451,12 +451,12 @@ private struct GuestPlayView: View {
                 .accessibilityLabel(talk.listening ? "Send what I said" : "Talk")
             }
             HStack {
-                Button("Skip this scene", systemImage: "forward") { guest.send(.skip) }
+                Button("Skip this moment", systemImage: "forward") { guest.send(.skip) }
                 GuestReadAloudButton(guest: guest, narrator: guest.narrator)
-                Button("Secret", systemImage: "eye.slash") { showSecret = true }
+                Button("Secret move", systemImage: "eye.slash") { showSecret = true }
                 Spacer()
                 if let me, !me.unread.isEmpty {
-                    Button("\(me.unread.count) private", systemImage: "lock.fill") { showInbox = true }
+                    Button("Private messages (\(me.unread.count))", systemImage: "lock.fill") { showInbox = true }
                 }
             }
             .font(.footnote)
@@ -479,9 +479,9 @@ private struct GuestPlayView: View {
                 }
                 Spacer()
                 if asked {
-                    Button("OK") { guest.send(.agreeUndo) }
+                    Button("Allow") { guest.send(.agreeUndo) }
                         .buttonStyle(.borderedProminent).font(.caption)
-                    Button("Keep it") { guest.send(.objectUndo) }
+                    Button("Keep my turn") { guest.send(.objectUndo) }
                         .buttonStyle(.bordered).font(.caption)
                 }
             }
@@ -645,14 +645,14 @@ private struct GuestInbox: View {
                 }
                 Section {
                     TextField("Reply in secret (optional)", text: $reply, axis: .vertical).lineLimit(2...5)
-                    Button("Send in secret", systemImage: "eye.slash") {
+                    Button("Send secret move", systemImage: "eye.slash") {
                         guest.send(.secret(reply.trimmingCharacters(in: .whitespacesAndNewlines)))
                         dismiss()
                     }
                     .disabled(reply.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
-            .navigationTitle("For you only")
+            .navigationTitle("Private messages")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
             .onAppear { guest.send(.readInbox) }
@@ -708,9 +708,9 @@ private struct GuestLookView: View {
                     }
                     if sentPhoto { Label("Sent to the host", systemImage: "checkmark.circle").foregroundStyle(.green) }
                 } header: {
-                    Text("Drawn from a photo")
+                    Text("Painted from a photo")
                 } footer: {
-                    Text("\(who) is drawn to look like the person in the photo. It goes to the host's phone only, is kept there for drawing, and is never shared with the other players.")
+                    Text("\(who) is painted to look like the person in the photo. It goes to the host's phone, which sends it once to Anthropic to be described and keeps it for painting. It's never shown to the other players.")
                 }
                 OwnFaceSection(painted: guest.state?.ownFaces, total: guest.state?.faceSetSize ?? 12, keptOn: "the host's phone",
                                pick: { guest.send(.ownFace($0)) }, delete: { guest.send(.ownFace(nil)) })
@@ -731,7 +731,7 @@ private struct GuestLookView: View {
                 } header: {
                     Text(character.isEmpty ? "How your character looks now" : "How \(character) looks now")
                 } footer: {
-                    Text("A change in the story keeps the old look for earlier pictures. After a fix, the host can redraw the old pictures.")
+                    Text("A change in the story keeps the old look for earlier pictures. After a fix, the host can paint the old pictures again.")
                 }
             }
             .navigationTitle("My character's look")
@@ -882,12 +882,12 @@ private struct GuestStoryMenu: View, Equatable {
             }
             Section("Table") {
                 Button("Private messages", systemImage: "lock", action: inbox)
-                Button("Do something in secret", systemImage: "eye.slash", action: secret)
+                Button("Secret move", systemImage: "eye.slash", action: secret)
                 Button("My limits and autopilot", systemImage: "slider.horizontal.3", action: limits)
                 Button("My character's look", systemImage: "person.crop.square", action: look)
                 Button("My arc card", systemImage: "point.topleft.down.to.point.bottomright.curvepath", action: arc)
                 Button("Table style", systemImage: "theatermasks", action: style)
-                Button(here ? "Step away (autopilot)" : "I'm back", systemImage: "figure.walk") { setHere(!here) }
+                Button(here ? "Step away" : "I'm back", systemImage: "figure.walk") { setHere(!here) }
             }
             Section("Customize") {
                 Button("Voices", systemImage: "person.wave.2", action: voices)

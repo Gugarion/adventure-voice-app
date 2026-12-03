@@ -88,7 +88,7 @@ struct RetouchSheet: View {
                          : "This passage is revised at once and marked as revised. What happened can change only on the latest turn before anyone acts on it; for anything older, the DM carries the fix forward, or the host can step back.")
                 }
             }
-            .navigationTitle("Retouch")
+            .navigationTitle("Revise")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }

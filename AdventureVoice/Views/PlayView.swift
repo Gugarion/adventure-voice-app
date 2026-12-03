@@ -517,7 +517,7 @@ private struct IllustrationStrip: View {
                         ProgressView().controlSize(.small)
                         Text(session.paintStatus(chapter: session.story.chapter, turn: turn)).font(.caption)
                     } else {
-                        Button(pics.isEmpty ? "Illustrate" : "Re-illustrate", systemImage: "paintbrush") {
+                        Button(pics.isEmpty ? "Paint" : "Paint again", systemImage: "paintbrush") {
                             session.illustrate(entry)
                         }
                         .font(.caption)
@@ -774,7 +774,7 @@ private struct RedrawCard: View {
                 Label("\(offer.title): \(offer.all) picture\(offer.all == 1 ? " shows" : "s show") the old \(offer.key == nil ? "style" : "look").",
                       systemImage: "paintbrush.pointed")
                     .font(.callout)
-                Text("Redraw them? That takes \(session.painter) \(session.redrawEstimate(offer.all)) for all of them. The old pictures stay a swipe away.")
+                Text("Paint them again? That takes \(session.painter) \(session.redrawEstimate(offer.all)) for all of them. The old pictures stay a swipe away.")
                     .font(.caption).foregroundStyle(.secondary)
                 HStack {
                     Button("All \(offer.all)") { session.redraw(offer, from: nil) }.buttonStyle(.borderedProminent)
@@ -792,7 +792,7 @@ private struct RedrawCard: View {
         } else if session.redrawsLeft > 0 {
             HStack {
                 ProgressView().controlSize(.small)
-                Text("Redrawing \(session.redrawsLeft) picture\(session.redrawsLeft == 1 ? "" : "s") (\(session.redrawEstimate(session.redrawsLeft)))")
+                Text("Painting again: \(session.redrawsLeft) picture\(session.redrawsLeft == 1 ? "" : "s") (\(session.redrawEstimate(session.redrawsLeft)))")
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button("Stop") { session.cancelRedraws() }.font(.caption).buttonStyle(.bordered)
@@ -834,8 +834,8 @@ private struct StoryMenu: View, Equatable {
                 Button("Pictures", systemImage: "photo.stack", action: pictures)
                 if canStepBack {
                     Button("Undo last turn", systemImage: "arrow.uturn.backward", action: undoLast).disabled(!canUndo)
-                    Button("Redo DM reply", systemImage: "arrow.clockwise", action: redoLast).disabled(!canUndo)
-                    Button("Step back further…", systemImage: "clock.arrow.circlepath", action: stepBack).disabled(!canUndo)
+                    Button("New DM reply", systemImage: "arrow.clockwise", action: redoLast).disabled(!canUndo)
+                    Button("Go back further...", systemImage: "clock.arrow.circlepath", action: stepBack).disabled(!canUndo)
                 }
             }
             Section("Table") {
@@ -843,7 +843,7 @@ private struct StoryMenu: View, Equatable {
                 // The same as on a joined phone, for the character whose turn it is on this phone.
                 if let me {
                     Button("Private messages", systemImage: "lock") { privateMessages(me) }
-                    Button("Do something in secret", systemImage: "eye.slash") { secret(me) }
+                    Button("Secret move", systemImage: "eye.slash") { secret(me) }
                     // Host only: the next stretch of story time waits for everyone's plans.
                     if canAskFirst {
                         Button("Ask everyone first", systemImage: "person.3.sequence", action: askFirst)

@@ -88,7 +88,7 @@ struct CrawlCard: View {
     var body: some View {
         if !awards.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
-                Label("Chapter \(chapter) Crawl", systemImage: "trophy").font(.headline)
+                Label("Chapter \(chapter) highlights", systemImage: "trophy").font(.headline)
                 ForEach(awards, id: \.self) { Text($0).font(.callout) }
             }
             .padding()
@@ -118,7 +118,7 @@ struct StyleVoteCard: View {
                     Button(mine == true ? "Yes ✓" : "Yes") { send(true) }
                     Button(mine == false ? "No ✓" : "No") { send(false) }
                 }
-                if canDecide { Spacer(); Button("Decide now", action: decide) }
+                if canDecide { Spacer(); Button("Go on without them", action: decide) }
             }
             .buttonStyle(.bordered).font(.caption)
         }

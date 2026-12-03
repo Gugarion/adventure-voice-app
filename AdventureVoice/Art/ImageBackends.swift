@@ -50,9 +50,9 @@ enum ImageBackendKind: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .phone: "On iPhone"
+        case .phone: "On this iPhone"
         case .apple: "Apple Image Playground"
-        case .web: "Free web"
+        case .web: "Free web service (pollinations.ai)"
         case .comfyUI: "My PC"
         case .off: "Off"
         }
@@ -101,7 +101,7 @@ struct PollinationsBackend: ImageBackend {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 200, let image = ImageFiles.cgImage(from: data) else {
             throw ImageError(message: status == 429
-                ? "The free web generator is busy. Try Re-illustrate in a minute."
+                ? "The free web generator is busy. Try Paint again in a minute."
                 : "The free web generator didn't return a picture (status \(status)).")
         }
         return image

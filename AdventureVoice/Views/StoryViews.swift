@@ -142,7 +142,7 @@ private struct LookEditor: View {
                         }
                         if current?.photo != nil {
                             if session.canMakeSheets, !session.paintingSheets.contains(entry.key) {
-                                Button("Redraw from the photo", systemImage: "paintbrush") {
+                                Button("Paint again from the photo", systemImage: "paintbrush") {
                                     session.updateLook(key: entry.key, look: look)
                                     session.redrawFromPhoto(entry.key)
                                 }
@@ -150,11 +150,11 @@ private struct LookEditor: View {
                             Button("Remove photo", systemImage: "trash", role: .destructive) { session.removePhoto(key: entry.key) }
                         }
                     } header: {
-                        Text("Drawn from a photo")
+                        Text("Painted from a photo")
                     } footer: {
                         Text(session.canMakeSheets
-                             ? "\(session.painterAtStart) draws \(entry.name) to look like the person in the photo, and the look above is rewritten to match. The photo stays on this phone."
-                             : "Drawing from a photo needs On iPhone pictures or your PC (ComfyUI with Qwen Edit). Until then the look above is rewritten to match the photo, and pictures follow it. The photo stays on this phone.")
+                             ? "\(session.painterAtStart) paints \(entry.name) to look like the person in the photo, and the look above is rewritten to match. \(PhotoConsent.footer)"
+                             : "Painting from a photo needs On this iPhone pictures or your PC (ComfyUI with Qwen Edit). Until then the look above is rewritten to match the photo, and pictures follow it. \(PhotoConsent.footer)")
                     }
                 }
                 if session.canMakeSheets || current?.referenceImage != nil {
@@ -166,22 +166,22 @@ private struct LookEditor: View {
                         if session.paintingSheets.contains(entry.key) {
                             HStack { ProgressView().controlSize(.small); Text("\(session.painterAtStart) is painting the sheet...").font(.caption) }
                         } else if session.canMakeSheets {
-                            Button(current?.sheet == true ? "Re-roll the reference sheet" : "Draw a reference sheet",
+                            Button(current?.sheet == true ? "Paint the reference sheet again" : "Paint a reference sheet",
                                    systemImage: "paintbrush") {
                                 session.updateLook(key: entry.key, look: look)
                                 session.makeSheet(for: entry.key)
                             }
                         }
                     } header: {
-                        Text(current?.sheet == true ? "Reference sheet" : "Reference")
+                        Text(current?.sheet == true ? "Reference sheet" : "Reference picture")
                     } footer: {
                         Text(session.canMakeSheets
-                             ? "Scenes are painted from this picture, so \(entry.name) looks the same every time. To replace it, re-roll, or tap a picture below."
-                             : "Scenes are drawn to match this picture.")
+                             ? "Scenes are painted from this picture, so \(entry.name) looks the same every time. To replace it, paint it again, or tap a picture below."
+                             : "Scenes are painted to match this picture.")
                     }
                 }
                 Section {
-                    Button("Redraw pictures with \(entry.name)", systemImage: "arrow.triangle.2.circlepath") {
+                    Button("Paint pictures with \(entry.name) again", systemImage: "arrow.triangle.2.circlepath") {
                         session.offerRedraw(key: entry.key)
                         if session.redrawOffer == nil { session.notice = "No kept pictures show \(entry.name) yet." } else { dismiss() }
                     }
@@ -228,7 +228,7 @@ private struct LookEditor: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("A change in the story (older, injured, refitted) keeps the old look for earlier pictures. A fix replaces it everywhere, and you can redraw the old pictures.")
+                Text("A change in the story (older, injured, refitted) keeps the old look for earlier pictures. A fix replaces it everywhere, and you can paint again the old pictures.")
             }
         }
     }
@@ -246,10 +246,10 @@ private struct StyleEditor: View {
                 Section {
                     TextField("Art style", text: $style, axis: .vertical).lineLimit(3...8)
                 } footer: {
-                    Text("Medium, palette, lighting and mood, in 10 to 25 words. New pictures use it, the reference sheets are drawn again in it, and you can choose to redraw the old pictures.")
+                    Text("Medium, palette, lighting and mood, in 10 to 25 words. New pictures use it, the reference sheets are painted again in it, and you can choose to paint the old pictures again.")
                 }
                 Section {
-                    Button("Redraw pictures in this style", systemImage: "arrow.triangle.2.circlepath") {
+                    Button("Paint pictures again in this style", systemImage: "arrow.triangle.2.circlepath") {
                         session.offerRedraw(key: nil)
                         dismiss()
                     }
@@ -280,7 +280,7 @@ struct MemoriesView: View {
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 20) {
-                    if chosen.isEmpty { Text("Illustrated scenes will collect here as you play.").foregroundStyle(.secondary) }
+                    if chosen.isEmpty { Text("Painted scenes collect here as you play.").foregroundStyle(.secondary) }
                     ForEach(chapters, id: \.self) { ch in
                         Text("Chapter \(ch)").font(.title2.bold())
                         ForEach(chosen.filter { $0.chapter == ch }) { p in

@@ -3,13 +3,32 @@ import SwiftUI
 import UIKit
 
 /// "Take a photo" and "Choose from library" buttons. Hands back the kept copy: upright, about one megapixel, JPEG.
+/// A character photo is sent to Anthropic once so Claude can describe the person, so before the first one this
+/// phone asks for a clear yes (`describedByAI`). Reaction faces from a photo are painted without it.
 struct CharacterPhotoButtons: View {
     var hasPhoto: Bool
+    var describedByAI = true
     var onPick: (Data) -> Void
     @State private var item: PhotosPickerItem?
     @State private var camera = false
+    @State private var asking = false
+    @AppStorage(PhotoConsent.key) private var agreed = false
 
     var body: some View {
+        if describedByAI && !agreed {
+            Button("Use a photo", systemImage: "person.crop.square") { asking = true }
+                .alert("Send photos to Anthropic?", isPresented: $asking) {
+                    Button("Allow") { agreed = true }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text(PhotoConsent.explanation)
+                }
+        } else {
+            pickers
+        }
+    }
+
+    @ViewBuilder private var pickers: some View {
         if UIImagePickerController.isSourceTypeAvailable(.camera) {
             Button(hasPhoto ? "Take a new photo" : "Take a photo", systemImage: "camera") { camera = true }
                 .fullScreenCover(isPresented: $camera) {
@@ -33,6 +52,14 @@ struct CharacterPhotoButtons: View {
             }
         }
     }
+}
+
+/// The one yes a phone gives before character photos are described by Claude.
+enum PhotoConsent {
+    static let key = "photo.describeConsent"
+    static let explanation = "A character photo is sent once to Anthropic, the company that makes Claude, so it can write a description of the person for the pictures. After that it's kept only on the phone that paints the pictures (and on your PC if it paints them). It's never shown to other players. You can remove a photo at any time."
+    /// Footer wording for the screens that take a photo.
+    static let footer = "The photo is sent once to Anthropic to be described, then kept only on the phone that paints the pictures. It's never shown to other players."
 }
 
 /// The system camera. Hands back the photo, or nil when cancelled.

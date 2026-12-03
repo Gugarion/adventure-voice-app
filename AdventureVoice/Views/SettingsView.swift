@@ -129,7 +129,7 @@ struct SettingsView: View {
 
     private var pictures: some View {
         Section {
-            Picker("Drawn by", selection: Binding(get: { s.backendKind }, set: { s.imageBackend = $0.rawValue })) {
+            Picker("Painted by", selection: Binding(get: { s.backendKind }, set: { s.imageBackend = $0.rawValue })) {
                 ForEach(ImageBackendKind.allCases) { Text($0.label).tag($0) }
             }
             if s.backendKind == .phone {
@@ -211,14 +211,14 @@ struct SettingsView: View {
     private var illustrationFooter: String {
         switch s.backendKind {
         case .phone:
-            return "Paints on your iPhone with FLUX.2 klein, a free open model, with no PC or internet needed once it's downloaded. Each character is drawn once on a reference sheet (from their photo if they have one), and every scene is painted from those sheets, so faces and outfits stay the same. A picture takes about a minute and paints only while nothing is being read: the voices step aside while it paints and come back by themselves, and if the story needs to speak, the picture waits."
+            return "Paints on your iPhone with FLUX.2 klein, a free open model, with no PC or internet needed once it's downloaded. Each character is painted once on a reference sheet (from their photo if they have one), and every scene is painted from those sheets, so faces and outfits stay the same. A picture takes about a minute and paints only while nothing is being read: the voices step aside while it paints and come back by themselves, and if the story needs to speak, the picture waits."
         case .apple:
-            return "Apple's generator runs on your iPhone and needs Apple Intelligence. Since iOS 27, Apple only allows it through its own Image Playground screen, so tap Illustrate and then confirm the picture there. It opens with the scene, the fixed looks and any reference picture already filled in."
+            return "Apple's generator runs on your iPhone and needs Apple Intelligence. Since iOS 27, Apple only allows it through its own Image Playground screen, so tap Paint and then confirm the picture there. It opens with the scene, the looks and any reference picture already filled in."
         case .web:
-            return "Free and automatic, with no account. The scene description (never names or story text) is sent to pollinations.ai, a third-party service. Consistency comes from the fixed style and looks; it can't use reference pictures."
+            return "Free and automatic, with no account. The scene description (never names or story text) is sent to pollinations.ai, a third-party service. Consistency comes from the art style and looks; it can't use reference pictures."
         case .comfyUI:
             return s.comfyPreset == .qwenEdit
-                ? "Best consistency. The PC helper, if you run it, starts ComfyUI when a picture is needed and stops it after it sits idle. Your PC draws each character once on a reference sheet (front, three-quarter and profile), then paints every scene from those sheets, so faces and outfits stay the same. Each picture takes a minute or two, so they paint in the background while the story goes on. Re-roll or replace a sheet in Looks."
+                ? "Best consistency. The PC helper, if you run it, starts ComfyUI when a picture is needed and stops it after it sits idle. Your PC paints each character once on a reference sheet (front, three-quarter and profile), then paints every scene from those sheets, so faces and outfits stay the same. Each picture takes a minute or two, so they paint in the background while the story goes on. Paint a sheet again or replace it in Looks."
                 : "Run ComfyUI on your PC and paste a workflow (Export API) with \"%PROMPT%\", \"%SEED%\" and optionally %REF_IMAGE% placeholders."
         case .off:
             return "No pictures."
@@ -375,7 +375,7 @@ struct MyPCSettings: View {
                     TextField("Paste the ComfyUI workflow (Export API)", text: $s.comfyWorkflow, axis: .vertical)
                         .lineLimit(3...8).font(.caption.monospaced())
                 } else {
-                    Toggle("Draw character reference sheets automatically", isOn: $s.autoSheets)
+                    Toggle("Paint character reference sheets automatically", isOn: $s.autoSheets)
                     ReactionFaceToggles()
                 }
                 Toggle("Use the free web generator when the PC is off", isOn: $s.comfyFallbackWeb)

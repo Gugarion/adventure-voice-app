@@ -74,7 +74,7 @@ extension GameSession {
             requestUndo(to: point.id, redo: true, reason: YourCallRules.retouchNote(player: player, character: character, fix: fix, outcome: true))
             return
         }
-        notice = "Revising how \(character) was written…"
+        notice = "Revising how \(character) was written..."
         Task { [weak self] in
             guard let self else { return }
             do {
