@@ -198,3 +198,16 @@ enum TableSeatRules {
         return present ? "Here" : "Away, on autopilot"
     }
 }
+
+/// How long a round lasts for players on their own time.
+enum TableRoundRules {
+    static let choices = [4, 12, 24, 48, 168]
+
+    static func label(_ hours: Int) -> String {
+        switch hours {
+        case 168: return "1 week"
+        case let h where h % 24 == 0: return h == 24 ? "1 day" : "\(h / 24) days"
+        default: return hours == 1 ? "1 hour" : "\(hours) hours"
+        }
+    }
+}

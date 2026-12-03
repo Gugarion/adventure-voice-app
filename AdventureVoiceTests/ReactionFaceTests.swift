@@ -118,4 +118,10 @@ final class PlayerRequestTests: XCTestCase {
         XCTAssertEqual(Party.Mode.narrative.label, "Vote together")
         XCTAssertEqual(Party.Mode.spotlight.label, "One player decides")
     }
+
+    func testRoundLengthChoices() {
+        XCTAssertEqual(TableRoundRules.choices.map(TableRoundRules.label), ["4 hours", "12 hours", "1 day", "2 days", "1 week"])
+        XCTAssertEqual(TableRoundRules.label(1), "1 hour")
+        XCTAssertEqual(TableRoundRules.label(72), "3 days")
+    }
 }

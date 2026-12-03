@@ -1,8 +1,9 @@
 import CoreImage.CIFilterBuiltins
 import SwiftUI
 
-/// An invite to a game in the same room as a link (and a QR code of it): adventurevoice://join. Opening it
-/// opens the join screen, which looks for the host's table nearby. Friends elsewhere get the iCloud invite.
+/// An invite to a game in the same room: a QR code of adventurevoice://join (scanning it opens the join screen,
+/// which looks for the host's table nearby), and a message telling friends where to tap in the app. Friends
+/// elsewhere get the iCloud invite.
 struct Invite: Equatable, Identifiable {
     var rejoin: RejoinLink? = nil          // from a turn notice: straight back to this phone's seat
     var id: String { rejoin?.url.absoluteString ?? "join" }
@@ -20,10 +21,9 @@ struct Invite: Equatable, Identifiable {
         guard url.scheme == "adventurevoice", url.host == "join" else { return nil }
     }
 
-    /// The message that goes with the link.
-    var message: String {
-        "Join my Adventure Together game: open this link on your iPhone, or open the app and tap Join a friend's game. Be in the same room as me."
-    }
+    /// What's sent: where to tap, since a custom link isn't tappable in most messaging apps.
+    static let message = "Join my Adventure Together game: open Adventure Together and tap Join a friend's game. Be in the same room as me."
+
 
     /// A QR code of the link, for a friend to scan with their camera.
     func qrImage() -> UIImage? {
@@ -49,10 +49,10 @@ struct InviteView: View {
                         .frame(maxWidth: 260)
                         .accessibilityLabel("QR code of the invite link")
                 }
-                Text("Friends scan this with their iPhone camera, or you send them the link.")
+                Text("Friends scan this with their iPhone camera, or open the app and tap Join a friend's game.")
                     .multilineTextAlignment(.center).foregroundStyle(.secondary)
-                ShareLink(item: invite.url, message: Text(invite.message)) {
-                    Label("Send the invite link", systemImage: "square.and.arrow.up")
+                ShareLink(item: Invite.message) {
+                    Label("Send how to join", systemImage: "square.and.arrow.up")
                 }
                 .buttonStyle(.borderedProminent)
             }

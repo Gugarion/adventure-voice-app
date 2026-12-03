@@ -128,7 +128,7 @@ struct JoinTableView: View {
                 }
                 .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
             } footer: {
-                Text("The host opens their story, then Table > Let phones nearby join. Both phones need Wi-Fi or Bluetooth on, and iPhone may ask to allow Local Network.")
+                Text("The host opens their story, taps Invite, then Let phones nearby join. Both phones need Wi-Fi or Bluetooth on, and iPhone may ask to allow Local Network.")
             }
             if guest.status == .browsing {
                 Section("Same room") {

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Everyone playing this story on this phone. Opened from the play screen's menu.
+/// Players: everyone in this story, here or on their own phones. Opened from the play screen's menu.
 struct PartyView: View {
     @ObservedObject var session: GameSession
     @Environment(\.dismiss) private var dismiss
@@ -21,18 +21,16 @@ struct PartyView: View {
                                     Text(status(p)).font(.caption).foregroundStyle(.secondary)
                                 }
                                 Spacer()
-                                if p.id == session.party.hostID { Text("Host").font(.caption2).foregroundStyle(.secondary) }
+                                if p.id == session.party.hostID { Text("Host").font(.caption).foregroundStyle(.secondary) }
+                                Menu { actions(p) } label: {
+                                    Image(systemName: "ellipsis.circle").frame(minWidth: 44, minHeight: 44)
+                                }
+                                .buttonStyle(.borderless)      // its own tap, not the row's
+                                .accessibilityLabel("Actions for \(p.name)")
                             }
                         }
-                        .swipeActions {
-                            Button(p.present ? "Step away" : "I'm back") { session.setPresent(p.id, !p.present) }.tint(.orange)
-                            if p.id != session.party.hostID {
-                                Button("Make host") { session.makeHost(p.id, withMainCharacter: false) }.tint(.blue)
-                            }
-                            if session.playsOnOwnPhone(p) {
-                                Button("Remove from table") { removing = p }.tint(.red)
-                            }
-                        }
+                        .swipeActions { actions(p) }
+                        .contextMenu { actions(p) }
                     }
                     Button("Add a player", systemImage: "person.badge.plus") { adding = true }
                     if !session.party.removedPhones.isEmpty {
@@ -43,7 +41,7 @@ struct PartyView: View {
                 } header: {
                     Text("Players")
                 } footer: {
-                    Text("The host is this phone's owner and starts out playing the story's main character. Add everyone else sharing this phone: each gets a new character and a short session zero from the DM. Swipe a player to mark them away (their character stays with the group on autopilot, and big personal choices wait), to make them host, or to remove their phone from the table. A phone that has had a seat here comes back in without asking.")
+                    Text("Add everyone sharing this phone here; friends on their own phones join through Invite.")
                 }
 
                 if let main = session.mainCharacter, !session.party.players.contains(where: { $0.character == main.name }) {
@@ -60,30 +58,7 @@ struct PartyView: View {
                     }
                 }
 
-                NearbyPhonesSection(table: session.table, session: session)
-                CloudSection(cloud: session.cloud, session: session)
-
                 if session.party.isMultiplayer {
-                    Section {
-                        Picker("Mode", selection: Binding(get: { session.party.mode }, set: { session.setMode($0) })) {
-                            ForEach(Party.Mode.allCases) { Text($0.label).tag($0) }
-                        }
-                        Picker("Table style", selection: Binding(get: { session.party.style },
-                                                                 set: { session.proposeStyle($0, by: session.party.hostID) })) {
-                            ForEach(TableStyle.allCases) { Text($0.label).tag($0) }
-                        }
-                        Picker("Time limit for votes", selection: Binding(get: { session.party.voteLimit }, set: { session.setVoteLimit($0) })) {
-                            Text("None, wait for everyone").tag(Int?.none)
-                            ForEach([2, 5, 10, 30], id: \.self) { Text("\($0) minutes").tag(Int?.some($0)) }
-                        }
-                        Toggle("Hide votes until everyone has voted", isOn: Binding(get: { session.party.hiddenVotes }, set: { session.setHiddenVotes($0) }))
-                        Toggle("Table mood line", isOn: Binding(get: { session.party.tableMood }, set: { session.setTableMood($0) }))
-                    } header: {
-                        Text("How the table plays right now")
-                    } footer: {
-                        Text(session.party.style.explanation + " Changing the style asks the players here first. " + session.party.mode.explanation + " The DM switches modes as the story needs and says so in one line. Votes and planning rounds wait for everyone here unless you set a time limit, and you can always go on without the rest. With hidden votes, everyone sees who has voted but not what until the vote closes. The table mood line lets everyone react to the DM's turns with emoji; the DM sees the mood for tone and running gags only, never for outcomes.")
-                    }
-
                     let held = session.party.players.filter { !$0.held.isEmpty }
                     if !held.isEmpty {
                         Section("Waiting for players") {
@@ -99,7 +74,7 @@ struct PartyView: View {
                     }
                 }
             }
-            .navigationTitle("Table")
+            .navigationTitle("Players")
             .confirmationDialog("Remove \(removing?.name ?? "them") from the table?",
                                 isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
                                 titleVisibility: .visible, presenting: removing) { p in
@@ -116,12 +91,93 @@ struct PartyView: View {
         }
     }
 
+    /// Step away or come back, make host, remove from the table: from the row's "..." button, a swipe or a long press.
+    @ViewBuilder private func actions(_ p: PartyPlayer) -> some View {
+        Button(p.present ? "Step away" : "I'm back", systemImage: "figure.walk") { session.setPresent(p.id, !p.present) }.tint(.orange)
+        if p.id != session.party.hostID {
+            Button("Make host", systemImage: "crown") { session.makeHost(p.id, withMainCharacter: false) }.tint(.blue)
+        }
+        if session.playsOnOwnPhone(p) {
+            // No destructive role: in a swipe that would slide the row away before the confirmation.
+            Button("Remove from table", systemImage: "person.crop.circle.badge.xmark") { removing = p }.tint(.red)
+        }
+    }
+
     private func status(_ p: PartyPlayer) -> String {
         var bits = [p.present ? "Here" : "Away, on autopilot"]
         bits.append("\(p.turns) turns")
         if !p.held.isEmpty { bits.append("\(p.held.count) waiting") }
         if !p.unread.isEmpty { bits.append("\(p.unread.count) private message\(p.unread.count == 1 ? "" : "s")") }
         return bits.joined(separator: " · ")
+    }
+}
+
+/// Invite friends: the same room (a QR code, no internet needed) or anywhere (an iCloud link).
+struct InviteSheet: View {
+    @ObservedObject var session: GameSession
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                NearbyPhonesSection(table: session.table, session: session)
+                CloudSection(cloud: session.cloud, session: session)
+            }
+            .navigationTitle("Invite")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .onAppear { session.ensureHost() }
+        }
+    }
+}
+
+/// How the table plays: what's happening right now (the DM switches it), and the host's standing rules.
+struct TableRulesView: View {
+    @ObservedObject var session: GameSession
+    @State private var pickingStyle = false
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Picker("Right now", selection: Binding(get: { session.party.mode }, set: { session.setMode($0) })) {
+                        ForEach(Party.Mode.allCases) { Text($0.label).tag($0) }
+                    }
+                } footer: {
+                    Text(session.party.mode.explanation + " The DM changes this as the story needs.")
+                }
+                Section {
+                    Button { pickingStyle = true } label: {
+                        LabeledContent("Table style", value: session.party.style.label)
+                    }
+                    Picker("Time limit for votes", selection: Binding(get: { session.party.voteLimit }, set: { session.setVoteLimit($0) })) {
+                        Text("None, wait for everyone").tag(Int?.none)
+                        ForEach([2, 5, 10, 30], id: \.self) { Text("\($0) minutes").tag(Int?.some($0)) }
+                    }
+                    Toggle("Hide votes until everyone has voted", isOn: Binding(get: { session.party.hiddenVotes }, set: { session.setHiddenVotes($0) }))
+                    Toggle("Table mood line", isOn: Binding(get: { session.party.tableMood }, set: { session.setTableMood($0) }))
+                    if session.cloud.isConnected || !session.party.onOwnTime.isEmpty {
+                        Picker("Each round, on their own time", selection: Binding(get: { session.party.turnHours }, set: { session.setTurnHours($0) })) {
+                            ForEach(TableRoundRules.choices, id: \.self) { Text(TableRoundRules.label($0)).tag($0) }
+                            if !TableRoundRules.choices.contains(session.party.turnHours) {
+                                Text(TableRoundRules.label(session.party.turnHours)).tag(session.party.turnHours)
+                            }
+                        }
+                    }
+                } header: {
+                    Text("Table rules")
+                } footer: {
+                    Text("A new style is put to the players here first. You can always go on without anyone who hasn't voted.")
+                }
+            }
+            .navigationTitle("Table rules")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .sheet(isPresented: $pickingStyle) {
+                StylePicker(current: session.party.style) { session.proposeStyle($0, by: session.party.hostID) }
+            }
+        }
     }
 }
 
@@ -607,7 +663,7 @@ private struct NearbyPhonesSection: View {
         } footer: {
             Text(session.party.players.isEmpty
                  ? "Add yourself as a player first."
-                 : "Friends in the same room open Adventure Together, tap Join a friend's game, and you let them in: from a banner on the story screen, or from a notification while you're in another app (with Stay at the table on). While Adventure Together is fully closed nobody can join nearby; friends elsewhere can join over iCloud. They see the story and play their own character on their phone, and their private messages go only to them. No internet or accounts needed between phones, but your phone still runs the story. The table closes when you leave this story.")
+                 : "Friends nearby open Adventure Together and tap Join a friend's game, and you let them in. Keep the app open on this story.")
         }
     }
 }
@@ -627,9 +683,7 @@ private struct CloudSection: View {
                         Label("Invite", systemImage: "person.badge.plus")
                     }
                 }
-                // Players on their own time: how long each round lasts, and who has moved.
-                Stepper("Each round: \(session.party.turnHours) hours", value: Binding(
-                    get: { session.party.turnHours }, set: { session.setTurnHours($0) }), in: 1...168)
+                // Players on their own time: who has moved (how long a round lasts is in Table rules).
                 ForEach(session.party.onOwnTime) { p in
                     LabeledContent(p.name, value: session.party.ownTimeMoves[p.id.uuidString] == nil ? "no move yet" : "moved")
                 }
@@ -656,7 +710,7 @@ private struct CloudSection: View {
         } header: {
             Text("Anywhere, over iCloud")
         } footer: {
-            Text("Friends open your invite link on their iPhone and accept it; no computer or extra apps needed. Each plays live or on their own time; the story moves on once everyone on their own time has moved, or when the round ends, the next time your phone has this story open. iCloud tells their phone when the story needs them, even with the app closed. The table lives in your iCloud; stopping sharing deletes it there (the story stays on this phone). Anyone with the link can join, so send it only to the players.")
+            Text("Friends open the link on their iPhone and play live or on their own time. Anyone with the link can join, so send it only to the players.")
         }
     }
 }

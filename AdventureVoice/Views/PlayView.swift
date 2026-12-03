@@ -11,6 +11,8 @@ struct PlayView: View {
     @State private var showMemories = false
     @State private var showVoices = false
     @State private var showParty = false
+    @State private var showInvite = false
+    @State private var showTableRules = false
     @State private var showMyCharacter = false
     @State private var showStoryRules = false
     @State private var asking: AskRequest?
@@ -42,7 +44,7 @@ struct PlayView: View {
                     LazyVStack(alignment: .leading, spacing: 16) {
                         if session.inLobby {
                             LobbyCard(players: session.party.players.map { (name: $0.name, here: $0.present, ownPhone: !session.playsHere($0.id)) },
-                                      invite: { showParty = true }, start: { session.startFromLobby() })
+                                      invite: { showInvite = true }, start: { session.startFromLobby() })
                         }
                         ForEach(session.entries) { entry in
                             EntryView(entry: entry, session: session,
@@ -147,11 +149,13 @@ struct PlayView: View {
             // Built only from the few values it shows, so narration moving on doesn't rebuild it while it's open.
             StoryMenu(handsFree: session.handsFreeActive, canStepBack: session.rewindList.last != nil, canUndo: session.canUndo,
                       me: session.party.isMultiplayer ? session.party.active?.id : nil, canAskFirst: session.party.mode != .plan,
+                      multiplayer: session.party.isMultiplayer,
                       setHandsFree: { session.handsFreeActive = $0 },
                       ask: { asking = AskRequest() }, guide: { guideTab = .notes }, pictures: { showMemories = true },
                       undoLast: { if let last = session.rewindList.last { confirmLast = (false, last) } },
                       redoLast: { if let last = session.rewindList.last { confirmLast = (true, last) } },
-                      stepBack: { showRewind = true }, table: { showParty = true },
+                      stepBack: { showRewind = true }, players: { showParty = true },
+                      invite: { showInvite = true }, tableRules: { showTableRules = true },
                       privateMessages: { id in session.privateScreen = GameSession.PrivateScreen(playerID: id) },
                       secret: { id in session.openSecret(for: id) }, askFirst: { session.askEveryoneFirst() },
                       confess: { showConfess = true }, myCharacter: { showMyCharacter = true },
@@ -165,6 +169,12 @@ struct PlayView: View {
             if tableOpen {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Library", systemImage: "chevron.left") { confirmLeave = true }
+                }
+            }
+            // Asking friends in is one tap away while the table is gathering or playing together.
+            if session.inLobby || session.party.isMultiplayer {
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Invite", systemImage: "person.crop.circle.badge.plus") { showInvite = true }
                 }
             }
         }
@@ -207,6 +217,8 @@ struct PlayView: View {
         .sheet(isPresented: $showParty, onDismiss: reofferPrivateScreen) { PartyView(session: session) }
         .sheet(isPresented: $showMyCharacter) { MyCharacterSheet(session: session) }
         .sheet(isPresented: $showStoryRules) { StoryRulesView(session: session) }
+        .sheet(isPresented: $showInvite) { InviteSheet(session: session) }
+        .sheet(isPresented: $showTableRules) { TableRulesView(session: session) }
         .sheet(item: $session.privateScreen) { PrivateScreenView(session: session, screen: $0).presentationDetents([.large]) }
         .sheet(isPresented: $showConfess) {
             ConfessionalSheet(character: session.retoucher.map { $0.character.isEmpty ? $0.name : $0.character } ?? "your character") {
@@ -817,14 +829,15 @@ private struct StoryMenu: View, Equatable {
     let canUndo: Bool
     let me: UUID?                  // the character whose turn it is on this phone, at a multiplayer table
     let canAskFirst: Bool
+    let multiplayer: Bool
     let setHandsFree: (Bool) -> Void
-    let ask, guide, pictures, undoLast, redoLast, stepBack, table: () -> Void
+    let ask, guide, pictures, undoLast, redoLast, stepBack, players, invite, tableRules: () -> Void
     let privateMessages, secret: (UUID) -> Void
     let askFirst, confess, myCharacter, voices, looks, storyRules, settings: () -> Void
 
     static func == (a: StoryMenu, b: StoryMenu) -> Bool {
         a.handsFree == b.handsFree && a.canStepBack == b.canStepBack && a.canUndo == b.canUndo
-            && a.me == b.me && a.canAskFirst == b.canAskFirst
+            && a.me == b.me && a.canAskFirst == b.canAskFirst && a.multiplayer == b.multiplayer
     }
 
     var body: some View {
@@ -843,7 +856,11 @@ private struct StoryMenu: View, Equatable {
                 Button("Go back further...", systemImage: "clock.arrow.circlepath", action: stepBack).disabled(!canUndo || !canStepBack)
             }
             Section("Table") {
-                Button("Table", systemImage: "person.3", action: table)
+                Button("Players", systemImage: "person.3", action: players)
+                Button("Invite", systemImage: "person.crop.circle.badge.plus", action: invite)
+                if multiplayer {
+                    Button("Table rules", systemImage: "slider.horizontal.3", action: tableRules)
+                }
                 Button("My character", systemImage: "person.crop.square", action: myCharacter)
                 // The same as on a joined phone, for the character whose turn it is on this phone.
                 if let me {
