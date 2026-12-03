@@ -56,7 +56,7 @@ final class PictureModel: ObservableObject {
     /// The downloaded snapshot, if all its files are there.
     nonisolated static var folder: URL? {
         guard let path = UserDefaults.standard.string(forKey: folderKey) else { return nil }
-        let dir = URL(fileURLWithPath: path)
+        let dir = ModelStorage.resolve(path)
         let fm = FileManager.default
         for file in requiredFiles where !fm.fileExists(atPath: dir.appendingPathComponent(file).resolvingSymlinksInPath().path) {
             return nil
@@ -78,7 +78,7 @@ final class PictureModel: ObservableObject {
                 let dir = try await HubClient(cache: .default).downloadSnapshot(
                     of: id, kind: .model, revision: "main", matching: ["*.safetensors", "*.json", "*.jinja"],
                     progressHandler: { p in PictureModel.shared.progress = p.fractionCompleted })
-                UserDefaults.standard.set(dir.path, forKey: Self.folderKey)
+                UserDefaults.standard.set(ModelStorage.storedPath(dir), forKey: Self.folderKey)
                 ModelStorage.remember(Self.repo, dir: dir)       // listed under Downloaded models, with Delete
                 if Self.folder == nil { problem = "The download finished without every file. Tap Download again to finish it." }
             } catch is CancellationError {

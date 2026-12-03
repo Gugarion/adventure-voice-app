@@ -60,9 +60,17 @@ enum CustomVoices {
         if let samples { try writeWAV(samples, sampleRate: sampleRate, to: sampleURL(v.id)) }
         let enc = JSONEncoder(); enc.dateEncodingStrategy = .iso8601; enc.outputFormatting = [.sortedKeys]
         try enc.encode(v).write(to: dir(v.id).appendingPathComponent("voice.json"), options: .atomic)
+        changed()
     }
 
-    static func delete(_ id: UUID) { try? fm.removeItem(at: dir(id)) }
+    static func delete(_ id: UUID) {
+        try? fm.removeItem(at: dir(id))
+        changed()
+    }
+
+    /// Tells open voice pickers the list changed, so a voice just designed shows up without leaving the screen.
+    static let changedNotification = Notification.Name("adventureVoice.customVoicesChanged")
+    private static func changed() { NotificationCenter.default.post(name: changedNotification, object: nil) }
 
     // MARK: Audio files
 

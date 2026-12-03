@@ -14,8 +14,14 @@ enum ModelStorage {
 
     /// Remembers where a model landed, so it can be found again (called after each download).
     static func remember(_ repo: String, dir: URL) {
-        UserDefaults.standard.set(modelRoot(for: dir).path, forKey: "tts.dir.\(repo)")
+        UserDefaults.standard.set(storedPath(modelRoot(for: dir)), forKey: "tts.dir.\(repo)")
     }
+
+    /// A folder as it's saved (see ModelPaths).
+    static func storedPath(_ url: URL) -> String { ModelPaths.stored(url.standardizedFileURL.path, home: NSHomeDirectory()) }
+
+    /// A saved folder in this install's home folder.
+    static func resolve(_ stored: String) -> URL { URL(fileURLWithPath: ModelPaths.resolve(stored, home: NSHomeDirectory())) }
 
     /// Deletes a model's whole folder (with the cache's shared copies of its files, which a damaged download
     /// would otherwise be rebuilt from), so the next use downloads it fresh.
@@ -45,7 +51,7 @@ enum ModelStorage {
         }
         // Folders recorded at download time.
         for (key, value) in UserDefaults.standard.dictionaryRepresentation() where key.hasPrefix("tts.dir.") {
-            if let path = value as? String { add(String(key.dropFirst(8)), URL(fileURLWithPath: path)) }
+            if let path = value as? String { add(String(key.dropFirst(8)), resolve(path)) }
         }
         // Anything else that looks like a model cache folder.
         let roots = [fm.urls(for: .cachesDirectory, in: .userDomainMask)[0],

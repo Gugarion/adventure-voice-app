@@ -3,8 +3,12 @@ import SwiftUI
 /// Engine, voice, speed, pitch and (for Qwen3) style for one speaker.
 struct VoiceEditor: View {
     @Binding var profile: VoiceProfile
+    /// Bumped when the saved voices change, so the voice list is read again (it's read from disk, which
+    /// SwiftUI can't watch).
+    @State private var voicesChanged = 0
 
     var body: some View {
+        let _ = voicesChanged
         Picker("Engine", selection: $profile.engine) {
             ForEach(TTSEngine.speaking) { Text($0.label).tag($0) }
         }
@@ -17,6 +21,9 @@ struct VoiceEditor: View {
             ForEach(VoiceCatalog.options(for: profile.engine), id: \.id) { Text($0.label).tag($0.id) }
         }
         .pickerStyle(.navigationLink)
+        .onReceive(NotificationCenter.default.publisher(for: CustomVoices.changedNotification).receive(on: RunLoop.main)) { _ in
+            voicesChanged += 1
+        }
         VStack(alignment: .leading) {
             Text("Speed: \(profile.speed, specifier: "%.2f")x")
             Slider(value: $profile.speed, in: 0.5...2.0, step: 0.05)

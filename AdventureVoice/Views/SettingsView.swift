@@ -318,7 +318,7 @@ struct VoicesAdvanced: View {
                 }
                 Button("Refresh voice list") { voices = Narrator.availableVoices() }
             } header: { Text("Apple voices") } footer: {
-                Text("Used when the narrator is set to Apple, and as the backup while a neural voice downloads, when memory is short, or in the background. For the best ones, download a Premium voice in iPhone Settings > Accessibility > Read & Speak > Voices > English, then tap Refresh.")
+                Text("Used for the narrator or characters set to Apple, and for short spoken notices. For the best ones, download a Premium voice in iPhone Settings > Accessibility > Read & Speak > Voices > English, then tap Refresh.")
             }
             Section {
                 Toggle("Steady Qwen3 voices", isOn: $lockQwen)

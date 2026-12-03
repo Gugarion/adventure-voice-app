@@ -165,7 +165,7 @@ actor TTSHost {
         let d = UserDefaults.standard
         guard d.bool(forKey: "tts.downloaded.\(repo)") else { return false }
         guard let path = d.string(forKey: "tts.dir.\(repo)") else { return false }
-        if ModelStorage.hasWeights(URL(fileURLWithPath: path)) { return true }
+        if ModelStorage.hasWeights(ModelStorage.resolve(path)) { return true }
         d.removeObject(forKey: "tts.downloaded.\(repo)")
         d.removeObject(forKey: "tts.dir.\(repo)")
         return false
