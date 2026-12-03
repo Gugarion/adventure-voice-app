@@ -25,7 +25,7 @@ struct JoinTableView: View {
                         } else if state.you == nil { SeatPicker(guest: guest, state: state, name: name) }
                         else { GuestPlayView(guest: guest, state: state) }
                     } else {
-                        ProgressView(guest.usesDrop ? "Reading the table from iCloud..." : "Joining...")
+                        ProgressView(guest.usesCloud ? "Reading the table from iCloud..." : "Joining...")
                     }
                 case .asking(let host):
                     VStack(spacing: 12) {
@@ -308,34 +308,14 @@ private struct GuestPlayView: View {
             controls
         }
         .toolbar {
-            // The same sections as on the host's phone: Talk, Story, Table, Customize.
-            Menu {
-                Section("Talk") {
-                    Button("Ask the DM", systemImage: "questionmark.bubble") { asking = AskRequest() }
-                    Toggle("Hands-free", isOn: Binding(get: { settings.handsFree },
-                                                       set: { settings.handsFree = $0; if !$0 { talk.cancelAutoListen() } }))
-                }
-                Section("Story") {
-                    Button("Story guide", systemImage: "book") { showGuide = true }
-                    Button("Pictures", systemImage: "photo.stack") { showPictures = true }
-                }
-                Section("Table") {
-                    Button("Private messages", systemImage: "lock") { showInbox = true }
-                    Button("Do something in secret", systemImage: "eye.slash") { showSecret = true }
-                    Button("My limits and autopilot", systemImage: "slider.horizontal.3") { showLimits = true }
-                    if (state.version ?? 0) >= 6 {
-                        Button("My character's look", systemImage: "person.crop.square") { showPhoto = true }
-                    }
-                    let here = me.map { $0.present || $0.ownTime } ?? true
-                    Button(here ? "Step away (autopilot)" : "I'm back", systemImage: "figure.walk") {
-                        guest.send(.present(!here))
-                    }
-                }
-                Section("Customize") {
-                    Button("Voices", systemImage: "person.wave.2") { showVoices = true }
-                    Button("Settings", systemImage: "gearshape") { showSettings = true }
-                }
-            } label: { Image(systemName: "ellipsis.circle").accessibilityLabel("Story menu") }
+            // Built only from the few values it shows, so narration moving on doesn't rebuild it while it's open.
+            GuestStoryMenu(handsFree: settings.handsFree, here: me.map { $0.present || $0.ownTime } ?? true,
+                           setHandsFree: { settings.handsFree = $0; if !$0 { talk.cancelAutoListen() } },
+                           ask: { asking = AskRequest() }, guide: { showGuide = true }, pictures: { showPictures = true },
+                           inbox: { showInbox = true }, secret: { showSecret = true }, limits: { showLimits = true },
+                           look: { showPhoto = true }, setHere: { guest.send(.present($0)) },
+                           voices: { showVoices = true }, settings: { showSettings = true })
+                .equatable()
         }
         .sheet(isPresented: $showInbox) { GuestInbox(guest: guest, player: me) }
         .sheet(isPresented: $showSecret) { SecretMove(guest: guest) }
@@ -791,5 +771,42 @@ struct TableDownloadsBar: View {
             .background(.bar)
             .accessibilityElement(children: .combine)
         }
+    }
+}
+
+/// A joined phone's "..." menu, with the same sections as the host's: Talk, Story, Table, Customize. Equal when
+/// what it shows is the same, so an open menu isn't rebuilt mid-scroll as the story moves on.
+private struct GuestStoryMenu: View, Equatable {
+    let handsFree: Bool
+    let here: Bool                 // at the table, not stepped away
+    let setHandsFree: (Bool) -> Void
+    let ask, guide, pictures, inbox, secret, limits, look: () -> Void
+    let setHere: (Bool) -> Void
+    let voices, settings: () -> Void
+
+    static func == (a: GuestStoryMenu, b: GuestStoryMenu) -> Bool { a.handsFree == b.handsFree && a.here == b.here }
+
+    var body: some View {
+        Menu {
+            Section("Talk") {
+                Button("Ask the DM", systemImage: "questionmark.bubble", action: ask)
+                Toggle("Hands-free", isOn: Binding(get: { handsFree }, set: setHandsFree))
+            }
+            Section("Story") {
+                Button("Story guide", systemImage: "book", action: guide)
+                Button("Pictures", systemImage: "photo.stack", action: pictures)
+            }
+            Section("Table") {
+                Button("Private messages", systemImage: "lock", action: inbox)
+                Button("Do something in secret", systemImage: "eye.slash", action: secret)
+                Button("My limits and autopilot", systemImage: "slider.horizontal.3", action: limits)
+                Button("My character's look", systemImage: "person.crop.square", action: look)
+                Button(here ? "Step away (autopilot)" : "I'm back", systemImage: "figure.walk") { setHere(!here) }
+            }
+            Section("Customize") {
+                Button("Voices", systemImage: "person.wave.2", action: voices)
+                Button("Settings", systemImage: "gearshape", action: settings)
+            }
+        } label: { Image(systemName: "ellipsis.circle").accessibilityLabel("Story menu") }
     }
 }

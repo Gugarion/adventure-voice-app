@@ -44,7 +44,7 @@ enum TableIdentity {
 
     // MARK: Moves
 
-    /// A move as it goes in the folder: the move's bytes and the sending phone's signature over them.
+    /// A move as it goes in iCloud: the move's bytes and the sending phone's signature over them.
     struct Signed: Codable {
         var phone: String
         var body: Data
@@ -57,11 +57,11 @@ enum TableIdentity {
     }
 
     /// The move inside a signed file, if the signature is good and it's from the phone it says.
-    static func verify(_ data: Data?) -> FolderMove? {
+    static func verify(_ data: Data?) -> SharedMove? {
         guard let signed = TableCodec.decode(Signed.self, data), let keys = parts(signed.phone),
               let pub = try? Curve25519.Signing.PublicKey(rawRepresentation: keys.sign),
               pub.isValidSignature(signed.signature, for: signed.body),
-              let move = TableCodec.decode(FolderMove.self, signed.body), move.phone == signed.phone else { return nil }
+              let move = TableCodec.decode(SharedMove.self, signed.body), move.phone == signed.phone else { return nil }
         return move
     }
 

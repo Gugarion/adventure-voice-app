@@ -43,7 +43,7 @@ extension TableGuest {
     /// No list to pick from and nothing for the host to accept.
     func rejoinTable(_ link: RejoinLink) {
         // Already at that table (the app was only in the background): it reconnects by itself.
-        if status == .connected, state?.storyID == link.table || dropStory == link.table.uuidString { return }
+        if status == .connected, state?.storyID == link.table || cloudStory == link.table.uuidString { return }
         switch link.mode {
         case .nearby:
             guard let seat = Self.savedSeat(link.table) else {

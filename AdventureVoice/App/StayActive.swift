@@ -22,8 +22,6 @@ final class StayActive {
     private var observers: [NSObjectProtocol] = []
     private var askedForAlerts = false
 
-    var isHolding: Bool { player != nil }
-
     private init() {
         let center = NotificationCenter.default
         observers.append(center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in

@@ -199,7 +199,7 @@ extension TableGuest {
         TableVoices.keep(c, story: story)
         if TableVoices.has(c.voice.id.uuidString) { voiceTries.done(c.voice.id.uuidString) }
         objectWillChange.send()                  // the progress bar moves on
-        if !usesDrop { askForVoices() }
+        if !usesCloud { askForVoices() }
     }
 
     /// Asks the host for a couple of missing clips at a time; ones that don't arrive are asked for again

@@ -13,7 +13,7 @@ extension CloudTables {
     static let nudgeType = "Nudge"
     static let nudgeCategory = "nudge"
 
-    /// This phone's subscription to the nudges addressed to it. Nil when it couldn't be saved.
+    /// Subscribes this phone to the nudges addressed to it. False when the subscription couldn't be saved.
     func subscribeToNudges() async -> Bool {
         let predicate = NSPredicate(format: "to == %@", TableCodec.phoneID)
         let s = CKQuerySubscription(recordType: Self.nudgeType, predicate: predicate, subscriptionID: "nudges",
@@ -38,7 +38,7 @@ extension CloudTables {
     // MARK: The host's phone
 
     /// After the host publishes the table: a nudge for each player who is up and hasn't been told about this turn.
-    func sendNudges(_ table: FolderTable, story: String) async {
+    func sendNudges(_ table: SharedTable, story: String) async {
         let statuses = table.claims.mapValues { table.state.activityStatus(mine: $0) }
         let sentKey = "nudge.sent.\(story)"
         var sent = UserDefaults.standard.dictionary(forKey: sentKey) as? [String: String] ?? [:]

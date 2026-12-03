@@ -130,44 +130,18 @@ struct PlayView: View {
         .navigationTitle("\(session.story.title) · Ch. \(session.story.chapter)")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            // The same sections on every phone: Talk, Story, Table, Customize.
-            Menu {
-                Section("Talk") {
-                    Button("Ask the DM", systemImage: "questionmark.bubble") { asking = AskRequest() }
-                    Toggle("Hands-free", isOn: $session.handsFreeActive)
-                }
-                Section("Story") {
-                    Button("Story guide", systemImage: "book") { guideTab = .notes }
-                    Button("Pictures", systemImage: "photo.stack") { showMemories = true }
-                    if let last = session.rewindList.last {
-                        Button("Undo last turn", systemImage: "arrow.uturn.backward") { confirmLast = (false, last) }
-                            .disabled(!session.canUndo)
-                        Button("Redo DM reply", systemImage: "arrow.clockwise") { confirmLast = (true, last) }
-                            .disabled(!session.canUndo)
-                        Button("Step back further…", systemImage: "clock.arrow.circlepath") { showRewind = true }
-                            .disabled(!session.canUndo)
-                    }
-                }
-                Section("Table") {
-                    Button("Table", systemImage: "person.3") { showParty = true }
-                    // The same as on a joined phone, for the character whose turn it is on this phone.
-                    if session.party.isMultiplayer, let me = session.party.active {
-                        Button("Private messages", systemImage: "lock") {
-                            session.privateScreen = GameSession.PrivateScreen(playerID: me.id)
-                        }
-                        Button("Do something in secret", systemImage: "eye.slash") { session.openSecret(for: me.id) }
-                        // Host only: the next stretch of story time waits for everyone's plans.
-                        if session.party.mode != .plan {
-                            Button("Ask everyone first", systemImage: "person.3.sequence") { session.askEveryoneFirst() }
-                        }
-                    }
-                }
-                Section("Customize") {
-                    Button("Voices", systemImage: "person.wave.2") { showVoices = true }
-                    Button("Looks", systemImage: "paintpalette") { showVisuals = true }
-                    Button("Settings", systemImage: "gearshape") { showSettings = true }
-                }
-            } label: { Image(systemName: "ellipsis.circle").accessibilityLabel("Story menu") }
+            // Built only from the few values it shows, so narration moving on doesn't rebuild it while it's open.
+            StoryMenu(handsFree: session.handsFreeActive, canStepBack: session.rewindList.last != nil, canUndo: session.canUndo,
+                      me: session.party.isMultiplayer ? session.party.active?.id : nil, canAskFirst: session.party.mode != .plan,
+                      setHandsFree: { session.handsFreeActive = $0 },
+                      ask: { asking = AskRequest() }, guide: { guideTab = .notes }, pictures: { showMemories = true },
+                      undoLast: { if let last = session.rewindList.last { confirmLast = (false, last) } },
+                      redoLast: { if let last = session.rewindList.last { confirmLast = (true, last) } },
+                      stepBack: { showRewind = true }, table: { showParty = true },
+                      privateMessages: { id in session.privateScreen = GameSession.PrivateScreen(playerID: id) },
+                      secret: { id in session.openSecret(for: id) }, askFirst: { session.askEveryoneFirst() },
+                      voices: { showVoices = true }, looks: { showVisuals = true }, settings: { showSettings = true })
+                .equatable()
         }
         // Leaving the story closes a table other phones are playing at, so ask first.
         .navigationBarBackButtonHidden(tableOpen)
@@ -741,5 +715,60 @@ private struct RedrawCard: View {
             .padding(.horizontal).padding(.vertical, 6)
             .background(.bar)
         }
+    }
+}
+
+/// The play screen's "..." menu, the same sections on every phone: Talk, Story, Table, Customize. Equal when
+/// what it shows is the same, so the screen updating (narration moving to the next line or voice) leaves an
+/// open menu alone instead of rebuilding it mid-scroll.
+private struct StoryMenu: View, Equatable {
+    let handsFree: Bool
+    let canStepBack: Bool
+    let canUndo: Bool
+    let me: UUID?                  // the character whose turn it is on this phone, at a multiplayer table
+    let canAskFirst: Bool
+    let setHandsFree: (Bool) -> Void
+    let ask, guide, pictures, undoLast, redoLast, stepBack, table: () -> Void
+    let privateMessages, secret: (UUID) -> Void
+    let askFirst, voices, looks, settings: () -> Void
+
+    static func == (a: StoryMenu, b: StoryMenu) -> Bool {
+        a.handsFree == b.handsFree && a.canStepBack == b.canStepBack && a.canUndo == b.canUndo
+            && a.me == b.me && a.canAskFirst == b.canAskFirst
+    }
+
+    var body: some View {
+        Menu {
+            Section("Talk") {
+                Button("Ask the DM", systemImage: "questionmark.bubble", action: ask)
+                Toggle("Hands-free", isOn: Binding(get: { handsFree }, set: setHandsFree))
+            }
+            Section("Story") {
+                Button("Story guide", systemImage: "book", action: guide)
+                Button("Pictures", systemImage: "photo.stack", action: pictures)
+                if canStepBack {
+                    Button("Undo last turn", systemImage: "arrow.uturn.backward", action: undoLast).disabled(!canUndo)
+                    Button("Redo DM reply", systemImage: "arrow.clockwise", action: redoLast).disabled(!canUndo)
+                    Button("Step back further…", systemImage: "clock.arrow.circlepath", action: stepBack).disabled(!canUndo)
+                }
+            }
+            Section("Table") {
+                Button("Table", systemImage: "person.3", action: table)
+                // The same as on a joined phone, for the character whose turn it is on this phone.
+                if let me {
+                    Button("Private messages", systemImage: "lock") { privateMessages(me) }
+                    Button("Do something in secret", systemImage: "eye.slash") { secret(me) }
+                    // Host only: the next stretch of story time waits for everyone's plans.
+                    if canAskFirst {
+                        Button("Ask everyone first", systemImage: "person.3.sequence", action: askFirst)
+                    }
+                }
+            }
+            Section("Customize") {
+                Button("Voices", systemImage: "person.wave.2", action: voices)
+                Button("Looks", systemImage: "paintpalette", action: looks)
+                Button("Settings", systemImage: "gearshape", action: settings)
+            }
+        } label: { Image(systemName: "ellipsis.circle").accessibilityLabel("Story menu") }
     }
 }

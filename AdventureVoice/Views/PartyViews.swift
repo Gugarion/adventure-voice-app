@@ -510,7 +510,7 @@ private struct NearbyPhonesSection: View {
 
 /// Friends playing from anywhere, live or on their own time, through a table shared over iCloud.
 private struct CloudSection: View {
-    @ObservedObject var cloud: DropHost
+    @ObservedObject var cloud: CloudHost
     @ObservedObject var session: GameSession
     @State private var working = false
     @State private var problem: String?

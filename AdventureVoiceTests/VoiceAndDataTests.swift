@@ -90,7 +90,7 @@ final class YourPCTests: XCTestCase {
     func testNotSet() {
         YourPC.host = ""
         XCTAssertNil(YourPC.comfyURL)
-        XCTAssertFalse(YourPC.isSet)
+        XCTAssertNil(YourPC.helperURL)
     }
 }
 

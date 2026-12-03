@@ -421,20 +421,20 @@ final class TableGuest: NSObject, ObservableObject {
     @Published var state: TableState?
     @Published private(set) var notes = ""               // the story notes, kept from the last state that had them
     @Published var notice: String?
-    // Playing over iCloud instead (see TableDrop.swift)
-    var drop: TableDrop?
-    var dropStory: String?
-    var dropLive = false
-    var dropTask: Task<Void, Never>?
+    // Playing over iCloud instead (see CloudHost.swift)
+    var iCloud: CloudDrop?
+    var cloudStory: String?
+    var cloudLive = false
+    var cloudTask: Task<Void, Never>?
     @Published var waitingToBeAdded = false
     // Coming back from a turn alert, and the joins and leaves the host tells every phone (GuestRejoin.swift)
     @Published var tableNotice: String?
     @Published var hostAway = false                       // over iCloud: the host's app has stopped updating the table
     var seenNotices: Set<UUID> = []
     var lastRejoin: RejoinLink?
-    @Published var cloudTables: [DropFound] = []         // tables shared with this phone over iCloud
+    @Published var cloudTables: [CloudTableFound] = []         // tables shared with this phone over iCloud
 
-    var usesDrop: Bool { dropStory != nil }
+    var usesCloud: Bool { cloudStory != nil }
 
     static var savedName: String {
         get { UserDefaults.standard.string(forKey: "table.myName") ?? "" }
@@ -484,7 +484,7 @@ final class TableGuest: NSObject, ObservableObject {
 
     /// Back from another app: if the host's phone dropped meanwhile, find it again.
     private func cameBack() {
-        guard status == .connected, !usesDrop, let mc else { return }
+        guard status == .connected, !usesCloud, let mc else { return }
         if mc.connectedPeers.isEmpty { reconnect() }
     }
 
@@ -542,7 +542,7 @@ final class TableGuest: NSObject, ObservableObject {
         state = s
         showNotices(s)
         refreshActivity()
-        if !usesDrop { askForPictures(); askForVoices() }
+        if !usesCloud { askForPictures(); askForVoices() }
         readNewTurn(s)
         readAnswerIfAsked(s)
     }
@@ -566,7 +566,7 @@ final class TableGuest: NSObject, ObservableObject {
         TablePictures.save(jpeg, for: p, caption: caption, story: story)
         pictureTries.done(id)
         pictureTick += 1
-        if !usesDrop { askForPictures() }
+        if !usesCloud { askForPictures() }
     }
 
     func browse(as name: String) {
@@ -611,9 +611,12 @@ final class TableGuest: NSObject, ObservableObject {
 
     /// The host took this phone off the table: forget its seat and stop.
     func wasRemoved() {
-        if let story = state?.storyID ?? dropStory.flatMap(UUID.init(uuidString:)) { Self.forgetSeat(story) }
-        dropTask?.cancel()
-        dropTask = nil
+        if let story = state?.storyID ?? cloudStory.flatMap(UUID.init(uuidString:)) {
+            Self.forgetSeat(story)
+            CloudTables.forgetZone(story)
+        }
+        cloudTask?.cancel()
+        cloudTask = nil
         rejoin = nil
         rejoinDeadline?.cancel()
         reconnecting = false
@@ -631,7 +634,7 @@ final class TableGuest: NSObject, ObservableObject {
         case .ask(let q, let term): guard repeats.allow(RepeatGuard.key("ask", player: nil, q + (term ?? ""))) else { return }
         default: break
         }
-        if let drop, let dropStory { sendThroughDrop(m, drop: drop, story: dropStory); return }
+        if let iCloud, let cloudStory { sendThroughCloud(m, iCloud: iCloud, story: cloudStory); return }
         guard let mc, let host, let data = TableWire.encode(m) else { return }
         do { try mc.send(data, toPeers: [host], with: .reliable) }
         catch { notice = "Couldn't reach the host's phone." }
@@ -640,17 +643,17 @@ final class TableGuest: NSObject, ObservableObject {
     /// Leaves a nearby table. Over iCloud they keep their seat, so they can come back any time.
     func leave() {
         if let story = state?.storyID { TableVoices.forget(story) }   // the host's voices stay with the table
-        if !usesDrop { send(.leave) }
-        else if dropLive { send(.present(false)) }       // keeps their seat; their character goes on autopilot
+        if !usesCloud { send(.leave) }
+        else if cloudLive { send(.present(false)) }       // keeps their seat; their character goes on autopilot
         stop()
     }
 
     func stop() {
-        dropTask?.cancel()
-        dropTask = nil
-        drop = nil
-        dropStory = nil
-        dropLive = false
+        cloudTask?.cancel()
+        cloudTask = nil
+        iCloud = nil
+        cloudStory = nil
+        cloudLive = false
         waitingToBeAdded = false
         browser?.stopBrowsingForPeers()
         browser = nil

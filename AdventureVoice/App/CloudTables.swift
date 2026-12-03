@@ -9,7 +9,7 @@ final class CloudTables {
     static let shared = CloudTables()
 
     lazy var container = CKContainer(identifier: "iCloud." + (Bundle.main.bundleIdentifier ?? ""))
-    weak var host: DropHost?             // the host's table, to pick up moves as soon as they arrive
+    weak var host: CloudHost?             // the host's table, to pick up moves as soon as they arrive
     weak var guest: TableGuest?          // this phone at a table, to show changes as soon as they arrive
     private var subscribed = false
 
@@ -42,7 +42,7 @@ final class CloudTables {
     func handlePush(_ userInfo: [AnyHashable: Any]) async -> UIBackgroundFetchResult {
         guard CKNotification(fromRemoteNotificationDictionary: userInfo) != nil else { return .noData }
         host?.checkNow()
-        if let guest, guest.usesDrop { await guest.refreshFromDrop() }
+        if let guest, guest.usesCloud { await guest.refreshFromCloud() }
         await StorySync.shared.sync()
         return .newData
     }
@@ -93,15 +93,15 @@ final class CloudTables {
     }
 
     /// Every table shared with this phone, with its title, from iCloud (also finds ones accepted on the web).
-    func sharedTables() async -> [DropFound] {
+    func sharedTables() async -> [CloudTableFound] {
         guard await isAvailable(), let zones = try? await container.sharedCloudDatabase.allRecordZones() else { return [] }
-        var found: [DropFound] = []
+        var found: [CloudTableFound] = []
         for zone in zones {
             guard let story = CloudRules.story(fromZone: zone.zoneID.zoneName) else { continue }
             Self.saveZone(zone.zoneID, for: story)
-            let drop = CloudDrop(db: container.sharedCloudDatabase, zone: zone.zoneID)
-            if let t = TableCodec.decode(FolderTable.self, await drop.read("\(story.uuidString)/table.json")) {
-                found.append(DropFound(story: story.uuidString, title: t.state.title))
+            let files = CloudDrop(db: container.sharedCloudDatabase, zone: zone.zoneID)
+            if let t = TableCodec.decode(SharedTable.self, await files.read("\(story.uuidString)/table.json")) {
+                found.append(CloudTableFound(story: story.uuidString, title: t.state.title))
             }
         }
         return found

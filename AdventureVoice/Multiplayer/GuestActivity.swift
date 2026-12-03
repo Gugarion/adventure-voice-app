@@ -3,7 +3,7 @@ import Foundation
 /// The Live Activity on a joined phone: whose move it is at the table it's at.
 extension TableGuest {
     /// How this phone reaches its table, for the links in notices and the Live Activity.
-    var rejoinMode: RejoinMode { usesDrop ? .cloud : .nearby }
+    var rejoinMode: RejoinMode { usesCloud ? .cloud : .nearby }
 
     func refreshActivity() {
         TableActivityController.shared.refresh { [weak self] in

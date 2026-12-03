@@ -15,7 +15,7 @@ struct TablePicture: Codable, Hashable, Identifiable {
 }
 
 /// A picture at a table shared over iCloud: the JPEG rides inside a small JSON file (base64).
-struct FolderPicture: Codable {
+struct SharedPicture: Codable {
     var jpeg: Data
 }
 

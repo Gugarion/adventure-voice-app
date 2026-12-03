@@ -46,8 +46,6 @@ final class AppSettings: ObservableObject {
     nonisolated static let defaultCloneRepo = "mlx-community/Qwen3-TTS-12Hz-0.6B-Base-8bit"
     nonisolated static let defaultDesignRepo = "mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-4bit"
     nonisolated static let defaultQwenRepo = "mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-8bit"
-    /// The full-precision model: about twice the memory, slightly better sound.
-    static let fullQwenRepo = "mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-bf16"
 
     @Published var handsFree: Bool { didSet { d.set(handsFree, forKey: "handsFree.v2") } }
     @Published var silenceSeconds: Double { didSet { d.set(silenceSeconds, forKey: "silenceSeconds") } }
@@ -69,11 +67,16 @@ final class AppSettings: ObservableObject {
     private let d = UserDefaults.standard
     private var handsFreeSink: AnyCancellable?
 
+    /// Settings of features that are gone (the PC relay, shared folder and ntfy alerts), cleared so nothing is left behind.
+    private static let retiredKeys = ["ntfy.enabled", "ntfy.server", "ntfy.tableName", "ntfy.topic", "pc.relayPort",
+                                      "comfyURL", "table.folderBookmark", "table.relayAddress", "table.relayCode"]
+
     init() {
         // A new install starts with what works on every phone without downloads: Apple voices, no pictures.
         // Earlier installs keep what they had.
         let fresh = d.object(forKey: "settings.installed") == nil && StoryStore.shared.stories().isEmpty
         if d.object(forKey: "settings.installed") == nil { d.set(Date(), forKey: "settings.installed") }
+        Self.retiredKeys.forEach(d.removeObject(forKey:))
         apiKey = Keychain.get("anthropic-api-key") ?? ""
         model = d.string(forKey: "model") ?? "claude-opus-5-5"
         effort = d.string(forKey: "effort") ?? "medium"     // GUESS: medium balances speed and story quality
@@ -86,11 +89,9 @@ final class AppSettings: ObservableObject {
                       : VoiceProfile(engine: .kokoro, voice: VoiceCatalog.defaultVoice(for: .kokoro)))
         characterEngine = TTSEngine(rawValue: d.string(forKey: "characterEngine") ?? "") ?? (fresh ? .apple : .kokoro)
         kokoroRepo = d.string(forKey: "kokoroRepo") ?? Self.defaultKokoroRepo
-        // Earlier builds defaulted to the full-precision model, which didn't fit; move those to 8-bit.
         cloneRepo = d.string(forKey: "cloneRepo") ?? Self.defaultCloneRepo
         designRepo = d.string(forKey: "designRepo") ?? Self.defaultDesignRepo
-        let savedQwen = d.string(forKey: "qwenRepo")
-        qwenRepo = (savedQwen == nil || savedQwen == Self.fullQwenRepo) ? Self.defaultQwenRepo : savedQwen!
+        qwenRepo = d.string(forKey: "qwenRepo") ?? Self.defaultQwenRepo
         launchNotice = TTSHost.checkLastLaunch()
         // Off unless turned on: listening right after narration too easily picked up talk in the room.
         handsFree = d.object(forKey: "handsFree.v2") as? Bool ?? false

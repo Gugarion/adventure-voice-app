@@ -1,12 +1,12 @@
 # Adventure Together
 
-A small iPhone app for playing the choose-your-own-adventure stories. Claude is the Dungeon Master; your iPhone's own Apple voice reads every turn aloud; you answer by tapping A, B or C, saying a letter, typing, or just talking. Each scene can be illustrated on the phone, and the pictures you keep become a timeline of the story.
+A small iPhone app for playing the choose-your-own-adventure stories. Claude is the Dungeon Master; voices on your iPhone read every turn aloud, a different one for each character; you answer by tapping A, B or C, saying a letter, typing, or just talking. Each scene can be illustrated on the phone, and the pictures you keep become a timeline of the story.
 
 Written without a Mac: GitHub's cloud Macs compile it, run the tests and send each build of main to TestFlight.
 
 ## What it does
 
-- **A voice for everyone.** Replies stream in and are spoken sentence by sentence as they arrive. The narrator defaults to Kokoro, a natural-sounding voice that runs on the iPhone; in Settings you can switch the narrator to Qwen3-TTS (on-device, the most expressive, needs much more memory) or an Apple voice, and pick the voice, speed and pitch. The DM marks who is speaking and how (whispered, furious...), and every character gets their own voice the first time they speak, chosen from how the DM describes them. Change or fine-tune any character's engine, voice, speed, pitch and (for Qwen3) speaking style from the play screen's menu > Character voices; it's saved per story.
+- **A voice for everyone.** Replies stream in and are spoken sentence by sentence as they arrive. A new install starts with Apple voices; in Settings you can switch the narrator to Kokoro (natural-sounding, runs on the iPhone) or Qwen3-TTS (on-device, the most expressive, needs much more memory), and pick the voice, speed and pitch. The DM marks who is speaking and how (whispered, furious...), and every character gets their own voice the first time they speak, chosen from how the DM describes them. Change or fine-tune any character's engine, voice, speed, pitch and (for Qwen3) speaking style from the play screen's menu > Character voices; it's saved per story.
 - **Three ways to answer.** Tap an A/B/C card, type anything in the box, or talk. Hands-free mode starts listening as soon as narration ends and sends your reply after a short pause (adjustable). "Skip to my turn" cuts the narration short. Saying "A", "option B", "repeat" or "stop listening" works as you'd expect; anything else goes to the DM as freeform.
 - **On-device listening.** Speech is transcribed on the iPhone (Apple's Speech framework).
 - **Your framework and bibles.** The Story DM Framework is built in. Each story has its own bible, which the DM keeps up to date with a hidden save every 10 to 15 turns, after big events and at chapter breaks. Every earlier version of the bible is kept as a backup.
@@ -19,10 +19,11 @@ Written without a Mac: GitHub's cloud Macs compile it, run the tests and send ea
 - **Image engines.** On iPhone (FLUX.2 klein 4B, a free open model run with MLX; a one-time 4.6 GB download; automatic, paints from the reference sheets so characters stay the same, and only while nothing is being read, since it borrows the voices' memory), Apple Image Playground (opens Apple's own screen already filled in; one tap per picture), a free automatic web generator, or your PC running ComfyUI (automatic, best consistency). Every picture, whichever engine drew it, is saved into the story, its Memories and can be pinned as a reference. Adding another engine means one new file.
 - **Deep story setup.** A new story starts with a session zero: your character, genre and inspirations, the opening, must-have elements, hard lines and content dials, moments you hope to experience, how real the puzzles, dilemmas and dangers should be (including whether companions or you can die), how often risk comes up, and how long the story should run. The DM then asks a few questions to shape the plot and records your answers at the top of the bible as the rules of the table. "Quick start" asks only the essentials.
 - **Universes.** Stories can share a world. A universe has its own bible (history, factions, places, rules, recurring characters, a timeline and a spoiler-sealed Universe Vault). New stories in a universe can follow new characters in other places or eras, and the DM weaves in what happened in the universe's other stories, updating the shared canon as you play. New stories inherit the universe's art style and character looks. "Universe notes" shows the universe bible without its Vault.
+- **Play together.** Friends join from their own iPhones, nearby (Wi-Fi or Bluetooth, no accounts) or from anywhere over iCloud, live or on their own time. The host's phone runs the story; each player sees only their own secrets, gets a "Your turn" notification even with the app closed, and is asked before the host undoes their turn.
 
 ## Honest limits on pictures
 
-Since iOS 27, Apple only lets apps use its generator through its own Image Playground screen (Apple discontinued the background ImageCreator API: developer.apple.com/news/?id=dz9wvq0r), so Apple pictures take one tap each. If it says Image Playground isn't available: turn on Apple Intelligence (Settings > Apple Intelligence & Siri) with a language that matches your iPhone's, open Apple's Image Playground app once so it finishes downloading, and check Screen Time isn't blocking Image Creation. Apple's generator is free and private, but it only has a few cartoon-like styles (Illustration, Animation, Sketch), it won't do photorealistic people, and it keeps a character only roughly the same from picture to picture, even with the fixed looks and a reference image. If consistency matters most, use your PC: ComfyUI with a character LoRA or IP-Adapter, driven by the same visual guide, gives much tighter control. The app already talks to ComfyUI; you'd export your workflow in API format, put `"%PROMPT%"` and `"%SEED%"` (and optionally `%REF_IMAGE%`) in it, and paste it into Settings. Away from home, Tailscale on the PC and phone lets the phone reach it.
+Since iOS 27, Apple only lets apps use its generator through its own Image Playground screen (Apple discontinued the background ImageCreator API: developer.apple.com/news/?id=dz9wvq0r), so Apple pictures take one tap each. If it says Image Playground isn't available: turn on Apple Intelligence (Settings > Apple Intelligence & Siri) with a language that matches your iPhone's, open Apple's Image Playground app once so it finishes downloading, and check Screen Time isn't blocking Image Creation. Apple's generator is free and private, but it only has a few cartoon-like styles (Illustration, Animation, Sketch), it won't do photorealistic people, and it keeps a character only roughly the same from picture to picture, even with the fixed looks and a reference image. If consistency matters most, use On iPhone or your PC: ComfyUI with a character LoRA or IP-Adapter, driven by the same visual guide, gives much tighter control. The app already talks to ComfyUI; you'd export your workflow in API format, put `"%PROMPT%"` and `"%SEED%"` (and optionally `%REF_IMAGE%`) in it, and paste it into Settings. Away from home, Tailscale on the PC and phone lets the phone reach it.
 
 ## Installing through TestFlight
 
@@ -77,23 +78,18 @@ Story bibles never go in the repository: they're personal and full of spoilers. 
 - iOS doesn't let apps use the GPU in the background, so with the app in the background or the screen locked, new lines are read by Apple voices.
 - Kokoro reads faster than real time on recent iPhones. Qwen3-TTS may be slower, which shows up as short pauses between lines.
 
-## Guesses to verify on the first build
-
-- The voices use mlx-audio-swift 0.2.1 (Swift package, needs a recent Xcode). Qwen3-TTS gets its speaking style from the voice string ("Ryan, low, weary, whispered").
-
-- The Image Playground sheet (`imagePlaygroundSheet` with text concepts and a source image) was written from memory of the iOS 18.1+ API.
-- The free web generator is pollinations.ai; it sends only the scene description and fixed looks (no names or story text), and is rate-limited.
-- Speech recognition uses `SFSpeechRecognizer`; iOS 26's newer SpeechAnalyzer could replace it later.
-- Background audio is enabled so narration can continue with the screen locked; listening is most reliable with the app open (the screen stays on while playing).
-
 ## Files
 
+- `AdventureVoice/App`: the play session, settings, picture queue, iCloud tables and story sync, notifications.
+- `AdventureVoice/Core`: pure rules (turn parsing, table moves, undo, nudges, the event log), covered by `AdventureVoiceTests`.
+- `AdventureVoice/Multiplayer`: tables for phones nearby (MultipeerConnectivity) and anywhere (iCloud).
 - `AdventureVoice/Claude`: API client (streaming, caching, fallbacks), DM tools, JSON helper.
 - `AdventureVoice/Voice`: multi-voice narration (`Narrator`), the on-device voice engines (`NeuralTTS`), voice profiles and casting (`VoiceProfile`), and hands-free listening (`Listener`).
 - `AdventureVoice/Story`: storage, bible backups, spoiler-free view, turn parsing.
-- `AdventureVoice/Art`: image engines (iPhone FLUX.2 klein, Apple, ComfyUI) and the consistency prompt builder. Third-party code notices are in THIRD_PARTY_NOTICES.md.
+- `AdventureVoice/Art`: image engines (iPhone FLUX.2 klein, Apple, the free web generator, ComfyUI) and the consistency prompt builder. Third-party code notices are in THIRD_PARTY_NOTICES.md.
 - `AdventureVoice/Views`: library, play screen, settings, voice editors and engine test, story notes, visual guide, memories.
 - `AdventureVoice/Resources`: the framework and the app-specific DM rules.
+- `AdventureVoiceWidget`: the Live Activity on the Lock Screen and in the Dynamic Island.
 - `project.yml`: Xcode project definition (generated in the cloud by XcodeGen).
 - `.github/workflows`: "TestFlight" (signed build of main, uploaded to TestFlight) and "Build check" (compile and tests on every push).
 - `tools/pc-helper`: starts ComfyUI on your PC when the app needs pictures and stops it when idle.

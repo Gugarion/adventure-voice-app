@@ -87,7 +87,7 @@ final class GameSession: ObservableObject {
     let listener = Listener()
     let table = TableHost()                                  // other phones in the room, when the host opens the table
     let presence = TablePresence()                           // joins and leaves, told on every phone
-    let cloud = DropHost()                                   // players anywhere, live or on their own time, over iCloud
+    let cloud = CloudHost()                                   // players anywhere, live or on their own time, over iCloud
     let settings: AppSettings
     let store = StoryStore.shared
     var messages: [JSON] = []
@@ -170,10 +170,6 @@ final class GameSession: ObservableObject {
     var jpegCache: [String: Data] = [:] { didSet { if jpegCache.count > 40 { jpegCache = [:] } } }
 
     // MARK: Chapter lifecycle
-
-    private var bibleSnapshotURL: URL {
-        store.dir(story).appendingPathComponent("chapters/ch\(story.chapter)-bible-at-start.md")
-    }
 
     private func snapshotURL(_ name: String) -> URL {
         store.dir(story).appendingPathComponent("chapters/ch\(story.chapter)-\(name)-at-start.md")
@@ -609,9 +605,6 @@ extension GameSession {
     static let contextWrapUp = 140_000
     static let contextMustEnd = 170_000
     static let contextHardStop = 185_000
-
-    /// How full the conversation is, from 0 to 1 (1 is where the chapter must end).
-    var contextFullness: Double { Double(story.contextTokens ?? 0) / Double(Self.contextMustEnd) }
 
     /// A hidden note for the DM when the chapter is getting long.
     func contextNote() -> [JSON] {

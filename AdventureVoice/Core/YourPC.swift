@@ -17,7 +17,6 @@ enum YourPC {
     static var comfyPort: Int { port(comfyPortKey, defaultComfyPort) }
     static var helperPort: Int { port(helperPortKey, defaultHelperPort) }
 
-    static var isSet: Bool { url(port: nil) != nil }
     static var comfyURL: URL? { url(port: comfyPort) }
     static var helperURL: URL? { url(port: helperPort) }
     /// The name to show, without "https://".
