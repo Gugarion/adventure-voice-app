@@ -57,16 +57,6 @@ enum ImageBackendKind: String, CaseIterable, Identifiable {
         case .off: "Off"
         }
     }
-    /// A saved choice, including the long names earlier versions saved.
-    init?(stored: String) {
-        switch stored {
-        case "Apple Image Playground (one tap per picture)": self = .apple
-        case "Free web generator (automatic)": self = .web
-        case "My PC (ComfyUI, automatic)": self = .comfyUI
-        case "Off": self = .off
-        default: self.init(rawValue: stored)
-        }
-    }
     /// Apple only allows its generator through its own on-screen sheet, so it can't run unattended.
     var isAutomatic: Bool { self == .phone || self == .web || self == .comfyUI }
 }

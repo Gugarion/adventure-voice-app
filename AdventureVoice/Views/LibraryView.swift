@@ -89,13 +89,11 @@ struct LibraryView: View {
                     Text("A backup is one file with your stories, their chapters, pictures, looks and voices, your universes, the voices you designed or recorded, and framework notes. Save it to Files, then import it into another copy of the app. Stories already on this phone are left as they are. Spoilers stay sealed: the file isn't readable at a glance, so don't go digging in it.")
                 }
 
-                if SignedBuild.isSigned {
-                    Section {
-                        Toggle("Sync stories with iCloud", isOn: $syncStories)
-                            .onChange(of: syncStories) { _, on in if on { Task { await StorySync.shared.sync() } } }
-                    } footer: {
-                        Text("Your stories and universes stay the same on all your devices signed in to your iCloud, in a private part of it only this app can read. The newest change wins. Undo history stays with each device. It uses your iCloud storage.")
-                    }
+                Section {
+                    Toggle("Sync stories with iCloud", isOn: $syncStories)
+                        .onChange(of: syncStories) { _, on in if on { Task { await StorySync.shared.sync() } } }
+                } footer: {
+                    Text("Your stories and universes stay the same on all your devices signed in to your iCloud, in a private part of it only this app can read. The newest change wins. Undo history stays with each device. It uses your iCloud storage.")
                 }
 
             }

@@ -1,6 +1,6 @@
 import Foundation
 
-/// Going straight back to a seat from a turn alert, and showing the joins and leaves the host tells every phone.
+/// Going straight back to a seat from a turn notice, and showing the joins and leaves the host tells every phone.
 extension TableGuest {
     // MARK: Seats this phone has had
 
@@ -37,10 +37,10 @@ extension TableGuest {
         UserDefaults.standard.set(hosts, forKey: hostTokensKey)
     }
 
-    // MARK: From a turn alert
+    // MARK: From a turn notice
 
-    /// Goes back to this phone's seat at the table in the link: nearby with its saved token, or through the
-    /// relay or folder it used last time. No list to pick from and nothing for the host to accept.
+    /// Goes back to this phone's seat at the table in the link: nearby with its saved token, or over iCloud.
+    /// No list to pick from and nothing for the host to accept.
     func rejoinTable(_ link: RejoinLink) {
         // Already at that table (the app was only in the background): it reconnects by itself.
         if status == .connected, state?.storyID == link.table || dropStory == link.table.uuidString { return }
@@ -52,26 +52,13 @@ extension TableGuest {
                 return
             }
             startNearbyRejoin(host: seat.host, token: seat.token)
-        case .relay:
-            let r = Self.savedRelay
-            guard !r.address.isEmpty, !r.code.isEmpty else {
-                notice = "Open the host's invite link once more to find their table."
-                return
-            }
-            openRelay(address: r.address, code: r.code, rejoining: link.table.uuidString)
-        case .folder:
-            guard Self.savedFolder != nil else {
-                notice = "Choose the shared folder once more to find the story."
-                return
-            }
-            openFolder(rejoining: link.table.uuidString)
         case .cloud:
-            guard SignedBuild.isSigned, let zone = CloudTables.savedZone(link.table) else {
+            guard let zone = CloudTables.savedZone(link.table) else {
                 notice = "Open the host's iCloud invite link once more to find their table."
                 return
             }
             open(CloudDrop(db: CloudTables.shared.container.sharedCloudDatabase, zone: zone), live: !Self.cloudOwnTime,
-                 rejoining: link.table.uuidString)
+                 story: link.table.uuidString)
         }
         lastRejoin = link
     }

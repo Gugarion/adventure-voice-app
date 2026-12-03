@@ -128,7 +128,7 @@ private struct JoinSetup: View {
             Section {
                 TextField("Your name", text: $name)
             } footer: {
-                Text("Friends at the table see this name. Next, find the game: nearby phones show up by themselves, or use the code or shared folder your host gave you.")
+                Text("Friends at the table see this name. Next, find the game: nearby phones show up by themselves, or open the iCloud invite link your host sent you.")
             }
             Section {
                 Button("Find a game") {

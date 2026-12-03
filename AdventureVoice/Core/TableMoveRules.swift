@@ -1,6 +1,6 @@
 import Foundation
 
-/// A move a player makes from their own phone, however it arrives (nearby, the shared folder or the relay).
+/// A move a player makes from their own phone, however it arrives (nearby or over iCloud).
 enum TableMove: Equatable {
     case say(String)
     case secret(String)
@@ -12,7 +12,6 @@ enum TableMove: Equatable {
     case present(Bool)
     case limits(dials: [String: Int], hardLines: String, autopilot: String)
     case objectUndo                             // "don't step the story back"
-    case alerts(String?)                        // their alert topic while away, nil when they're back
     case characterPhoto(Data)                   // a photo to draw their character from
     case characterLook(String, changed: Bool)   // their character's look changed in the story, or needs a fix
 }
@@ -35,7 +34,6 @@ enum TableAction: Equatable {
     case setOwnTime(UUID, Bool)                 // on their own time: back, or taking a break
     case limits(UUID, dials: [String: Int], hardLines: String, autopilot: String)
     case objectUndo(UUID)
-    case setAlerts(UUID, String?)
     case characterPhoto(UUID, Data)
     case characterLook(UUID, String, changed: Bool)
 
@@ -45,7 +43,7 @@ enum TableAction: Equatable {
         case .none: return nil
         case .act(let id, _), .secret(let id, _), .ownTimeMove(let id, _), .ownTimeSecret(let id, _), .react(let id, _),
              .voteSkip(let id, _), .ownTimeSkipVote(let id, _), .ask(let id, _, _), .setPresent(let id, _),
-             .setOwnTime(let id, _), .limits(let id, _, _, _), .setAlerts(let id, _), .characterPhoto(let id, _),
+             .setOwnTime(let id, _), .limits(let id, _, _, _), .characterPhoto(let id, _),
              .characterLook(let id, _, _):
             return id
         case .requestSkip(let id), .ownTimeSkip(let id), .markRead(let id), .objectUndo(let id):
@@ -58,7 +56,7 @@ enum TableAction: Equatable {
 }
 
 /// The table's rules for moves from other phones, the same for every way of joining. The transports only
-/// work out which seat a move came from (a nearby phone's connection, or a signed folder or relay move)
+/// work out which seat a move came from (a nearby phone's connection, or a signed move over iCloud)
 /// and deliver it.
 enum TableMoveRules {
     /// The action for a move from the phone playing `player` (nil: it hasn't picked a character yet).
@@ -78,7 +76,6 @@ enum TableMoveRules {
         case .limits(let dials, let hardLines, let autopilot):
             return .limits(id, dials: dials, hardLines: hardLines, autopilot: autopilot)
         case .objectUndo: return .objectUndo(id)
-        case .alerts(let topic): return .setAlerts(id, topic.flatMap { TurnAlertRules.isValidTopic($0) ? $0 : nil })
         case .characterPhoto(let data): return CharacterPhotoRules.acceptable(byteCount: data.count) ? .characterPhoto(id, data) : .none
         case .characterLook(let text, let changed):
             let t = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(300))

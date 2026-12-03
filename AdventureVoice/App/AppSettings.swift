@@ -98,11 +98,8 @@ final class AppSettings: ObservableObject {
         sendMode = HeardSendMode(rawValue: d.string(forKey: "sendMode") ?? "") ?? .hold
         sendHoldSeconds = d.object(forKey: "sendHoldSeconds") as? Double ?? 3
         silenceSeconds = d.object(forKey: "silenceSeconds") as? Double ?? 2.5
-        let savedBackend = d.string(forKey: "imageBackend") ?? ""
-        let backend = ImageBackendKind(stored: savedBackend)?.rawValue ?? (fresh ? ImageBackendKind.off : ImageBackendKind.apple).rawValue
-        if backend != savedBackend { d.set(backend, forKey: "imageBackend") }     // earlier versions saved the long names
-        imageBackend = backend
-        YourPC.migrate()
+        imageBackend = ImageBackendKind(rawValue: d.string(forKey: "imageBackend") ?? "")?.rawValue
+            ?? (fresh ? ImageBackendKind.off : ImageBackendKind.apple).rawValue
         autoIllustrate = d.object(forKey: "autoIllustrate") as? Bool ?? true
         comfyWorkflow = d.string(forKey: "comfyWorkflow") ?? ""
         comfyPreset = ComfyPreset(rawValue: d.string(forKey: "comfyPreset") ?? "") ?? .qwenEdit
@@ -145,7 +142,7 @@ final class AppSettings: ObservableObject {
         backendKind == .phone ? PictureModel.folder != nil : backendKind == .comfyUI && comfyPreset == .qwenEdit && comfyBaseURL != nil
     }
 
-    var backendKind: ImageBackendKind { ImageBackendKind(stored: imageBackend) ?? .apple }
+    var backendKind: ImageBackendKind { ImageBackendKind(rawValue: imageBackend) ?? .apple }
 
     /// The automatic image engine, or nil when pictures come from Apple's sheet (or are off).
     var backend: ImageBackend? {

@@ -14,8 +14,7 @@ struct TablePicture: Codable, Hashable, Identifiable {
     var name: String?            // that entry's name
 }
 
-/// A picture in a shared folder or on the relay. The relay only takes small JSON files, so the JPEG
-/// rides inside one (base64), kept under its 1 MB limit.
+/// A picture at a table shared over iCloud: the JPEG rides inside a small JSON file (base64).
 struct FolderPicture: Codable {
     var jpeg: Data
 }
@@ -23,8 +22,7 @@ struct FolderPicture: Codable {
 enum TablePictures {
     // MARK: Host side
 
-    /// The picture as a JPEG for other phones: at most 1344 pixels across, about 85% quality,
-    /// and small enough for the relay.
+    /// The picture as a JPEG for other phones: at most 1344 pixels across, about 85% quality.
     static func jpeg(from url: URL, limit: Int = 700_000) -> Data? {
         guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
         let opts: [CFString: Any] = [

@@ -2,12 +2,6 @@ import CloudKit
 import UIKit
 import UserNotifications
 
-/// The signed TestFlight build: whether this app was built with the developer team's capabilities
-/// (push, iCloud). Set by the AV_SIGNED build setting; the AltStore build has none of them.
-enum SignedBuild {
-    static let isSigned = (Bundle.main.object(forInfoDictionaryKey: "AVSignedBuild") as? String) == "YES"
-}
-
 /// Links the app was opened with (invites, rejoin links), also when they arrive through the scene delegate
 /// below rather than SwiftUI's onOpenURL.
 @MainActor
@@ -21,7 +15,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         JoinAlerts.shared.start()          // set before a tapped notification that launched the app is delivered
-        if SignedBuild.isSigned { application.registerForRemoteNotifications() }
+        application.registerForRemoteNotifications()
         return true
     }
 

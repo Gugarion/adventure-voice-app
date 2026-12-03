@@ -77,7 +77,7 @@ extension GameSession {
     }
 
     /// Host only: takes a player's phone off the table. It isn't let back in by itself any more, nearby or over
-    /// the folder or relay. Their character stays with the group on autopilot.
+    /// iCloud. Their character stays with the group on autopilot.
     func removeFromTable(_ id: UUID) {
         guard id != party.hostID, let p = party.player(id) else { return }
         table.remove(id)
@@ -87,13 +87,12 @@ extension GameSession {
         if let told { announce(id, told) } else { notice = PresenceChange.removed.text(p.name) }
         updateParty { party in
             if let d = p.deviceID, !party.removedPhones.contains(d) { party.removedPhones.append(d) }
-            party.update(id) { pl in pl.deviceID = nil; pl.ownTime = false; pl.alertTopic = nil }
+            party.update(id) { pl in pl.deviceID = nil; pl.ownTime = false }
         }
         setPresent(id, false)
-        TurnAlerts.shared.cameBack(id)                 // no "still waiting" reminder for them
     }
 
-    /// Lets phones the host removed join over the folder or relay again.
+    /// Lets phones the host removed join over iCloud again.
     func allowRemovedPhonesBack() {
         updateParty { $0.removedPhones = [] }
     }

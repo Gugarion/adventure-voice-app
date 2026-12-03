@@ -17,7 +17,7 @@ final class VoiceDownloads: ObservableObject {
 /// Loads and runs the on-device neural voices (Kokoro and Qwen3-TTS via mlx-audio-swift).
 /// Models download from Hugging Face inside the app the first time they're used; nothing is bundled.
 ///
-/// Free sideloading gives the app the normal iOS memory limit, so this host is defensive:
+/// Even with the increased memory limit, the bigger models come close to what iOS allows, so this host is defensive:
 /// - it checks the memory iOS says the app can still use before loading a model,
 /// - it leaves a marker while a model loads, so if iOS kills the app for using too much memory,
 ///   the next launch turns that engine off and explains why instead of crashing again,
@@ -114,7 +114,7 @@ actor TTSHost {
             return "The app closed while loading the \(name) voice. It will try once more; if it happens again, \(name) is switched off and Apple voices are used instead."
         }
         d.set(true, forKey: crashedKey(engine))
-        return "The app closed twice while loading the \(name) voice, most likely because it needed more memory than iOS allows a sideloaded app. That engine is switched off and Apple voices are used instead. You can try it again from Settings > Voices > Advanced > Test voice engines."
+        return "The app closed twice while loading the \(name) voice, most likely because it needed more memory than iOS allowed. That engine is switched off and Apple voices are used instead. You can try it again from Settings > Voices > Advanced > Test voice engines."
     }
 
     /// A model that loaded and spoke a line fits, so its strikes are cleared.
@@ -153,7 +153,7 @@ actor TTSHost {
     nonisolated static func wasDownloaded(_ repo: String) -> Bool {
         let d = UserDefaults.standard
         guard d.bool(forKey: "tts.downloaded.\(repo)") else { return false }
-        guard let path = d.string(forKey: "tts.dir.\(repo)") else { return true }   // saved before folders were recorded
+        guard let path = d.string(forKey: "tts.dir.\(repo)") else { return false }
         if ModelStorage.hasWeights(URL(fileURLWithPath: path)) { return true }
         d.removeObject(forKey: "tts.downloaded.\(repo)")
         d.removeObject(forKey: "tts.dir.\(repo)")

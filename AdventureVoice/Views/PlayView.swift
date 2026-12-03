@@ -22,8 +22,8 @@ struct PlayView: View {
     @State private var confirmLast: (redo: Bool, entry: RewindEntry)?
     @Environment(\.dismiss) private var dismiss
 
-    /// Other phones are playing live at this story's table.
-    private var tableOpen: Bool { session.table.isOpen || session.relay.isConnected }
+    /// Other phones are at this story's table (nearby, or over iCloud).
+    private var tableOpen: Bool { session.table.isOpen || session.cloud.isConnected }
 
     struct LoreLink: Identifiable { let id: UUID }
 
@@ -223,7 +223,7 @@ struct PlayView: View {
             UIApplication.shared.isIdleTimerDisabled = false
             session.stopAll()
             session.table.close()
-            session.closeDrops()
+            session.cloud.disconnect()
             TableActivityController.shared.end()
             StorySync.openStory = nil
             Task { await StorySync.shared.sync() }

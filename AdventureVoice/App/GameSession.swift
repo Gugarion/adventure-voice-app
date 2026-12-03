@@ -30,7 +30,7 @@ final class GameSession: ObservableObject {
         set {
             live.text = newValue
             if streaming == newValue.isEmpty { streaming = !newValue.isEmpty }
-            table.storyChanged(); folder.storyChanged(); relay.storyChanged()     // joined phones see it grow
+            table.storyChanged()                                  // phones nearby see it grow
         }
     }
     /// A problem to show. With hands-free on it's also said aloud, since the player may not be looking.
@@ -87,9 +87,7 @@ final class GameSession: ObservableObject {
     let listener = Listener()
     let table = TableHost()                                  // other phones in the room, when the host opens the table
     let presence = TablePresence()                           // joins and leaves, told on every phone
-    let folder = DropHost(kind: .folder)                     // players on their own time, through a shared folder
-    let relay = DropHost(kind: .relay)                       // players live from anywhere, through the host's computer
-    let cloud = DropHost(kind: .cloud)                       // players anywhere, live or on their own time, over iCloud
+    let cloud = DropHost()                                   // players anywhere, live or on their own time, over iCloud
     let settings: AppSettings
     let store = StoryStore.shared
     var messages: [JSON] = []
@@ -130,13 +128,9 @@ final class GameSession: ObservableObject {
         // Show the live transcript while listening.
         listenerSink = listener.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         table.session = self
-        folder.session = self
-        relay.session = self
         cloud.session = self
         tableSink = objectWillChange.sink { [weak self] _ in
             self?.table.storyChanged()
-            self?.folder.storyChanged()
-            self?.relay.storyChanged()
             self?.cloud.storyChanged()
             self?.refreshTableActivity()
         }
@@ -226,7 +220,7 @@ final class GameSession: ObservableObject {
         collectFinishedPictures()
         makeMissingSheets()
         if party.skipVote != nil { updateParty { $0.skipVote = nil } }   // a vote left open when the story closed
-        resumeDrops()
+        resumeCloud()
         AudioSessionSetup.configure()
         if messages.isEmpty && !story.chapterComplete {
             let note = story.chapter == 1 ? (story.openingNote ?? "") : ""
@@ -367,7 +361,6 @@ final class GameSession: ObservableObject {
             store.save(story)
             if party.isMultiplayer { party.roundStarted = Date(); saveParty() }
             keepPendingPoint()
-            alertAfterTurn()
             liveText = ""
             rebuildEntries()
             if phase == .thinking { phase = .speaking }

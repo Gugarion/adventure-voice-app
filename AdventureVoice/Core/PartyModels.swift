@@ -32,10 +32,9 @@ struct PartyPlayer: Codable, Identifiable, Hashable {
     var dials: [String: Int] = [:]  // ContentDial raw value -> level index; missing means story default
     var held: [String] = []         // big personal choices waiting for them to come back
     var turns = 0                   // how many times they've acted, for spotlight balance
-    var ownTime = false             // plays on their own time through the shared folder
+    var ownTime = false             // plays on their own time over iCloud
     var activity = ""               // what their character is busy with in story time, and until when
-    var deviceID: String?           // the phone they play from through the shared folder
-    var alertTopic: String?         // their private ntfy topic while their app is closed (turn alerts)
+    var deviceID: String?           // the phone they play from over iCloud
     var photo: String?              // a photo for their character, kept until the DM has written the character
     var inbox: [PrivateBeat] = []
 
@@ -113,28 +112,24 @@ struct Party: Codable, Hashable {
     var ceiling: [String: Int] = [:]      // the host's limits for the whole table
     var reaction: ReactionBeat?
     var notes: [String] = []              // table changes to tell the DM with the next message
-    // Playing over the day through a shared folder
-    var folderBookmark: Data?             // the shared iCloud Drive folder, on the host's phone
+    // Playing on their own time over iCloud
     var turnHours = 24                    // how long players on their own time get for each round
     var roundStarted: Date?               // when the last DM turn ended
     var ownTimeMoves: [String: String] = [:]     // player id -> their move this round
     var ownTimeSecrets: [String: String] = [:]   // player id -> their secret move this round
     var ownTimeSkips: [String] = []       // ids of players on their own time who voted to skip this round
     var skipVote: SkipVote?               // a live vote to skip, while it's open
-    // Playing live from anywhere through the relay on the host's computer
-    var relayAddress: String?
-    var relayCode: String?
     /// Joined phones use the host's voices (locked), or each player may pick their own.
     var voicesLocked = true
-    /// Phones the host took off the table: their claims and moves over the folder or relay are ignored.
+    /// Phones the host took off the table: their claims and moves over iCloud are ignored.
     var removedPhones: [String] = []
-    /// The iCloud invite link while the table is shared over iCloud (signed build).
+    /// The iCloud invite link while the table is shared over iCloud.
     var cloudShareURL: String?
 
     /// Multiplayer features turn on once a second person joins.
     var isMultiplayer: Bool { players.count >= 2 }
     var present: [PartyPlayer] { players.filter(\.present) }
-    /// Players taking part from the shared folder, on their own time.
+    /// Players taking part over iCloud, on their own time.
     var onOwnTime: [PartyPlayer] { players.filter(\.ownTime) }
     var deadline: Date? { roundStarted.map { $0.addingTimeInterval(Double(turnHours) * 3600) } }
     var active: PartyPlayer? { players.first { $0.id == activeID } ?? present.first ?? players.first }
@@ -248,7 +243,6 @@ extension PartyPlayer {
         ownTime = try c.decodeIfPresent(Bool.self, forKey: .ownTime) ?? false
         activity = try c.decodeIfPresent(String.self, forKey: .activity) ?? ""
         deviceID = try c.decodeIfPresent(String.self, forKey: .deviceID)
-        alertTopic = try c.decodeIfPresent(String.self, forKey: .alertTopic)
         photo = try c.decodeIfPresent(String.self, forKey: .photo)
         inbox = try c.decodeIfPresent([PrivateBeat].self, forKey: .inbox) ?? []
     }
@@ -267,15 +261,12 @@ extension Party {
         ceiling = try c.decodeIfPresent([String: Int].self, forKey: .ceiling) ?? [:]
         reaction = try? c.decodeIfPresent(ReactionBeat.self, forKey: .reaction)
         notes = try c.decodeIfPresent([String].self, forKey: .notes) ?? []
-        folderBookmark = try c.decodeIfPresent(Data.self, forKey: .folderBookmark)
         turnHours = try c.decodeIfPresent(Int.self, forKey: .turnHours) ?? 24
         roundStarted = try c.decodeIfPresent(Date.self, forKey: .roundStarted)
         ownTimeMoves = try c.decodeIfPresent([String: String].self, forKey: .ownTimeMoves) ?? [:]
         ownTimeSecrets = try c.decodeIfPresent([String: String].self, forKey: .ownTimeSecrets) ?? [:]
         ownTimeSkips = try c.decodeIfPresent([String].self, forKey: .ownTimeSkips) ?? []
         skipVote = try? c.decodeIfPresent(SkipVote.self, forKey: .skipVote)
-        relayAddress = try c.decodeIfPresent(String.self, forKey: .relayAddress)
-        relayCode = try c.decodeIfPresent(String.self, forKey: .relayCode)
         voicesLocked = try c.decodeIfPresent(Bool.self, forKey: .voicesLocked) ?? true
         removedPhones = try c.decodeIfPresent([String].self, forKey: .removedPhones) ?? []
         cloudShareURL = try c.decodeIfPresent(String.self, forKey: .cloudShareURL)

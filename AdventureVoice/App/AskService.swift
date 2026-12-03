@@ -93,7 +93,6 @@ extension GameSession {
                 }
             }
             self.saveParty()
-            self.alertAway([id], .answer)
         }
     }
 

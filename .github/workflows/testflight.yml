@@ -2,7 +2,7 @@
 # It does nothing until the repository has these set up (Settings > Secrets and variables > Actions):
 #   secrets   ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 (the whole .p8 file), APPLE_TEAM_ID
 #   variable  BUNDLE_ID (the app's bundle ID in App Store Connect)
-# Until then only the small check job runs and the "Build IPA" (AltStore) workflow carries on as before.
+# Until then only the small check job runs.
 name: TestFlight
 on:
   push:
@@ -40,7 +40,6 @@ jobs:
     env:
       BUNDLE_ID: ${{ vars.BUNDLE_ID }}
       TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-      APP_ENTITLEMENTS: AdventureVoice/AdventureVoiceSigned.entitlements
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
     steps:
@@ -67,7 +66,7 @@ jobs:
             -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/AdventureVoice.xcarchive" \
             -allowProvisioningUpdates \
             -authenticationKeyPath "$ASC_KEY_PATH" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
-            DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic AV_SIGNED=YES \
+            DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic \
             CURRENT_PROJECT_VERSION=${{ github.run_number }} \
             archive 2>&1 | tee "$RUNNER_TEMP/build.log" | tail -n 200
           status=${PIPESTATUS[0]}

@@ -2,8 +2,8 @@ import ActivityKit
 import Foundation
 
 /// Starts, updates and ends the table's Live Activity on this phone. Updates are bunched up (a streaming DM
-/// reply changes the table many times a second) and only sent when what's shown changes. Does nothing in a
-/// build without the widget extension (the AltStore build leaves it out) or when Live Activities are off.
+/// reply changes the table many times a second) and only sent when what's shown changes. Does nothing when
+/// Live Activities are off.
 @MainActor
 final class TableActivityController {
     static let shared = TableActivityController()
@@ -13,18 +13,10 @@ final class TableActivityController {
     private var pending: (() -> (status: TableActivityStatus, attributes: TableActivityAttributes)?)?
     private var scheduled = false
 
-    /// The widget extension is in the app (it carries the Live Activity's look).
-    static let hasWidget: Bool = {
-        guard let plugins = Bundle.main.builtInPlugInsURL,
-              let items = try? FileManager.default.contentsOfDirectory(at: plugins, includingPropertiesForKeys: nil) else { return false }
-        return items.contains { $0.pathExtension == "appex" }
-    }()
-
-    static var available: Bool { hasWidget && ActivityAuthorizationInfo().areActivitiesEnabled }
+    static var available: Bool { ActivityAuthorizationInfo().areActivitiesEnabled }
 
     /// Ends any activity left over from before the app was closed.
     func start() {
-        guard Self.hasWidget else { return }
         for a in Activity<TableActivityAttributes>.activities {
             Task { await a.end(nil, dismissalPolicy: .immediate) }
         }

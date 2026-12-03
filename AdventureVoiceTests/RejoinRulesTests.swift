@@ -11,15 +11,9 @@ final class RejoinRulesTests: XCTestCase {
             XCTAssertEqual(RejoinLink(link.url), link)
         }
         XCTAssertNil(RejoinLink(URL(string: "adventurevoice://open")!))
-        XCTAssertNil(RejoinLink(URL(string: "adventurevoice://rejoin?table=nope&mode=relay")!))
+        XCTAssertNil(RejoinLink(URL(string: "adventurevoice://rejoin?table=nope&mode=cloud")!))
         XCTAssertNil(RejoinLink(URL(string: "adventurevoice://rejoin?table=\(id.uuidString)&mode=carrier-pigeon")!))
-        XCTAssertNil(RejoinLink(URL(string: "https://rejoin?table=\(id.uuidString)&mode=relay")!))
-    }
-
-    func testModeFollowsHowTheyPlay() {
-        XCTAssertEqual(RejoinMode.of(ownTime: true, deviceID: "phone"), .folder)
-        XCTAssertEqual(RejoinMode.of(ownTime: false, deviceID: "phone"), .relay)
-        XCTAssertEqual(RejoinMode.of(ownTime: false, deviceID: nil), .nearby)
+        XCTAssertNil(RejoinLink(URL(string: "https://rejoin?table=\(id.uuidString)&mode=cloud")!))
     }
 
     func testHostAwayWhenTheTableStopsUpdating() {

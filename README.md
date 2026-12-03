@@ -2,7 +2,7 @@
 
 A small iPhone app for playing the choose-your-own-adventure stories. Claude is the Dungeon Master; your iPhone's own Apple voice reads every turn aloud; you answer by tapping A, B or C, saying a letter, typing, or just talking. Each scene can be illustrated on the phone, and the pictures you keep become a timeline of the story.
 
-Status: first version, written without a Mac, so it has never been compiled. The "Build IPA" workflow compiles it in the cloud; expect a round of small fixes the first time.
+Written without a Mac: GitHub's cloud Macs compile it, run the tests and send each build of main to TestFlight.
 
 ## What it does
 
@@ -24,14 +24,14 @@ Status: first version, written without a Mac, so it has never been compiled. The
 
 Since iOS 27, Apple only lets apps use its generator through its own Image Playground screen (Apple discontinued the background ImageCreator API: developer.apple.com/news/?id=dz9wvq0r), so Apple pictures take one tap each. If it says Image Playground isn't available: turn on Apple Intelligence (Settings > Apple Intelligence & Siri) with a language that matches your iPhone's, open Apple's Image Playground app once so it finishes downloading, and check Screen Time isn't blocking Image Creation. Apple's generator is free and private, but it only has a few cartoon-like styles (Illustration, Animation, Sketch), it won't do photorealistic people, and it keeps a character only roughly the same from picture to picture, even with the fixed looks and a reference image. If consistency matters most, use your PC: ComfyUI with a character LoRA or IP-Adapter, driven by the same visual guide, gives much tighter control. The app already talks to ComfyUI; you'd export your workflow in API format, put `"%PROMPT%"` and `"%SEED%"` (and optionally `%REF_IMAGE%`) in it, and paste it into Settings. Away from home, Tailscale on the PC and phone lets the phone reach it.
 
-## Installing through TestFlight (with an Apple Developer account)
+## Installing through TestFlight
 
-With a paid Apple Developer account, the "TestFlight" workflow signs every build of main and uploads it to TestFlight, so you and your friends install and update from the TestFlight app: no sideloading, no 7-day refresh. It stays switched off until the repository has:
+The app needs a paid Apple Developer account. The "TestFlight" workflow signs every build of main and uploads it to TestFlight, so you and your friends install and update from the TestFlight app. It stays switched off until the repository has:
 
 - **Secrets** (Settings > Secrets and variables > Actions > Secrets): `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8` (the whole contents of the App Store Connect API key's .p8 file) and `APPLE_TEAM_ID`. Secrets never appear in the repo or in build logs.
 - **Variable** (same page > Variables): `BUNDLE_ID`, the bundle ID of the app record in App Store Connect.
 
-Make the API key under App Store Connect > Users and Access > Integrations > Team Keys with the **Admin** role: the cloud build signs with an Apple-managed distribution certificate, which only Admin keys can use. The signed build gets push notifications, iCloud (CloudKit) and the extra memory for Qwen voices (`AdventureVoice/AdventureVoiceSigned.entitlements`); the free build below keeps only the extra memory. The signed build also shows a Live Activity while a table is open ("Your turn · 2 waiting" on the Lock Screen and in the Dynamic Island); the free build leaves that widget out, because a free Apple ID counts it as another app.
+Make the API key under App Store Connect > Users and Access > Integrations > Team Keys with the **Admin** role: the cloud build signs with an Apple-managed distribution certificate, which only Admin keys can use. The app gets push notifications, iCloud (CloudKit) and the extra memory for Qwen voices (`AdventureVoice/AdventureVoice.entitlements`), and shows a Live Activity while a table is open ("Your turn · 2 waiting" on the Lock Screen and in the Dynamic Island).
 
 **iCloud tables and story sync (one-time, in CloudKit Console).** TestFlight builds use iCloud's production environment, whose record types have to be set up once by hand: open icloud.developer.apple.com > CloudKit Console > the app's container (`iCloud.` followed by the bundle ID) > Development > Schema > Record Types, add:
 - a record type named `Item` with four fields: `path` (String), `updated` (Date/Time), `data` (Encrypted Bytes) and `file` (Asset);
@@ -41,26 +41,9 @@ Make the API key under App Store Connect > Users and Access > Integrations > Tea
 Then choose Deploy Schema Changes to send all three to Production. That one index is the only one needed: everything else is read by record name and by zone changes. Shared tables (Table > Anywhere, over iCloud) and Sync stories with iCloud (in the Library) need nothing else.
 
 
-GitHub builds the app on its free cloud Macs, and a free Windows tool installs it on your iPhone using your normal Apple ID.
-
-**One-time setup**
-1. **GitHub**: create a free account and a repository, and upload this folder's contents. A public repo gets unlimited free build minutes; nothing personal ever goes in it (no bibles, keys or names).
-2. **Build**: in the repo's Actions tab, open "Build IPA" and click "Run workflow". After about 10 minutes, download `AdventureVoice-build-N` from the run's Artifacts and unzip it to get `AdventureVoice.ipa`.
-3. **On your PC**: install iTunes and iCloud from Apple's website (not the Microsoft Store versions), then install **Sideloadly** (simplest) or **AltServer** (can refresh automatically).
-4. **On your iPhone**: plug it into the PC and tap Trust.
-5. **Install**: drag the .ipa into Sideloadly, enter your Apple ID, and click Start. (With AltServer: install AltStore to the phone first, then open the .ipa from AltStore.)
-6. **Allow it to run**: on the iPhone, go to Settings, General, VPN & Device Management, tap your Apple ID and Trust. Then turn on Settings, Privacy & Security, Developer Mode and restart when asked.
-
-**Every 7 days**
-Apps installed with a free Apple ID stop opening after 7 days until they're re-signed. Your stories, bible and pictures are kept.
-- AltStore: leave AltServer running on the PC; the phone refreshes it automatically over Wi-Fi when both are on the same network (or tap Refresh in AltStore).
-- Sideloadly: plug in and click Start again with the same .ipa (it has an auto-refresh option too).
-
-Free Apple IDs can have up to 3 sideloaded apps at a time. For a new version, run "Build IPA" again and install the new .ipa over the old one; your data stays.
-
 ## What it costs
 
-Building and installing are free. The Claude API is billed per use (it isn't part of a Claude subscription): create a key at console.anthropic.com and add a little credit. Rough guide, not a quote: Opus 5.5 costs about 1 to 2 cents a turn, Sonnet 5.5 about half that, and Haiku 5.5 a small fraction of a cent, with simpler storytelling. Switch models in Settings any time. Kokoro, Qwen3-TTS and Apple voices, listening and Apple's pictures are free.
+Building is free (a public repository gets free build minutes); installing through TestFlight needs the Apple Developer account. The Claude API is billed per use (it isn't part of a Claude subscription): create a key at console.anthropic.com and add a little credit. Rough guide, not a quote: Opus 5.5 costs about 1 to 2 cents a turn, Sonnet 5.5 about half that, and Haiku 5.5 a small fraction of a cent, with simpler storytelling. Switch models in Settings any time. Kokoro, Qwen3-TTS and Apple voices, listening and Apple's pictures are free.
 
 ## First run on the phone
 
@@ -71,7 +54,7 @@ Building and installing are free. The Claude API is billed per use (it isn't par
 
 ## Moving stories to another copy of the app
 
-In the Library, "Back up all stories" saves one file (stories, chapters, pictures, looks, voices, universes and framework notes) to Files; "Import a story backup" restores it in another copy, for example one installed with a different sideloading tool. Press and hold a story to export just that one. Stories already present are left untouched.
+In the Library, "Back up all stories" saves one file (stories, chapters, pictures, looks, voices, universes and framework notes) to Files; "Import a story backup" restores it in another copy, for example on a new phone or in an install with a different bundle ID. Press and hold a story to export just that one. Stories already present are left untouched.
 
 ## Adding a story bible
 
@@ -90,7 +73,7 @@ Story bibles never go in the repository: they're personal and full of spoilers. 
 - **My voices** (Settings > Voices > Voice library): design a voice by describing it (Qwen3-TTS 1.7B VoiceDesign, 4-bit, about 2 GB, loaded only while designing), or clone one from a 5 to 15 second recording. Saved voices can be picked for the narrator or any character, re-rolled, renamed and deleted, and the play menu's Character voices can design a voice for every character from the DM's descriptions. Lines are then spoken by the Qwen3-TTS 0.6B Base model from the saved clip. A cloned voice keeps the delivery of its clip, so per-line moods don't change it. Clone only your own voice or a voice whose owner agreed; the app asks you to confirm that. Voices stay on the phone and in story backups.
 
 - Kokoro (about 350 MB) and Qwen3-TTS (0.6B, 8-bit, about 2 GB, since its audio decoder stays full size) download from Hugging Face inside the app the first time they're used. Nothing is bundled, so the app stays small. Apple voices read until a model is ready.
-- Free sideloading gives the app the normal iOS memory allowance. The app checks free memory before loading a model, and if iOS closes the app twice in a row while a model loads, that engine is switched off (and says so), using Apple voices instead. Each new build clears that, so a fixed crash does not keep an engine off. Settings > Voices > Advanced > Test voice engines downloads each engine, shows the memory it used and how fast it speaks, and turns a switched-off engine back on.
+- Even with the increased memory limit, the bigger models come close to what iOS allows. The app checks free memory before loading a model, and if iOS closes the app twice in a row while a model loads, that engine is switched off (and says so), using Apple voices instead. Each new build clears that, so a fixed crash does not keep an engine off. Settings > Voices > Advanced > Test voice engines downloads each engine, shows the memory it used and how fast it speaks, and turns a switched-off engine back on.
 - iOS doesn't let apps use the GPU in the background, so with the app in the background or the screen locked, new lines are read by Apple voices.
 - Kokoro reads faster than real time on recent iPhones. Qwen3-TTS may be slower, which shows up as short pauses between lines.
 
@@ -112,4 +95,5 @@ Story bibles never go in the repository: they're personal and full of spoilers. 
 - `AdventureVoice/Views`: library, play screen, settings, voice editors and engine test, story notes, visual guide, memories.
 - `AdventureVoice/Resources`: the framework and the app-specific DM rules.
 - `project.yml`: Xcode project definition (generated in the cloud by XcodeGen).
-- `.github/workflows`: "Build IPA" (unsigned .ipa for sideloading) and "Build check" (compile only, other branches).
+- `.github/workflows`: "TestFlight" (signed build of main, uploaded to TestFlight) and "Build check" (compile and tests on every push).
+- `tools/pc-helper`: starts ComfyUI on your PC when the app needs pictures and stops it when idle.

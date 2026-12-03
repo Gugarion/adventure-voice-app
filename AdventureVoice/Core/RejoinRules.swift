@@ -1,19 +1,11 @@
 import Foundation
 
-/// How a player's phone reaches the table: nearby (same room), the relay on the host's computer, a
-/// shared folder (on their own time), or a table shared over iCloud.
+/// How a player's phone reaches the table: nearby (same room), or a table shared over iCloud.
 enum RejoinMode: String, Codable, CaseIterable {
-    case nearby, relay, folder, cloud
-
-    /// The way a seated player plays, from their seat: own time is the folder, another phone live is the
-    /// relay, and anyone else is nearby.
-    static func of(ownTime: Bool, deviceID: String?) -> RejoinMode {
-        if ownTime { return .folder }
-        return deviceID == nil ? .nearby : .relay
-    }
+    case nearby, cloud
 }
 
-/// The link in a turn alert: adventurevoice://rejoin?table=<story id>&mode=<nearby|relay|folder|cloud>.
+/// The link in a turn notice: adventurevoice://rejoin?table=<story id>&mode=<nearby|cloud>.
 /// Opening it takes the phone straight back to its seat at that table, with no list to pick from.
 struct RejoinLink: Equatable, Hashable {
     var table: UUID
@@ -47,12 +39,12 @@ enum RejoinRules {
     static let removed = "The host removed you from this table. Ask them if you'd like to come back."
     /// Seconds a phone keeps looking for the host's table nearby before saying it isn't open.
     static let nearbyWait: TimeInterval = 45
-    /// The host's phone writes the relay's table every few seconds while the story is open.
-    static let relayQuietAfter: TimeInterval = 60
+    /// The host's phone writes the table to iCloud every few seconds while the story is open.
+    static let quietAfter: TimeInterval = 60
 
     /// Whether the host's phone has stopped updating a live table (their app is closed or the story isn't open).
     static func hostAway(updated: Date, now: Date) -> Bool {
-        now.timeIntervalSince(updated) > relayQuietAfter
+        now.timeIntervalSince(updated) > quietAfter
     }
 }
 

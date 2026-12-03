@@ -35,7 +35,7 @@ enum CloudItem {
 }
 
 /// A shared table in iCloud, as a TableDrop: the host's phone and players' phones read and write the same
-/// files as through the relay, as records in the table's zone. The host's copy is in their private
+/// files (TableDrop.swift), as records in the table's zone. The host's copy is in their private
 /// database; players reach it through their shared database once they've accepted the invite.
 actor CloudDrop: TableDrop {
     let db: CKDatabase
@@ -48,8 +48,6 @@ actor CloudDrop: TableDrop {
         self.db = db
         self.zone = zone
     }
-
-    nonisolated var story: String? { CloudRules.story(fromZone: zone.zoneName)?.uuidString }
 
     func read(_ path: String) async -> Data? {
         guard let r = try? await db.record(for: CloudItem.id(path, zone: zone)) else { return nil }
@@ -77,11 +75,6 @@ actor CloudDrop: TableDrop {
     func list(_ dir: String) async -> [String] {
         await catchUp()
         return paths.values.filter { CloudRules.dir($0) == dir && $0.hasSuffix(".json") }.map(CloudRules.name).sorted()
-    }
-
-    func stories() async -> [String] {
-        guard let story, await read("\(story)/table.json") != nil else { return [] }
-        return [story]
     }
 
     /// Brings the list of files up to date with the zone's changes since last time (paths only).

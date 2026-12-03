@@ -59,7 +59,6 @@ extension GameSession {
         guard canUndo, let entry = rewindList.first(where: { $0.id == id }) else { return }
         guard othersAtTable else { performUndo(id, redo: redo); return }
         undoProposal = UndoProposal(pointID: id, label: "before \u{201C}\(entry.label)\u{201D}", redo: redo)
-        alertAway(nil, .vote)
         undoTimer?.cancel()
         undoTimer = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(UndoProposal.seconds * 1_000_000_000))

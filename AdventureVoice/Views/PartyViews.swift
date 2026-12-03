@@ -1,5 +1,4 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 /// Everyone playing this story on this phone. Opened from the play screen's menu.
 struct PartyView: View {
@@ -62,9 +61,7 @@ struct PartyView: View {
                 }
 
                 NearbyPhonesSection(table: session.table, session: session)
-                if SignedBuild.isSigned { CloudSection(cloud: session.cloud, session: session) }
-                OwnTimeSection(folder: session.folder, session: session)
-                RelaySection(relay: session.relay, session: session)
+                CloudSection(cloud: session.cloud, session: session)
 
                 if session.party.isMultiplayer {
                     Section {
@@ -511,41 +508,6 @@ private struct NearbyPhonesSection: View {
     }
 }
 
-/// Friends who play on their own time, through a shared iCloud Drive folder.
-private struct OwnTimeSection: View {
-    @ObservedObject var folder: DropHost
-    @ObservedObject var session: GameSession
-    @State private var picking = false
-
-    var body: some View {
-        Section {
-            if let name = folder.name {
-                LabeledContent("Shared folder", value: name)
-                Stepper("Each round: \(session.party.turnHours) hours", value: Binding(
-                    get: { session.party.turnHours }, set: { session.setTurnHours($0) }), in: 1...168)
-                ForEach(session.party.onOwnTime) { p in
-                    LabeledContent(p.name, value: session.party.ownTimeMoves[p.id.uuidString] == nil ? "no move yet" : "moved")
-                }
-                if let d = session.party.deadline, !session.party.onOwnTime.isEmpty {
-                    LabeledContent("This round ends", value: d.formatted(date: .abbreviated, time: .shortened))
-                }
-                Button("Check for moves now", systemImage: "arrow.clockwise") { folder.checkNow() }
-                Button("Stop using the folder", role: .destructive) { session.forgetFolder() }
-            } else {
-                Button("Choose a shared folder", systemImage: "folder.badge.person.crop") { picking = true }
-                    .disabled(session.party.players.isEmpty)
-                    .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
-                        if case .success(let url) = result { session.useFolder(url) }
-                    }
-            }
-        } header: {
-            Text("Over days")
-        } footer: {
-            Text("In the Files app, make a folder in iCloud Drive and share it with your friends (Share > Collaborate), then pick it here. Friends pick the same folder under Join a friend's game > Over days. Their moves arrive whenever they play, and the story moves on once everyone on their own time has moved, or when the round ends, the next time your phone has this story open. You can keep playing live meanwhile: their moves join your next turn. Anyone with access to the folder could open its files, so share it only with the players.")
-        }
-    }
-}
-
 /// Friends playing from anywhere, live or on their own time, through a table shared over iCloud.
 private struct CloudSection: View {
     @ObservedObject var cloud: DropHost
@@ -560,6 +522,15 @@ private struct CloudSection: View {
                     ShareLink(item: link, message: Text("Join my Adventure Together game: open this link on your iPhone and accept it.")) {
                         Label("Invite", systemImage: "person.badge.plus")
                     }
+                }
+                // Players on their own time: how long each round lasts, and who has moved.
+                Stepper("Each round: \(session.party.turnHours) hours", value: Binding(
+                    get: { session.party.turnHours }, set: { session.setTurnHours($0) }), in: 1...168)
+                ForEach(session.party.onOwnTime) { p in
+                    LabeledContent(p.name, value: session.party.ownTimeMoves[p.id.uuidString] == nil ? "no move yet" : "moved")
+                }
+                if let d = session.party.deadline, !session.party.onOwnTime.isEmpty {
+                    LabeledContent("This round ends", value: d.formatted(date: .abbreviated, time: .shortened))
                 }
                 Button("Check for moves now", systemImage: "arrow.clockwise") { cloud.checkNow() }
                 Button("Stop sharing over iCloud", role: .destructive) {
@@ -581,58 +552,7 @@ private struct CloudSection: View {
         } header: {
             Text("Anywhere, over iCloud")
         } footer: {
-            Text("Friends open your invite link on their iPhone and accept it; no computer or extra apps needed. Each plays live or on their own time, and iCloud tells their phone when the story needs them, even with the app closed. The table lives in your iCloud; stopping sharing deletes it there (the story stays on this phone). Anyone with the link can join, so send it only to the players.")
-        }
-    }
-}
-
-/// Friends playing live from somewhere else, through the table relay on the host's computer.
-private struct RelaySection: View {
-    @ObservedObject var relay: DropHost
-    @ObservedObject var session: GameSession
-    @AppStorage(YourPC.hostKey) private var pcHost = ""
-    @State private var code = ""
-    @State private var connecting = false
-    @State private var problem: String?
-    @State private var inviting: Invite?
-
-    var body: some View {
-        Section {
-            if relay.isConnected, let a = session.party.relayAddress, let c = session.party.relayCode {
-                LabeledContent("Relay", value: relay.name ?? a)
-                LabeledContent("Table code", value: c).textSelection(.enabled)
-                Button("Invite", systemImage: "qrcode") { inviting = Invite(relay: a, code: c) }
-                Button("Stop using the relay", role: .destructive) { session.forgetRelay() }
-            } else {
-                if let pc = YourPC.relayURL, !pcHost.isEmpty {
-                    LabeledContent("Relay on", value: pc.host ?? YourPC.displayName)
-                } else {
-                    Text("Add your PC's address in Settings > Your PC. The relay runs there.")
-                        .font(.callout).foregroundStyle(.secondary)
-                }
-                HStack {
-                    TextField("Table code", text: $code)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    Button("New code") { code = RelayDrop.newCode() }.buttonStyle(.bordered)
-                }
-                Button(connecting ? "Connecting..." : "Connect", systemImage: "network") {
-                    connecting = true
-                    Task {
-                        problem = await session.useRelay(address: YourPC.relayURL?.absoluteString ?? "", code: code)
-                        connecting = false
-                    }
-                }
-                .disabled(connecting || pcHost.isEmpty || YourPC.relayURL == nil || code.count < 12 || session.party.players.isEmpty)
-                if let problem { Text(problem).font(.caption).foregroundStyle(.red) }
-            }
-        } header: {
-            Text("Anywhere, live")
-        } footer: {
-            Text("Run the table relay (relay.py, in the app's repository under tools) on a computer that stays on, and make it reachable with Tailscale, for example with tailscale serve. With the PC helper running there, the relay starts when you connect and stops after it sits idle. Invite friends with the link or QR code; they join from anywhere and play live on their own phone. Anyone with both could read this table's files on the relay, so share them only with the players.")
-        }
-        .sheet(item: $inviting) { InviteView(invite: $0) }
-        .onAppear {
-            if code.isEmpty { code = session.party.relayCode ?? RelayDrop.newCode() }
+            Text("Friends open your invite link on their iPhone and accept it; no computer or extra apps needed. Each plays live or on their own time; the story moves on once everyone on their own time has moved, or when the round ends, the next time your phone has this story open. iCloud tells their phone when the story needs them, even with the app closed. The table lives in your iCloud; stopping sharing deletes it there (the story stays on this phone). Anyone with the link can join, so send it only to the players.")
         }
     }
 }

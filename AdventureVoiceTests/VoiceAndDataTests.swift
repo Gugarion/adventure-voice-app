@@ -68,7 +68,7 @@ final class JSONTests: XCTestCase {
 
 final class YourPCTests: XCTestCase {
     override func tearDown() {
-        for k in [YourPC.hostKey, YourPC.comfyPortKey, YourPC.helperPortKey, YourPC.relayPortKey] {
+        for k in [YourPC.hostKey, YourPC.comfyPortKey, YourPC.helperPortKey] {
             UserDefaults.standard.removeObject(forKey: k)
         }
     }
@@ -83,7 +83,6 @@ final class YourPCTests: XCTestCase {
         YourPC.host = "my-pc.example.ts.net"
         XCTAssertEqual(YourPC.comfyURL?.absoluteString, "https://my-pc.example.ts.net:8443")
         XCTAssertEqual(YourPC.helperURL?.absoluteString, "https://my-pc.example.ts.net:8444")
-        XCTAssertEqual(YourPC.relayURL?.absoluteString, "https://my-pc.example.ts.net")
         UserDefaults.standard.set(9000, forKey: YourPC.comfyPortKey)
         XCTAssertEqual(YourPC.comfyURL?.absoluteString, "https://my-pc.example.ts.net:9000")
     }

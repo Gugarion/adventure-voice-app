@@ -86,7 +86,6 @@ extension GameSession {
             guard let text = input["text"]?.stringValue, !text.isEmpty else { return result("text is missing.", error: true) }
             let options = (input["options"]?.arrayValue ?? []).compactMap(\.stringValue).prefix(3)
             updateParty { $0.update(p.id) { $0.inbox.append(PrivateBeat(text: text, options: Array(options))) } }
-            alertAway([p.id], .privateMessage)
             return result(p.present
                 ? "Delivered privately to \(p.name), on their own phone or a pass-the-phone screen after this turn is read out."
                 : "\(p.name) is away, so it waits until they're back.")

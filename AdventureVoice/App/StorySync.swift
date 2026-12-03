@@ -2,7 +2,7 @@ import CloudKit
 import Foundation
 
 /// Keeps the owner's stories and universes the same on all their devices, through a private zone in their
-/// iCloud (signed build only). Each file is one record; the newer copy wins, and a deletion on one device
+/// iCloud. Each file is one record; the newer copy wins, and a deletion on one device
 /// follows on the others (SyncPlan in Core/CloudRules.swift). Undo history stays with each device. Backups
 /// still work as before.
 actor StorySync {

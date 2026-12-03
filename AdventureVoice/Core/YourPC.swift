@@ -1,14 +1,13 @@
 import Foundation
 
-/// The player's own computer, typed once in Settings > Your PC. Pictures (ComfyUI), the PC helper and the
-/// table relay all run there, each on its own port, so every address in the app comes from this one name.
+/// The player's own computer, typed once in Settings > Your PC. Pictures (ComfyUI) and the PC helper run
+/// there, each on its own port, so every address in the app comes from this one name.
 enum YourPC {
     static let defaultComfyPort = 8443
     static let defaultHelperPort = 8444
-    static let defaultRelayPort = 443
 
     private static var d: UserDefaults { .standard }
-    static let hostKey = "pc.host", comfyPortKey = "pc.comfyPort", helperPortKey = "pc.helperPort", relayPortKey = "pc.relayPort"
+    static let hostKey = "pc.host", comfyPortKey = "pc.comfyPort", helperPortKey = "pc.helperPort"
 
     /// What the player typed, like "my-pc.tailnet.ts.net" (or "http://192.168.1.20" on a home network).
     static var host: String {
@@ -17,12 +16,10 @@ enum YourPC {
     }
     static var comfyPort: Int { port(comfyPortKey, defaultComfyPort) }
     static var helperPort: Int { port(helperPortKey, defaultHelperPort) }
-    static var relayPort: Int { port(relayPortKey, defaultRelayPort) }
 
     static var isSet: Bool { url(port: nil) != nil }
     static var comfyURL: URL? { url(port: comfyPort) }
     static var helperURL: URL? { url(port: helperPort) }
-    static var relayURL: URL? { url(port: relayPort) }
     /// The name to show, without "https://".
     static var displayName: String { url(port: nil)?.host ?? host }
 
@@ -47,20 +44,5 @@ enum YourPC {
         c.path = ""
         c.query = nil
         return c.url
-    }
-
-    /// Earlier versions had a separate address for pictures, the PC helper and (per story) the relay.
-    /// The first one found becomes the PC's name; a port that isn't the usual one is kept as an override.
-    static func migrate() {
-        guard d.object(forKey: hostKey) == nil else { return }
-        let old = [(d.string(forKey: "comfyURL"), comfyPortKey, defaultComfyPort),
-                   (d.string(forKey: "pcHelper"), helperPortKey, defaultHelperPort)]
-        for (value, key, usual) in old {
-            let t = (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !t.isEmpty, let c = URLComponents(string: t.contains("://") ? t : "https://" + t), c.host?.isEmpty == false else { continue }
-            if d.object(forKey: hostKey) == nil { host = t }
-            if let p = c.port, p != usual { d.set(p, forKey: key) }
-        }
-        if d.object(forKey: hostKey) == nil { d.set("", forKey: hostKey) }
     }
 }

@@ -15,7 +15,7 @@ struct TableVoiceSet: Codable, Hashable {
 /// so the phone speaks it exactly as the host's does.
 struct TableVoiceClip: Codable {
     var voice: CustomVoice
-    var audio: Data                            // AAC in an .m4a file, small enough for the relay
+    var audio: Data                            // AAC in an .m4a file, small enough to send between phones
 }
 
 /// A player's own voice choices for one story, used only when the host has unlocked voices.

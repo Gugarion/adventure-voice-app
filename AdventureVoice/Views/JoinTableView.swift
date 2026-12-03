@@ -1,16 +1,12 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 /// On a friend's phone: find a story table nearby, pick who you play, and play along.
 struct JoinTableView: View {
-    /// From an invite link: look nearby, or open the host's relay with the address and code filled in.
+    /// From an invite link (look nearby) or a turn notice (straight back to this phone's seat).
     var invite: Invite? = nil
     @StateObject private var guest = TableGuest()
     @Environment(\.dismiss) private var dismiss
     @State private var name = TableGuest.savedName
-    @State private var pickingFolder = false
-    @State private var relayAddress = TableGuest.savedRelay.address
-    @State private var relayCode = TableGuest.savedRelay.code
     @State private var cloudOwnTime = TableGuest.cloudOwnTime
 
     var body: some View {
@@ -29,7 +25,7 @@ struct JoinTableView: View {
                         } else if state.you == nil { SeatPicker(guest: guest, state: state, name: name) }
                         else { GuestPlayView(guest: guest, state: state) }
                     } else {
-                        ProgressView(guest.usesDrop ? "Reading the shared folder..." : "Joining...")
+                        ProgressView(guest.usesDrop ? "Reading the table from iCloud..." : "Joining...")
                     }
                 case .asking(let host):
                     VStack(spacing: 12) {
@@ -72,41 +68,23 @@ struct JoinTableView: View {
             } message: { Text(guest.notice ?? "") }
         }
         .onDisappear { guest.leave() }
-        // Turn alerts: the host only sends them while this app is closed or in the background.
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in guest.syncAlerts(background: true) }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in guest.syncAlerts(background: false) }
-        .onAppear {
-            if let relay = invite?.relay, let code = invite?.code { relayAddress = relay; relayCode = code }
-            findAutomatically()
-        }
+        .onAppear { findAutomatically() }
         // A turn alert tapped while this screen was already open.
         .onChange(of: invite) { _, new in
             if let link = new?.rejoin { guest.rejoinTable(link) }
         }
-        .fileImporter(isPresented: $pickingFolder, allowedContentTypes: [.folder]) { result in
-            if case .success(let url) = result {
-                TableGuest.savedName = name.trimmingCharacters(in: .whitespaces)
-                guest.openFolder(url)
-            }
-        }
     }
 
-    /// One "Find a game" screen: it looks nearby by itself, and opens an invite's relay straight away.
+    /// One "Find a game" screen: it looks nearby by itself, or goes straight back to a seat from a turn notice.
     private func findAutomatically() {
         if let link = invite?.rejoin, guest.status == .idle { guest.rejoinTable(link); return }
         let n = name.trimmingCharacters(in: .whitespaces)
         guard guest.status == .idle, !n.isEmpty else { return }
         TableGuest.savedName = n
-        if let relay = invite?.relay, let code = invite?.code {
-            relayAddress = relay
-            relayCode = code
-            guest.openRelay(address: relay, code: code)
-        } else {
-            guest.browse(as: n)
-        }
+        guest.browse(as: n)
     }
 
-    /// Joins and leaves at the table, and a word when the host's app isn't open over the relay.
+    /// Joins and leaves at the table, and a word when the host's app isn't open over iCloud.
     @ViewBuilder private var tableBanner: some View {
         if guest.status == .connected, guest.hostAway || guest.tableNotice != nil {
             VStack(spacing: 4) {
@@ -129,21 +107,19 @@ struct JoinTableView: View {
 
     private var finder: some View {
         Form {
-            if SignedBuild.isSigned {
-                Section {
-                    Toggle("Play on my own time", isOn: $cloudOwnTime)
-                        .onChange(of: cloudOwnTime) { _, on in TableGuest.cloudOwnTime = on }
-                    Button("Tables shared with me", systemImage: "icloud") { guest.findCloudTables() }
-                    ForEach(guest.cloudTables) { f in
-                        Button(f.title) {
-                            if let story = UUID(uuidString: f.story) { guest.rejoinTable(RejoinLink(table: story, mode: .cloud)) }
-                        }
+            Section {
+                Toggle("Play on my own time", isOn: $cloudOwnTime)
+                    .onChange(of: cloudOwnTime) { _, on in TableGuest.cloudOwnTime = on }
+                Button("Tables shared with me", systemImage: "icloud") { guest.findCloudTables() }
+                ForEach(guest.cloudTables) { f in
+                    Button(f.title) {
+                        if let story = UUID(uuidString: f.story) { guest.rejoinTable(RejoinLink(table: story, mode: .cloud)) }
                     }
-                } header: {
-                    Text("Over iCloud")
-                } footer: {
-                    Text("Open the host's invite link on this iPhone and accept it; the table opens by itself. Live, your moves go to the story as you make them. On your own time, they're collected and the story moves on when everyone has moved. Either way, your phone tells you when the story needs you, even with the app closed.")
                 }
+            } header: {
+                Text("Over iCloud")
+            } footer: {
+                Text("Open the host's invite link on this iPhone and accept it; the table opens by itself. Live, your moves go to the story as you make them. On your own time, they're collected and the story moves on when everyone has moved. Either way, your phone tells you when the story needs you, even with the app closed.")
             }
             Section {
                 TextField("Your name", text: $name)
@@ -153,43 +129,6 @@ struct JoinTableView: View {
                 .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
             } footer: {
                 Text("The host opens their story, then Table > Let phones nearby join. Both phones need Wi-Fi or Bluetooth on, and iPhone may ask to allow Local Network.")
-            }
-            Section {
-                Button("Choose the shared folder", systemImage: "folder.badge.person.crop") { pickingFolder = true }
-                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
-                if TableGuest.savedFolder != nil && guest.dropTables.isEmpty {
-                    Button("Open the folder I used last time", systemImage: "folder") {
-                        TableGuest.savedName = name.trimmingCharacters(in: .whitespaces)
-                        guest.openFolder()
-                    }
-                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
-                }
-            } header: {
-                Text("Over days")
-            } footer: {
-                Text("If the host shared an iCloud Drive folder with you, accept it in the Files app, then choose it here. You can make your move whenever you like.")
-            }
-            Section {
-                TextField("Host's address (from their invite)", text: $relayAddress)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-                TextField("Table code", text: $relayCode)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
-                Button("Find the story", systemImage: "network") {
-                    TableGuest.savedName = name.trimmingCharacters(in: .whitespaces)
-                    guest.openRelay(address: relayAddress, code: relayCode)
-                }
-                .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || relayAddress.isEmpty || relayCode.isEmpty)
-            } header: {
-                Text("Anywhere, live")
-            } footer: {
-                Text("Open the host's invite link or scan their QR code and both fill in by themselves. Or type the address and table code they sent.")
-            }
-            if !guest.dropTables.isEmpty {
-                Section("Stories found") {
-                    ForEach(guest.dropTables) { f in
-                        Button(f.title) { guest.join(f) }
-                    }
-                }
             }
             if guest.status == .browsing {
                 Section("Same room") {

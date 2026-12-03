@@ -58,10 +58,7 @@ enum RewindRules {
     static func mergeParty(current: Party, saved: Party) -> Party {
         var p = saved
         p.ceiling = current.ceiling
-        p.folderBookmark = current.folderBookmark
         p.turnHours = current.turnHours
-        p.relayAddress = current.relayAddress
-        p.relayCode = current.relayCode
         p.voicesLocked = current.voicesLocked
         p.planSeconds = current.planSeconds
         p.removedPhones = current.removedPhones
@@ -73,7 +70,6 @@ enum RewindRules {
             then.present = now.present
             then.ownTime = now.ownTime
             then.deviceID = now.deviceID
-            then.alertTopic = now.alertTopic
             then.dials = now.dials
             then.hardLines = now.hardLines
             then.autopilot = now.autopilot

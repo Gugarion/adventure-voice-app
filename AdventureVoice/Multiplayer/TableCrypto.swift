@@ -1,11 +1,11 @@
 import CryptoKit
 import Foundation
 
-/// Who a phone is when playing through a shared folder or the relay, where anyone with the folder or the table
-/// code can read and write files. Each phone has two keys of its own, kept in its Keychain:
+/// Who a phone is when playing over iCloud, where anyone with the invite link can read and write the table's
+/// files. Each phone has two keys of its own, kept in its Keychain:
 /// - a signing key: every move it sends is signed, so no one else can act as its player;
 /// - a key-agreement key: the host seals that player's file (their private messages) so only that phone opens it.
-/// The phone's id is made of the two public keys, so nothing secret is ever written to the folder.
+/// The phone's id is made of the two public keys, so nothing secret is ever written to the table.
 enum TableIdentity {
     private static func key(_ name: String) -> Data {
         if let s = Keychain.get(name), let d = Data(base64Encoded: s), d.count == 32 { return d }
@@ -24,8 +24,6 @@ enum TableIdentity {
     static let phoneID: String =
         b64(signing.publicKey.rawRepresentation) + "." + b64(agreement.publicKey.rawRepresentation)
 
-    /// Phone ids from before signed moves were plain random ids.
-    static func isSigned(_ id: String) -> Bool { id.split(separator: ".").count == 2 }
 
     static func b64(_ d: Data) -> String {
         d.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")

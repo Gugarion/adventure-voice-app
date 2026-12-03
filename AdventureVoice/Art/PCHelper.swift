@@ -2,8 +2,8 @@ import Foundation
 import CoreGraphics
 
 /// Talks to the small helper on the player's PC (tools/pc-helper in the repository), which starts ComfyUI
-/// and the table relay only when the app asks, and stops them after they sit idle. Without a helper, or
-/// when it can't be reached, the app talks to ComfyUI and the relay directly, as before.
+/// only when the app asks, and stops it after it sits idle. Without a helper, or when it can't be reached,
+/// the app talks to ComfyUI directly.
 enum PCHelper {
     private static var lastMiss: Date?
 
@@ -31,7 +31,7 @@ enum PCHelper {
         return c.url
     }
 
-    /// Asks the helper to start a service ("comfy" or "relay") and waits until it runs, up to two minutes.
+    /// Asks the helper to start a service ("comfy") and waits until it runs, up to two minutes.
     /// Returns false only when a helper answered but the service didn't come up in time.
     /// `waiting` is called once if the service wasn't running yet, so the app can say it's waking the PC.
     static func wake(_ what: String, near service: URL?, waiting: @MainActor () -> Void = {}) async -> Bool {
@@ -50,14 +50,14 @@ enum PCHelper {
         return false
     }
 
-    /// What the helper on Your PC says is running ("comfy" and "relay": "running" or "stopped"), or nil when
+    /// What the helper on Your PC says is running ("comfy": "running" or "stopped"), or nil when
     /// no helper answers. For Settings > Your PC > Test connection.
     static func status() async -> JSON? {
         guard let helper = base(near: nil) else { return nil }
         return await call(helper, "status", nil)
     }
 
-    /// Tells the helper a service is still in use, so it isn't stopped while a table is open.
+    /// Tells the helper a service is still in use, so it isn't stopped while pictures are painting.
     static func touch(_ what: String, near service: URL?) async {
         guard let helper = base(near: service) else { return }
         _ = await call(helper, "touch", what)

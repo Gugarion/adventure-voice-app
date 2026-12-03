@@ -20,12 +20,6 @@ struct SettingsView: View {
     @AppStorage("preciseWords") private var preciseWords = true
     @AppStorage(NarrationStart.key) private var narrationStart = NarrationStart.smart.rawValue
     @AppStorage("table.readAloud") private var readAloudJoined = true
-    @AppStorage(TurnAlerts.enabledKey) private var alertsOn = false
-    @AppStorage(TurnAlerts.tableKey) private var alertTable = ""
-    @AppStorage(TurnAlerts.serverKey) private var alertServer = ""
-    @State private var alertNote: String?
-    @State private var showTopic = false
-    @Environment(\.openURL) private var openURL
     @AppStorage(YourPC.hostKey) private var pcHost = ""
 
     var body: some View {
@@ -160,37 +154,8 @@ struct SettingsView: View {
                 .onChange(of: joinName) { _, n in TableGuest.savedName = n.trimmingCharacters(in: .whitespaces) }
             Toggle("Stay at the table in the background", isOn: $stayActive)
                 .onChange(of: stayActive) { _, on in StayActive.enabled = on }
-            Toggle("Turn alerts (ntfy)", isOn: $alertsOn)
-            if alertsOn {
-                Button("Set up in ntfy", systemImage: "bell.badge") {
-                    guard let url = TurnAlerts.subscribeURL else { showTopic = true; return }
-                    openURL(url) { opened in if !opened { showTopic = true } }
-                }
-                Button("Send a test alert", systemImage: "paperplane") {
-                    alertNote = "Sending..."
-                    Task {
-                        let ok = await TurnAlerts.post(topic: TurnAlerts.topic, reason: .test)
-                        alertNote = ok ? "Sent. It should arrive in the ntfy app in a moment." : "Couldn't reach the alert server. Check your connection, or the server under Alert server."
-                    }
-                }
-                if showTopic {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("In the ntfy app, tap + and subscribe to this topic (keep it to yourself):").font(.caption)
-                        Text(TurnAlerts.topic).font(.callout.monospaced()).textSelection(.enabled)
-                        Button("Copy topic") { UIPasteboard.general.string = TurnAlerts.topic }.font(.caption)
-                    }
-                } else {
-                    Button("Show my topic") { showTopic = true }.font(.caption)
-                }
-                if let n = alertNote { Text(n).font(.caption).foregroundStyle(.secondary) }
-            }
-            TextField("Table name in alerts (when you host)", text: $alertTable)
-            DisclosureGroup("Alert server") {
-                TextField(TurnAlertRules.defaultServer, text: $alertServer)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-            }
         } header: { Text("Playing with friends") } footer: {
-            Text("While you host or join, switching to another app keeps you at the table; narration uses Apple voices until you're back. Friends playing from anywhere connect through the relay on your PC. Turn alerts reach you even when Adventure Together is closed: install the free ntfy app, subscribe once with Set up in ntfy, and the host's phone tells you when it's your turn. Alerts only say \u{201C}Your turn at\u{201D} and the table's name, never anything from the story.")
+            Text("While you host or join, switching to another app keeps you at the table; narration uses Apple voices until you're back. Friends playing from anywhere join over iCloud, and their phones tell them when it's their turn, even with the app closed.")
         }
     }
 
@@ -202,7 +167,7 @@ struct SettingsView: View {
                 LabeledContent("Your PC", value: pcHost.isEmpty ? "Not set" : YourPC.displayName)
             }
         } header: { Text("Your PC") } footer: {
-            Text("Optional. One address for the computer that paints pictures (ComfyUI), runs the PC helper, and hosts the table relay for friends who play from anywhere.")
+            Text("Optional. One address for the computer that paints pictures (ComfyUI) and runs the PC helper.")
         }
     }
 
@@ -479,14 +444,13 @@ struct VoiceCommandsView: View {
     }
 }
 
-/// The player's computer: one address for pictures, the PC helper and the table relay, the helper's token,
+/// The player's computer: one address for pictures and the PC helper, the helper's token,
 /// a connection test, and the ports for anyone who set things up differently.
 struct YourPCSettings: View {
     @AppStorage(YourPC.hostKey) private var host = ""
     @AppStorage("pcHelperToken") private var token = ""
     @AppStorage(YourPC.comfyPortKey) private var comfyPort = YourPC.defaultComfyPort
     @AppStorage(YourPC.helperPortKey) private var helperPort = YourPC.defaultHelperPort
-    @AppStorage(YourPC.relayPortKey) private var relayPort = YourPC.defaultRelayPort
     @State private var result: String?
     @State private var testing = false
 
@@ -506,17 +470,15 @@ struct YourPCSettings: View {
                 .disabled(testing || YourPC.url(port: nil) == nil)
                 if let result { Text(result).font(.caption).foregroundStyle(.secondary) }
             } footer: {
-                Text("Your PC's name on your tailnet (or its address at home). Pictures from ComfyUI, the PC helper and the table relay all use it. Type the token if you started the PC helper with one.")
+                Text("Your PC's name on your tailnet (or its address at home). Pictures from ComfyUI and the PC helper both use it. Type the token if you started the PC helper with one.")
             }
             Section {
                 DisclosureGroup("Ports") {
                     port("Pictures (ComfyUI)", $comfyPort, YourPC.defaultComfyPort)
                     port("PC helper", $helperPort, YourPC.defaultHelperPort)
-                    port("Table relay", $relayPort, YourPC.defaultRelayPort)
                     Button("Reset to defaults") {
                         comfyPort = YourPC.defaultComfyPort
                         helperPort = YourPC.defaultHelperPort
-                        relayPort = YourPC.defaultRelayPort
                     }
                 }
             } header: { Text("Advanced") } footer: {
@@ -545,9 +507,9 @@ struct YourPCSettings: View {
             let status = await PCHelper.status()
             func word(_ w: String?) -> String { w == "running" ? "running" : "stopped (starts when needed)" }
             if let status {
-                lines.append("PC helper: answering. Pictures: \(word(status["comfy"]?.stringValue)). Table relay: \(word(status["relay"]?.stringValue)).")
+                lines.append("PC helper: answering. Pictures: \(word(status["comfy"]?.stringValue)).")
             } else {
-                lines.append("PC helper: no answer on port \(YourPC.helperPort) (or the token doesn't match). Without it, start ComfyUI and the relay on the PC yourself.")
+                lines.append("PC helper: no answer on port \(YourPC.helperPort) (or the token doesn't match). Without it, start ComfyUI on the PC yourself.")
             }
             if let url = YourPC.comfyURL, status == nil || status?["comfy"]?.stringValue == "running" {
                 do {

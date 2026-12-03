@@ -1,9 +1,9 @@
 import CloudKit
 import UIKit
 
-/// Shared tables over iCloud (signed build only). The host shares the table's zone; players accept the
-/// invite in iOS and play from their shared database. iCloud's silent pushes bring changes to phones with the
-/// app running; "Your turn" reaches a closed app as a nudge (TurnNudges.swift).
+/// Shared tables over iCloud. The host shares the table's zone; players accept the invite in iOS and play
+/// from their shared database. iCloud's silent pushes bring changes to phones with the app running; "Your
+/// turn" reaches a closed app as a nudge (TurnNudges.swift).
 @MainActor
 final class CloudTables {
     static let shared = CloudTables()
@@ -15,10 +15,9 @@ final class CloudTables {
 
     static let unavailable = "Sharing over iCloud needs iCloud signed in on this iPhone (Settings > your name > iCloud)."
 
-    /// The build has iCloud and this iPhone is signed in.
+    /// This iPhone is signed in to iCloud.
     func isAvailable() async -> Bool {
-        guard SignedBuild.isSigned else { return false }
-        return (try? await container.accountStatus()) == .available
+        (try? await container.accountStatus()) == .available
     }
 
     /// Asks iCloud to wake this phone when anything changes: the host's own zones (players' moves, and stories
@@ -153,7 +152,7 @@ extension GameSession {
 
     /// Picks the shared table back up when the story opens.
     func resumeCloud() {
-        guard SignedBuild.isSigned, party.cloudShareURL != nil, !cloud.isConnected else { return }
+        guard party.cloudShareURL != nil, !cloud.isConnected else { return }
         cloud.connect(CloudDrop(db: CloudTables.shared.container.privateCloudDatabase, zone: cloudZone), name: "iCloud")
         CloudTables.shared.host = cloud
         Task { await CloudTables.shared.subscribe() }

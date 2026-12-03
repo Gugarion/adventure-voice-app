@@ -1,26 +1,15 @@
 import CoreImage.CIFilterBuiltins
 import SwiftUI
 
-/// An invite to a game as a link (and a QR code of it): adventurevoice://join, with the relay's address and
-/// table code when the friend plays from elsewhere. Opening it fills in the join screen.
+/// An invite to a game in the same room as a link (and a QR code of it): adventurevoice://join. Opening it
+/// opens the join screen, which looks for the host's table nearby. Friends elsewhere get the iCloud invite.
 struct Invite: Equatable, Identifiable {
-    var relay: String?
-    var code: String?
-    var rejoin: RejoinLink? = nil          // from a turn alert: straight back to this phone's seat
-    var id: String { (relay ?? "") + (code ?? "") + (rejoin?.url.absoluteString ?? "") }
+    var rejoin: RejoinLink? = nil          // from a turn notice: straight back to this phone's seat
+    var id: String { rejoin?.url.absoluteString ?? "join" }
 
-    var url: URL {
-        var c = URLComponents()
-        c.scheme = "adventurevoice"
-        c.host = "join"
-        if let relay, let code { c.queryItems = [URLQueryItem(name: "relay", value: relay), URLQueryItem(name: "code", value: code)] }
-        return c.url ?? URL(string: "adventurevoice://join")!
-    }
+    var url: URL { URL(string: "adventurevoice://join")! }
 
-    init(relay: String? = nil, code: String? = nil) {
-        self.relay = relay
-        self.code = code
-    }
+    init() {}
 
     init(rejoin: RejoinLink) {
         self.rejoin = rejoin
@@ -29,16 +18,11 @@ struct Invite: Equatable, Identifiable {
     init?(_ url: URL) {
         if let link = RejoinLink(url) { rejoin = link; return }
         guard url.scheme == "adventurevoice", url.host == "join" else { return nil }
-        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
-        relay = items.first { $0.name == "relay" }?.value
-        code = items.first { $0.name == "code" }?.value
     }
 
     /// The message that goes with the link.
     var message: String {
-        relay == nil
-            ? "Join my Adventure Together game: open this link on your iPhone, or open the app and tap Join a friend's game. Be in the same room as me."
-            : "Join my Adventure Together game from anywhere: open this link on your iPhone, or in the app tap Join a friend's game > Anywhere, live and enter\nRelay address: \(relay ?? "")\nTable code: \(code ?? "")"
+        "Join my Adventure Together game: open this link on your iPhone, or open the app and tap Join a friend's game. Be in the same room as me."
     }
 
     /// A QR code of the link, for a friend to scan with their camera.
@@ -71,10 +55,6 @@ struct InviteView: View {
                     Label("Send the invite link", systemImage: "square.and.arrow.up")
                 }
                 .buttonStyle(.borderedProminent)
-                if invite.relay != nil {
-                    Text("Anyone with the link can join this table, so send it only to the players.")
-                        .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                }
             }
             .padding(24)
             .navigationTitle("Invite")

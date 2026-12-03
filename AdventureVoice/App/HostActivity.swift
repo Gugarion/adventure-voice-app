@@ -5,7 +5,7 @@ extension GameSession {
     func refreshTableActivity() {
         TableActivityController.shared.refresh { [weak self] in
             guard let self, self.party.isMultiplayer,
-                  self.table.isOpen || self.folder.isConnected || self.relay.isConnected || self.cloud.isConnected else { return nil }
+                  self.table.isOpen || self.cloud.isConnected else { return nil }
             let party = self.party
             // The players on this phone: everyone not playing from a phone of their own.
             let mine = Set(party.players.filter { !self.table.hasPhone($0.id) && $0.deviceID == nil }.map(\.id))

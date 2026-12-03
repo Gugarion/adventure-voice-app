@@ -8,7 +8,7 @@ import UIKit
 enum TableWire {
     static let service = "adv-table"           // also listed under NSBonjourServices in project.yml
     /// Raise when phones on different builds could misunderstand each other. Builds before this had none (1).
-    static let version = 6                     // 3: planning rounds; 4: undo with objections; 5: turn alerts; 6: character photos
+    static let version = 7                     // 3: planning rounds; 4: undo with objections; 6: character photos; 7: iCloud only
     static let mismatch = "The phones at this table have different versions of Adventure Together. Update every phone to the latest build so nothing goes missing."
 
     static func encode(_ m: TableMessage) -> Data? {
@@ -93,7 +93,6 @@ enum TableMessage: Codable {
     case present(Bool)
     case limits(dials: [String: Int], hardLines: String, autopilot: String)
     case objectUndo                              // don't step the story back
-    case alerts(topic: String?)                  // this phone's turn-alert topic while it's away; nil when back
     case characterPhoto(Data)                    // a photo (JPEG, about 1 MP) to draw this player's character from
     case characterLook(String, changed: Bool)    // how their character looks now: changed in the story, or a fix
     case leave
@@ -308,7 +307,7 @@ final class TableHost: NSObject, ObservableObject {
             }
             return
         default:
-            // Everything a player does at the table follows the same rules as over the folder or relay.
+            // Everything a player does at the table follows the same rules as over iCloud.
             guard let move = TableMove(m) else { break }
             let action = TableMoveRules.action(for: move, player: pid, live: true, party: s.party)
             if !s.perform(action) {
@@ -421,17 +420,15 @@ final class TableGuest: NSObject, ObservableObject {
     @Published var state: TableState?
     @Published private(set) var notes = ""               // the story notes, kept from the last state that had them
     @Published var notice: String?
-    // Playing through a shared folder or the relay instead (see TableDrop.swift)
-    @Published var dropTables: [DropFound] = []
+    // Playing over iCloud instead (see TableDrop.swift)
     var drop: TableDrop?
     var dropStory: String?
     var dropLive = false
     var dropTask: Task<Void, Never>?
-    var dropRelease: (() -> Void)?
     @Published var waitingToBeAdded = false
     // Coming back from a turn alert, and the joins and leaves the host tells every phone (GuestRejoin.swift)
     @Published var tableNotice: String?
-    @Published var hostAway = false                       // over the relay: the host's app has stopped updating the table
+    @Published var hostAway = false                       // over iCloud: the host's app has stopped updating the table
     var seenNotices: Set<UUID> = []
     var lastRejoin: RejoinLink?
     @Published var cloudTables: [DropFound] = []         // tables shared with this phone over iCloud
@@ -543,7 +540,6 @@ final class TableGuest: NSObject, ObservableObject {
         state = s
         showNotices(s)
         refreshActivity()
-        syncAlerts()
         if !usesDrop { askForPictures(); askForVoices() }
         readNewTurn(s)
         readAnswerIfAsked(s)
@@ -633,7 +629,7 @@ final class TableGuest: NSObject, ObservableObject {
         catch { notice = "Couldn't reach the host's phone." }
     }
 
-    /// Leaves a nearby table. Through a shared folder they keep their seat, so they can come back any time.
+    /// Leaves a nearby table. Over iCloud they keep their seat, so they can come back any time.
     func leave() {
         if let story = state?.storyID { TableVoices.forget(story) }   // the host's voices stay with the table
         if !usesDrop { send(.leave) }
@@ -647,9 +643,6 @@ final class TableGuest: NSObject, ObservableObject {
         drop = nil
         dropStory = nil
         dropLive = false
-        dropTables = []
-        dropRelease?()
-        dropRelease = nil
         waitingToBeAdded = false
         browser?.stopBrowsingForPeers()
         browser = nil

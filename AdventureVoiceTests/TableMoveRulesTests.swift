@@ -1,6 +1,6 @@
 import XCTest
 
-/// The same move rules for nearby, folder and relay players. Names are made up.
+/// The same move rules for nearby and iCloud players. Names are made up.
 final class TableMoveRulesTests: XCTestCase {
     private func table() -> Party {
         var p = Party()

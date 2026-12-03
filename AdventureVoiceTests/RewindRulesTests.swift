@@ -21,7 +21,7 @@ final class RewindRulesTests: XCTestCase {
         now.players[1].activity = ""
         now.players[1].present = false             // stepped away since: still away after the undo
         now.players[1].dials = ["gore": 0]          // their own limits stay
-        now.relayCode = "1234"
+        now.turnHours = 12                          // the host's settings stay
         now.ceiling = ["horror": 1]
         now.players.append(PartyPlayer(name: "Cy"))  // joined since: stays at the table
         now.skipVote = SkipVote(voters: [now.players[0].id])
@@ -34,7 +34,7 @@ final class RewindRulesTests: XCTestCase {
         XCTAssertEqual(back.players[1].activity, "picking the lock")
         XCTAssertFalse(back.players[1].present)
         XCTAssertEqual(back.players[1].dials, ["gore": 0])
-        XCTAssertEqual(back.relayCode, "1234")
+        XCTAssertEqual(back.turnHours, 12)
         XCTAssertEqual(back.ceiling, ["horror": 1])
         XCTAssertNil(back.skipVote)
         XCTAssertEqual(back.notes, ["Ana is back.", "Cy just joined the table."])
