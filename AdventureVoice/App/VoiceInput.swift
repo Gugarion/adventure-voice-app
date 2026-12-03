@@ -178,6 +178,8 @@ extension GameSession {
             beginNextChapter(); return
         case .resolve where party.isMultiplayer && party.mode.collectsMoves:
             resolveEncounter(); return
+        case .resolve where party.choice != nil:
+            goOnWithoutThem(); return
         case .ask(let question):
             askAloud(question); return
         case .option(let letter):

@@ -9,7 +9,7 @@ enum VoiceCommand: Equatable {
     case skip
     case vote(Bool)              // in a skip vote: true to skip, false to keep going
     case nextChapter
-    case resolve                 // encounter mode: resolve the round now
+    case resolve                 // the host goes on with the moves or votes in so far
     case ask(String)             // "ask the DM, who is Mira?"
     case option(String)          // "B", "option bee"
     case say(String)             // anything else goes to the story
@@ -22,7 +22,7 @@ enum VoiceCommand: Equatable {
         ("\"Skip this scene\"", "Asks to skip the current moment (everyone votes at a table)"),
         ("\"Vote skip\" or \"keep going\"", "Your vote when someone asked to skip"),
         ("\"Next chapter\"", "Starts the next chapter once one has ended (host)"),
-        ("\"Resolve\"", "Encounter mode: the DM resolves the moves so far (host)"),
+        ("\"Resolve\" or \"Go on without them\"", "The DM goes on with the moves or votes so far (host)"),
         ("\"Go quiet\" or \"hands-free off\"", "Stops listening automatically"),
         ("\"Stop reading\"", "Stops the narration"),
     ]
@@ -55,7 +55,7 @@ enum VoiceCommand: Equatable {
         if ["next chapter", "begin the next chapter", "start the next chapter", "begin next chapter", "start next chapter"].contains(t) {
             return .nextChapter
         }
-        if ["resolve", "resolve now", "resolve it"].contains(t) { return .resolve }
+        if ["resolve", "resolve now", "resolve it", "go on without them"].contains(t) { return .resolve }
         for prefix in ["ask the dm", "ask the d m", "ask dm", "question for the dm"] where t.hasPrefix(prefix) {
             let q = String(raw.dropFirst(prefix.count)).trimmingCharacters(in: .punctuationCharacters.union(.whitespaces))
             if !q.isEmpty { return .ask(q) }

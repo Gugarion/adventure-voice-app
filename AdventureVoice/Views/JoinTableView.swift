@@ -237,18 +237,24 @@ private struct GuestPlayView: View {
                                             Button("Ask about this", systemImage: "questionmark.bubble") { asking = AskRequest(about: e.text) }
                                             Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = e.text }
                                         }
-                                    ForEach(e.options, id: \.letter) { o in
-                                        Button { guest.say("\(o.letter)) \(o.text)") } label: {
-                                            HStack(alignment: .top) {
-                                                Text(o.letter).bold().frame(width: 22)
-                                                Text(o.text).multilineTextAlignment(.leading)
-                                                Spacer()
+                                    if let c = state.choice, c.turn == e.id {
+                                        PartyChoiceCard(choice: c, me: me?.id,
+                                                        names: Dictionary(state.seats.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }),
+                                                        busy: state.busy, send: { guest.send(.choice($0)) })
+                                    } else {
+                                        ForEach(e.options, id: \.letter) { o in
+                                            Button { guest.say("\(o.letter)) \(o.text)") } label: {
+                                                HStack(alignment: .top) {
+                                                    Text(o.letter).bold().frame(width: 22)
+                                                    Text(o.text).multilineTextAlignment(.leading)
+                                                    Spacer()
+                                                }
+                                                .padding(10)
+                                                .background(Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 10))
                                             }
-                                            .padding(10)
-                                            .background(Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 10))
+                                            .buttonStyle(.plain)
+                                            .disabled(state.busy)
                                         }
-                                        .buttonStyle(.plain)
-                                        .disabled(state.busy)
                                     }
                                 }
                                 .id(e.id)

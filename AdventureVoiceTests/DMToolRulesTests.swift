@@ -78,7 +78,7 @@ final class DMToolRulesTests: XCTestCase {
         // Saved before these fields existed: they take their defaults.
         let old = try JSONDecoder().decode(Party.self, from: Data(#"{"players":[{"name":"Ana"}],"mode":"plan"}"#.utf8))
         XCTAssertEqual(old.mode, .plan)
-        XCTAssertEqual(old.planSeconds, 60)
+        XCTAssertNil(old.voteLimit)
         XCTAssertEqual(old.players[0].activity, "")
 
         let back = DMToolRules.applyPartyUpdate(["mode": "narrative", "activities": [["player": "Mira", "activity": ""]]], to: &party)

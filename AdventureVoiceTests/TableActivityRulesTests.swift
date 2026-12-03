@@ -9,7 +9,7 @@ final class TableActivityRulesTests: XCTestCase {
     }
 
     func status(_ mode: Party.Mode, declared: Set<UUID> = [], active: UUID? = nil, spotlight: UUID? = nil,
-                reaction: (asked: [UUID], answered: Set<UUID>)? = nil, vote: (voters: [UUID], voted: Set<UUID>, ends: Date)? = nil,
+                reaction: (asked: [UUID], answered: Set<UUID>)? = nil, vote: (voters: [UUID], voted: Set<UUID>, ends: Date?)? = nil,
                 busy: Bool = false, planEnds: Date? = nil) -> TableActivityStatus {
         TableActivityRules.status(mine: [me], seats: seats(declared: declared), mode: mode, active: active, spotlight: spotlight,
                                   reaction: reaction, vote: vote, busy: busy, planEnds: planEnds)
@@ -35,6 +35,8 @@ final class TableActivityRulesTests: XCTestCase {
         let ends = Date()
         XCTAssertEqual(status(.narrative, active: sam, vote: ([me, sam], [], ends)).phase, .vote)
         XCTAssertEqual(status(.narrative, active: sam, vote: ([me, sam], [me], ends)).phase, .waiting)
+        XCTAssertEqual(status(.narrative, active: me, vote: ([me, sam, ana], [me, ana], nil)).headline, "Waiting for Sam")
+        XCTAssertNil(status(.narrative, active: me, vote: ([me, sam], [me], nil)).ends)
         XCTAssertEqual(status(.narrative, active: me, busy: true).headline, "The DM is telling the story")
     }
 

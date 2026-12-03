@@ -23,6 +23,10 @@ extension GameSession {
     func act(as id: UUID, _ text: String) -> Bool {
         guard let p = party.player(id) else { return false }
         if party.mode.collectsMoves && party.reaction == nil { declare(id, text); return true }
+        if let c = party.choice, party.reaction == nil {
+            if let a = PartyChoice.interpret(text, options: c.options) { choose(a, by: id) }
+            return true
+        }
         guard !isBusy else { return false }
         post(text, speaker: p, actors: [id])
         return true
@@ -146,6 +150,7 @@ extension GameSession {
         }
         declarations[id] = nil
         saveParty()
+        settleChoice()
     }
 
     func setPresent(_ id: UUID, _ present: Bool) {
@@ -160,6 +165,7 @@ extension GameSession {
         }
         saveParty()
         if !present { presenceDeparted(id, .away) }      // told on every phone if they don't come back soon
+        settleChoice()                                   // a round never waits on someone who left
     }
 
     func setMode(_ mode: Party.Mode) {
@@ -168,7 +174,9 @@ extension GameSession {
         party.notes.append("The table switched to \(mode.rawValue) mode.")
         if !mode.collectsMoves { declarations = [:] }
         if mode != .plan { party.planSpan = nil; stopPlanTimer() }
+        if mode != .narrative { party.choice = nil; choiceTimer?.cancel(); choiceTimer = nil }
         saveParty()
+        if mode == .narrative && !isBusy { startPartyChoice() }
     }
 
     /// The host's "Ask everyone first": the next stretch of story time waits until every player here has said
@@ -182,7 +190,10 @@ extension GameSession {
         if handsFreeActive, let first = party.present.first { cue("Planning round. \(first.name), what will you do?") }
     }
 
-    func setPlanSeconds(_ seconds: Int) { updateParty { $0.planSeconds = max(15, min(600, seconds)) } }
+    /// The host's optional time limit for votes and planning rounds, in minutes. Nil waits for everyone.
+    func setVoteLimit(_ minutes: Int?) { updateParty { $0.voteLimit = minutes.map { max(1, min(60, $0)) } } }
+
+    func setHiddenVotes(_ on: Bool) { updateParty { $0.hiddenVotes = on } }
 
     func stopPlanTimer() {
         planTimer?.cancel()
@@ -201,9 +212,11 @@ extension GameSession {
     func declare(_ id: UUID, _ text: String) {
         declarations[id] = text
         logMove(text, by: id)
-        if party.mode == .plan && planTimer == nil && !TableMoveRules.roundReady(party, declared: Set(declarations.keys)) {
-            // The first plan starts the clock for the others; when it runs out, the DM gets what's in.
-            let seconds = party.planSeconds
+        if party.mode == .plan && planTimer == nil, let minutes = party.voteLimit,
+           !TableMoveRules.roundReady(party, declared: Set(declarations.keys)) {
+            // With a host time limit, the first plan starts the clock for the others; when it runs out, the DM
+            // gets what's in. Without one, the round waits for everyone (or the host's Go on).
+            let seconds = minutes * 60
             planEnds = Date().addingTimeInterval(Double(seconds))
             planTimer = Task { [weak self] in
                 try? await Task.sleep(nanoseconds: UInt64(seconds) * 1_000_000_000)
@@ -282,13 +295,17 @@ extension GameSession {
             return
         }
         var vote = SkipVote(voters: voters)
+        vote.ends = party.voteLimit.map { Date().addingTimeInterval(Double($0) * 60) }
         if let id, voters.contains(id) { vote.votes[id.uuidString] = true }
         updateParty { $0.skipVote = vote }
         skipTimer?.cancel()
-        skipTimer = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(SkipVote.seconds * 1_000_000_000))
-            guard !Task.isCancelled else { return }
-            self?.settleSkipVote(timeUp: true)
+        skipTimer = nil
+        if let ends = vote.ends {
+            skipTimer = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(max(0, ends.timeIntervalSinceNow) * 1_000_000_000))
+                guard !Task.isCancelled else { return }
+                self?.settleSkipVote(timeUp: true)
+            }
         }
         settleSkipVote(timeUp: false)
     }
@@ -310,7 +327,7 @@ extension GameSession {
         vote.voters = v.voters.filter { here.contains($0) }
         let keep = Set(vote.voters.map(\.uuidString))
         vote.votes = v.votes.filter { entry in keep.contains(entry.key) }
-        guard let skip = vote.outcome(timeUp: timeUp || vote.ends <= Date()) else {
+        guard let skip = vote.outcome(timeUp: timeUp || (vote.ends.map { $0 <= Date() } ?? false)) else {
             if vote != v { updateParty { $0.skipVote = vote } }
             return
         }
@@ -339,6 +356,8 @@ extension GameSession {
     func sendSecret(from id: UUID, _ text: String) {
         guard let p = party.player(id) else { return }
         privateScreen = nil
+        // During a Party choice a secret move is that player's Meanwhile move, so it doesn't end the vote.
+        if party.choice != nil { choose(.meanwhile(text), by: id); return }
         post("[[secret from \(p.name)]] \(p.label) does this in secret, so only they and the DM know: \(text)",
              actors: [id], onFail: { [weak self] in self?.error = "That secret move didn't go through. Try it again." })
     }
@@ -398,6 +417,7 @@ extension GameSession {
     /// What the transcript shows for a player message: secret moves and skips are masked.
     nonisolated static func publicView(of text: String) -> String {
         if text.hasPrefix("[[skip]]") { return "Someone asked to skip this moment." }
+        if text.hasPrefix("[[party choice]]") { return choicePublicView(text) }
         if text.hasPrefix("[[secret from "), let end = text.range(of: "]]") {
             let name = text[text.index(text.startIndex, offsetBy: 14)..<end.lowerBound]
             return "\(name) did something in secret."

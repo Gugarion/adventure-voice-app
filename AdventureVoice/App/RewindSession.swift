@@ -127,6 +127,8 @@ extension GameSession {
         repeats = RepeatGuard()                     // a move given back may be sent again straight away
         stopPlanTimer()
         skipTimer?.cancel()
+        choiceTimer?.cancel()
+        choiceTimer = nil
         party = RewindRules.mergeParty(current: party, saved: point.party)
         saveParty()
         store.dropRestorePoints(from: id, for: story)
@@ -145,6 +147,7 @@ extension GameSession {
             }
             return
         }
+        startPartyChoice()                          // the table votes again on the turn it's back at
         notice = "Stepped back to before \(point.label)."
         if let move = point.move {
             if let who, who.id != party.hostID, table.hasPhone(who.id) || who.deviceID != nil {

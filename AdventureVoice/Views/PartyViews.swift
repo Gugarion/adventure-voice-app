@@ -68,13 +68,15 @@ struct PartyView: View {
                         Picker("Mode", selection: Binding(get: { session.party.mode }, set: { session.setMode($0) })) {
                             ForEach(Party.Mode.allCases) { Text($0.label).tag($0) }
                         }
-                        Stepper("Time to plan: \(session.party.planSeconds) seconds",
-                                value: Binding(get: { session.party.planSeconds }, set: { session.setPlanSeconds($0) }),
-                                in: 15...600, step: 15)
+                        Picker("Time limit for votes", selection: Binding(get: { session.party.voteLimit }, set: { session.setVoteLimit($0) })) {
+                            Text("None, wait for everyone").tag(Int?.none)
+                            ForEach([2, 5, 10, 30], id: \.self) { Text("\($0) minutes").tag(Int?.some($0)) }
+                        }
+                        Toggle("Hide votes until everyone has voted", isOn: Binding(get: { session.party.hiddenVotes }, set: { session.setHiddenVotes($0) }))
                     } header: {
                         Text("How the table plays right now")
                     } footer: {
-                        Text(session.party.mode.explanation + " The DM switches modes as the story needs and says so in one line. In a planning round, once the first plan is in, the others get the time to plan before the DM plays it out with what it has.")
+                        Text(session.party.mode.explanation + " The DM switches modes as the story needs and says so in one line. Votes and planning rounds wait for everyone here unless you set a time limit, and you can always go on without the rest. With hidden votes, everyone sees who has voted but not what until the vote closes.")
                     }
 
                     Section {
@@ -348,10 +350,9 @@ private struct SkipVoteCard: View {
             HStack {
                 Text("Someone wants to skip this moment").font(.caption).bold()
                 Spacer()
-                TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                    Text("\(max(0, Int(vote.ends.timeIntervalSince(ctx.date).rounded())))s")
-                        .font(.caption2).monospacedDigit().foregroundStyle(.secondary)
-                }
+                if let ends = vote.ends { CountdownText(ends: ends).font(.caption2.monospacedDigit()).foregroundStyle(.secondary) }
+                Button("Decide now") { session.settleSkipVote(timeUp: true) }
+                    .font(.caption2)
             }
             Text("\(vote.yes) to skip, \(vote.no) to keep going, \(vote.voters.count - vote.votes.count) still to vote")
                 .font(.caption2).foregroundStyle(.secondary)

@@ -15,6 +15,7 @@ extension GameSession {
             }
             let reaction = party.reaction.map { r in (asked: r.players, answered: Set(r.answers.keys.compactMap(UUID.init(uuidString:)))) }
             let vote = party.skipVote.map { v in (voters: v.voters, voted: Set(v.votes.keys.compactMap(UUID.init(uuidString:))), ends: v.ends) }
+                ?? party.choice.map { c in (voters: c.voters, voted: Set(c.votes.keys.compactMap(UUID.init(uuidString:))), ends: c.ends) }
             let status = TableActivityRules.status(mine: mine, seats: seats, mode: party.mode, active: party.active?.id,
                                                    spotlight: party.spotlightID, reaction: reaction, vote: vote,
                                                    busy: self.phase == .thinking, planEnds: self.planEnds)

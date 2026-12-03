@@ -13,9 +13,9 @@ enum TableActivityRules {
     ///   - mine: the players on this phone (the host's phone may have several).
     ///   - active: in narrative mode, the player the DM is waiting on.
     ///   - reaction: players asked to react right now, and who already answered.
-    ///   - vote: an open skip vote: who may vote, who did, when it ends.
+    ///   - vote: an open skip vote or Party choice: who may vote, who did, when it ends (nil: no time limit).
     static func status(mine: Set<UUID>, seats: [Seat], mode: Party.Mode, active: UUID?, spotlight: UUID?,
-                       reaction: (asked: [UUID], answered: Set<UUID>)?, vote: (voters: [UUID], voted: Set<UUID>, ends: Date)?,
+                       reaction: (asked: [UUID], answered: Set<UUID>)?, vote: (voters: [UUID], voted: Set<UUID>, ends: Date?)?,
                        busy: Bool, planEnds: Date?) -> TableActivityStatus {
         if busy { return TableActivityStatus(phase: .dmTelling) }
         if let v = vote, v.voters.contains(where: { mine.contains($0) && !v.voted.contains($0) }) {
@@ -29,6 +29,11 @@ enum TableActivityRules {
             let open = r.asked.filter { !r.answered.contains($0) }
             if open.contains(where: mine.contains) { return TableActivityStatus(phase: .yourTurn, othersWaiting: others.count) }
             return TableActivityStatus(phase: .waiting, waitingOn: open.flatMap { name($0) })
+        }
+        if let v = vote, !mode.collectsMoves {
+            // This phone has voted: the table waits on whoever hasn't.
+            let open = v.voters.filter { !v.voted.contains($0) && here.contains(where: { s in s.id == $0 }) }
+            return TableActivityStatus(phase: .waiting, waitingOn: open.flatMap { name($0) }, ends: v.ends)
         }
         if mode.collectsMoves {
             let ends = mode == .plan ? planEnds : nil

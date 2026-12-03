@@ -58,18 +58,18 @@ struct ReactionBeat: Codable, Hashable {
 }
 
 /// A request to move past a moment, decided by the players who are here live. Who asked is never shown.
+/// It waits for everyone unless the host set a time limit for votes.
 struct SkipVote: Codable, Hashable {
-    static let seconds: TimeInterval = 60
     var voters: [UUID]
     var votes: [String: Bool] = [:]       // player id -> true to skip, false to keep going
     var started = Date()
+    var ends: Date? = nil                 // the host's time limit, if one is set
 
     var yes: Int { votes.values.filter { $0 }.count }
     var no: Int { votes.values.filter { !$0 }.count }
-    var ends: Date { started.addingTimeInterval(Self.seconds) }
 
     /// true: skip. false: keep going. nil: still open. More than half of the voters decides it early;
-    /// when time runs out, those who voted decide, and a tie keeps going.
+    /// when time runs out (or the host goes on), those who voted decide, and a tie keeps going.
     func outcome(timeUp: Bool) -> Bool? {
         let half = Double(voters.count) / 2
         if Double(yes) > half { return true }
@@ -93,7 +93,7 @@ struct Party: Codable, Hashable {
         }
         var explanation: String {
             switch self {
-            case .narrative: return "Anyone can act, in any order."
+            case .narrative: return "With friends, everyone votes on the options, can add one, and can do something of their own meanwhile."
             case .spotlight: return "One player's moment. The others can still react."
             case .encounter: return "Everyone declares, then the DM resolves it all at once."
             case .plan: return "Everyone says what they'll do over the next stretch of story time, then the DM plays it out together."
@@ -108,7 +108,12 @@ struct Party: Codable, Hashable {
     var mode: Mode = .narrative
     var spotlightID: UUID?
     var planSpan: String?                 // in a planning round, the stretch of story time it covers
-    var planSeconds = 60                  // how long live players get to give their plan
+    /// The host's time limit for votes and planning rounds, in minutes. Nil: wait for everyone (the host can
+    /// always go on without the rest).
+    var voteLimit: Int? = nil
+    /// Party choice votes show who voted, but not what, until the round closes.
+    var hiddenVotes = false
+    var choice: PartyChoice?              // an open Party choice round
     var ceiling: [String: Int] = [:]      // the host's limits for the whole table
     var reaction: ReactionBeat?
     var notes: [String] = []              // table changes to tell the DM with the next message
@@ -257,7 +262,9 @@ extension Party {
         mode = (try? c.decodeIfPresent(Mode.self, forKey: .mode)) ?? .narrative
         spotlightID = try c.decodeIfPresent(UUID.self, forKey: .spotlightID)
         planSpan = try c.decodeIfPresent(String.self, forKey: .planSpan)
-        planSeconds = try c.decodeIfPresent(Int.self, forKey: .planSeconds) ?? 60
+        voteLimit = try c.decodeIfPresent(Int.self, forKey: .voteLimit)
+        hiddenVotes = try c.decodeIfPresent(Bool.self, forKey: .hiddenVotes) ?? false
+        choice = try? c.decodeIfPresent(PartyChoice.self, forKey: .choice)
         ceiling = try c.decodeIfPresent([String: Int].self, forKey: .ceiling) ?? [:]
         reaction = try? c.decodeIfPresent(ReactionBeat.self, forKey: .reaction)
         notes = try c.decodeIfPresent([String].self, forKey: .notes) ?? []

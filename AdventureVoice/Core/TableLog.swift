@@ -7,9 +7,12 @@ struct TableEvent: Codable, Hashable {
     enum Kind: String, Codable {
         case options        // the DM's options for a turn: `text` holds them, one "A) ..." line each
         case move           // a player's move: `detail` is the option letter it picked, if it picked one
-        case vote           // a vote: `text` is what was voted on ("skip"), `detail` the answer
+        case vote           // a vote: `text` is what was voted on ("skip", or an option's letter), `detail` the answer
         case reaction       // a reaction to another player's plan: `text` is the answer
         case undo           // the story stepped back: `text` is where to, `detail` the optional reason
+        case added          // a player added an option to a Party choice: `text` is the option
+        case stance         // how a player goes along if outvoted: `text` is the stance
+        case meanwhile      // a player's private Meanwhile move: `text` is the move
     }
     var id = UUID()
     var at = Date()

@@ -8,7 +8,7 @@ import UIKit
 enum TableWire {
     static let service = "adv-table"           // also listed under NSBonjourServices in project.yml
     /// Raise when phones on different builds could misunderstand each other. Builds before this had none (1).
-    static let version = 8                     // 3: planning rounds; 4: undo with objections; 6: character photos; 7: iCloud only; 8: undo asks the players it affects
+    static let version = 9                     // 3: planning rounds; 4: undo with objections; 6: character photos; 7: iCloud only; 8: undo asks the players it affects; 9: Party choice
     static let mismatch = "The phones at this table have different versions of Adventure Together. Update every phone to the latest build so nothing goes missing."
 
     static func encode(_ m: TableMessage) -> Data? {
@@ -70,6 +70,7 @@ struct TableState: Codable {
     var undo: UndoProposal? = nil                // the host wants to step back past these players' turns
     var notices: [TableNotice]? = nil            // recent joins and leaves, shown briefly on every phone
     var removed: Bool? = nil                     // the host took this phone off the table
+    var choice: PartyChoice? = nil               // an open Party choice round, as this phone may see it
 }
 
 enum TableMessage: Codable {
@@ -96,6 +97,7 @@ enum TableMessage: Codable {
     case agreeUndo                               // yes, step the story back past my turn
     case characterPhoto(Data)                    // a photo (JPEG, about 1 MP) to draw this player's character from
     case characterLook(String, changed: Bool)    // how their character looks now: changed in the story, or a fix
+    case choice(ChoiceAction)                    // Party choice: a vote, reaction, added option, stance or Meanwhile move
     case leave
 }
 
@@ -791,6 +793,7 @@ extension GameSession {
         state.planEnds = planEnds
         state.undo = undoProposal
         state.notices = tableNotices
+        state.choice = party.choice?.visible(to: playerID)
         // The notes can be long, so they go between turns rather than with every streamed word.
         if phase != .thinking && liveText.isEmpty {
             state.notes = StoryStore.playerView(of: StoryStore.shared.bible(for: story)).trimmingCharacters(in: .whitespacesAndNewlines)

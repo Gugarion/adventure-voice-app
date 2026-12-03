@@ -1,0 +1,107 @@
+import Foundation
+
+// MARK: Party choice (the rules are in Core/PartyChoice.swift)
+
+extension GameSession {
+    /// After a DM turn with shared options at a table with two or more players here, everyone votes on what
+    /// the party does instead of the first player to answer deciding for all.
+    func startPartyChoice() {
+        guard party.isMultiplayer, party.mode == .narrative, party.reaction == nil, !story.chapterComplete,
+              let turn = latestDMTurn, let parsed = turn.parsed, !parsed.options.isEmpty, parsed.playerOptions.isEmpty else { return }
+        let voters = party.present.map(\.id)
+        guard voters.count > 1 else { return }
+        party.choice = PartyChoice.start(turn: turn.id, options: parsed.options, voters: voters,
+                                         limitMinutes: party.voteLimit, hidden: party.hiddenVotes)
+        saveParty()
+        scheduleChoiceTimer()
+    }
+
+    /// Opening the story again: a round still open for the latest turn carries on (its time limit too);
+    /// one left from an earlier turn is dropped.
+    func resumePartyChoice() {
+        guard let c = party.choice else { return }
+        guard c.turn == latestDMTurn?.id, party.mode == .narrative else { updateParty { $0.choice = nil }; return }
+        scheduleChoiceTimer()
+        settleChoice()
+    }
+
+    /// One player's vote, reaction, added option, stance or Meanwhile move, from any phone.
+    func choose(_ action: ChoiceAction, by id: UUID) {
+        guard var c = party.choice, let p = party.player(id) else { return }
+        // A player who came back after it opened gets a vote too.
+        if p.present, !c.voters.contains(id) { c.voters.append(id) }
+        guard c.voters.contains(id), c.apply(action, by: id) else {
+            if c != party.choice { updateParty { $0.choice = c } }
+            return
+        }
+        switch action {
+        case .vote(let option):
+            logEvent(.vote, player: id, "choice", detail: c.option(option)?.letter ?? "DM picks")
+        case .add(let text):
+            logEvent(.added, player: id, text, detail: c.added(by: id)?.letter)
+        case .stance(let s):
+            logEvent(.stance, player: id, s.label)
+        case .meanwhile(let text) where !text.isEmpty:
+            logEvent(.meanwhile, player: id, text)
+        case .react(let option, let emoji):
+            logEvent(.reaction, player: id, emoji, detail: c.option(option)?.letter)
+        default:
+            break
+        }
+        updateParty { $0.choice = c }
+        settleChoice()
+    }
+
+    /// Closes the round once everyone here has voted, or when the time limit runs out.
+    func settleChoice(force: Bool = false) {
+        guard let c = party.choice, !isBusy else { return }
+        let here = Set(party.present.map(\.id))
+        guard force || c.isComplete(here: here) || c.timeUp() else { return }
+        closeChoice(c)
+    }
+
+    /// Who votes from the host's phone: the player whose turn it is here, unless they play from a phone of
+    /// their own (they vote there); then the host.
+    var choiceVoter: UUID? {
+        let local = { (p: PartyPlayer) in !self.table.hasPhone(p.id) && p.deviceID == nil }
+        if let a = party.active, local(a) { return a.id }
+        return party.player(party.hostID).flatMap { local($0) ? $0.id : nil }
+    }
+
+    /// The host's "Go on without them": the round closes with the votes that are in.
+    func goOnWithoutThem() { settleChoice(force: true) }
+
+    private func closeChoice(_ c: PartyChoice) {
+        choiceTimer?.cancel()
+        choiceTimer = nil
+        let turns = Dictionary(party.players.map { ($0.id, $0.turns) }, uniquingKeysWith: { a, _ in a })
+        let roster = party
+        let text = c.message(name: { roster.player($0)?.label ?? "A player" }, turns: turns)
+        let actors = Array(Set(c.votes.keys.compactMap(UUID.init(uuidString:)) + c.meanwhile.keys.compactMap(UUID.init(uuidString:))))
+        // post() clears the round; if the turn fails, the party (and the round with it) is put back.
+        post(text, actors: actors, onFail: { [weak self] in self?.scheduleChoiceTimer() })
+    }
+
+    func scheduleChoiceTimer() {
+        choiceTimer?.cancel()
+        choiceTimer = nil
+        guard let ends = party.choice?.ends else { return }
+        let wait = max(0, ends.timeIntervalSinceNow)
+        choiceTimer = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            self?.choiceTimer = nil
+            self?.settleChoice()
+        }
+    }
+
+    /// What the transcript shows for a closed round: the votes and what the party attempts. Meanwhile moves
+    /// stay between each player and the DM.
+    nonisolated static func choicePublicView(_ text: String) -> String {
+        let shown = text.split(separator: "\n").map(String.init).filter {
+            $0.hasPrefix("Votes:") || $0.hasPrefix("The party") || $0.hasPrefix("Tied") || $0.hasPrefix("Nobody voted")
+        }
+        return (["The table voted."] + shown.map { $0.replacingOccurrences(of: ", the quietest player's pick", with: "") })
+            .joined(separator: " ")
+    }
+}

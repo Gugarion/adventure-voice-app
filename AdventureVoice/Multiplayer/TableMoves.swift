@@ -17,6 +17,7 @@ extension TableMove {
         case .agreeUndo: self = .agreeUndo
         case .characterPhoto(let d): self = .characterPhoto(d)
         case .characterLook(let t, let c): self = .characterLook(t, changed: c)
+        case .choice(let a): self = .choice(a)
         case .state, .notice, .picture, .voiceClip, .claim, .newPlayer, .wantPictures, .wantVoices, .leave: return nil
         }
     }
@@ -82,6 +83,8 @@ extension GameSession {
             receivePhoto(data, from: id)
         case .characterLook(let id, let text, let changed):
             lookFromPlayer(id, text, changed: changed)
+        case .choice(let id, let a):
+            choose(a, by: id)
         }
         return true
     }

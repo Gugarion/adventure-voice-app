@@ -1,0 +1,177 @@
+import SwiftUI
+
+/// A Party choice round under the DM's turn, on the host's phone and on joined phones alike: tap an option to
+/// vote (and again to change it), react with an emoji, add one option of your own, say how you go along if
+/// you're outvoted, and give a private Meanwhile move. The host can go on without the rest.
+struct PartyChoiceCard: View {
+    let choice: PartyChoice
+    let me: UUID?                       // who votes from here (on the host's phone, the player whose turn it is)
+    let names: [UUID: String]
+    var busy = false
+    var canGoOn = false                 // the host's "Go on without them"
+    let send: (ChoiceAction) -> Void
+    var goOn: () -> Void = {}
+
+    @State private var writing = false
+    @State private var optionText = ""
+    @State private var meanwhileText = ""
+    @State private var editingMeanwhile = false
+
+    private var myKey: String? { me?.uuidString }
+    private var myVote: String? { myKey.flatMap { choice.votes[$0] } }
+    private var mine: ChoiceOption? { me.flatMap { choice.added(by: $0) } }
+    private func name(_ id: UUID) -> String { names[id] ?? "A player" }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            header
+            ForEach(choice.options) { o in optionRow(o) }
+            dmPicksRow
+            if let me, choice.voters.contains(me) { myControls(me) }
+            let others = choice.writing.filter { $0 != me }
+            if !others.isEmpty {
+                Text(others.map(name).joined(separator: ", ") + (others.count == 1 ? " is" : " are") + " writing an option…")
+                    .font(.caption2).foregroundStyle(.secondary)
+            }
+            if canGoOn {
+                Button("Go on without them", systemImage: "forward.end") { goOn() }
+                    .font(.caption).buttonStyle(.bordered)
+                    .disabled(busy)
+            }
+        }
+        .padding(10)
+        .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private var header: some View {
+        let waiting = choice.voters.filter { choice.votes[$0.uuidString] == nil }
+        return VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text("What does the party do?").font(.callout).bold()
+                Spacer()
+                if let ends = choice.ends { CountdownText(ends: ends).font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
+            }
+            if let me, choice.voters.contains(me), names.count > 1, canGoOn {
+                Text("Voting as \(name(me))").font(.caption2).foregroundStyle(.secondary)
+            }
+            Text(waiting.isEmpty ? "Everyone has voted." : "Waiting for: " + waiting.map(name).joined(separator: ", "))
+                .font(.caption2).foregroundStyle(.secondary)
+            if choice.hidden { Text("Votes stay hidden until everyone has voted.").font(.caption2).foregroundStyle(.secondary) }
+        }
+    }
+
+    private func backers(_ id: String) -> [UUID] {
+        choice.votes.filter { $0.value == id }.compactMap { UUID(uuidString: $0.key) }
+    }
+
+    private func optionRow(_ o: ChoiceOption) -> some View {
+        let picked = myVote == o.id
+        let voters = backers(o.id)
+        let reactions = choice.reactionCounts(o.id)
+        return VStack(alignment: .leading, spacing: 4) {
+            Button { send(.vote(o.id)) } label: {
+                HStack(alignment: .top) {
+                    Text(o.letter).bold().frame(width: 22)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(o.text).multilineTextAlignment(.leading)
+                        if let a = o.author { Text("\(name(a))'s idea").font(.caption2).foregroundStyle(.secondary) }
+                    }
+                    Spacer()
+                    if picked { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor) }
+                }
+                .padding(10)
+                .background(picked ? Color.accentColor.opacity(0.22) : Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 10))
+            }
+            .buttonStyle(.plain)
+            .disabled(me == nil || busy)
+            .accessibilityValue(picked ? "Your vote" : "")
+            HStack(spacing: 8) {
+                if !voters.isEmpty {
+                    Text(voters.map(name).joined(separator: ", ")).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                }
+                ForEach(reactions, id: \.emoji) { r in Text(r.count > 1 ? "\(r.emoji)\(r.count)" : r.emoji).font(.caption) }
+                Spacer()
+                if me != nil {
+                    Menu {
+                        ForEach(PartyChoice.quickReactions, id: \.self) { e in Button(e) { send(.react(option: o.id, emoji: e)) } }
+                    } label: {
+                        Image(systemName: "face.smiling").font(.caption)
+                    }
+                    .accessibilityLabel("React to \(o.letter)")
+                }
+            }
+            .padding(.horizontal, 4)
+        }
+    }
+
+    private var dmPicksRow: some View {
+        let picked = myVote == PartyChoice.dmPicks
+        let voters = backers(PartyChoice.dmPicks)
+        return HStack {
+            Button(picked ? "Let the DM pick ✓" : "Let the DM pick") { send(.vote(PartyChoice.dmPicks)) }
+                .buttonStyle(.bordered).font(.caption)
+                .tint(picked ? Color.accentColor : Color.secondary)
+                .disabled(me == nil || busy)
+            if !voters.isEmpty { Text(voters.map(name).joined(separator: ", ")).font(.caption2).foregroundStyle(.secondary) }
+        }
+    }
+
+    @ViewBuilder
+    private func myControls(_ me: UUID) -> some View {
+        if let v = myVote, v != PartyChoice.dmPicks {
+            Picker("If the party picks something else", selection: Binding(
+                get: { choice.stances[me.uuidString] ?? .along },
+                set: { send(.stance($0)) })) {
+                ForEach(Stance.allCases) { Text($0.label).tag($0) }
+            }
+            .font(.caption)
+        }
+        if writing {
+            HStack {
+                TextField("Your option", text: $optionText, axis: .vertical)
+                    .textFieldStyle(.roundedBorder)
+                Button("Add") {
+                    send(.add(optionText))
+                    writing = false
+                }
+                .disabled(optionText.trimmingCharacters(in: .whitespaces).isEmpty)
+                Button("Cancel", role: .cancel) {
+                    writing = false
+                    send(.writing(false))
+                }
+            }
+            .font(.caption)
+        } else {
+            HStack {
+                Button(mine == nil ? "Add an option" : "Edit my option", systemImage: "plus.bubble") {
+                    optionText = mine?.text ?? ""
+                    writing = true
+                    send(.writing(true))
+                }
+                if mine != nil { Button("Take it back", role: .destructive) { send(.withdraw) } }
+            }
+            .font(.caption).buttonStyle(.bordered)
+        }
+        if editingMeanwhile {
+            HStack {
+                TextField("Meanwhile, I…", text: $meanwhileText, axis: .vertical)
+                    .textFieldStyle(.roundedBorder)
+                Button("Save") {
+                    send(.meanwhile(meanwhileText))
+                    editingMeanwhile = false
+                }
+            }
+            .font(.caption)
+        } else if let m = choice.meanwhile[me.uuidString] {
+            Button { meanwhileText = m; editingMeanwhile = true } label: {
+                Label("Meanwhile: \(m)", systemImage: "eye.slash").font(.caption).multilineTextAlignment(.leading)
+            }
+            .buttonStyle(.plain)
+        } else {
+            Button("Meanwhile…", systemImage: "eye.slash") { meanwhileText = ""; editingMeanwhile = true }
+                .font(.caption).buttonStyle(.bordered)
+        }
+        Text("Meanwhile moves are seen only by the DM, who works them into the same scene.")
+            .font(.caption2).foregroundStyle(.secondary)
+    }
+}

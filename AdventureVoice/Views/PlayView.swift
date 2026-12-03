@@ -350,7 +350,13 @@ private struct EntryView: View {
                         Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = passage }
                     }
                 let options = session.options(for: entry)
-                if !options.isEmpty {
+                if let c = session.party.choice, c.turn == entry.id {
+                    PartyChoiceCard(choice: c, me: session.choiceVoter,
+                                    names: Dictionary(session.party.players.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }),
+                                    busy: session.phase == .thinking, canGoOn: true,
+                                    send: { a in if let id = session.choiceVoter { session.choose(a, by: id) } },
+                                    goOn: { session.goOnWithoutThem() })
+                } else if !options.isEmpty {
                     if isLatest, let owner = session.optionsOwner(for: entry) {
                         Text("\(owner.character.isEmpty ? owner.name : owner.character)'s options").font(.caption).bold()
                             .foregroundStyle(.secondary)

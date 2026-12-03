@@ -1,0 +1,139 @@
+import XCTest
+
+/// Party choice: votes, added options, reactions, stances, Meanwhile moves and the result the DM gets.
+final class PartyChoiceTests: XCTestCase {
+    let kit = UUID(), sam = UUID(), ana = UUID()
+    let options = [TurnOption(letter: "A", text: "Hide"), TurnOption(letter: "B", text: "Run"), TurnOption(letter: "C", text: "Fight")]
+
+    func round(limit: Int? = nil, hidden: Bool = false) -> PartyChoice {
+        PartyChoice.start(turn: 4, options: options, voters: [kit, sam, ana], limitMinutes: limit, hidden: hidden,
+                          now: Date(timeIntervalSince1970: 0))
+    }
+
+    func name(_ id: UUID) -> String { [kit: "Kit", sam: "Sam", ana: "Ana"][id] ?? "?" }
+
+    func testVotingAndCompletion() {
+        var c = round()
+        XCTAssertNil(c.ends)
+        XCTAssertFalse(c.timeUp())
+        XCTAssertTrue(c.apply(.vote("A"), by: kit))
+        XCTAssertFalse(c.apply(.vote("A"), by: kit), "a repeat changes nothing")
+        XCTAssertFalse(c.apply(.vote("Z"), by: kit), "no such option")
+        XCTAssertTrue(c.apply(.vote("B"), by: kit), "a vote can change")
+        c.apply(.vote("B"), by: sam)
+        XCTAssertEqual(c.waitingOn(here: [kit, sam, ana]), [ana])
+        XCTAssertFalse(c.isComplete(here: [kit, sam, ana]))
+        XCTAssertTrue(c.isComplete(here: [kit, sam]), "someone who left stops counting")
+        XCTAssertEqual(c.winner(turns: [:]), "B")
+    }
+
+    func testTimeLimit() {
+        let c = round(limit: 5)
+        XCTAssertEqual(c.ends, Date(timeIntervalSince1970: 300))
+        XCTAssertFalse(c.timeUp(now: Date(timeIntervalSince1970: 299)))
+        XCTAssertTrue(c.timeUp(now: Date(timeIntervalSince1970: 300)))
+    }
+
+    func testAddedOptionEditAndWithdraw() {
+        var c = round()
+        XCTAssertTrue(c.apply(.writing(true), by: sam))
+        XCTAssertEqual(c.writing, [sam])
+        XCTAssertTrue(c.apply(.add("  Bribe the guard "), by: sam))
+        XCTAssertEqual(c.writing, [], "adding ends writing")
+        let mine = c.added(by: sam)
+        XCTAssertEqual(mine?.letter, "D")
+        XCTAssertEqual(mine?.text, "Bribe the guard")
+        c.apply(.vote(mine!.id), by: kit)
+        c.apply(.vote("A"), by: ana)
+        XCTAssertTrue(c.apply(.add("Bribe the captain"), by: sam), "a player's one option is replaced, not added")
+        XCTAssertEqual(c.options.count, 4)
+        XCTAssertNil(c.votes[kit.uuidString], "editing resets the votes on it")
+        XCTAssertEqual(c.votes[ana.uuidString], "A", "other votes stay")
+        c.apply(.vote(mine!.id), by: kit)
+        c.apply(.react(option: mine!.id, emoji: "😂"), by: ana)
+        XCTAssertTrue(c.apply(.withdraw, by: sam))
+        XCTAssertEqual(c.options.count, 3)
+        XCTAssertNil(c.votes[kit.uuidString])
+        XCTAssertNil(c.reactions[mine!.id])
+        XCTAssertFalse(c.apply(.withdraw, by: sam))
+        XCTAssertFalse(c.apply(.add("   "), by: kit))
+        c.apply(.add(String(repeating: "x", count: 500)), by: kit)
+        XCTAssertEqual(c.added(by: kit)?.text.count, PartyChoice.maxOptionLength)
+    }
+
+    func testTieGoesToTheQuietestBacker() {
+        var c = round()
+        c.apply(.vote("A"), by: kit)
+        c.apply(.vote("B"), by: sam)
+        XCTAssertEqual(Set(c.leaders()), ["A", "B"])
+        XCTAssertEqual(c.winner(turns: [kit: 5, sam: 2]), "B")
+        XCTAssertEqual(c.winner(turns: [kit: 1, sam: 2]), "A")
+        XCTAssertNil(round().winner(turns: [:]), "nobody voted")
+    }
+
+    func testReactionsCountAndAreCapped() {
+        var c = round()
+        XCTAssertTrue(c.apply(.react(option: "A", emoji: "🔥"), by: kit))
+        c.apply(.react(option: "A", emoji: "🔥"), by: sam)
+        c.apply(.react(option: "A", emoji: "😂"), by: sam)
+        XCTAssertEqual(c.reactionCounts("A").first?.emoji, "🔥")
+        XCTAssertEqual(c.reactionCounts("A").first?.count, 2)
+        XCTAssertFalse(c.apply(.react(option: "Q", emoji: "🔥"), by: kit))
+        XCTAssertFalse(c.apply(.react(option: "A", emoji: "too long"), by: kit))
+        for _ in 0..<20 { c.apply(.react(option: "B", emoji: "👍"), by: ana) }
+        XCTAssertEqual(c.reactionCounts("B").first?.count, 10)
+    }
+
+    func testOthersSeeOnlyTheirOwnMeanwhileAndHiddenVotes() {
+        var c = round(hidden: true)
+        c.apply(.vote("A"), by: kit)
+        c.apply(.vote("B"), by: sam)
+        c.apply(.meanwhile("I pocket the key"), by: kit)
+        c.apply(.meanwhile("I watch the door"), by: sam)
+        let seen = c.visible(to: sam)
+        XCTAssertEqual(seen.meanwhile, [sam.uuidString: "I watch the door"])
+        XCTAssertEqual(seen.votes[sam.uuidString], "B")
+        XCTAssertEqual(seen.votes[kit.uuidString], "?", "who voted shows, not what")
+        XCTAssertEqual(round().visible(to: nil).votes, [:])
+        var open = round()
+        open.apply(.vote("C"), by: ana)
+        XCTAssertEqual(open.visible(to: kit).votes[ana.uuidString], "C")
+    }
+
+    func testMessageForTheDM() {
+        var c = round()
+        c.apply(.add("Bribe the guard"), by: ana)
+        let d = c.added(by: ana)!.id
+        c.apply(.vote("B"), by: kit)
+        c.apply(.vote("B"), by: sam)
+        c.apply(.vote(d), by: ana)
+        c.apply(.stance(.grumbling), by: ana)
+        c.apply(.meanwhile("I pocket the key"), by: kit)
+        c.apply(.react(option: "B", emoji: "💀"), by: ana)
+        let m = c.message(name: name, turns: [:])
+        XCTAssertTrue(m.hasPrefix("[[party choice]] The table voted."))
+        XCTAssertTrue(m.contains("The party attempts B) Run."))
+        XCTAssertTrue(m.contains("Ana wanted D) Bribe the guard (Ana's idea) and goes along, grumbling"))
+        XCTAssertTrue(m.contains("Kit: I pocket the key"))
+        XCTAssertTrue(m.contains("B: 💀×1"))
+        XCTAssertTrue(round().message(name: name, turns: [:]).contains("Nobody voted"))
+        var dm = round()
+        dm.apply(.vote(PartyChoice.dmPicks), by: kit)
+        XCTAssertTrue(dm.message(name: name, turns: [:]).contains("The party lets you pick"))
+    }
+
+    func testInterpretingWhatPlayersSay() {
+        var c = round()
+        c.apply(.add("Bribe the guard"), by: ana)
+        let o = c.options
+        XCTAssertEqual(PartyChoice.interpret("I vote B", options: o), .vote("B"))
+        XCTAssertEqual(PartyChoice.interpret("B) Run", options: o), .vote("B"))
+        XCTAssertEqual(PartyChoice.interpret("fight", options: o), .vote("C"))
+        XCTAssertEqual(PartyChoice.interpret("D) Bribe the guard", options: o), .vote("p-" + ana.uuidString))
+        XCTAssertEqual(PartyChoice.interpret("Let the DM pick", options: o), .vote(PartyChoice.dmPicks))
+        XCTAssertEqual(PartyChoice.interpret("Meanwhile, I pocket the key", options: o), .meanwhile("I pocket the key"))
+        XCTAssertEqual(PartyChoice.interpret("add an option: we climb the wall", options: o), .add("we climb the wall"))
+        XCTAssertEqual(PartyChoice.interpret("We set the stable on fire", options: o), .add("We set the stable on fire"))
+        XCTAssertNil(PartyChoice.interpret("  ", options: o))
+    }
+}

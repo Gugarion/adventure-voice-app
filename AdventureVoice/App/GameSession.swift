@@ -66,6 +66,7 @@ final class GameSession: ObservableObject {
     var autoListenTask: Task<Void, Never>?
     var skipTimer: Task<Void, Never>?
     var planTimer: Task<Void, Never>?
+    var choiceTimer: Task<Void, Never>?                  // a Party choice round's time limit, when the host set one
     @Published var planEnds: Date?                       // a live planning round resolves itself at this time
     @Published var rewindList: [RewindEntry] = []         // restore points for Undo, oldest first
     @Published var undoProposal: UndoProposal?            // the host is stepping back, waiting for players to agree
@@ -216,6 +217,7 @@ final class GameSession: ObservableObject {
         collectFinishedPictures()
         makeMissingSheets()
         if party.skipVote != nil { updateParty { $0.skipVote = nil } }   // a vote left open when the story closed
+        resumePartyChoice()
         resumeCloud()
         AudioSessionSetup.configure()
         if messages.isEmpty && !story.chapterComplete {
@@ -273,6 +275,10 @@ final class GameSession: ObservableObject {
     func send(_ text: String) {
         guard party.isMultiplayer, let p = party.active else { post(text); return }
         if party.mode.collectsMoves && party.reaction == nil { declare(p.id, text); return }
+        if party.choice != nil {                                        // a vote, an added option or a Meanwhile move
+            if let v = choiceVoter { act(as: v, text) }
+            return
+        }
         post(text, speaker: p, actors: [p.id])
     }
 
@@ -309,6 +315,9 @@ final class GameSession: ObservableObject {
             party.ownTimeMoves = [:]
             party.ownTimeSecrets = [:]
             party.ownTimeSkips = []
+            party.choice = nil                       // a round closes with whatever goes to the DM next
+            choiceTimer?.cancel()
+            choiceTimer = nil
             saveParty()
         } else if !noteBlocks.isEmpty {
             let blocks: [JSON] = noteBlocks + [["type": "text", "text": .string(text)]]
@@ -362,6 +371,7 @@ final class GameSession: ObservableObject {
             liveText = ""
             rebuildEntries()
             logOptions()
+            startPartyChoice()
             if phase == .thinking { phase = .speaking }
             narrator.finishTurn()
             if party.isMultiplayer, let body = latestDMTurn?.parsed?.body {
