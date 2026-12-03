@@ -42,28 +42,41 @@ struct SnapBadge: View {
     }
 }
 
-/// Emoji on the DM's latest turn, when the host has the table-mood line on. A few per player count.
+/// Reactions to the DM's latest turn, when the host has the table-mood line on: each player's painted face for
+/// the emoji when there is one. A few per player count.
 struct MoodRow: View {
     let mood: [String: [String]]
     let me: UUID?
+    var face: (String, String) -> URL? = { _, _ in nil }
     let react: (String) -> Void
+
+    private var shown: [(player: String, emoji: String)] {
+        var out: [(player: String, emoji: String)] = []
+        for player in mood.keys.sorted() {
+            for e in (mood[player] ?? []).prefix(Crawl.moodPerPlayer) { out.append((player: player, emoji: e)) }
+        }
+        return out
+    }
 
     var body: some View {
         let mine = me.flatMap { mood[$0.uuidString] } ?? []
-        let all = mood.values.flatMap { $0.prefix(Crawl.moodPerPlayer) }
+        let items = Array(shown.enumerated())
         HStack(spacing: 6) {
-            ForEach(PartyChoice.quickReactions, id: \.self) { e in
-                let n = all.filter { $0 == e }.count
-                Button { react(e) } label: {
-                    Text(n > 0 ? "\(e)\(n)" : e).font(.callout)
-                        .padding(.horizontal, 6).padding(.vertical, 3)
-                        .background(Color.secondary.opacity(mine.contains(e) ? 0.25 : 0.1), in: Capsule())
-                }
-                .buttonStyle(.plain)
-                .disabled(me == nil || mine.count >= Crawl.moodPerPlayer)
+            ForEach(items, id: \.offset) { item in
+                ReactionFace(emoji: item.element.emoji, url: face(item.element.player, item.element.emoji), size: 26)
             }
+            Menu {
+                ForEach(PartyChoice.quickReactions, id: \.self) { e in
+                    Button(ReactionFaceRules.menuTitle(e)) { react(e) }
+                }
+            } label: {
+                Image(systemName: "face.smiling").font(.callout)
+                    .padding(.horizontal, 6).padding(.vertical, 3)
+                    .background(Color.secondary.opacity(0.1), in: Capsule())
+            }
+            .disabled(me == nil || mine.count >= Crawl.moodPerPlayer)
+            .accessibilityLabel("React to this turn")
         }
-        .accessibilityLabel("React to this turn")
     }
 }
 

@@ -75,14 +75,19 @@ enum TablePictures {
     static func save(_ jpeg: Data, for p: TablePicture, caption: String?, story: UUID) {
         guard (try? jpeg.write(to: url(p.id, story: story))) != nil else { return }
         var list = saved(story).filter { $0.id != p.id }
+        // A player's new face for a reaction replaces the old one, which isn't kept.
+        if ReactionFaceRules.isPictureKey(p.key) {
+            for old in list where old.key == p.key { try? FileManager.default.removeItem(at: url(old.id, story: story)) }
+            list.removeAll { $0.key == p.key }
+        }
         list.append(Saved(id: p.id, key: p.key, name: p.name, caption: caption))
         if let d = try? JSONEncoder().encode(list) { try? d.write(to: dir(story).appendingPathComponent("index.json")) }
     }
 }
 
 extension GameSession {
-    /// The pictures other phones should have: each shown scene's chosen picture, and every reference picture
-    /// in the visual guide.
+    /// The pictures other phones should have: each shown scene's chosen picture, every reference picture
+    /// in the visual guide, lore pictures and the players' reaction faces.
     func tablePictures(for entries: [Entry]) -> [TablePicture] {
         var out: [TablePicture] = []
         for e in entries where e.role == .dm {
@@ -98,14 +103,15 @@ extension GameSession {
         for l in lore {
             if let file = l.picture { out.append(TablePicture(id: Self.pictureID(file), key: "lore:" + l.id.uuidString, name: l.term)) }
         }
-        return out
+        return out + facePictures()
     }
 
     nonisolated static func pictureID(_ file: String) -> String { (file as NSString).deletingPathExtension }
 
     /// The JPEG to send for a picture id, or nil when it isn't one of this table's pictures.
     func tablePictureData(_ id: String) -> Data? {
-        let files = illustrations.map(\.file) + visualGuide.entries.compactMap(\.referenceImage) + lore.compactMap(\.picture)
+        var files = illustrations.map(\.file) + visualGuide.entries.compactMap(\.referenceImage)
+        files += lore.compactMap(\.picture) + faceFiles
         guard let file = files.first(where: { Self.pictureID($0) == id }) else { return nil }
         if let cached = jpegCache[id] { return cached }
         let data = TablePictures.jpeg(from: imageURL(file: file))

@@ -25,6 +25,7 @@ extension TableMove {
         case .mood(let e): self = .mood(e)
         case .proposeStyle(let s): self = .proposeStyle(s)
         case .styleVote(let y): self = .styleVote(y)
+        case .ownFace(let d): self = .ownFace(d)
         case .state, .notice, .picture, .voiceClip, .claim, .newPlayer, .wantPictures, .wantVoices, .leave: return nil
         }
     }
@@ -107,6 +108,8 @@ extension GameSession {
             proposeStyle(style, by: id)
         case .styleVote(let id, let yes):
             voteStyle(id, yes)
+        case .ownFace(let id, let data):
+            receiveOwnFace(data, from: id)
         }
         return true
     }

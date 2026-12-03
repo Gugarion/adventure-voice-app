@@ -70,8 +70,16 @@ struct PendingArt: Codable, Hashable, Identifiable {
     var lore: UUID? = nil
     /// True when it redraws an older picture after a look or the art style changed.
     var redraw: Bool? = nil
+    // Or a reaction face: whose set (a character's visual guide key or a player's own), which face, and the
+    // picture it's drawn from (when that has changed by the time it's done, the face is dropped)
+    var faceOwner: String? = nil
+    var face: String? = nil
+    var faceFrom: String? = nil
 
-    var label: String { key != nil ? "Reference sheet" : lore != nil ? "Lore: \(scene ?? "")" : (scene ?? "A scene") }
+    var label: String {
+        if face != nil { return "Reaction face" }
+        return key != nil ? "Reference sheet" : lore != nil ? "Lore: \(scene ?? "")" : (scene ?? "A scene")
+    }
 }
 
 /// One entry in the story's lore glossary: a name or term from the world, with what the player has
@@ -426,6 +434,16 @@ final class StoryStore {
     }
 
     func imageURL(_ file: String, story s: StoryMeta) -> URL { artDir(s).appendingPathComponent(file) }
+
+    // MARK: Reaction faces (by owner: a character's visual guide key, or "player:<id>")
+
+    func faces(for s: StoryMeta) -> [String: FaceSet] {
+        read([String: FaceSet].self, artDir(s).appendingPathComponent("faces.json")) ?? [:]
+    }
+
+    func saveFaces(_ f: [String: FaceSet], for s: StoryMeta) {
+        write(f, artDir(s).appendingPathComponent("faces.json"))
+    }
 
     // MARK: Framework (bundled copy plus the player's framework notes)
 

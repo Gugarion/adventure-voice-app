@@ -57,7 +57,7 @@ extension GameSession {
 
     /// An emoji on the DM's latest turn. Only a few per player count, so spamming does nothing.
     func moodReact(_ emoji: String, by id: UUID) {
-        guard party.tableMood, party.player(id) != nil else { return }
+        guard party.tableMood, party.player(id) != nil, !emoji.isEmpty, emoji.count <= 2 else { return }
         var list = party.mood[id.uuidString] ?? []
         guard list.count < Crawl.moodPerPlayer else { return }
         list.append(emoji)

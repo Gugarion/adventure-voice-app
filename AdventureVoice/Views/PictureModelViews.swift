@@ -25,6 +25,7 @@ struct PictureModelRow: View {
                     Text("Paints each small face in a picture or character sheet again, larger, so eyes come out right. Adds about half a minute per face (two at most).")
                         .font(.caption).foregroundStyle(.secondary)
                 }
+                ReactionFaceToggles()
                 Button("Delete picture model", role: .destructive) { model.delete() }
             } else {
                 Button("Download picture model (\(PictureModel.downloadLabel))", systemImage: "arrow.down.circle") { model.download() }

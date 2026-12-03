@@ -23,6 +23,7 @@ enum TableMove: Equatable {
     case mood(String)                           // an emoji on the DM's latest turn (table mood)
     case proposeStyle(String)                   // a table style to vote on
     case styleVote(Bool)                        // their vote on a proposed table style
+    case ownFace(Data?)                         // a photo of their face for their own reaction faces (nil: delete them)
 }
 
 /// What the host's phone does with a move.
@@ -54,6 +55,7 @@ enum TableAction: Equatable {
     case mood(UUID, String)
     case proposeStyle(UUID, TableStyle)
     case styleVote(UUID, Bool)
+    case ownFace(UUID, Data?)
 
     /// The player the action came from.
     var player: UUID? {
@@ -64,7 +66,7 @@ enum TableAction: Equatable {
              .setOwnTime(let id, _), .limits(let id, _, _, _), .characterPhoto(let id, _),
              .characterLook(let id, _, _), .choice(let id, _), .retouch(let id, _, _, _), .arc(let id, _),
              .confess(let id, _), .interview(let id, _), .mood(let id, _),
-             .proposeStyle(let id, _), .styleVote(let id, _):
+             .proposeStyle(let id, _), .styleVote(let id, _), .ownFace(let id, _):
             return id
         case .requestSkip(let id), .ownTimeSkip(let id), .markRead(let id), .objectUndo(let id), .agreeUndo(let id):
             return id
@@ -116,6 +118,9 @@ enum TableMoveRules {
             return TableStyle.named(name).map { .proposeStyle(id, $0) } ?? .none
         case .styleVote(let yes):
             return party.styleVote != nil ? .styleVote(id, yes) : .none
+        case .ownFace(let data):
+            guard let data else { return .ownFace(id, nil) }
+            return CharacterPhotoRules.acceptable(byteCount: data.count) ? .ownFace(id, data) : .none
         case .mood(let emoji):
             let e = emoji.trimmingCharacters(in: .whitespaces)
             return party.tableMood && !e.isEmpty && e.count <= 2 ? .mood(id, e) : .none

@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 
 /// Everything needed to draw one scene consistently.
 struct ImagePrompt {
-    enum Kind { case scene, characterSheet, placeSheet }
+    enum Kind { case scene, characterSheet, placeSheet, face }   // face: a reaction face (`scene` holds its whole prompt)
     var scene: String                       // what is happening right now
     var style: String                       // the story's fixed art direction
     var looks: [(name: String, look: String)]   // fixed looks of the cast, place and objects in view
@@ -185,8 +185,10 @@ struct QwenEditBackend: ImageBackend {
         }
         let pos = encode(Self.prompt(for: p))
         let neg = encode("")
-        let sheet = p.kind != .scene
-        let latent = node("EmptySD3LatentImage", ["width": .number(sheet ? 1280 : 1344), "height": .number(sheet ? 832 : 768),
+        var size = (width: 1280, height: 832)
+        if p.kind == .scene { size = (1344, 768) }
+        if p.kind == .face { size = (768, 768) }
+        let latent = node("EmptySD3LatentImage", ["width": .number(Double(size.width)), "height": .number(Double(size.height)),
                                                   "batch_size": 1])
         let sampler = node("KSampler", [
             "model": out(norm), "positive": out(pos), "negative": out(neg), "latent_image": out(latent),
@@ -216,6 +218,8 @@ struct QwenEditBackend: ImageBackend {
             }
             let what = p.looks.first.map { "\($0.name), \($0.look)" } ?? p.scene
             return "\(style). Reference sheet: \(what). A wide establishing view and a closer detail view side by side, consistent design. No text."
+        case .face:
+            return p.scene
         case .scene:
             var parts = ["\(style), richly detailed."]
             let pictured = p.referenceLooks.prefix(p.references.count).prefix(3)

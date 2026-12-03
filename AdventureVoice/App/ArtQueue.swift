@@ -137,6 +137,8 @@ extension GameSession {
             // A scene that hasn't gone yet waits for the sheets of anyone in it.
             if job.key == nil, job.promptID == nil,
                !sheetKeys.isDisjoint(with: (job.cast ?? []) + [job.place].compactMap { $0 }) { continue }
+            // A reaction face waits for its character's sheet too.
+            if let owner = job.faceOwner, sheetKeys.contains(owner) { continue }
             let id = job.id
             artTasks[id] = Task { [weak self] in
                 await self?.runArt(job)
@@ -160,7 +162,10 @@ extension GameSession {
                 return
             }
             var prompt: ImagePrompt
-            if let loreID = job.lore {
+            if job.faceOwner != nil {
+                guard let face = facePrompt(job) else { finishArt(job.id); return }
+                prompt = face
+            } else if let loreID = job.lore {
                 guard let l = lore.first(where: { $0.id == loreID }) else { finishArt(job.id); return }
                 prompt = lorePrompt(l)
             } else if let key = job.key {
@@ -181,7 +186,8 @@ extension GameSession {
             prompt.onQueued = { [weak self] promptID in
                 Task { @MainActor in self?.sentToPC(jobID, promptID: promptID) }
             }
-            let (image, by) = try await draw(prompt, with: backend, fallback: job.key == nil)
+            let fallback = job.key == nil && job.faceOwner == nil       // the web generator can't draw from a picture
+            let (image, by) = try await draw(prompt, with: backend, fallback: fallback)
             attach(image, to: job, by: by)
         } catch {
             let sent = artJobs.first { $0.id == job.id }?.promptID != nil
@@ -189,7 +195,10 @@ extension GameSession {
                 stalled.insert(job.id)             // the PC has it: collect it when the app comes back
             } else {
                 finishArt(job.id)
-                report(error, what: job.lore != nil ? "that lore picture" : job.key == nil ? "that scene" : "a reference sheet")
+                var what = job.key == nil ? "that scene" : "a reference sheet"
+                if job.lore != nil { what = "that lore picture" }
+                if job.faceOwner != nil { what = "a reaction face" }
+                report(error, what: what)
             }
         }
     }
@@ -220,7 +229,10 @@ extension GameSession {
 
     func attach(_ image: CGImage, to job: PendingArt, by: String) {
         defer { finishArt(job.id) }
-        if let loreID = job.lore {
+        if job.faceOwner != nil {
+            do { try keepFace(image, job: job) }
+            catch { self.error = "Couldn't save that reaction face: \(error.localizedDescription)" }
+        } else if let loreID = job.lore {
             do { try keepLorePicture(image, for: loreID) }
             catch { self.error = "Couldn't save that picture: \(error.localizedDescription)" }
         } else if let key = job.key {
@@ -341,6 +353,7 @@ extension GameSession {
     /// Characters without a reference picture get a sheet, once, when the PC draws the pictures.
     func makeMissingSheets() {
         adoptPlayerPhotos()
+        defer { makeMissingFaces() }
         guard canMakeSheets, settings.autoSheets else { return }
         for e in visualGuide.entries where e.kind == "character" && (e.referenceImage == nil || staleSheets.contains(e.key))
             && !sheetsTried.contains(e.key) {
@@ -361,6 +374,7 @@ extension GameSession {
         visualGuide.entries[i].sheet = true
         if visualGuide.entries[i].look == look { staleSheets.remove(key) }
         store.saveVisualGuide(visualGuide, for: story)
+        facesFromChanged(key)
     }
 
     /// Called when Apple's Image Playground sheet hands back a picture.
@@ -404,6 +418,7 @@ extension GameSession {
         visualGuide.entries[i].sheet = false
         staleSheets.remove(key)
         store.saveVisualGuide(visualGuide, for: story)
+        facesFromChanged(key)
     }
 
     func updateLook(key: String, look: String) {

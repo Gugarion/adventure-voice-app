@@ -10,6 +10,7 @@ struct PartyChoiceCard: View {
     let names: [UUID: String]
     var busy = false
     var canGoOn = false                 // the host's "Go on without them"
+    var face: (String, String) -> URL? = { _, _ in nil }   // a player's painted face for an emoji
     let send: (ChoiceAction) -> Void
     var goOn: () -> Void = {}
 
@@ -74,7 +75,7 @@ struct PartyChoiceCard: View {
     private func optionRow(_ o: ChoiceOption) -> some View {
         let picked = myVote == o.id
         let voters = backers(o.id)
-        let reactions = choice.reactionCounts(o.id)
+        let reactions = Array(choice.reactionsBy(o.id).prefix(8).enumerated())
         return VStack(alignment: .leading, spacing: 4) {
             Button { send(.vote(o.id)) } label: {
                 HStack(alignment: .top) {
@@ -96,11 +97,15 @@ struct PartyChoiceCard: View {
                 if !voters.isEmpty {
                     Text(voters.map(name).joined(separator: ", ")).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                 }
-                ForEach(reactions, id: \.emoji) { r in Text(r.count > 1 ? "\(r.emoji)\(r.count)" : r.emoji).font(.caption) }
+                ForEach(reactions, id: \.offset) { item in
+                    ReactionFace(emoji: item.element.emoji, url: face(item.element.player, item.element.emoji), size: 22)
+                }
                 Spacer()
                 if me != nil {
                     Menu {
-                        ForEach(PartyChoice.quickReactions, id: \.self) { e in Button(e) { send(.react(option: o.id, emoji: e)) } }
+                        ForEach(PartyChoice.quickReactions, id: \.self) { e in
+                            Button(ReactionFaceRules.menuTitle(e)) { send(.react(option: o.id, emoji: e)) }
+                        }
                     } label: {
                         Image(systemName: "face.smiling").font(.caption)
                     }

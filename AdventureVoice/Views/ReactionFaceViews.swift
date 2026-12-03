@@ -1,0 +1,63 @@
+import SwiftUI
+import UIKit
+
+/// A reaction: the player's painted face for it when there is one, else the emoji.
+struct ReactionFace: View {
+    let emoji: String
+    let url: URL?
+    var size: CGFloat = 26
+
+    var body: some View {
+        if let url, let image = UIImage(contentsOfFile: url.path) {
+            Image(uiImage: image).resizable().scaledToFill()
+                .frame(width: size, height: size)
+                .clipShape(Circle())
+                .accessibilityLabel(FaceExpression.from(emoji: emoji)?.label ?? emoji)
+        } else {
+            Text(emoji).font(.system(size: size * 0.8))
+        }
+    }
+}
+
+/// A player's own reaction faces, painted from a photo of their face: they agree first, then pick the photo,
+/// and can delete the photo and the faces at any time.
+struct OwnFaceSection: View {
+    let painted: Int?                   // nil: no photo given; else how many faces are painted so far
+    let total: Int
+    let keptOn: String                  // "this phone" or "the host's phone"
+    let pick: (Data) -> Void
+    let delete: () -> Void
+    @State private var consent = false
+
+    var body: some View {
+        Section {
+            if let n = painted {
+                Text(n >= total ? "Your faces are ready." : "\(n) of \(total) faces painted so far.").font(.callout)
+                Button("Delete my photo and faces", systemImage: "trash", role: .destructive, action: delete)
+            } else {
+                Toggle("Paint my reaction faces from a photo of me", isOn: $consent)
+                if consent { CharacterPhotoButtons(hasPhoto: false, onPick: pick) }
+            }
+        } header: {
+            Text("Your reaction faces")
+        } footer: {
+            Text("Reactions show as little portraits of your character, painted from their reference sheet. Until your character has them, they can show your own face instead, painted in the story's style. The photo stays on \(keptOn), is never put in iCloud or shown to anyone, and is used only to paint the faces.")
+        }
+    }
+}
+
+/// Settings > Pictures: reaction faces on or off, and the six extra ones.
+struct ReactionFaceToggles: View {
+    @AppStorage(ReactionFaceArt.onKey) private var on = true
+    @AppStorage(ReactionFaceArt.extrasKey) private var extras = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Toggle("Reaction faces", isOn: $on)
+            if on { Toggle("More reaction faces", isOn: $extras) }
+            Text(on ? "Paints \(extras ? 18 : 12) small faces for each player's character, from its reference sheet, after the story's other pictures. A new sheet replaces them. Starts the next time a story opens."
+                    : "Reactions show as plain emoji.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+}

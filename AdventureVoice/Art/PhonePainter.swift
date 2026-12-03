@@ -127,6 +127,7 @@ struct PhonePainter: ImageBackend {
         let prompt = QwenEditBackend.prompt(for: p)     // the same wording as the PC: "the Captain from picture 1"
         var size = p.kind == .scene ? Self.sceneSize : Self.sheetSize
         if small { size = p.kind == .scene ? (768, 432) : (768, 512) }
+        if p.kind == .face { size = (ReactionFaceRules.paintSide, ReactionFaceRules.paintSide) }
         let refs = p.references.prefix(small ? 2 : 3)
             .compactMap { Self.pixels($0, maxPixels: small ? 384 * 384 : Self.referencePixels) }
         let seed = UInt64(truncatingIfNeeded: p.seed == 0 ? Int.random(in: 1..<2_000_000_000) : p.seed)
@@ -139,8 +140,8 @@ struct PhonePainter: ImageBackend {
 
         d.set(true, forKey: Self.paintingKey)
         defer { d.removeObject(forKey: Self.paintingKey) }
-        let touchUp = !small && Self.touchesUpFaces
-        let steps = p.kind == .scene || small ? Self.steps : Self.sheetSteps
+        let touchUp = !small && Self.touchesUpFaces && p.kind != .face     // a face fills the whole picture already
+        let steps = p.kind == .scene || p.kind == .face || small ? Self.steps : Self.sheetSteps
         let faceLimit = p.kind == .scene ? FaceTouchUp.maxFaces : FaceTouchUp.maxSheetFaces
         let style = p.style.isEmpty ? ImagePrompt.defaultStyle : p.style
         let job = Task.detached(priority: .userInitiated) { () throws -> CGImage in

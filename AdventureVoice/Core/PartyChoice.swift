@@ -57,7 +57,7 @@ struct ChoiceOption: Codable, Hashable, Identifiable {
 /// they can commit one Help or Hinder line, and it closes as soon as the spotlight player picks.
 struct PartyChoice: Codable, Hashable {
     static let dmPicks = "dm"
-    static let quickReactions = ["😂", "😮", "❤️", "💀", "🔥", "👍"]
+    static let quickReactions = FaceExpression.allCases.map(\.emoji)     // each shows as the player's painted face when there is one
     static let maxOptionLength = 200
     static let maxMeanwhileLength = 300
 
@@ -205,6 +205,17 @@ struct PartyChoice: Codable, Hashable {
             counts[e, default: 0] += 1
         }
         return order.map { (emoji: $0, count: counts[$0] ?? 0) }.sorted { $0.count > $1.count }
+    }
+
+    /// Who reacted to an option with what, each player's emoji once, in the order they came.
+    func reactionsBy(_ id: String) -> [(player: String, emoji: String)] {
+        var seen: Set<String> = []
+        var out: [(player: String, emoji: String)] = []
+        for r in reactions[id] ?? [] where seen.insert(r).inserted {
+            let parts = r.split(separator: "|", maxSplits: 1).map(String.init)
+            if parts.count == 2 { out.append((player: parts[0], emoji: parts[1])) }
+        }
+        return out
     }
 
     /// What another phone may see: only its own Meanwhile move and, with hidden votes, who voted but not what.

@@ -197,6 +197,11 @@ private struct PlayerEditor: View {
                 Toggle("Here now", isOn: $player.present)
             }
             if !isNew { photoSection }
+            if !isNew, session.party.isMultiplayer {
+                OwnFaceSection(painted: session.ownFaceCount(player.id), total: session.faceSetSize, keptOn: "this phone",
+                               pick: { session.setOwnFace($0, forPlayer: player.id) },
+                               delete: { session.removeOwnFaces(forPlayer: player.id) })
+            }
             if !isNew, !player.character.isEmpty { arcSection }
             Section {
                 TextField("e.g. stays near Mira, avoids fights, never spends money", text: $player.autopilot, axis: .vertical)

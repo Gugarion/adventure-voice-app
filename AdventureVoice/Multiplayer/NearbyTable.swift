@@ -98,6 +98,8 @@ struct TableState: Codable {
     var style: TableStyle? = nil                 // the table style
     var styleVote: SkipVote? = nil               // an open vote on switching to `proposedStyle`
     var proposedStyle: TableStyle? = nil
+    var ownFaces: Int? = nil                     // this player's own reaction faces painted so far (nil: no photo given)
+    var faceSetSize: Int? = nil                  // how many faces a full set has
 }
 
 enum TableMessage: Codable {
@@ -132,6 +134,7 @@ enum TableMessage: Codable {
     case mood(String)                            // an emoji on the DM's latest turn (table mood)
     case proposeStyle(String)                    // a table style to vote on
     case styleVote(Bool)                         // a vote on the proposed table style
+    case ownFace(Data?)                          // a photo (JPEG, about 1 MP) for this player's own reaction faces; nil deletes them
     case leave
 }
 
@@ -843,6 +846,8 @@ extension GameSession {
         state.style = party.style
         state.styleVote = party.styleVote
         state.proposedStyle = party.proposedStyle
+        state.ownFaces = playerID.flatMap(ownFaceCount)
+        state.faceSetSize = faceSetSize
         state.mood = party.tableMood && !party.mood.isEmpty ? party.mood : nil
         if story.chapterComplete, phase != .thinking { state.crawl = crawlAwards }
         state.reconciling = pendingReconcile?.players.map(\.id)

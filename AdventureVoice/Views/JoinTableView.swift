@@ -255,7 +255,7 @@ private struct GuestPlayView: View {
                                         Label("Revised", systemImage: "pencil.line").font(.caption2).foregroundStyle(.secondary)
                                     }
                                     if state.tableMood == true, e.id == state.entries.last?.id, state.live.isEmpty {
-                                        MoodRow(mood: state.mood ?? [:], me: me?.id) { guest.send(.mood($0)) }
+                                        MoodRow(mood: state.mood ?? [:], me: me?.id, face: { faceURL($0, $1) }) { guest.send(.mood($0)) }
                                     }
                                     if let clock = state.clock, e.id == state.entries.last?.id {
                                         Label(clock, systemImage: "hourglass").font(.caption).foregroundStyle(.orange)
@@ -275,7 +275,7 @@ private struct GuestPlayView: View {
                                     } else if let c = state.choice, c.turn == e.id {
                                         PartyChoiceCard(choice: c, me: me?.id,
                                                         names: Dictionary(state.seats.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }),
-                                                        busy: state.busy, send: { guest.send(.choice($0)) })
+                                                        busy: state.busy, face: { faceURL($0, $1) }, send: { guest.send(.choice($0)) })
                                     } else {
                                         ForEach(e.options, id: \.letter) { o in
                                             Button { guest.say("\(o.letter)) \(o.text)") } label: {
@@ -561,6 +561,15 @@ private struct GuestPlayView: View {
         return TablePictures.url(p.id, story: story)
     }
 
+    /// A player's painted face for a reaction, once it has arrived from the host's phone.
+    private func faceURL(_ player: String, _ emoji: String) -> URL? {
+        _ = guest.pictureTick
+        guard let story = state.storyID, let id = UUID(uuidString: player), let e = FaceExpression.from(emoji: emoji) else { return nil }
+        let key = ReactionFaceRules.pictureKey(player: id, e)
+        guard let p = state.pictures.first(where: { $0.key == key }), TablePictures.has(p.id, story: story) else { return nil }
+        return TablePictures.url(p.id, story: story)
+    }
+
     private func sendDraft() {
         let t = guest.draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
@@ -705,6 +714,8 @@ private struct GuestLookView: View {
                 } footer: {
                     Text("\(who) is drawn to look like the person in the photo. It goes to the host's phone only, is kept there for drawing, and is never shared with the other players.")
                 }
+                OwnFaceSection(painted: guest.state?.ownFaces, total: guest.state?.faceSetSize ?? 12, keptOn: "the host's phone",
+                               pick: { guest.send(.ownFace($0)) }, delete: { guest.send(.ownFace(nil)) })
                 Section {
                     TextField("e.g. cut her hair short, lost his left arm, five years older", text: $change, axis: .vertical)
                         .lineLimit(2...4)
@@ -780,7 +791,7 @@ private struct GuestPicturesView: View {
 
     var body: some View {
         let all = TablePictures.saved(story)
-        let sheets = all.filter { $0.key != nil }
+        let sheets = all.filter { $0.key != nil && !ReactionFaceRules.isPictureKey($0.key) }
         let scenes = all.filter { $0.key == nil }.sorted { $0.saved > $1.saved }
         NavigationStack {
             ScrollView {

@@ -376,6 +376,7 @@ struct MyPCSettings: View {
                         .lineLimit(3...8).font(.caption.monospaced())
                 } else {
                     Toggle("Draw character reference sheets automatically", isOn: $s.autoSheets)
+                    ReactionFaceToggles()
                 }
                 Toggle("Use the free web generator when the PC is off", isOn: $s.comfyFallbackWeb)
                 Button {
