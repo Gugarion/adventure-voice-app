@@ -138,11 +138,8 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     /// For each engine, whether this turn voices its lines or skips them. Decided once per turn, so an engine
     /// that fails isn't waited on again for every line.
     private var turnUsesNeural: [TTSEngine: Bool] = [:]
-    /// Engines this turn skips because their voice is still downloading and a hands-free player shouldn't wait.
+    /// Engines this turn skips because their voice is still downloading (reading never waits for a download).
     private var turnSilent: Set<TTSEngine> = []
-    /// Hands-free play: a voice that still has to download doesn't hold up listening. Its lines are skipped
-    /// (never read in another voice) while it downloads, and the first turn after it's ready reads normally.
-    var skipDownloadingVoices = false
     private var queue: [Segment] = []          // lines waiting to be voiced
     private var ready: [Prepared] = []         // voiced lines waiting to be played
     private var producing = false              // the voicing loop is running
@@ -771,22 +768,21 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         guard engine.isNeural, !TTSHost.isDisabled(engine), let repo = repos[engine] else { return nil }
         // iOS doesn't let apps use the GPU in the background.
         guard UIApplication.shared.applicationState != .background, !TTSHost.isPaused else { return nil }
-        // The chosen voice, waiting for it to download and load if it isn't ready, rather than reading in another
-        // voice. Decided once per turn per engine; a voice that still fails after a fresh download is skipped
-        // for the whole turn.
+        // The chosen voice, never another one. A voice still downloading doesn't hold up the reading: its lines
+        // are shown but not read until it's on the phone, and the first turn after that reads normally. A voice
+        // that's on the phone is waited for while it loads. Decided once per turn per engine.
         if turnUsesNeural[engine] == nil {
             let ready = await TTSHost.shared.isReady(engine, repo: repo)
-            if !ready && skipDownloadingVoices && !seg.waitForModel && !TTSHost.wasDownloaded(repo) {
+            if !ready && !seg.waitForModel && !TTSHost.wasDownloaded(repo) {
                 turnUsesNeural[engine] = false
                 turnSilent.insert(engine)
                 prepareInBackground(engine, repo: repo)
-                onNotice?("The \(engine.displayName) voice is downloading. Its lines are skipped until it's ready, so you can answer straight away.")
+                onNotice?("The \(engine.displayName) voice is downloading. Until it's ready, its lines are shown but not read.")
                 return nil
             }
             turnUsesNeural[engine] = true
             if !ready {
-                onNotice?(TTSHost.wasDownloaded(repo) ? "Loading the \(engine.displayName) voice."
-                          : "Getting the \(engine.displayName) voice ready. The first time, it downloads the model.")
+                onNotice?("Loading the \(engine.displayName) voice.")
             }
         }
         guard turnUsesNeural[engine] == true else { return nil }

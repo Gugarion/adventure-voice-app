@@ -39,7 +39,6 @@ final class GameSession: ObservableObject {
     @Published var handsFreeActive: Bool {
         didSet {
             if settings.handsFree != handsFreeActive { settings.handsFree = handsFreeActive }
-            narrator.skipDownloadingVoices = handsFreeActive
         }
     }
     @Published var visualGuide: VisualGuide
@@ -217,7 +216,6 @@ final class GameSession: ObservableObject {
         }
         listener.silenceTimeout = settings.silenceSeconds
         narrator.readOptions = settings.readOptions
-        narrator.skipDownloadingVoices = handsFreeActive
         collectFinishedPictures()
         makeMissingSheets()
         if party.skipVote != nil { updateParty { $0.skipVote = nil } }   // a vote left open when the story closed

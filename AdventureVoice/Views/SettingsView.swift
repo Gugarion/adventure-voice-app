@@ -97,7 +97,7 @@ struct SettingsView: View {
             }
             NavigationLink("Advanced") { VoicesAdvanced() }
         } header: { Text("Voices") } footer: {
-            Text("Kokoro and Qwen3-TTS run on your iPhone; each downloads once (use Wi-Fi). A line is only ever read in its own voice: the first time, the story waits for the download (in hands-free its lines are skipped meanwhile). This narrator is the default for every story; a story can have its own, and each character gets their own voice the first time they speak (both in the story's menu, under Customize > Voices). Precise highlighting listens to each line on the phone to find the words, and highlights the sentence when it can't be sure. AI voices are made just ahead of the reading. Smart learns how fast each voice is on this phone and starts as soon as the reading won't catch up with it; waiting for the whole turn is the safest, right away the quickest. The text shows as it arrives either way.")
+            Text("Kokoro and Qwen3-TTS run on your iPhone; each downloads once (use Wi-Fi). A line is only ever read in its own voice: until a voice has downloaded, its lines are shown but not read. This narrator is the default for every story; a story can have its own, and each character gets their own voice the first time they speak (both in the story's menu, under Customize > Voices). Precise highlighting listens to each line on the phone to find the words, and highlights the sentence when it can't be sure. AI voices are made just ahead of the reading. Smart learns how fast each voice is on this phone and starts as soon as the reading won't catch up with it; waiting for the whole turn is the safest, right away the quickest. The text shows as it arrives either way.")
         }
     }
 
