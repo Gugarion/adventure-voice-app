@@ -33,6 +33,8 @@ struct PictureModelRow: View {
     @ObservedObject private var model = PictureModel.shared
     @State private var askMobile = false
     @AppStorage(PhonePainter.touchUpKey) private var touchUpFaces = true
+    @AppStorage(PhonePainter.smallerKey) private var smaller = false
+    @State private var askSmaller = false
 
     var body: some View {
         Group {
@@ -54,6 +56,7 @@ struct PictureModelRow: View {
                     Text("Paints each small face in a picture or character sheet again, larger, so eyes come out right. Adds about half a minute per face (two at most).")
                         .font(.caption).foregroundStyle(.secondary)
                 }
+                smallerToggle
                 ReactionFaceToggles()
             } else {
                 Button("Download picture model (\(PictureModel.downloadLabel))", systemImage: "arrow.down.circle") {
@@ -72,5 +75,25 @@ struct PictureModelRow: View {
             }
         }
         .onAppear { model.refresh() }
+    }
+
+    /// Lower quality only when the player chooses it, after being told what it costs.
+    private var smallerToggle: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Toggle("Smaller pictures", isOn: Binding(get: { smaller }, set: { on in if on { askSmaller = true } else { smaller = false } }))
+            if PhonePainter.keepsGettingInterrupted && !smaller {
+                Text("Pictures stopped partway twice because the app was closed while painting. If it keeps happening, smaller pictures need less memory.")
+                    .font(.caption).foregroundStyle(.orange)
+            }
+            Text(smaller ? "Pictures are painted smaller and less detailed, without the face touch-up. Turn this off for full quality."
+                         : "Off: every picture is painted at full quality.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .confirmationDialog("Paint lower-quality pictures?", isPresented: $askSmaller, titleVisibility: .visible) {
+            Button("Use smaller pictures") { smaller = true }
+            Button("Keep full quality", role: .cancel) {}
+        } message: {
+            Text("Pictures and character sheets will be smaller and less detailed, figures may look squat, and faces won't be touched up. Only worth it if pictures keep stopping for lack of memory.")
+        }
     }
 }

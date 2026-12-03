@@ -114,25 +114,29 @@ struct PhonePainter: ImageBackend {
     static let steps = 4
     static let sheetSteps = 6
     static let sceneSize = (width: 1024, height: 576)
-    static let sheetSize = (width: 1024, height: 688)        // wide: three standing figures side by side
+    static let placeSheetSize = (width: 1024, height: 688)   // wide: an establishing view and a detail view
     static let referencePixels = 512 * 512
     /// Weights read at once (the larger of text encoder and transformer) plus room for the picture.
     static let memoryNeededMB = 3200
 
-    /// Set while a picture paints. Still set at the next picture means iOS closed the app mid-picture (most
-    /// likely for memory), so from then on pictures paint smaller, with fewer and smaller reference pictures.
+    /// Smaller pictures, with fewer and smaller reference pictures and no face touch-up. Never chosen by the
+    /// app: only the player turns it on, in Settings > Pictures, after a warning that pictures get worse.
+    static let smallerKey = "picture.smaller"
+    static var paintsSmaller: Bool { UserDefaults.standard.bool(forKey: smallerKey) }
+    /// Set while a picture paints. Still set at the next picture means the app was closed mid-picture; after
+    /// two in a row, Settings > Pictures says so and offers smaller pictures. Quality never drops by itself.
     private static let paintingKey = "picture.painting"
-    private static let smallKey = "picture.small"
+    static let interruptedKey = "picture.interrupted"
+    static var keepsGettingInterrupted: Bool { UserDefaults.standard.integer(forKey: interruptedKey) >= 2 }
+
+    typealias Pixels = (pixels: [Float], width: Int, height: Int)
 
     func generate(_ p: ImagePrompt) async throws -> CGImage {
         guard let folder = PictureModel.folder else { throw PhonePainterError.notDownloaded }
         let d = UserDefaults.standard
-        if d.bool(forKey: Self.paintingKey) { d.set(true, forKey: Self.smallKey) }
-        let small = d.bool(forKey: Self.smallKey)
-        let prompt = QwenEditBackend.prompt(for: p)     // the same wording as the PC: "the Captain from picture 1"
-        var size = p.kind == .scene ? Self.sceneSize : Self.sheetSize
-        if small { size = p.kind == .scene ? (768, 432) : (768, 512) }
-        if p.kind == .face { size = (ReactionFaceRules.paintSide, ReactionFaceRules.paintSide) }
+        d.removeObject(forKey: "picture.small")      // the old automatic low-memory mode, gone
+        if d.bool(forKey: Self.paintingKey) { d.set(d.integer(forKey: Self.interruptedKey) + 1, forKey: Self.interruptedKey) }
+        let small = Self.paintsSmaller
         let refs = p.references.prefix(small ? 2 : 3)
             .compactMap { Self.pixels($0, maxPixels: small ? 384 * 384 : Self.referencePixels) }
         let seed = UInt64(truncatingIfNeeded: p.seed == 0 ? Int.random(in: 1..<2_000_000_000) : p.seed)
@@ -146,15 +150,90 @@ struct PhonePainter: ImageBackend {
         d.set(true, forKey: Self.paintingKey)
         defer { d.removeObject(forKey: Self.paintingKey) }
         let touchUp = !small && Self.touchesUpFaces && p.kind != .face     // a face fills the whole picture already
-        let steps = p.kind == .scene || p.kind == .face || small ? Self.steps : Self.sheetSteps
-        let faceLimit = p.kind == .scene ? FaceTouchUp.maxFaces : FaceTouchUp.maxSheetFaces
         let style = p.style.isEmpty ? ImagePrompt.defaultStyle : p.style
-        let job = Task.detached(priority: .userInitiated) { () throws -> CGImage in
-            defer { Memory.clearCache() }
-            let image = try Self.paint(prompt: prompt, folder: folder, width: size.width, height: size.height, references: refs, seed: seed, steps: steps)
-            return touchUp ? try Self.touchUpFaces(image, style: style, folder: folder, seed: seed, limit: faceLimit) : image
+        let job: Task<CGImage, Error>
+        if p.kind == .characterSheet {
+            let plan = Self.sheetPlan(p, style: style, small: small)
+            job = Task.detached(priority: .userInitiated) {
+                defer { Memory.clearCache() }
+                return try Self.paintSheet(plan, references: refs, folder: folder, seed: seed, touchUp: touchUp)
+            }
+        } else {
+            let prompt = QwenEditBackend.prompt(for: p)     // the same wording as the PC: "the Captain from picture 1"
+            let size = Self.size(for: p.kind, small: small)
+            let steps = p.kind == .placeSheet && !small ? Self.sheetSteps : Self.steps
+            let faceLimit = p.kind == .scene ? FaceTouchUp.maxFaces : FaceTouchUp.maxSheetFaces
+            job = Task.detached(priority: .userInitiated) {
+                defer { Memory.clearCache() }
+                let image = try Self.paint(prompt: prompt, folder: folder, width: size.width, height: size.height, references: refs, seed: seed, steps: steps)
+                return touchUp ? try Self.touchUpFaces(image, style: style, folder: folder, seed: seed, limit: faceLimit) : image
+            }
         }
-        return try await withTaskCancellationHandler { try await job.value } onCancel: { job.cancel() }
+        let image = try await withTaskCancellationHandler { try await job.value } onCancel: { job.cancel() }
+        d.removeObject(forKey: Self.interruptedKey)
+        return image
+    }
+
+    private static func size(for kind: ImagePrompt.Kind, small: Bool) -> (width: Int, height: Int) {
+        switch kind {
+        case .face: return (ReactionFaceRules.paintSide, ReactionFaceRules.paintSide)
+        case .scene: return small ? (768, 432) : sceneSize
+        default: return small ? (768, 512) : placeSheetSize
+        }
+    }
+
+    // MARK: Character sheets
+
+    /// The prompts for a character sheet, one per view, front first.
+    struct SheetPlan: Sendable {
+        var prompts: [String]
+        var panel: (width: Int, height: Int)
+        var steps: Int
+        var style: String
+    }
+
+    private static func sheetPlan(_ p: ImagePrompt, style: String, small: Bool) -> SheetPlan {
+        let name = p.looks.first?.name ?? "the character"
+        let look = p.looks.first?.look ?? p.scene
+        let reference: SheetViewRules.Reference = p.references.isEmpty ? .none : (p.fromEarlierSheet ? .earlierSheet : .photo)
+        var prompts = [SheetViewRules.frontPrompt(name: name, look: look, style: style, reference: reference)]
+        for view in SheetViewRules.View.allCases.dropFirst() {
+            prompts.append(SheetViewRules.viewPrompt(view, name: name, look: look, style: style))
+        }
+        return SheetPlan(prompts: prompts, panel: small ? SheetViewRules.smallerPanel : SheetViewRules.panel,
+                         steps: small ? steps : sheetSteps, style: style)
+    }
+
+    /// Paints the front from the photo or earlier sheet (if any), then each other view from the front, so the
+    /// face is the same in all three, and puts them side by side.
+    private static func paintSheet(_ plan: SheetPlan, references: [Pixels], folder: URL, seed: UInt64, touchUp: Bool) throws -> CGImage {
+        var panels: [CGImage] = []
+        var frontRef: Pixels?
+        for (i, prompt) in plan.prompts.enumerated() {
+            let refs = i == 0 ? Array(references.prefix(1)) : (frontRef.map { [$0] } ?? [])
+            var panel = try paint(prompt: prompt, folder: folder, width: plan.panel.width, height: plan.panel.height,
+                                  references: refs, seed: seed &+ UInt64(i), steps: plan.steps)
+            if touchUp { panel = try touchUpFaces(panel, style: plan.style, folder: folder, seed: seed &+ UInt64(i), limit: 1) }
+            if i == 0 { frontRef = pixels(panel, maxPixels: referencePixels) }
+            panels.append(panel)
+            Memory.clearCache()
+        }
+        guard let sheet = stitch(panels, panel: plan.panel) else { throw PhonePainterError.damaged("the sheet couldn't be put together") }
+        return sheet
+    }
+
+    /// The views side by side, left to right.
+    private static func stitch(_ panels: [CGImage], panel: (width: Int, height: Int)) -> CGImage? {
+        let size = SheetViewRules.sheetSize(panel: panel)
+        guard let ctx = CGContext(data: nil, width: size.width, height: size.height, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        ctx.interpolationQuality = .high
+        for (i, image) in panels.enumerated() {
+            guard let view = SheetViewRules.View(rawValue: i) else { break }
+            let x = SheetViewRules.offset(of: view, panel: panel)
+            ctx.draw(image, in: CGRect(x: x, y: 0, width: panel.width, height: panel.height))
+        }
+        return ctx.makeImage()
     }
 
     // MARK: Faces
