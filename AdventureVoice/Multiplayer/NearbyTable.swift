@@ -85,6 +85,11 @@ struct TableState: Codable {
     var retouched: [Int]? = nil                  // entries revised by a Retouch
     var outcomeEntry: Int? = nil                 // the entry whose outcome a Retouch can still change
     var snapFor: UUID? = nil                     // a Snap: only this player answers the latest turn
+    var lobby: Bool? = nil                       // waiting in the lobby for the host to start
+    var interview: [InterviewLine]? = nil        // this player's private character interview, while it runs
+    var interviewThinking: Bool? = nil           // the DM is writing this player's next interview question
+    var creating: [UUID]? = nil                  // players still making their character
+    var arcSuggestion: ArcCard? = nil            // the arc card this player's interview suggests
 }
 
 enum TableMessage: Codable {
@@ -115,6 +120,7 @@ enum TableMessage: Codable {
     case retouch(entry: Int, fix: String, outcome: Bool)   // "that's not what my character would do"
     case arc(ArcCard?)                           // this player's arc card (nil: skipped for now)
     case confess(String)                         // a Confessional: what their character really thinks, for the DM alone
+    case interview(String)                       // an answer in their private character interview
     case leave
 }
 
@@ -820,6 +826,14 @@ extension GameSession {
         state.retouched = revised.isEmpty ? nil : revised
         state.outcomeEntry = latestDMTurn.flatMap { canChangeOutcome($0) ? $0.id : nil }
         state.snapFor = snapPlayer
+        state.lobby = inLobby ? true : nil
+        if let id = playerID, let i = party.interviews[id.uuidString] {
+            state.interview = i.lines.map { InterviewLine(dm: $0.dm, text: $0.dm ? LobbyRules.visible($0.text) : $0.text) }
+            state.interviewThinking = interviewThinking.contains(id)
+            state.arcSuggestion = i.character?.arc
+        }
+        let creating = party.interviews.filter { !$0.value.done }.compactMap { UUID(uuidString: $0.key) }
+        state.creating = creating.isEmpty ? nil : creating
         // The notes can be long, so they go between turns rather than with every streamed word.
         if phase != .thinking && liveText.isEmpty {
             state.notes = StoryStore.playerView(of: StoryStore.shared.bible(for: story)).trimmingCharacters(in: .whitespacesAndNewlines)

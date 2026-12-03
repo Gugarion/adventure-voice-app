@@ -152,6 +152,7 @@ extension GameSession {
         guard let p = party.player(id) else { return }
         let changed = p.arc != card
         party.update(id) { $0.arc = card.flatMap { $0.isEmpty ? nil : $0 }; $0.arcOffered = true }
+        if !party.interviewsStart, party.interviews[id.uuidString]?.done == true { party.interviews[id.uuidString] = nil }
         if changed, let card, !card.isEmpty, p.arcOffered || p.arc != nil {
             party.notes.append("\(p.name) rewrote \(p.character.isEmpty ? "their character" : p.character)'s arc card.")
         }

@@ -22,6 +22,7 @@ extension GameSession {
     @discardableResult
     func act(as id: UUID, _ text: String) -> Bool {
         guard let p = party.player(id) else { return false }
+        if interviewsRunning { return false }                  // the story waits for everyone's character
         if let call = pendingCall {
             // A check-in waits on its own player; anyone else's move waits for it.
             guard call.player.id == id else { return false }
@@ -85,10 +86,24 @@ extension GameSession {
             if party.players.count == 2, let host = party.players.first {
                 party.notes.append("This story is now multiplayer. \(host.name) has been playing so far. Record who plays which character with update_party.")
             }
-            party.notes.append("\(p.name) just joined the table. Before their first scene, run a short session zero for them in [brackets]: who their character is, how they fit into the story, how they like to play, and anything to leave out. Then record their character and profile with update_party.")
         }
         if party.activeID == nil { party.activeID = p.id }
+        // A newcomer without a character makes one in a private interview (with everyone else at the start of
+        // the story; on their own in a story under way). In the lobby it waits until the setup is done.
+        let settingUp = store.bible(for: story).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let interview = !wasEmpty && p.character.isEmpty && !messages.isEmpty && (!settingUp || interviewsRunning)
+        if !wasEmpty && !p.character.isEmpty {
+            party.notes.append("\(p.name) just joined the table, playing \(p.character). Bring them in with a short entrance.")
+        } else if !wasEmpty && !interview && !messages.isEmpty {
+            party.notes.append("\(p.name) just joined the table while the story is being set up. Include them in the setup; if the setup isn't heading for private interviews, run a short session zero for their character in [brackets] and record it with update_party.")
+        } else if interview && !interviewsRunning {
+            party.notes.append("\(p.name) just joined the table and is making a character in a private interview; you'll hear about it soon. Keep the scene open for them.")
+        }
         saveParty()
+        if interview {
+            if interviewsRunning { party.interviews[p.id.uuidString] = Interview(); saveParty(); interviewTurn(p.id) }
+            else { startLateInterview(p.id) }
+        }
     }
 
     /// The story's player character: their name from the bible and, if they have one, their visual guide key.
@@ -181,6 +196,7 @@ extension GameSession {
         saveParty()
         if !present { presenceDeparted(id, .away) }      // told on every phone if they don't come back soon
         settleChoice()                                   // a round never waits on someone who left
+        finishInterviews()
     }
 
     func setMode(_ mode: Party.Mode) {

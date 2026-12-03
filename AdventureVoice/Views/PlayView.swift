@@ -23,6 +23,7 @@ struct PlayView: View {
     @State private var undoReason = ""
     @State private var retouching: GameSession.Entry?
     @State private var showConfess = false
+    @State private var interviewing: UUID?           // on a shared phone: whose interview is shown
     @Environment(\.dismiss) private var dismiss
 
     /// Other phones are at this story's table (nearby, or over iCloud).
@@ -37,6 +38,10 @@ struct PlayView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 16) {
+                        if session.inLobby {
+                            LobbyCard(players: session.party.players.map { (name: $0.name, here: $0.present, ownPhone: !session.playsHere($0.id)) },
+                                      invite: { showParty = true }, start: { session.startFromLobby() })
+                        }
                         ForEach(session.entries) { entry in
                             EntryView(entry: entry, session: session,
                                       isLatest: entry.id == session.latestDMTurn?.id,
@@ -112,6 +117,7 @@ struct PlayView: View {
                 }
             }
 
+            interviewPanel
             VoiceDownloadBars().padding(.horizontal).padding(.top, 4)
             if let notice = session.notice {
                 Label(notice, systemImage: "waveform").font(.caption).foregroundStyle(.secondary)
@@ -206,7 +212,8 @@ struct PlayView: View {
             }
         }
         .sheet(item: Binding(get: { session.privateScreen == nil ? session.arcToOffer : nil }, set: { _ in })) { p in
-            ArcCardEditor(character: p.character, others: session.arcOthers(for: p.id), card: p.arc) { session.setArc($0, for: p.id) }
+            ArcCardEditor(character: p.character, others: session.arcOthers(for: p.id), card: p.arc,
+                          suggested: session.suggestedArc(for: p.id)) { session.setArc($0, for: p.id) }
         }
         .modifier(AppleImageSheet(session: session))
         .onAppear {
@@ -225,6 +232,27 @@ struct PlayView: View {
         }
     }
 
+
+    /// A private character interview for a player on this phone, while one runs.
+    @ViewBuilder
+    private var interviewPanel: some View {
+        let party = session.party
+        let local = party.players.filter { party.interviews[$0.id.uuidString] != nil && session.playsHere($0.id) }
+        if let p = local.first(where: { $0.id == interviewing }) ?? local.first, let i = party.interviews[p.id.uuidString] {
+            let creating = party.players.filter { party.interviews[$0.id.uuidString]?.done == false }.map(\.name)
+            InterviewPanel(player: p.name, lines: i.lines.map { InterviewLine(dm: $0.dm, text: $0.dm ? LobbyRules.visible($0.text) : $0.text) },
+                           thinking: session.interviewThinking.contains(p.id), done: i.done, creating: creating,
+                           choosePlayer: local.count > 1 ? AnyView(Menu("Switch") {
+                               ForEach(local) { q in Button(q.name) { interviewing = q.id } }
+                           }.font(.caption)) : nil,
+                           send: { session.interviewAnswer($0, by: p.id) })
+                .padding(.horizontal).padding(.top, 4)
+            if session.party.interviewsStart && session.interviewsRunning {
+                Button("Go on without them", systemImage: "forward.end") { session.finishInterviews(force: true) }
+                    .font(.caption).buttonStyle(.bordered).padding(.horizontal)
+            }
+        }
+    }
 
     private var controls: some View {
         VStack(spacing: 8) {

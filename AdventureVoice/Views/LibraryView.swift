@@ -245,6 +245,7 @@ private struct NewStorySheet: View {
     @State private var choice = "none"          // "none", "new", or a universe id
     @State private var newUniverseName = ""
     @State private var quickStart = false
+    @State private var withFriends = false
 
     var body: some View {
         NavigationStack {
@@ -263,6 +264,13 @@ private struct NewStorySheet: View {
                     }
                 } footer: {
                     Text("Stories in the same universe share a world, its history and its characters. The DM weaves in what happened in the other stories.")
+                }
+                Section {
+                    Toggle("Start with friends", isOn: $withFriends)
+                } footer: {
+                    Text(withFriends
+                         ? "The story opens in a lobby: invite friends, then start. You set up the story together by voting, everyone makes their character at the same time on their own phone, then the DM ties the characters together."
+                         : "Play on your own, or add friends at any time.")
                 }
                 Section {
                     Toggle("Quick start", isOn: $quickStart)
@@ -293,10 +301,11 @@ private struct NewStorySheet: View {
         } else if choice != "none" {
             universe = universes.first { $0.id.uuidString == choice }
         }
-        let story = store.createStory(
+        var story = store.createStory(
             title: title.trimmingCharacters(in: .whitespaces).isEmpty ? "New adventure" : title,
             bible: "", universe: universe,
             openingNote: quickStart ? "Quick start." : nil)
+        if withFriends { story.lobby = true; store.save(story) }
         dismiss()
         onCreate(story)
     }

@@ -83,6 +83,8 @@ enum RewindRules {
         p.cloudShareURL = current.cloudShareURL
         p.skipVote = nil
         p.choice = nil
+        p.interviews = current.interviews           // private interviews carry on; they aren't story turns
+        p.interviewsStart = current.interviewsStart
         p.players = current.players.map { now in
             guard var then = saved.player(now.id) else { return now }
             then.name = now.name

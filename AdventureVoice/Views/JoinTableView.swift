@@ -334,6 +334,17 @@ private struct GuestPlayView: View {
                     if !empty && atBottom { followingTurn = true; withAnimation { proxy.scrollTo("live", anchor: .top) } }
                 }
             }
+            if state.lobby == true {
+                Label("You're in the lobby. The story starts when the host is ready.", systemImage: "person.3")
+                    .font(.callout).padding()
+            }
+            if let lines = state.interview, let me {
+                let creating = (state.creating ?? []).compactMap { id in state.seats.first { $0.id == id }?.name }
+                InterviewPanel(player: me.name, lines: lines, thinking: state.interviewThinking == true,
+                               done: !(state.creating ?? []).contains(me.id), creating: creating,
+                               send: { guest.send(.interview($0)) })
+                    .padding(.horizontal).padding(.top, 4)
+            }
             controls
         }
         .toolbar {
@@ -358,7 +369,7 @@ private struct GuestPlayView: View {
             if let me {
                 ArcCardEditor(character: myCharacter,
                               others: state.seats.filter { $0.id != me.id }.map { (id: $0.id, name: $0.character.isEmpty ? $0.name : $0.character) },
-                              card: me.arc ?? (me.arcOffered ? ArcCard() : nil)) { arcSent = true; guest.send(.arc($0)) }
+                              card: me.arc ?? (me.arcOffered ? ArcCard() : nil), suggested: state.arcSuggestion) { arcSent = true; guest.send(.arc($0)) }
             }
         }
         .sheet(isPresented: $showConfess) { ConfessionalSheet(character: myCharacter) { guest.send(.confess($0)) } }

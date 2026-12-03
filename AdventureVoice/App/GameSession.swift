@@ -66,6 +66,7 @@ final class GameSession: ObservableObject {
     var autoListenTask: Task<Void, Never>?
     var skipTimer: Task<Void, Never>?
     var planTimer: Task<Void, Never>?
+    @Published var interviewThinking: Set<UUID> = []     // private character interviews waiting on the DM
     var choiceTimer: Task<Void, Never>?                  // a Party choice round's time limit, when the host set one
     @Published var planEnds: Date?                       // a live planning round resolves itself at this time
     @Published var rewindList: [RewindEntry] = []         // restore points for Undo, oldest first
@@ -220,7 +221,10 @@ final class GameSession: ObservableObject {
         resumePartyChoice()
         resumeCloud()
         AudioSessionSetup.configure()
-        if messages.isEmpty && !story.chapterComplete {
+        resumeInterviews()
+        if story.lobby == true && messages.isEmpty {
+            // Started with friends: the lobby waits for the host to start.
+        } else if messages.isEmpty && !story.chapterComplete {
             let note = story.chapter == 1 ? (story.openingNote ?? "") : ""
             post(("Begin Chapter \(story.chapter). " + note).trimmingCharacters(in: .whitespaces))
         } else if let last = latestDMTurn {
@@ -273,6 +277,8 @@ final class GameSession: ObservableObject {
 
     /// Something the player (or, in multiplayer, the player whose turn it is) says or does.
     func send(_ text: String) {
+        if inLobby { notice = "Start the story from the lobby first."; return }
+        if interviewsRunning { notice = "The story waits while everyone makes their character."; return }
         if let call = pendingCall {                                      // a check-in waits on its player's answer
             if !party.isMultiplayer || playsHere(call.player.id) { answerCall(text, by: call.player.id) }
             else { notice = "The story is waiting on \(call.player.name)'s call." }
@@ -381,6 +387,7 @@ final class GameSession: ObservableObject {
             rebuildEntries()
             logOptions()
             startPartyChoice()
+            startInterviewsIfAsked()
             if phase == .thinking { phase = .speaking }
             narrator.finishTurn()
             if party.isMultiplayer, let body = latestDMTurn?.parsed?.body {

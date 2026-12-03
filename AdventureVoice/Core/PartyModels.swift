@@ -126,6 +126,8 @@ struct Party: Codable, Hashable {
     /// players can retouch how their character was written. A story setting, on by default.
     var yourCall = true
     var retouched: [String] = []          // "<chapter>-<DM turn>" of passages revised by a Retouch
+    var interviews: [String: Interview] = [:]   // player id -> their private character interview, while one runs
+    var interviewsStart = false           // the interviews start the story: the Bonds round follows when all are done
     var ceiling: [String: Int] = [:]      // the host's limits for the whole table
     var reaction: ReactionBeat?
     var notes: [String] = []              // table changes to tell the DM with the next message
@@ -285,6 +287,8 @@ extension Party {
         choice = try? c.decodeIfPresent(PartyChoice.self, forKey: .choice)
         yourCall = try c.decodeIfPresent(Bool.self, forKey: .yourCall) ?? true
         retouched = try c.decodeIfPresent([String].self, forKey: .retouched) ?? []
+        interviews = (try? c.decodeIfPresent([String: Interview].self, forKey: .interviews)) ?? [:]
+        interviewsStart = try c.decodeIfPresent(Bool.self, forKey: .interviewsStart) ?? false
         ceiling = try c.decodeIfPresent([String: Int].self, forKey: .ceiling) ?? [:]
         reaction = try? c.decodeIfPresent(ReactionBeat.self, forKey: .reaction)
         notes = try c.decodeIfPresent([String].self, forKey: .notes) ?? []

@@ -13,6 +13,7 @@ struct ParsedTurn: Hashable {
     var playerOptions: [PlayerOptions] = []  // encounter and planning rounds: each player's own options
     var yourCall: YourCallCheck? = nil       // a check-in: the DM asks a player before their character acts
     var snap = false                         // a split-second moment: only the spotlight player answers
+    var startsInterviews = false             // the shared setup is done: each player makes a character privately
 
     /// The options for a player, found by any of their keys (character key, character or player name),
     /// or the shared ones when this turn has none for them.
@@ -43,6 +44,7 @@ enum TurnParser {
         var blocks: [(key: String, options: [(String, String)])] = []
         var call: YourCallCheck?
         var snap = false
+        var interviews = false
 
         for tagged in withoutOutOfCharacterBrackets(text).components(separatedBy: "\n") {
             let raw = StoryText.stripTags(tagged)           // {speaker|mood} tags are for the voices only
@@ -50,6 +52,7 @@ enum TurnParser {
             if let key = optionsMarker(line) { blocks.append((key, [])); continue }
             if let m = YourCallRules.marker(line) { call = YourCallCheck(key: m.key, text: m.text); continue }
             if isSnapMarker(line) { snap = true; continue }
+            if LobbyRules.isInterviewsMarker(line) { interviews = true; continue }
             if let s = parseScene(line) { scene = s; continue }
             if let m = line.firstMatch(of: #/^\**\(?([ABC])[\)\.:]\**\s*(.+)$/#) {
                 let letter = String(m.1), optionText = String(m.2).replacingOccurrences(of: "**", with: "")
@@ -93,7 +96,8 @@ enum TurnParser {
         }
         let body = bodyLines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
         let buttons = chosen.map { range in options[range].map { TurnOption(letter: $0.letter, text: $0.text) } } ?? []
-        return ParsedTurn(body: body, options: buttons, scene: scene, playerOptions: players, yourCall: call, snap: snap)
+        return ParsedTurn(body: body, options: buttons, scene: scene, playerOptions: players, yourCall: call, snap: snap,
+                          startsInterviews: interviews)
     }
 
     /// Out-of-character replies (session zero, recaps) come wrapped in [square brackets]. The brackets are for the

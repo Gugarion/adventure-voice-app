@@ -13,6 +13,7 @@ struct StoryMeta: Codable, Identifiable, Hashable {
     var openingNote: String?          // extra words for the first "Begin Chapter 1" (e.g. quick start)
     var contextTokens: Int?           // how big this chapter's conversation was at the last turn, in tokens
     var narratorVoice: VoiceProfile?  // this story's own narrator; nil uses the default from Settings
+    var lobby: Bool?                  // started with friends: waits in the lobby until the host starts it
 }
 
 /// A shared world that several stories (and series) can live in.

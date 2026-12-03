@@ -108,6 +108,7 @@ struct ArcCardEditor: View {
     let character: String
     let others: [(id: UUID, name: String)]
     let card: ArcCard?
+    var suggested: ArcCard? = nil       // from their character interview, until they write their own
     let save: (ArcCard?) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var draft = ArcCard()
@@ -145,7 +146,7 @@ struct ArcCardEditor: View {
                     Button("Save") { save(draft); dismiss() }
                 }
             }
-            .onAppear { draft = card ?? ArcCard() }
+            .onAppear { draft = card ?? suggested ?? ArcCard() }
         }
         .interactiveDismissDisabled(card == nil)
     }
