@@ -376,11 +376,18 @@ struct PartyBar: View {
             if party.mode.collectsMoves && !session.declarations.isEmpty {
                 // Moves stay hidden until they're revealed together; only who is ready shows.
                 let r = TogetherRules.readiness(party, declared: Set(session.declarations.keys))
-                Text((r.ready.isEmpty ? "" : "Ready: " + r.ready.joined(separator: ", "))
-                     + (r.deciding.isEmpty ? "" : (r.ready.isEmpty ? "" : " · ") + "Deciding: " + r.deciding.joined(separator: ", ")))
+                Text(Self.readinessLine(ready: r.ready, deciding: r.deciding))
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
+    }
+
+    /// "Ready: Ana · Deciding: Ben", split out so the compiler checks it quickly.
+    static func readinessLine(ready: [String], deciding: [String]) -> String {
+        var parts: [String] = []
+        if !ready.isEmpty { parts.append("Ready: " + ready.joined(separator: ", ")) }
+        if !deciding.isEmpty { parts.append("Deciding: " + deciding.joined(separator: ", ")) }
+        return parts.joined(separator: " · ")
     }
 }
 
