@@ -53,6 +53,7 @@ final class GameSession: ObservableObject {
     @Published var illustrating: Set<Int> = []  // DM turns being drawn
     @Published private(set) var voices: [String: VoiceProfile]  // each speaker's voice, by visual guide key
     @Published var notice: String?                           // short voice-engine messages
+    var pendingVoiceUndo: UUID?                              // "undo that" said aloud: waits for a yes
     @Published var party: Party                 // the players on this phone (multiplayer from two)
     @Published var declarations: [UUID: String] = [:]   // encounter mode: this round's moves so far
     @Published var privateScreen: PrivateScreen?             // pass-the-phone screen for one player
@@ -216,6 +217,7 @@ final class GameSession: ObservableObject {
         narrator.castUsesNeural = castUsesNeural
         narrator.optionsHeader = { [weak self] key in self?.optionsHeader(key) }
         if let n = settings.launchNotice { notice = n; settings.launchNotice = nil }
+        showSentToAnthropicOnce()
         refreshRewind()
         // Start fetching the neural voices now, so the first lines wait as little as possible.
         for engine in Set([narratorProfile.engine, settings.characterEngine]) where engine.isNeural {
@@ -238,6 +240,14 @@ final class GameSession: ObservableObject {
         } else if let last = latestDMTurn {
             speak(last)
         }
+    }
+
+    /// The first time any story opens, the player is told once where the story text goes.
+    private func showSentToAnthropicOnce() {
+        let key = "notice.sentToAnthropic"
+        guard notice == nil, !UserDefaults.standard.bool(forKey: key) else { return }
+        notice = "Your story is sent to Anthropic, the maker of Claude, to be written. Settings > About has the details."
+        UserDefaults.standard.set(true, forKey: key)
     }
 
     /// Settings changed from inside the story: pick up the voices, listening and hands-free choices.

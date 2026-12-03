@@ -92,6 +92,7 @@ struct TableState: Codable {
     var interviewThinking: Bool? = nil           // the DM is writing this player's next interview question
     var creating: [UUID]? = nil                  // players still making their character
     var arcSuggestion: ArcCard? = nil            // the arc card this player's interview suggests
+    var confessions: [String]? = nil             // this player's confessionals this chapter, between turns
     var clock: String? = nil                     // a split scene's story-time countdown
     var reconciling: [UUID]? = nil               // two moves clashed: only these players answer
     var tableMood: Bool? = nil                   // the host lets players react to the DM's turns
@@ -482,6 +483,7 @@ final class TableGuest: NSObject, ObservableObject {
     var seenNotices: Set<UUID> = []
     var lastRejoin: RejoinLink?
     @Published var cloudTables: [CloudTableFound] = []         // tables shared with this phone over iCloud
+    var pendingVoiceTakeBack = false                           // "undo that" said aloud: waits for a yes
 
     var usesCloud: Bool { cloudStory != nil }
 
@@ -875,6 +877,10 @@ extension GameSession {
         state.creating = creating.isEmpty ? nil : creating
         // The notes can be long, so they go between turns rather than with every streamed word.
         if phase != .thinking && liveText.isEmpty {
+            if let id = playerID {
+                let mine = confessionals(by: id)
+                state.confessions = mine.isEmpty ? nil : mine
+            }
             state.notes = StoryStore.playerView(of: StoryStore.shared.bible(for: story)).trimmingCharacters(in: .whitespacesAndNewlines)
         }
         return state

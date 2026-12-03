@@ -107,3 +107,27 @@ final class FetchTriesTests: XCTestCase {
         XCTAssertEqual(f.next(from: ["a", "c", "d"], limit: 2, now: t0.addingTimeInterval(30)), ["d"])
     }
 }
+
+final class GroupVoiceCommandTests: XCTestCase {
+    func testGroupMoments() {
+        XCTAssertEqual(VoiceCommand.parse("OK", inCall: true), .agree)
+        XCTAssertEqual(VoiceCommand.parse("OK"), .say("OK"), "only during a check-in")
+        XCTAssertEqual(VoiceCommand.parse("Let the DM pick.", inChoice: true), .dmPicks)
+        XCTAssertEqual(VoiceCommand.parse("Meanwhile, I pocket the key."), .meanwhile("I pocket the key"))
+        XCTAssertEqual(VoiceCommand.parse("Meanwhile"), .say("Meanwhile"), "nothing after it goes to the story")
+        XCTAssertEqual(VoiceCommand.parse("Confessional: she's terrified"), .confess("she's terrified"))
+        XCTAssertEqual(VoiceCommand.parse("What can I say?"), .help)
+    }
+
+    func testUndoAsksFirst() {
+        XCTAssertEqual(VoiceCommand.parse("Undo that"), .undo)
+        XCTAssertEqual(VoiceCommand.parse("yes", confirming: true), .confirm(true))
+        XCTAssertEqual(VoiceCommand.parse("no", confirming: true), .confirm(false))
+        XCTAssertEqual(VoiceCommand.parse("yes", inVote: true), .vote(true), "no question waiting: a skip vote")
+    }
+
+    func testSpokenHelp() {
+        XCTAssertTrue(VoiceCommand.spokenHelp(host: true).contains("Next chapter"))
+        XCTAssertFalse(VoiceCommand.spokenHelp(host: false).contains("Next chapter"))
+    }
+}

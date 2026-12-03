@@ -27,6 +27,7 @@ struct PlayView: View {
     @State private var showConfess = false
     @State private var editingArc: ArcTarget?
     @State private var confirmSkip = false
+    @State private var showCommands = false
     @AccessibilityFocusState private var focusedTurn: Int?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dismiss) private var dismiss
@@ -150,7 +151,8 @@ struct PlayView: View {
                       invite: { showInvite = true }, tableRules: { showTableRules = true },
                       privateMessages: { id in session.privateScreen = GameSession.PrivateScreen(playerID: id) },
                       secret: { id in session.openSecret(for: id) }, askFirst: { session.askEveryoneFirst() },
-                      confess: { showConfess = true }, skip: { confirmSkip = true }, myCharacter: { showMyCharacter = true },
+                      confess: { showConfess = true }, skip: { confirmSkip = true },
+                      commands: { showCommands = true }, myCharacter: { showMyCharacter = true },
                       voices: { showVoices = true }, looks: { picturesTab = .looks }, storyRules: { showStoryRules = true },
                       settings: { showSettings = true })
                 .equatable()
@@ -211,7 +213,8 @@ struct PlayView: View {
         .sheet(isPresented: $showTableRules) { TableRulesView(session: session) }
         .sheet(item: $session.privateScreen) { PrivateScreenView(session: session, screen: $0).presentationDetents([.large]) }
         .sheet(isPresented: $showConfess) {
-            ConfessionalSheet(character: session.retoucher.map { $0.character.isEmpty ? $0.name : $0.character } ?? "your character") {
+            ConfessionalSheet(character: session.retoucher.map { $0.character.isEmpty ? $0.name : $0.character } ?? "your character",
+                              earlier: session.confessionals(by: session.retoucher?.id)) {
                 session.confess($0, by: session.retoucher?.id)
             }
         }
@@ -229,6 +232,7 @@ struct PlayView: View {
             }
         }
         .modifier(SkipConfirmation(isPresented: $confirmSkip) { session.requestSkip(by: session.party.active?.id) })
+        .sheet(isPresented: $showCommands) { CommandsSheet(showHost: true) }
         .modifier(AppleImageSheet(session: session))
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true   // keep the screen on while playing
@@ -438,7 +442,8 @@ private struct EntryView: View {
                     }
                 if !(isLatest && session.streaming) {
                     TurnActionsMenu(ask: { ask(passage) }, copy: { UIPasteboard.general.string = passage }, revise: revise,
-                                    readAgain: { session.speak(entry) }, stopReading: stopReading, skip: skipAction)
+                                    readAgain: { session.speak(entry) }, stopReading: stopReading, skip: skipAction,
+                                    report: passage)
                 }
                 if session.isRetouched(entry) {
                     Label("Revised", systemImage: "pencil.line").font(.caption2).foregroundStyle(.secondary)
@@ -838,7 +843,7 @@ private struct StoryMenu: View, Equatable {
     let setHandsFree: (Bool) -> Void
     let ask, guide, pictures, undoLast, redoLast, stepBack, players, invite, tableRules: () -> Void
     let privateMessages, secret: (UUID) -> Void
-    let askFirst, confess, skip, myCharacter, voices, looks, storyRules, settings: () -> Void
+    let askFirst, confess, skip, commands, myCharacter, voices, looks, storyRules, settings: () -> Void
 
     static func == (a: StoryMenu, b: StoryMenu) -> Bool {
         a.chapter == b.chapter && a.unread == b.unread && a.handsFree == b.handsFree && a.canStepBack == b.canStepBack && a.canUndo == b.canUndo
@@ -853,6 +858,7 @@ private struct StoryMenu: View, Equatable {
                 Toggle("Hands-free", isOn: Binding(get: { handsFree }, set: setHandsFree))
                 Button("Confessional", systemImage: "bubble.left.and.text.bubble.right", action: confess)
                 if multiplayer { Button("Skip this moment...", systemImage: "forward", action: skip) }
+                Button("Voice commands", systemImage: "list.bullet.bubble", action: commands)
             }
             Section("Story") {
                 Button("Story guide", systemImage: "book", action: guide)

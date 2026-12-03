@@ -31,6 +31,7 @@ struct PictureModelStorageRow: View {
 /// Settings > Pictures when the iPhone paints: download the picture model once, see its progress, or delete it.
 struct PictureModelRow: View {
     @ObservedObject private var model = PictureModel.shared
+    @State private var askMobile = false
     @AppStorage(PhonePainter.touchUpKey) private var touchUpFaces = true
 
     var body: some View {
@@ -55,7 +56,15 @@ struct PictureModelRow: View {
                 }
                 ReactionFaceToggles()
             } else {
-                Button("Download picture model (\(PictureModel.downloadLabel))", systemImage: "arrow.down.circle") { model.download() }
+                Button("Download picture model (\(PictureModel.downloadLabel))", systemImage: "arrow.down.circle") {
+                    if DataSaver.mayDownloadBig { model.download() } else { askMobile = true }
+                }
+                .confirmationDialog("Download \(PictureModel.downloadLabel) on mobile data?", isPresented: $askMobile, titleVisibility: .visible) {
+                    Button("Download now") { model.download(overMobile: true) }
+                    Button("Wait for Wi-Fi", role: .cancel) {}
+                } message: {
+                    Text("This iPhone isn't on Wi-Fi. It may use a lot of your data plan.")
+                }
                 Text("Use Wi-Fi. It's downloaded once and stays on this iPhone.").font(.caption).foregroundStyle(.secondary)
             }
             if let problem = model.problem {

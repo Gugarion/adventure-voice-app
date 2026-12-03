@@ -218,6 +218,7 @@ private struct GuestPlayView: View {
     @State private var showMyCharacter = false
     @State private var confirmTakeBack = false
     @State private var confirmSkip = false
+    @State private var showCommands = false
     @AccessibilityFocusState private var focusedTurn: Int?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showPictures = false
@@ -408,7 +409,7 @@ private struct GuestPlayView: View {
                            ask: { asking = AskRequest() }, guide: { showGuide = true }, pictures: { showPictures = true },
                            takeBack: { confirmTakeBack = true }, players: { showPlayers = true }, rules: { showRules = true },
                            myCharacter: { showMyCharacter = true }, inbox: { showInbox = true }, secret: { showSecret = true },
-                           confess: { showConfess = true }, skip: { confirmSkip = true },
+                           confess: { showConfess = true }, skip: { confirmSkip = true }, commands: { showCommands = true },
                            voices: { showVoices = true }, settings: { showSettings = true })
                 .equatable()
         }
@@ -416,7 +417,7 @@ private struct GuestPlayView: View {
         .sheet(isPresented: $showSecret) { SecretMove(guest: guest) }
         .sheet(item: $asking) { GuestAskView(guest: guest, request: $0) }
         .sheet(isPresented: $showVoices) { GuestVoicesView(guest: guest) }
-        .sheet(isPresented: $showSettings) { SettingsView(inStory: true).environmentObject(settings) }
+        .sheet(isPresented: $showSettings) { SettingsView(inStory: true, joined: true).environmentObject(settings) }
         .sheet(isPresented: $showGuide) { GuestStoryGuide(guest: guest) }
         .sheet(item: $loreShown) { GuestLoreView(guest: guest, open: $0.id) }
         .sheet(isPresented: $showPlayers) { GuestPlayersView(seats: state.seats, me: me?.id) }
@@ -435,7 +436,12 @@ private struct GuestPlayView: View {
                               card: me.arc ?? (me.arcOffered ? ArcCard() : nil), suggested: state.arcSuggestion) { arcSent = true; guest.send(.arc($0)) }
             }
         }
-        .sheet(isPresented: $showConfess) { ConfessionalSheet(character: myCharacter) { guest.send(.confess($0)) } }
+        .sheet(isPresented: $showConfess) {
+            ConfessionalSheet(character: myCharacter, earlier: state.confessions ?? []) {
+                guest.send(.confess($0))
+                guest.notice = "The DM has it. Only the DM knows."
+            }
+        }
         .sheet(item: $retouching) { t in
             RetouchSheet(character: myCharacter, canChangeOutcome: state.outcomeEntry == t.id) { fix, outcome in
                 guest.send(.retouch(entry: t.id, fix: fix, outcome: outcome))
@@ -445,6 +451,8 @@ private struct GuestPlayView: View {
             if let story = state.storyID { GuestPicturesView(story: story, tick: guest.pictureTick) }
         }
         .modifier(SkipConfirmation(isPresented: $confirmSkip) { guest.send(.skip) })
+        .sheet(isPresented: $showCommands) { CommandsSheet(showHost: false) }
+        .onChange(of: needsMe) { _, now in if now { Haptics.needsYou() } }     // felt in a pocket, hands-free
         .task(id: guest.notice) {
             // A notice is announced for VoiceOver, and left up longer while it's on.
             guard let notice = guest.notice else { return }
@@ -503,6 +511,29 @@ private struct GuestPlayView: View {
         }
     }
 
+    /// The table is waiting on this player: a check-in, a vote, a plan to react to, a move, an undo to agree to.
+    private var needsMe: Bool {
+        guard let me else { return false }
+        return state.call?.player == me.id || choiceWaitsOnMe(me.id) || voteWaitsOnMe(me.id)
+            || state.undo?.waitingOn.contains(me.id) == true || moveWaitsOnMe(me.id)
+    }
+
+    private func choiceWaitsOnMe(_ id: UUID) -> Bool {
+        guard let c = state.choice, c.votes[id.uuidString] == nil else { return false }
+        return c.decider.map { $0 == id } ?? c.voters.contains(id)
+    }
+
+    private func voteWaitsOnMe(_ id: UUID) -> Bool {
+        if let v = state.skipVote, v.voters.contains(id), v.votes[id.uuidString] == nil { return true }
+        if let r = state.reaction, r.players.contains(id), r.answers[id.uuidString] == nil { return true }
+        return false
+    }
+
+    private func moveWaitsOnMe(_ id: UUID) -> Bool {
+        guard state.mode.collectsMoves, let seat = state.seats.first(where: { $0.id == id }) else { return false }
+        return seat.present && !seat.declared
+    }
+
     /// The id of the DM's latest turn, under which every table decision sits.
     private var lastDM: Int? { state.entries.last(where: \.dm)?.id }
 
@@ -527,7 +558,7 @@ private struct GuestPlayView: View {
         return TurnActionsMenu(ask: { asking = AskRequest(about: e.text) }, copy: { UIPasteboard.general.string = e.text },
                                revise: revise, picture: picture,
                                readAgain: { guest.prepareNarrator(); guest.narrator.speakAll(e.spoken ?? e.text) },
-                               stopReading: stop, skip: skip)
+                               stopReading: stop, skip: skip, report: e.text)
     }
 
     /// Under the DM's latest turn: the table-style and skip votes, and the plan to react to.
@@ -972,7 +1003,7 @@ private struct GuestStoryMenu: View, Equatable {
     let canTakeBack: Bool
     let setHandsFree: (Bool) -> Void
     let ask, guide, pictures, takeBack, players, rules, myCharacter, inbox, secret: () -> Void
-    let confess, skip, voices, settings: () -> Void
+    let confess, skip, commands, voices, settings: () -> Void
 
     static func == (a: GuestStoryMenu, b: GuestStoryMenu) -> Bool {
         a.chapter == b.chapter && a.unread == b.unread && a.handsFree == b.handsFree && a.canTakeBack == b.canTakeBack
@@ -986,6 +1017,7 @@ private struct GuestStoryMenu: View, Equatable {
                 Toggle("Hands-free", isOn: Binding(get: { handsFree }, set: setHandsFree))
                 Button("Confessional", systemImage: "bubble.left.and.text.bubble.right", action: confess)
                 Button("Skip this moment...", systemImage: "forward", action: skip)
+                Button("Voice commands", systemImage: "list.bullet.bubble", action: commands)
             }
             Section("Story") {
                 Button("Story guide", systemImage: "book", action: guide)

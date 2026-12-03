@@ -43,7 +43,12 @@ extension TableGuest {
     /// What the mic heard: a command this phone handles, or a move for the story.
     func heard(_ heard: String) {
         let options = state?.entries.last(where: \.dm)?.options ?? []
-        switch VoiceCommand.parse(heard, options: options.map(\.letter), inVote: state?.skipVote != nil) {
+        let me = state?.you?.id
+        let command = VoiceCommand.parse(heard, options: options.map(\.letter), inVote: state?.skipVote != nil,
+                                         inCall: me != nil && state?.call?.player == me, inChoice: state?.choice != nil,
+                                         confirming: pendingVoiceTakeBack)
+        if case .confirm = command {} else { pendingVoiceTakeBack = false }   // a yes only answers the question just asked
+        switch command {
         case .repeatLast:
             if let last = state?.entries.last(where: \.dm) { prepareNarrator(); narrator.speakAll(last.spoken ?? last.text) }
         case .handsFreeOff:
@@ -58,6 +63,36 @@ extension TableGuest {
             askAloud(question)
         case .option(let letter):
             if let o = options.first(where: { $0.letter == letter }) { deliverMove("\(o.letter)) \(o.text)") } else { deliverMove(heard) }
+        case .agree:
+            say("OK")
+        case .dmPicks:
+            if state?.choice != nil { send(.choice(.vote(PartyChoice.dmPicks))); Haptics.accepted() } else { deliverMove(heard) }
+        case .meanwhile(let move):
+            if state?.choice != nil {
+                send(.choice(.meanwhile(move)))
+                narrator.sayBrief("Meanwhile move noted.")
+                Haptics.accepted()
+            } else {
+                deliverMove(heard)
+            }
+        case .confess(let thought):
+            send(.confess(thought))
+            narrator.sayBrief("The DM has it.")
+            Haptics.accepted()
+        case .help:
+            prepareNarrator()
+            narrator.speakAll(VoiceCommand.spokenHelp(host: false))
+        case .undo:
+            if state?.takeBack == true {
+                pendingVoiceTakeBack = true
+                prepareNarrator()
+                narrator.speakAll("Take back your last move? Say yes or no.")
+            } else {
+                narrator.sayBrief("There's nothing to take back.")
+            }
+        case .confirm(let yes):
+            pendingVoiceTakeBack = false
+            if yes { send(.takeBack) } else { narrator.sayBrief("Kept.") }
         case .nextChapter, .resolve, .say:
             deliverMove(heard)          // starting chapters and resolving rounds are the host's
         }

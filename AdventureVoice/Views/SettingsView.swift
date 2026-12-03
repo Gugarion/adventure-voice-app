@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 /// exactly one place. Reachable from the Library and, as "App settings", from inside a story.
 struct SettingsView: View {
     var inStory = false
+    var joined = false                  // opened from a friend's table
     @EnvironmentObject var s: AppSettings
     @Environment(\.dismiss) private var dismiss
     @StateObject private var previewNarrator = Narrator()
@@ -158,7 +159,7 @@ struct SettingsView: View {
                     Slider(value: $s.sendHoldSeconds, in: 2...8, step: 1)
                 }
             }
-            NavigationLink("Voice commands") { VoiceCommandsView() }
+            NavigationLink("Voice commands") { VoiceCommandsView(showHost: !joined) }
         } header: { Text("Hands-free") } footer: {
             Text("Hands-free listens after each turn is read: a short tone plays just before the mic opens, and if it hears nothing it listens once more, then waits for a tap. Problems are read out too. These apply when you join a friend's game as well.")
         }
@@ -289,6 +290,7 @@ struct StoryFileImport: View {
 
 /// Everything that takes space, with its size and a way to clean it up.
 struct StorageView: View {
+    @AppStorage(DataSaver.allowKey) private var mobileData = false
     @State private var storage: String?
     @State private var cleaning = false
     @State private var cleanResult: String?
@@ -319,6 +321,11 @@ struct StorageView: View {
             DownloadedModelsSection()
             Section("Picture model") {
                 PictureModelStorageRow()
+            }
+            Section {
+                Toggle("Download big files on mobile data", isOn: $mobileData)
+            } footer: {
+                Text("Off: voice and picture models (hundreds of megabytes or more) wait for Wi-Fi, and the story carries on meanwhile.")
             }
         }
         .navigationTitle("Storage")
@@ -356,6 +363,7 @@ struct AboutView: View {
                 LabeledContent("Version", value: version)
                 if let url = link("PrivacyPolicyURL") { Link("Privacy policy", destination: url) }
                 if let url = link("SupportURL") { Link("Support", destination: url) }
+                if let url = SupportMail.url { Link("Email support", destination: url) }
             }
             Section {
                 Text("Stories are told by Claude, from Anthropic, with your own API key.")
@@ -584,20 +592,29 @@ struct MyPCSettings: View {
 
 /// Everything the app does when you say it, instead of sending it to the story.
 struct VoiceCommandsView: View {
+    var showHost = true             // left out on a joined phone, where they do nothing
+
     var body: some View {
         List {
             Section {
-                ForEach(VoiceCommand.help, id: \.said) { c in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(c.said).font(.callout.bold())
-                        Text(c.does).font(.caption).foregroundStyle(.secondary)
-                    }
-                }
+                ForEach(VoiceCommand.help, id: \.said) { row($0) }
             } footer: {
-                Text("Say one on its own when the mic is open. Anything else goes to the story as your move. They work the same on a joined phone, except the host-only ones.")
+                Text("Say one on its own when the mic is open. Anything else goes to the story as your move.")
+            }
+            if showHost {
+                Section("On your own stories") {
+                    ForEach(VoiceCommand.hostHelp, id: \.said) { row($0) }
+                }
             }
         }
         .navigationTitle("Voice commands")
+    }
+
+    private func row(_ c: (said: String, does: String)) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(c.said).font(.callout.bold())
+            Text(c.does).font(.caption).foregroundStyle(.secondary)
+        }
     }
 }
 

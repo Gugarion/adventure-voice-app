@@ -18,10 +18,15 @@ extension GameSession {
         let who = p.map { $0.character.isEmpty ? $0.name : $0.character } ?? "The player's character"
         logEvent(.confessional, player: p?.id, text)
         tellDM("Confessional from \(p?.name ?? "the player"), for you alone: what \(who) is really thinking is \"\(text)\". Never reveal it directly; let it colour \(who)'s scenes, and use it for their arc.")
-        if p.map({ playsHere($0.id) }) ?? true { notice = "Only the DM knows." }
+        if p.map({ playsHere($0.id) }) ?? true { notice = "The DM has it. Only the DM knows." }
     }
 
     static let maxConfessionalLength = 400
+
+    /// This chapter's confessionals from one player, oldest first, so they can see what they told the DM.
+    func confessionals(by id: UUID?) -> [String] {
+        store.events(for: story).filter { $0.kind == .confessional && $0.chapter == story.chapter && $0.player == id }.map(\.text)
+    }
 }
 
 // MARK: Together: reconciliation

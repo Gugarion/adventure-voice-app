@@ -20,6 +20,7 @@ struct AdventureVoiceApp: App {
                     AudioCoordinator.shared.start()
                     TableActivityController.shared.start()
                     TableVoices.purgeLeftovers()
+                    _ = DataSaver.shared                    // starts watching for Wi-Fi or mobile data
                     if StoryStore.shared.savedByNewerApp {
                         problem = "Your stories were saved by a newer version of Adventure Together. Install the latest build before playing, so nothing is lost."
                     }

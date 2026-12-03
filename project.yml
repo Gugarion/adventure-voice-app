@@ -12,9 +12,10 @@ settings:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "1.0"
     CURRENT_PROJECT_VERSION: "1"
-    # Settings > About links. Set by the build (for example from repository variables), never written here.
+    # Settings > About links and the support address. Set by the build (for example from repository variables), never written here.
     PRIVACY_POLICY_URL: ""
     SUPPORT_URL: ""
+    SUPPORT_EMAIL: ""
 packages:
   # On-device neural voices (Kokoro, Qwen3-TTS). Models download inside the app; none are bundled.
   MLXAudio:
@@ -90,6 +91,7 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         PrivacyPolicyURL: $(PRIVACY_POLICY_URL)
         SupportURL: $(SUPPORT_URL)
+        SupportEmail: $(SUPPORT_EMAIL)
         NSPhotoLibraryAddUsageDescription: Adventure Together saves story pictures to your Photos when you ask it to.
         NSCameraUsageDescription: Adventure Together uses the camera when you take a photo to draw your character from.
         NSMicrophoneUsageDescription: Adventure Together listens so you can answer the story by speaking.

@@ -810,8 +810,13 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     /// Downloads and loads a model without holding up the story. Its lines are skipped meanwhile.
     func prepareInBackground(_ engine: TTSEngine, repo: String) {
         guard !preparingEngines.contains(engine), !TTSHost.isDisabled(engine) else { return }
-        preparingEngines.insert(engine)
         let name = engine.displayName
+        // A voice model is hundreds of megabytes or more: on mobile data it waits for Wi-Fi unless allowed.
+        if !TTSHost.wasDownloaded(repo) && !DataSaver.mayDownloadBig {
+            onNotice?("The \(name) voice waits for Wi-Fi to download. Its lines are shown but not read. To use mobile data, turn it on in Settings > Storage.")
+            return
+        }
+        preparingEngines.insert(engine)
         onNotice?("Downloading the \(name) voice. Its lines are skipped until it's ready.")
         Task {
             do {

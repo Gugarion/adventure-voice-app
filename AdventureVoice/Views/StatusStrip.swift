@@ -106,6 +106,8 @@ struct TurnActionsMenu: View {
     var readAgain: (() -> Void)? = nil
     var stopReading: (() -> Void)? = nil
     var skip: (() -> Void)? = nil
+    var report: String? = nil          // the passage, for "Report a problem with this"
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         Menu {
@@ -119,11 +121,49 @@ struct TurnActionsMenu: View {
                 Button("Read it again", systemImage: "arrow.counterclockwise", action: readAgain)
             }
             if let skip { Button("Skip this moment...", systemImage: "forward", action: skip) }
+            if let report, let url = SupportMail.report(report) {
+                Button("Report a problem with this", systemImage: "exclamationmark.bubble") { openURL(url) }
+            }
         } label: {
             Image(systemName: "ellipsis.circle").frame(width: 44, height: 44)
         }
         .accessibilityLabel("More for this part of the story")
         .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+}
+
+/// The support address from this build's settings (never written into the code), for reporting a story passage.
+enum SupportMail {
+    static var address: String? {
+        guard let s = Bundle.main.object(forInfoDictionaryKey: "SupportEmail") as? String, s.contains("@") else { return nil }
+        return s
+    }
+
+    /// A new email with the passage in it. Nothing is sent until the player sends it from Mail.
+    static func report(_ passage: String) -> URL? {
+        guard let address else { return nil }
+        var c = URLComponents()
+        c.scheme = "mailto"
+        c.path = address
+        let body = "What's wrong with this part of the story?\n\n\n---\n" + String(passage.prefix(1500))
+        c.queryItems = [URLQueryItem(name: "subject", value: "Report: a story passage"), URLQueryItem(name: "body", value: body)]
+        return c.url
+    }
+
+    static var url: URL? { address.flatMap { URL(string: "mailto:" + $0) } }
+}
+
+/// The voice commands, from the story menu's Talk section.
+struct CommandsSheet: View {
+    let showHost: Bool
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            VoiceCommandsView(showHost: showHost)
+                .toolbar { Button("Done") { dismiss() } }
+        }
+        .presentationDetents([.medium, .large])
     }
 }
 

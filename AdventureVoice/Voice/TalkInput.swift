@@ -75,7 +75,7 @@ final class TalkInput: ObservableObject {
             }
             AudioSessionSetup.configure()
             listener.silenceTimeout = d.object(forKey: "silenceSeconds") as? Double ?? 2.5
-            do { try listener.start(); listening = true }
+            do { try listener.start(); listening = true; Haptics.micOpens() }
             catch { onProblem?(error.localizedDescription) }
         }
     }

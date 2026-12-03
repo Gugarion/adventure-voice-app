@@ -63,7 +63,7 @@ extension GameSession {
                 error = "Allow the microphone and speech recognition in Settings to talk to the story."
                 return
             }
-            do { try listener.start(); phase = .listening }
+            do { try listener.start(); phase = .listening; Haptics.micOpens() }
             catch { self.error = error.localizedDescription; phase = .idle }
         }
     }
@@ -166,7 +166,12 @@ extension GameSession {
         phase = .idle
         relistened = false
         let options = currentOptions          // the speaker's own options in an encounter or planning round
-        switch VoiceCommand.parse(heard, options: options.map(\.letter), inVote: party.skipVote != nil) {
+        let call = pendingCall.flatMap { c in !party.isMultiplayer || playsHere(c.player.id) ? c : nil }
+        let command = VoiceCommand.parse(heard, options: options.map(\.letter), inVote: party.skipVote != nil,
+                                         inCall: call != nil, inChoice: party.choice != nil, confirming: pendingVoiceUndo != nil)
+        if case .confirm = command {} else { pendingVoiceUndo = nil }      // a yes only answers the question just asked
+        if handleGroupCommand(command, call: call?.player.id) { return }
+        switch command {
         case .repeatLast: repeatLast(); return
         case .handsFreeOff: handsFreeActive = false; return
         case .stopReading: narrator.stop(); return
@@ -199,6 +204,46 @@ extension GameSession {
             }
         }
         deliverHeard(heard, typed: heard) { [weak self] in self?.send(heard) }
+    }
+
+    /// The spoken commands for group moments, help and undo. True when the command was handled here.
+    private func handleGroupCommand(_ command: VoiceCommand, call: UUID?) -> Bool {
+        switch command {
+        case .agree:
+            guard let call else { return false }
+            answerCall("OK", by: call)
+        case .dmPicks:
+            guard let v = choiceVoter else { return false }
+            choose(.vote(PartyChoice.dmPicks), by: v)
+            Haptics.accepted()
+        case .meanwhile(let move):
+            guard party.choice != nil, let v = choiceVoter else { return false }
+            choose(.meanwhile(move), by: v)
+            narrator.sayBrief("Meanwhile move noted.")
+            Haptics.accepted()
+        case .confess(let thought):
+            confess(thought, by: party.active?.id)
+            narrator.sayBrief("The DM has it.")
+            Haptics.accepted()
+        case .help:
+            phase = .speaking
+            narrator.speakAll(VoiceCommand.spokenHelp(host: true))      // listens again afterwards in hands-free
+        case .undo:
+            guard canUndo, let last = rewindList.last else {
+                narrator.sayBrief("There's nothing to undo.")
+                return true
+            }
+            pendingVoiceUndo = last.id
+            phase = .speaking
+            narrator.speakAll("Undo \(last.label)? Say yes or no.")
+        case .confirm(let yes):
+            guard let id = pendingVoiceUndo else { return false }
+            pendingVoiceUndo = nil
+            if yes { requestUndo(to: id) } else { narrator.sayBrief("Kept.") }
+        default:
+            return false
+        }
+        return true
     }
 
     /// "Ask the DM ..." said aloud: the answer is read out, and nothing changes in the story.

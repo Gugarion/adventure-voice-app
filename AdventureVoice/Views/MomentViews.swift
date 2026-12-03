@@ -3,6 +3,7 @@ import SwiftUI
 /// "What is Mara really thinking?" A Confessional goes to the DM alone and is never shown to the table.
 struct ConfessionalSheet: View {
     let character: String
+    var earlier: [String] = []           // this chapter's confessionals from this player, oldest first
     let send: (String) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
@@ -15,6 +16,11 @@ struct ConfessionalSheet: View {
                         .lineLimit(3...8)
                 } footer: {
                     Text("Only the DM sees this. It colours \(character)'s scenes and arc without being said out loud.")
+                }
+                if !earlier.isEmpty {
+                    Section("Told the DM this chapter") {
+                        ForEach(earlier.indices, id: \.self) { i in Text(earlier[i]).foregroundStyle(.secondary) }
+                    }
                 }
             }
             .navigationTitle("Confessional")

@@ -67,8 +67,13 @@ final class PictureModel: ObservableObject {
     func refresh() { downloaded = Self.folder != nil }
 
     /// Starts the download (or finishes one that stopped). Pictures and the story carry on meanwhile.
-    func download() {
+    /// On mobile data it waits for Wi-Fi unless `overMobile` (the player said yes) or Settings allows it.
+    func download(overMobile: Bool = false) {
         guard task == nil else { return }
+        guard overMobile || DataSaver.mayDownloadBig else {
+            problem = "Waiting for Wi-Fi: the picture model is \(Self.downloadLabel). Tap Download to use mobile data anyway."
+            return
+        }
         problem = nil
         progress = 0
         task = Task {
