@@ -138,6 +138,9 @@ struct SettingsView: View {
             Picker("Drawn by", selection: Binding(get: { s.backendKind }, set: { s.imageBackend = $0.rawValue })) {
                 ForEach(ImageBackendKind.allCases) { Text($0.label).tag($0) }
             }
+            if s.backendKind == .phone {
+                PictureModelRow()
+            }
             if s.backendKind.isAutomatic {
                 Toggle("Paint every turn", isOn: $s.autoIllustrate)
             }
@@ -242,6 +245,8 @@ struct SettingsView: View {
 
     private var illustrationFooter: String {
         switch s.backendKind {
+        case .phone:
+            return "Paints on your iPhone with FLUX.2 klein, a free open model, with no PC or internet needed once it's downloaded. Each character is drawn once on a reference sheet (from their photo if they have one), and every scene is painted from those sheets, so faces and outfits stay the same. A picture takes about a minute and paints only while nothing is being read: the voices step aside while it paints and come back by themselves, and if the story needs to speak, the picture waits."
         case .apple:
             return "Apple's generator runs on your iPhone and needs Apple Intelligence. Since iOS 27, Apple only allows it through its own Image Playground screen, so tap Illustrate and then confirm the picture there. It opens with the scene, the fixed looks and any reference picture already filled in."
         case .web:

@@ -378,11 +378,43 @@ actor TTSHost {
 
     private func acquireModel() async {
         if !modelBusy { modelBusy = true; return }
-        await withCheckedContinuation { modelWaiters.append($0) }
+        await withCheckedContinuation { waiter in
+            modelWaiters.append(waiter)
+            let count = modelWaiters.count
+            Self.waiting.withLock { $0 = count }
+        }
     }
 
     private func releaseModel() {
         if modelWaiters.isEmpty { modelBusy = false } else { modelWaiters.removeFirst().resume() }
+        let count = modelWaiters.count
+        Self.waiting.withLock { $0 = count }
+    }
+
+    // MARK: Lending memory to the picture model
+    //
+    // The on-phone picture model needs the memory the voices use. It takes the same gate, so no line is
+    // being voiced, unloads the voices, and paints. A voice that needs the gate meanwhile shows up in
+    // `voiceIsWaiting`, and the painter stops at its next step and gives the memory back, so the story's
+    // reading always comes first. The voices load again by themselves the next time they speak.
+
+    private static let waiting = OSAllocatedUnfairLock(initialState: 0)
+    private static let lent = OSAllocatedUnfairLock(initialState: false)
+
+    /// Whether the picture model holds the voices' memory and something is waiting to speak.
+    nonisolated static var voiceIsWaiting: Bool { lent.withLock { $0 } && waiting.withLock { $0 } > 0 }
+
+    /// Waits for the current line to finish, then unloads every voice model and holds the gate.
+    func lendMemory() async {
+        await acquireModel()
+        Self.lent.withLock { $0 = true }
+        unloadAll()
+    }
+
+    /// Lets the voices load and speak again.
+    func takeMemoryBack() {
+        Self.lent.withLock { $0 = false }
+        releaseModel()
     }
 
     // Gate access and loading for the designer extension.

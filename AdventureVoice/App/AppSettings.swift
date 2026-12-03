@@ -140,14 +140,17 @@ final class AppSettings: ObservableObject {
     /// ComfyUI on the player's PC (Settings > Your PC).
     var comfyBaseURL: URL? { YourPC.comfyURL }
 
-    /// The built-in PC graph keeps characters consistent from their reference sheets.
-    var usesReferenceSheets: Bool { backendKind == .comfyUI && comfyPreset == .qwenEdit && comfyBaseURL != nil }
+    /// The built-in PC graph and the iPhone model keep characters consistent from their reference sheets.
+    var usesReferenceSheets: Bool {
+        backendKind == .phone ? PictureModel.folder != nil : backendKind == .comfyUI && comfyPreset == .qwenEdit && comfyBaseURL != nil
+    }
 
     var backendKind: ImageBackendKind { ImageBackendKind(stored: imageBackend) ?? .apple }
 
     /// The automatic image engine, or nil when pictures come from Apple's sheet (or are off).
     var backend: ImageBackend? {
         switch backendKind {
+        case .phone: return PictureModel.folder != nil ? PhonePainter() : nil      // nil until the model is downloaded
         case .web: return PollinationsBackend()
         case .comfyUI:
             guard let url = comfyBaseURL else { return nil }

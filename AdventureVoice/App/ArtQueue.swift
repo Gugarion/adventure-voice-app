@@ -29,11 +29,13 @@ extension GameSession {
             appleSheet = AppleSheetRequest(chapter: chapter, turn: turn, scene: scene, concepts: prompt.conceptTexts,
                                            referenceURL: refFile.map { store.imageURL($0, story: story) })
             return
-        case .web, .comfyUI:
+        case .phone, .web, .comfyUI:
             break
         }
         guard settings.backend != nil else {
-            error = "Add your PC's address in Settings > Your PC first."
+            error = settings.backendKind == .phone
+                ? PhonePainterError.notDownloaded.localizedDescription
+                : "Add your PC's address in Settings > Your PC first."
             return
         }
         queueScene(chapter: chapter, turn: turn, scene: scene)
@@ -247,6 +249,7 @@ extension GameSession {
     }
 
     func draw(_ p: ImagePrompt, with backend: ImageBackend, fallback: Bool) async throws -> (CGImage, String) {
+        if backend is PhonePainter { return (try await drawOnPhone(p, with: backend), backend.name) }
         do {
             if onPC {
                 let up = await PCHelper.wake("comfy", near: settings.comfyBaseURL) { [weak self] in self?.wakingPC = true }
@@ -259,6 +262,22 @@ extension GameSession {
             let web = PollinationsBackend()
             return (try await web.generate(p), web.name)
         }
+    }
+
+    /// The iPhone paints only while nothing is being read, since it borrows the voices' memory. If a voice
+    /// needs to speak meanwhile, the picture stops, and starts again once the reading is over.
+    private func drawOnPhone(_ p: ImagePrompt, with backend: ImageBackend) async throws -> CGImage {
+        for _ in 0..<8 {
+            while narrator.isSpeaking || narrator.preparing != nil || TTSHost.isPaused {
+                try await Task.sleep(nanoseconds: 2_000_000_000)
+            }
+            do {
+                return try await backend.generate(p)
+            } catch PhonePainterError.paused {
+                continue
+            }
+        }
+        throw PhonePainterError.paused
     }
 
     static func isConnectionError(_ error: Error) -> Bool {

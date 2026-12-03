@@ -89,12 +89,13 @@ private struct OwnStorySetup: View {
             Section {
                 Picker("Pictures", selection: $pictures) {
                     Text("Off").tag(ImageBackendKind.off)
+                    Text("On iPhone").tag(ImageBackendKind.phone)
                     Text("Free web").tag(ImageBackendKind.web)
                     Text("My PC").tag(ImageBackendKind.comfyUI)
                 }
                 .pickerStyle(.inline)
             } header: { Text("4. Pictures of scenes") } footer: {
-                Text("The free generator gets only the scene's description, never names or story text. My PC needs ComfyUI set up; add its address in Settings > Your PC.")
+                Text("On iPhone paints on this phone with a free model, which starts downloading once you start (\(PictureModel.downloadLabel), best on Wi-Fi). The free generator gets only the scene's description, never names or story text. My PC needs ComfyUI set up; add its address in Settings > Your PC.")
             }
             Section {
                 Button("Start a story") { apply(); done() }
@@ -113,6 +114,7 @@ private struct OwnStorySetup: View {
             : VoiceProfile(engine: .apple, voice: s.voiceID)
         s.characterEngine = voice == 1 ? .kokoro : .apple
         s.imageBackend = pictures.rawValue
+        if pictures == .phone { PictureModel.shared.download() }
     }
 }
 

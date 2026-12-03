@@ -46,11 +46,12 @@ protocol ImageBackend {
 }
 
 enum ImageBackendKind: String, CaseIterable, Identifiable {
-    case apple, web, comfyUI = "pc", off
+    case phone, apple, web, comfyUI = "pc", off
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .apple: "On iPhone (Apple)"
+        case .phone: "On iPhone"
+        case .apple: "Apple Image Playground"
         case .web: "Free web"
         case .comfyUI: "My PC"
         case .off: "Off"
@@ -67,7 +68,7 @@ enum ImageBackendKind: String, CaseIterable, Identifiable {
         }
     }
     /// Apple only allows its generator through its own on-screen sheet, so it can't run unattended.
-    var isAutomatic: Bool { self == .web || self == .comfyUI }
+    var isAutomatic: Bool { self == .phone || self == .web || self == .comfyUI }
 }
 
 /// Picture and voice-model problems use the app's one error type.
