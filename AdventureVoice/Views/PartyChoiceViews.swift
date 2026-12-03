@@ -60,12 +60,23 @@ struct PartyChoiceCard: View {
                 if let ends = choice.ends { CountdownText(ends: ends).font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
             }
             if let me, choice.voters.contains(me), names.count > 1, canGoOn {
-                Text("Voting as \(name(me))").font(.caption2).foregroundStyle(.secondary)
+                Text("Voting as \(name(me))").font(.caption).foregroundStyle(.secondary)
             }
-            Text(waiting.isEmpty ? (choice.decider == nil ? "Everyone has voted." : "Decided.") : "Waiting for: " + waiting.map(name).joined(separator: ", "))
-                .font(.caption2).foregroundStyle(.secondary)
-            if choice.hidden { Text("Votes stay hidden until everyone has voted.").font(.caption2).foregroundStyle(.secondary) }
+            // Waiting on this player stands out in the primary colour; waiting on others stays quiet.
+            let waitingOnMe = me.map { waiting.contains($0) } ?? false
+            Text(waitingLine(waiting))
+                .font(.caption).foregroundStyle(waitingOnMe ? Color.primary : Color.secondary)
+            if choice.hidden { Text("Votes stay hidden until everyone has voted.").font(.caption).foregroundStyle(.secondary) }
         }
+    }
+
+    /// "Waiting for you and Ana", "Waiting for: Ana, Ben", or that everyone has voted. Split out so the compiler
+    /// checks it quickly.
+    private func waitingLine(_ waiting: [UUID]) -> String {
+        if waiting.isEmpty { return choice.decider == nil ? "Everyone has voted." : "Decided." }
+        guard let me, waiting.contains(me) else { return "Waiting for: " + waiting.map(name).joined(separator: ", ") }
+        let others = waiting.filter { $0 != me }.map(name)
+        return others.isEmpty ? "Waiting for you" : "Waiting for you and " + others.joined(separator: ", ")
     }
 
     private func backers(_ id: String) -> [UUID] {
@@ -82,7 +93,7 @@ struct PartyChoiceCard: View {
                     Text(o.letter).bold().frame(width: 22)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(o.text).multilineTextAlignment(.leading)
-                        if let a = o.author { Text("\(name(a))'s idea").font(.caption2).foregroundStyle(.secondary) }
+                        if let a = o.author { Text("\(name(a))'s idea").font(.caption).foregroundStyle(.secondary) }
                     }
                     Spacer()
                     if picked { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor) }
@@ -95,7 +106,7 @@ struct PartyChoiceCard: View {
             .accessibilityValue(picked ? (choice.decider == nil || choice.decider == me ? "Your vote" : "Your lean") : "")
             HStack(spacing: 8) {
                 if !voters.isEmpty {
-                    Text(voters.map(name).joined(separator: ", ")).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                    Text(voters.map(name).joined(separator: ", ")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
                 ForEach(reactions, id: \.offset) { item in
                     ReactionFace(emoji: item.element.emoji, url: face(item.element.player, item.element.emoji), size: 22)
@@ -107,7 +118,7 @@ struct PartyChoiceCard: View {
                             Button(ReactionFaceRules.menuTitle(e)) { send(.react(option: o.id, emoji: e)) }
                         }
                     } label: {
-                        Image(systemName: "face.smiling").frame(minWidth: 44, minHeight: 32)
+                        Image(systemName: "face.smiling").frame(minWidth: 44, minHeight: 44)
                     }
                     .accessibilityLabel("React to \(o.letter)")
                 }

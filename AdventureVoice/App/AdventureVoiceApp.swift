@@ -6,12 +6,13 @@ struct AdventureVoiceApp: App {
     @StateObject private var settings = AppSettings()
     @State private var problem: String?
     @Environment(\.scenePhase) private var scenePhase
+    @AppStorage(AppAppearance.key) private var appearance = AppAppearance.dark.rawValue
 
     var body: some Scene {
         WindowGroup {
             LibraryView()
                 .environmentObject(settings)
-                .preferredColorScheme(.dark)
+                .preferredColorScheme((AppAppearance(rawValue: appearance) ?? .dark).scheme)
                 .tint(.orange)
                 .onAppear {
                     StoryStore.shared.onProblem = { problem = $0 }

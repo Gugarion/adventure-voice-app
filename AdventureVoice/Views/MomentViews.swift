@@ -72,6 +72,7 @@ struct MoodRow: View {
             } label: {
                 Image(systemName: "face.smiling").font(.callout)
                     .padding(.horizontal, 6).padding(.vertical, 3)
+                    .frame(minWidth: 44, minHeight: 44)
                     .background(Color.secondary.opacity(0.1), in: Capsule())
             }
             .disabled(me == nil || mine.count >= Crawl.moodPerPlayer)
@@ -115,8 +116,8 @@ struct StyleVoteCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Switch the table style to \(style.label)?").font(.caption).bold()
-            Text(style.explanation).font(.caption2).foregroundStyle(.secondary)
-            Text("\(vote.yes) yes, \(vote.no) no, \(vote.voters.count - vote.votes.count) still to vote").font(.caption2).foregroundStyle(.secondary)
+            Text(style.explanation).font(.caption).foregroundStyle(.secondary)
+            Text("\(vote.yes) yes, \(vote.no) no, \(vote.voters.count - vote.votes.count) still to vote").font(.caption).foregroundStyle(.secondary)
             HStack {
                 if let me, vote.voters.contains(me) {
                     let mine = vote.votes[me.uuidString]
@@ -125,7 +126,7 @@ struct StyleVoteCard: View {
                 }
                 if canDecide { Spacer(); Button("Go on without them", action: decide) }
             }
-            .buttonStyle(.bordered).font(.caption)
+            .buttonStyle(.bordered)
         }
         .padding(8)
         .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))

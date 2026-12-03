@@ -8,9 +8,11 @@ struct ReadingText: View {
     @ObservedObject var narrator: Narrator
     var active: Bool
     @AppStorage("highlightReading") private var highlight = true
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
 
     var body: some View {
-        if active && highlight, let r = narrator.reading {
+        // No highlighting under VoiceOver: redrawing the text many times a second makes its focus jump.
+        if active && highlight && !voiceOver, let r = narrator.reading {
             // Neural voices with word timings need a quick refresh; Apple voices report each word themselves.
             TimelineView(.periodic(from: .now, by: r.words == nil ? 1 : 0.08)) { context in
                 Text(Self.marked(text, lore: lore, reading: r, now: context.date))

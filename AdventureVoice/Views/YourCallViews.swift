@@ -43,10 +43,10 @@ struct YourCallCard: View {
                 }
                 .font(.callout)
             } else {
-                Text("The story waits for \(player) to decide.").font(.caption2).foregroundStyle(.secondary)
+                Text("The story waits for \(player) to decide.").font(.caption).foregroundStyle(.secondary)
                 if canGoOn {
                     Button("Go on without them", systemImage: "forward.end") { goOn() }
-                        .font(.caption).buttonStyle(.bordered).disabled(busy)
+                        .buttonStyle(.bordered).disabled(busy)
                 }
             }
         }

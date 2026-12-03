@@ -151,6 +151,7 @@ struct MicButton: View {
     var disabled = false
     let tap: () -> Void
     let setHandsFree: (Bool) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var symbol: String {
         switch state {
@@ -174,7 +175,7 @@ struct MicButton: View {
         } label: {
             Image(systemName: symbol)
                 .font(.system(size: 40))
-                .symbolEffect(.pulse, isActive: state == .listening)
+                .symbolEffect(.pulse, isActive: state == .listening && !reduceMotion)
                 .foregroundStyle(handsFree ? Color.green : Color.accentColor)
                 .overlay(alignment: .topTrailing) {
                     if handsFree {

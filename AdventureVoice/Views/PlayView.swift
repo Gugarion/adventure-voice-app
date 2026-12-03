@@ -27,6 +27,8 @@ struct PlayView: View {
     @State private var showConfess = false
     @State private var editingArc: ArcTarget?
     @State private var confirmSkip = false
+    @AccessibilityFocusState private var focusedTurn: Int?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dismiss) private var dismiss
 
     /// Other phones are at this story's table (nearby, or over iCloud).
@@ -52,6 +54,7 @@ struct PlayView: View {
                                       ask: { asking = AskRequest(about: $0) },
                                       retouch: { retouching = $0 }, skip: { confirmSkip = true })
                                 .id(entry.id)
+                                .accessibilityFocused($focusedTurn, equals: entry.id)
                         }
                         if session.streaming {
                             LiveTurnText(live: session.live, narrator: session.narrator).id("live")
@@ -82,7 +85,7 @@ struct PlayView: View {
                     if !atBottom {
                         JumpToLatestButton(newCount: max(0, session.entries.count - countWhenLeft)) {
                             // The start of the DM's latest turn, so it reads from the top.
-                            withAnimation {
+                            withAnimation(reduceMotion ? nil : .default) {
                                 if let id = session.latestDMTurn?.id { proxy.scrollTo(id, anchor: .top) }
                                 else { proxy.scrollTo("bottom", anchor: .bottom) }
                             }
@@ -97,6 +100,11 @@ struct PlayView: View {
                 }
                 // Follow the story only while the player is at the bottom, so reading back isn't interrupted.
                 .onChange(of: session.entries.count) { before, now in
+                    // VoiceOver hears that a turn arrived and moves to it.
+                    if now > before, UIAccessibility.isVoiceOverRunning, let last = session.entries.last, last.role == .dm {
+                        UIAccessibility.post(notification: .announcement, argument: "New turn")
+                        focusedTurn = last.id
+                    }
                     if now < before {
                         // The story stepped back. An animated jump while the lazy list is still re-measuring the
                         // turns that went can leave it laying itself out forever, freezing the screen. Wait for
@@ -114,13 +122,13 @@ struct PlayView: View {
                     guard atBottom || followingTurn, let last = session.entries.last else { return }
                     if last.role == .dm { followingTurn = false }
                     // A new DM turn opens at its start; a player's message just keeps the bottom in view.
-                    withAnimation {
+                    withAnimation(reduceMotion ? nil : .default) {
                         if last.role == .dm { proxy.scrollTo(last.id, anchor: .top) } else { proxy.scrollTo("bottom", anchor: .bottom) }
                     }
                 }
                 // A turn streaming in shows from its start; the reader scrolls on from there.
                 .onChange(of: session.streaming) { _, streaming in
-                    if streaming && atBottom { followingTurn = true; withAnimation { proxy.scrollTo("live", anchor: .top) } }
+                    if streaming && atBottom { followingTurn = true; withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo("live", anchor: .top) } }
                 }
             }
 
@@ -541,12 +549,12 @@ private struct IllustrationStrip: View {
                 TabView(selection: Binding(get: { chosen?.id }, set: { id in
                     if let p = pics.first(where: { $0.id == id }) { session.choose(p) }
                 })) {
-                    ForEach(pics) { p in StoredImage(url: session.imageURL(p), fit: true, viewable: true).tag(Optional(p.id)) }
+                    ForEach(pics) { p in StoredImage(url: session.imageURL(p), fit: true, viewable: true, description: p.scene).tag(Optional(p.id)) }
                 }
                 .tabViewStyle(.page)
                 .frame(height: 280)
             } else if let p = chosen {
-                StoredImage(url: session.imageURL(p), fit: true, viewable: true).frame(height: 280)
+                StoredImage(url: session.imageURL(p), fit: true, viewable: true, description: p.scene).frame(height: 280)
             }
             if entry.parsed?.scene != nil {
                 HStack {
@@ -557,10 +565,10 @@ private struct IllustrationStrip: View {
                         Button(pics.isEmpty ? "Paint" : "Paint again", systemImage: "paintbrush") {
                             session.illustrate(entry)
                         }
-                        .font(.caption)
+                        .buttonStyle(.bordered)
                         if session.picturesFromPC {
                             Button("From my PC", systemImage: "desktopcomputer") { pickingFromPC = true }
-                                .font(.caption)
+                                .buttonStyle(.bordered)
                         }
                     }
                     if pics.count > 1 { Spacer(); Text("Swipe to pick · \(pics.count) versions").font(.caption2).foregroundStyle(.secondary) }
@@ -577,6 +585,8 @@ struct StoredImage: View {
     var fit = false
     /// Tap to open it full screen, with zoom and Share (which has Save Image).
     var viewable = false
+    /// What it shows, for VoiceOver (a scene's description, or a character's name).
+    var description: String? = nil
     @State private var viewing = false
 
     var body: some View {
@@ -585,6 +595,7 @@ struct StoredImage: View {
                 .aspectRatio(contentMode: fit ? .fit : .fill)
                 .frame(maxWidth: .infinity)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
+                .accessibilityLabel(description ?? "Picture")
             if viewable {
                 picture
                     .contentShape(Rectangle())
@@ -804,7 +815,7 @@ private struct RedrawCard: View {
                 Text("Painting again: \(session.redrawsLeft) picture\(session.redrawsLeft == 1 ? "" : "s") (\(session.redrawEstimate(session.redrawsLeft)))")
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Button("Stop") { session.cancelRedraws() }.font(.caption).buttonStyle(.bordered)
+                Button("Stop") { session.cancelRedraws() }.buttonStyle(.bordered)
             }
             .padding(.horizontal).padding(.vertical, 6)
             .background(.bar)

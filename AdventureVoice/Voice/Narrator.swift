@@ -214,7 +214,15 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         lastAddedID = nil
         lastPlayed = nil
         turnStart = Date()
-        warm(narratorProfile)
+        // With VoiceOver on and "Let VoiceOver read the story" chosen, the narrator stays quiet.
+        muted = Self.voiceOverReads
+        if !muted { warm(narratorProfile) }
+    }
+
+    /// Settings > Reading aloud > Let VoiceOver read the story, while VoiceOver is on.
+    static let voiceOverReadsKey = "voiceOverReads"
+    static var voiceOverReads: Bool {
+        UIAccessibility.isVoiceOverRunning && UserDefaults.standard.bool(forKey: voiceOverReadsKey)
     }
 
     func feed(_ delta: String) {
@@ -842,7 +850,8 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
 
     /// Word timings for a line, one recognition at a time.
     private func startTiming(_ audio: TTSHost.Audio, text: String) -> Task<[Double]?, Never>? {
-        guard WordTimer.enabled, UserDefaults.standard.object(forKey: "highlightReading") as? Bool ?? true else { return nil }
+        guard WordTimer.enabled, UserDefaults.standard.object(forKey: "highlightReading") as? Bool ?? true,
+              !UIAccessibility.isVoiceOverRunning else { return nil }
         let before = lastTiming
         let t = Task { () -> [Double]? in
             _ = await before?.value

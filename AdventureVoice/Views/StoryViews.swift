@@ -194,14 +194,17 @@ private struct LookEditor: View {
                     ScrollView(.horizontal) {
                         HStack {
                             ForEach(pics) { p in
-                                StoredImage(url: session.imageURL(p))
+                                let chosen = session.visualGuide.entry(entry.key)?.referenceImage == p.file
+                                StoredImage(url: session.imageURL(p), description: p.scene)
                                     .frame(width: 110, height: 110)
                                     .overlay(alignment: .topTrailing) {
-                                        if session.visualGuide.entry(entry.key)?.referenceImage == p.file {
+                                        if chosen {
                                             Image(systemName: "checkmark.circle.fill").foregroundStyle(.orange).padding(4)
                                         }
                                     }
                                     .onTapGesture { session.useAsReference(p, for: entry.key) }
+                                    .accessibilityAddTraits(chosen ? [.isButton, .isSelected] : .isButton)
+                                    .accessibilityHint("Uses this picture as \(entry.name)'s reference")
                             }
                         }
                     }
@@ -285,7 +288,7 @@ struct MemoriesView: View {
                         Text("Chapter \(ch)").font(.title2.bold())
                         ForEach(chosen.filter { $0.chapter == ch }) { p in
                             VStack(alignment: .leading, spacing: 6) {
-                                StoredImage(url: session.imageURL(p), fit: true, viewable: true).frame(height: 260)
+                                StoredImage(url: session.imageURL(p), fit: true, viewable: true, description: p.scene).frame(height: 260)
                                 Text(p.scene).font(.callout)
                                 Text(p.created, style: .date).font(.caption2).foregroundStyle(.secondary)
                             }

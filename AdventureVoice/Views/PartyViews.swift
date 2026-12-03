@@ -287,7 +287,8 @@ struct PlayerEditor: View {
                         ForEach(session.visualGuide.entries.filter { $0.kind == "character" }) { e in
                             Button(e.name) { player.character = e.name; player.characterKey = e.key }
                         }
-                    } label: { Image(systemName: "person.crop.circle.badge.questionmark") }
+                    } label: { Image(systemName: "person.crop.circle.badge.questionmark").frame(minWidth: 44, minHeight: 44) }
+                    .accessibilityLabel("Choose a character")
                 }
                 Toggle("Here", isOn: $player.present)
             }
@@ -444,6 +445,7 @@ struct PartyBar: View {
                 if party.mode.collectsMoves && session.declarations[p.id] != nil {
                     Image(systemName: "checkmark.circle.fill").accessibilityLabel("Move in")
                 }
+                if !p.present { Image(systemName: "moon.zzz").accessibilityLabel("Away") }
                 if session.table.hasPhone(p.id) { Image(systemName: "iphone").accessibilityLabel("On their own phone") }
                 else if !p.unread.isEmpty { Image(systemName: "lock.fill").accessibilityLabel("Private messages waiting") }
                 Text(p.name).bold(active)
@@ -457,6 +459,7 @@ struct PartyBar: View {
         .buttonStyle(.plain)
         .disabled(!p.present)
         .accessibilityAddTraits(active ? .isSelected : [])
+        .accessibilityAction(named: "Secret move") { session.openSecret(for: p.id) }
         .contextMenu {
             Button("Secret move", systemImage: "eye.slash") { session.openSecret(for: p.id) }
             if !p.inbox.isEmpty {
@@ -480,25 +483,26 @@ struct PartyBar: View {
 private struct SkipVoteCard: View {
     @ObservedObject var session: GameSession
     let vote: SkipVote
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let here = session.party.players.filter { p in
             vote.voters.contains(p.id) && !session.table.hasPhone(p.id) && p.deviceID == nil
         }
+        // At large text sizes the name and buttons stack instead of squeezing into one row.
+        let row = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("Someone wants to skip this moment").font(.caption).bold()
+                Text("Someone wants to skip this moment").font(.callout).bold()
                 Spacer()
-                if let ends = vote.ends { CountdownText(ends: ends).font(.caption2.monospacedDigit()).foregroundStyle(.secondary) }
-                Button("Go on without them") { session.settleSkipVote(timeUp: true) }
-                    .font(.caption2)
+                if let ends = vote.ends { CountdownText(ends: ends).font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
             }
             Text("\(vote.yes) to skip, \(vote.no) to keep going, \(vote.voters.count - vote.votes.count) still to vote")
-                .font(.caption2).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(.secondary)
             ForEach(here) { p in
                 let mine = vote.votes[p.id.uuidString]
-                HStack {
-                    Text(p.name).font(.caption)
+                row {
+                    Text(p.name)
                     Spacer()
                     Button(mine == true ? "Skip ✓" : "Skip") { session.voteSkip(p.id, true) }
                         .tint(mine == true ? Color.accentColor : Color.secondary)
@@ -506,8 +510,9 @@ private struct SkipVoteCard: View {
                         .tint(mine == false ? Color.accentColor : Color.secondary)
                 }
                 .buttonStyle(.bordered)
-                .font(.caption)
             }
+            Button("Go on without them", systemImage: "forward.end") { session.settleSkipVote(timeUp: true) }
+                .buttonStyle(.bordered)
         }
         .padding(8)
         .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
@@ -518,20 +523,23 @@ private struct SkipVoteCard: View {
 private struct ReactionCard: View {
     @ObservedObject var session: GameSession
     let beat: ReactionBeat
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("The plan: \(beat.proposal)").font(.callout).bold()
+            let row = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(spacing: 6))
             ForEach(beat.players, id: \.self) { id in
                 if let p = session.party.player(id), p.present {
-                    HStack(spacing: 6) {
-                        Text(p.name).font(.caption).frame(width: 60, alignment: .leading)
+                    row {
+                        Text(p.name)
                         ForEach(0..<3, id: \.self) { i in
                             let answer = GameSession.reactionAnswers[i]
-                            Button(["Go along", "Object", "Something else"][i]) { session.react(id, answer) }
-                                .font(.caption)
+                            let picked = beat.answers[id.uuidString] == answer
+                            // The pick shows by a tick as well as by colour.
+                            Button(["Go along", "Object", "Something else"][i] + (picked ? " ✓" : "")) { session.react(id, answer) }
                                 .buttonStyle(.bordered)
-                                .tint(beat.answers[id.uuidString] == answer ? Color.accentColor : Color.secondary)
+                                .tint(picked ? Color.accentColor : Color.secondary)
                         }
                     }
                 }

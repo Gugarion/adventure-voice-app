@@ -21,6 +21,8 @@ struct SettingsView: View {
     @AppStorage(NarrationStart.key) private var narrationStart = NarrationStart.smart.rawValue
     @AppStorage("table.readAloud") private var readAloudJoined = true
     @AppStorage(StorySync.enabledKey) private var syncStories = true
+    @AppStorage(Narrator.voiceOverReadsKey) private var voiceOverReads = false
+    @AppStorage(AppAppearance.key) private var appearance = AppAppearance.dark.rawValue
 
     var body: some View {
         NavigationStack {
@@ -39,6 +41,9 @@ struct SettingsView: View {
                 friends
                 stories
                 Section {
+                    Picker("Appearance", selection: $appearance) {
+                        ForEach(AppAppearance.allCases) { Text($0.label).tag($0.rawValue) }
+                    }
                     NavigationLink("Storage") { StorageView() }
                     NavigationLink("About") { AboutView() }
                 }
@@ -129,8 +134,9 @@ struct SettingsView: View {
             if highlightReading {
                 Toggle("Precise word highlighting for AI voices", isOn: $preciseWords)
             }
+            Toggle("Let VoiceOver read the story", isOn: $voiceOverReads)
         } header: { Text("Reading aloud") } footer: {
-            Text("Precise highlighting listens to each line on the phone to find the words.")
+            Text("Precise highlighting listens to each line on the phone to find the words. With VoiceOver on, highlighting stops, and Let VoiceOver read the story keeps the narrator quiet so VoiceOver reads each new turn instead.")
         }
     }
 

@@ -218,6 +218,8 @@ private struct GuestPlayView: View {
     @State private var showMyCharacter = false
     @State private var confirmTakeBack = false
     @State private var confirmSkip = false
+    @AccessibilityFocusState private var focusedTurn: Int?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showPictures = false
     @State private var asking: AskRequest?
     @State private var showVoices = false
@@ -266,7 +268,7 @@ private struct GuestPlayView: View {
                             if e.dm {
                                 VStack(alignment: .leading, spacing: 8) {
                                     if let url = pictureURL(for: e.id) {
-                                        StoredImage(url: url, fit: true, viewable: true).frame(height: 240)
+                                        StoredImage(url: url, fit: true, viewable: true, description: "Picture of this scene").frame(height: 240)
                                     }
                                     ReadingText(text: e.text, lore: state.lore ?? [], narrator: guest.narrator,
                                                 active: e.id == state.entries.last(where: \.dm)?.id)
@@ -330,6 +332,7 @@ private struct GuestPlayView: View {
                                     }
                                 }
                                 .id(e.id)
+                                .accessibilityFocused($focusedTurn, equals: e.id)
                             } else {
                                 Text(e.text)
                                     .padding(10)
@@ -356,7 +359,7 @@ private struct GuestPlayView: View {
                     if !atBottom {
                         JumpToLatestButton(newCount: state.entries.filter { $0.id > lastWhenLeft }.count) {
                             // The start of the DM's latest turn, so it reads from the top.
-                            withAnimation {
+                            withAnimation(reduceMotion ? nil : .default) {
                                 if let id = state.entries.last(where: \.dm)?.id { proxy.scrollTo(id, anchor: .top) }
                                 else { proxy.scrollTo("bottom", anchor: .bottom) }
                             }
@@ -371,17 +374,22 @@ private struct GuestPlayView: View {
                     else { proxy.scrollTo("bottom", anchor: .bottom) }
                 }
                 .onChange(of: state.entries.last?.id) { _, id in
+                    // VoiceOver hears that a turn arrived and moves to it.
+                    if UIAccessibility.isVoiceOverRunning, let last = state.entries.last, last.dm {
+                        UIAccessibility.post(notification: .announcement, argument: "New turn")
+                        focusedTurn = last.id
+                    }
                     guard atBottom || followingTurn, let last = state.entries.last else { return }
                     if last.dm { followingTurn = false }
                     // A new DM turn opens at its start. A player's message just keeps the bottom in view:
                     // putting it at the top would leave the screen empty while the DM thinks.
-                    withAnimation {
+                    withAnimation(reduceMotion ? nil : .default) {
                         if last.dm { proxy.scrollTo(last.id, anchor: .top) } else { proxy.scrollTo("bottom", anchor: .bottom) }
                     }
                 }
                 // A turn streaming in shows from its start; the reader scrolls on from there.
                 .onChange(of: state.live.isEmpty) { _, empty in
-                    if !empty && atBottom { followingTurn = true; withAnimation { proxy.scrollTo("live", anchor: .top) } }
+                    if !empty && atBottom { followingTurn = true; withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo("live", anchor: .top) } }
                 }
             }
             if let lines = state.interview, let me {
@@ -896,7 +904,7 @@ private struct GuestPicturesView: View {
                         Text("Characters and places").font(.title3.bold())
                         ForEach(sheets) { p in
                             VStack(alignment: .leading, spacing: 4) {
-                                StoredImage(url: TablePictures.url(p.id, story: story), fit: true, viewable: true).frame(height: 200)
+                                StoredImage(url: TablePictures.url(p.id, story: story), fit: true, viewable: true, description: p.name).frame(height: 200)
                                 if let n = p.name { Text(n).font(.headline) }
                             }
                         }
@@ -905,7 +913,7 @@ private struct GuestPicturesView: View {
                         Text("Scenes").font(.title3.bold())
                         ForEach(scenes) { p in
                             VStack(alignment: .leading, spacing: 4) {
-                                StoredImage(url: TablePictures.url(p.id, story: story), fit: true, viewable: true).frame(height: 240)
+                                StoredImage(url: TablePictures.url(p.id, story: story), fit: true, viewable: true, description: p.caption).frame(height: 240)
                                 if let c = p.caption { Text(c).font(.caption).foregroundStyle(.secondary).lineLimit(3) }
                             }
                         }
@@ -945,7 +953,7 @@ struct TableDownloadsBar: View {
                     }
                 }
                 Button("Play now, finish in the background") { hidden = true }
-                    .font(.caption).buttonStyle(.bordered)
+                    .buttonStyle(.bordered)
             }
             .padding(.horizontal).padding(.vertical, 8)
             .background(.bar)
