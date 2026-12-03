@@ -235,9 +235,19 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
                 buffer = rest
                 continue
             }
+            if let close = after.range(of: "]]"), YourCallRules.marker("[[" + String(after[..<close.lowerBound]) + "]]") != nil {
+                // A check-in: read it out, with its alternatives, so a player listening hears the question.
+                let rest = String(after[close.upperBound...])
+                buffer = String(buffer[..<r.lowerBound])
+                flush(all: true)
+                buffer = "Your call." + rest
+                continue
+            }
             let start = after.drop { $0 == " " }.lowercased()
-            if after.range(of: "]]") == nil, "options".hasPrefix(String(start.prefix(7))) || start.hasPrefix("options") {
-                flush(all: false)                       // might be an options marker: wait for the rest of it
+            let markers = ["options", "your call"]
+            if after.range(of: "]]") == nil,
+               markers.contains(where: { $0.hasPrefix(String(start.prefix($0.count))) || start.hasPrefix($0) }) {
+                flush(all: false)                       // might be an options or check-in marker: wait for the rest
                 return
             }
             // The scene line is never spoken.

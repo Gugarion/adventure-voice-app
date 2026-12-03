@@ -21,6 +21,7 @@ struct PlayView: View {
     @State private var showRewind = false
     @State private var confirmLast: (redo: Bool, entry: RewindEntry)?
     @State private var undoReason = ""
+    @State private var retouching: GameSession.Entry?
     @Environment(\.dismiss) private var dismiss
 
     /// Other phones are at this story's table (nearby, or over iCloud).
@@ -38,7 +39,8 @@ struct PlayView: View {
                         ForEach(session.entries) { entry in
                             EntryView(entry: entry, session: session,
                                       isLatest: entry.id == session.latestDMTurn?.id,
-                                      ask: { asking = AskRequest(about: $0) })
+                                      ask: { asking = AskRequest(about: $0) },
+                                      retouch: { retouching = $0 })
                                 .id(entry.id)
                         }
                         if session.streaming {
@@ -190,6 +192,15 @@ struct PlayView: View {
         .sheet(isPresented: $showVoices) { CastVoicesView(session: session) }
         .sheet(isPresented: $showParty, onDismiss: reofferPrivateScreen) { PartyView(session: session) }
         .sheet(item: $session.privateScreen) { PrivateScreenView(session: session, screen: $0).presentationDetents([.large]) }
+        .sheet(item: $retouching) { e in
+            RetouchSheet(character: session.retoucher.map { $0.character.isEmpty ? $0.name : $0.character } ?? "your character",
+                         canChangeOutcome: session.canChangeOutcome(e)) { fix, outcome in
+                session.retouch(e.id, fix: fix, outcome: outcome, by: session.retoucher?.id)
+            }
+        }
+        .sheet(item: Binding(get: { session.privateScreen == nil ? session.arcToOffer : nil }, set: { _ in })) { p in
+            ArcCardEditor(character: p.character, others: session.arcOthers(for: p.id), card: p.arc) { session.setArc($0, for: p.id) }
+        }
         .modifier(AppleImageSheet(session: session))
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true   // keep the screen on while playing
@@ -331,6 +342,7 @@ private struct EntryView: View {
     @ObservedObject var session: GameSession
     let isLatest: Bool
     var ask: (String) -> Void = { _ in }
+    var retouch: (GameSession.Entry) -> Void = { _ in }
 
     var body: some View {
         switch entry.role {
@@ -348,7 +360,21 @@ private struct EntryView: View {
                     .contextMenu {
                         Button("Ask about this", systemImage: "questionmark.bubble") { ask(passage) }
                         Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = passage }
+                        if session.party.yourCall, let who = session.retoucher {
+                            Button("That's not what \(who.character.isEmpty ? who.name : who.character) would do",
+                                   systemImage: "pencil.line") { retouch(entry) }
+                        }
                     }
+                if session.isRetouched(entry) {
+                    Label("Revised", systemImage: "pencil.line").font(.caption2).foregroundStyle(.secondary)
+                }
+                if isLatest, let call = session.pendingCall {
+                    YourCallCard(character: call.player.character.isEmpty ? call.player.name : call.player.character,
+                                 player: call.player.name, text: call.check.text, alternatives: call.check.alternatives,
+                                 mine: !session.party.isMultiplayer || session.playsHere(call.player.id),
+                                 busy: session.phase == .thinking, canGoOn: session.party.isMultiplayer,
+                                 answer: { session.answerCall($0, by: call.player.id) }, goOn: { session.goOnWithCall() })
+                }
                 let options = session.options(for: entry)
                 if let c = session.party.choice, c.turn == entry.id {
                     PartyChoiceCard(choice: c, me: session.choiceVoter,

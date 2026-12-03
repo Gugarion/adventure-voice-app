@@ -11,6 +11,7 @@ struct ParsedTurn: Hashable {
     var options: [TurnOption]                // the shared A) B) C)
     var scene: SceneLine?
     var playerOptions: [PlayerOptions] = []  // encounter and planning rounds: each player's own options
+    var yourCall: YourCallCheck? = nil       // a check-in: the DM asks a player before their character acts
 
     /// The options for a player, found by any of their keys (character key, character or player name),
     /// or the shared ones when this turn has none for them.
@@ -39,15 +40,19 @@ enum TurnParser {
         var options: [(letter: String, text: String, raw: String)] = []
         var scene: SceneLine?
         var blocks: [(key: String, options: [(String, String)])] = []
+        var call: YourCallCheck?
 
         for tagged in withoutOutOfCharacterBrackets(text).components(separatedBy: "\n") {
             let raw = StoryText.stripTags(tagged)           // {speaker|mood} tags are for the voices only
             let line = raw.trimmingCharacters(in: .whitespaces)
             if let key = optionsMarker(line) { blocks.append((key, [])); continue }
+            if let m = YourCallRules.marker(line) { call = YourCallCheck(key: m.key, text: m.text); continue }
             if let s = parseScene(line) { scene = s; continue }
             if let m = line.firstMatch(of: #/^\**\(?([ABC])[\)\.:]\**\s*(.+)$/#) {
                 let letter = String(m.1), optionText = String(m.2).replacingOccurrences(of: "**", with: "")
-                if blocks.isEmpty {
+                if call != nil {
+                    call?.alternatives.append(TurnOption(letter: letter, text: optionText))
+                } else if blocks.isEmpty {
                     lines.append(.option(options.count))
                     options.append((letter, optionText, raw))
                 } else {
@@ -85,7 +90,7 @@ enum TurnParser {
         }
         let body = bodyLines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
         let buttons = chosen.map { range in options[range].map { TurnOption(letter: $0.letter, text: $0.text) } } ?? []
-        return ParsedTurn(body: body, options: buttons, scene: scene, playerOptions: players)
+        return ParsedTurn(body: body, options: buttons, scene: scene, playerOptions: players, yourCall: call)
     }
 
     /// Out-of-character replies (session zero, recaps) come wrapped in [square brackets]. The brackets are for the

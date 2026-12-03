@@ -8,7 +8,7 @@ import UIKit
 enum TableWire {
     static let service = "adv-table"           // also listed under NSBonjourServices in project.yml
     /// Raise when phones on different builds could misunderstand each other. Builds before this had none (1).
-    static let version = 9                     // 3: planning rounds; 4: undo with objections; 6: character photos; 7: iCloud only; 8: undo asks the players it affects; 9: Party choice
+    static let version = 9                     // 3: planning rounds; 4: undo with objections; 6: character photos; 7: iCloud only; 8: undo asks the players it affects; 9: Party choice, Your call, arc cards
     static let mismatch = "The phones at this table have different versions of Adventure Together. Update every phone to the latest build so nothing goes missing."
 
     static func encode(_ m: TableMessage) -> Data? {
@@ -23,6 +23,15 @@ enum TableWire {
 }
 
 struct TableOption: Codable, Hashable { var letter: String; var text: String }
+
+/// A check-in the story is waiting on: one player's call before their character acts.
+struct TableCall: Codable, Hashable {
+    var player: UUID
+    var name: String
+    var character: String
+    var text: String
+    var alternatives: [TableOption]
+}
 
 struct TableEntry: Codable, Identifiable, Hashable {
     var id: Int
@@ -71,6 +80,10 @@ struct TableState: Codable {
     var notices: [TableNotice]? = nil            // recent joins and leaves, shown briefly on every phone
     var removed: Bool? = nil                     // the host took this phone off the table
     var choice: PartyChoice? = nil               // an open Party choice round, as this phone may see it
+    var call: TableCall? = nil                   // a check-in waiting on one player
+    var yourCall: Bool? = nil                    // Your call is on (check-ins and Retouch)
+    var retouched: [Int]? = nil                  // entries revised by a Retouch
+    var outcomeEntry: Int? = nil                 // the entry whose outcome a Retouch can still change
 }
 
 enum TableMessage: Codable {
@@ -98,6 +111,8 @@ enum TableMessage: Codable {
     case characterPhoto(Data)                    // a photo (JPEG, about 1 MP) to draw this player's character from
     case characterLook(String, changed: Bool)    // how their character looks now: changed in the story, or a fix
     case choice(ChoiceAction)                    // Party choice: a vote, reaction, added option, stance or Meanwhile move
+    case retouch(entry: Int, fix: String, outcome: Bool)   // "that's not what my character would do"
+    case arc(ArcCard?)                           // this player's arc card (nil: skipped for now)
     case leave
 }
 
@@ -794,6 +809,14 @@ extension GameSession {
         state.undo = undoProposal
         state.notices = tableNotices
         state.choice = party.choice?.visible(to: playerID)
+        state.yourCall = party.yourCall
+        state.call = pendingCall.map { c in
+            TableCall(player: c.player.id, name: c.player.name, character: c.player.character, text: c.check.text,
+                      alternatives: c.check.alternatives.map { TableOption(letter: $0.letter, text: $0.text) })
+        }
+        let revised = entries.suffix(40).filter(isRetouched).map(\.id)
+        state.retouched = revised.isEmpty ? nil : revised
+        state.outcomeEntry = latestDMTurn.flatMap { canChangeOutcome($0) ? $0.id : nil }
         // The notes can be long, so they go between turns rather than with every streamed word.
         if phase != .thinking && liveText.isEmpty {
             state.notes = StoryStore.playerView(of: StoryStore.shared.bible(for: story)).trimmingCharacters(in: .whitespacesAndNewlines)

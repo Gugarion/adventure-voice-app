@@ -78,6 +78,7 @@ enum RewindRules {
         p.voicesLocked = current.voicesLocked
         p.voteLimit = current.voteLimit
         p.hiddenVotes = current.hiddenVotes
+        p.yourCall = current.yourCall
         p.removedPhones = current.removedPhones
         p.cloudShareURL = current.cloudShareURL
         p.skipVote = nil
@@ -91,6 +92,8 @@ enum RewindRules {
             then.dials = now.dials
             then.hardLines = now.hardLines
             then.autopilot = now.autopilot
+            then.arc = now.arc
+            then.arcOffered = now.arcOffered
             return then
         }
         if p.mode == .plan { p.mode = .narrative }

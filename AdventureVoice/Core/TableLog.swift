@@ -13,6 +13,9 @@ struct TableEvent: Codable, Hashable {
         case added          // a player added an option to a Party choice: `text` is the option
         case stance         // how a player goes along if outvoted: `text` is the stance
         case meanwhile      // a player's private Meanwhile move: `text` is the move
+        case yourCall       // a player answered a check-in: `text` is their answer
+        case retouch        // "that's not what my character would do": `text` is the fix, `detail` telling or outcome
+        case arc            // a player set or skipped their arc card
     }
     var id = UUID()
     var at = Date()

@@ -37,6 +37,8 @@ struct PartyPlayer: Codable, Identifiable, Hashable {
     var deviceID: String?           // the phone they play from over iCloud
     var photo: String?              // a photo for their character, kept until the DM has written the character
     var inbox: [PrivateBeat] = []
+    var arc: ArcCard?               // their character's arc card; only the player changes it
+    var arcOffered = false          // the card was shown to them (they may have skipped it)
 
     var label: String { character.isEmpty ? name : "\(name) (\(character))" }
     /// The keys the DM may use for this player's own options: character key, character's name (and its first
@@ -114,6 +116,10 @@ struct Party: Codable, Hashable {
     /// Party choice votes show who voted, but not what, until the round closes.
     var hiddenVotes = false
     var choice: PartyChoice?              // an open Party choice round
+    /// Your call: the DM checks in before a character does something big their player didn't pick, and
+    /// players can retouch how their character was written. A story setting, on by default.
+    var yourCall = true
+    var retouched: [String] = []          // "<chapter>-<DM turn>" of passages revised by a Retouch
     var ceiling: [String: Int] = [:]      // the host's limits for the whole table
     var reaction: ReactionBeat?
     var notes: [String] = []              // table changes to tell the DM with the next message
@@ -225,6 +231,8 @@ struct Party: Codable, Hashable {
         if !onOwnTime.isEmpty, let d = deadline {
             parts.append("Players on their own time have until \(d.formatted(date: .abbreviated, time: .shortened)) for this round.")
         }
+        parts += arcLines()
+        if !yourCall { parts.append("Your call is off at this table: no check-ins.") }
         if !notes.isEmpty { parts.append("Table notes: " + notes.joined(separator: " ")) }
         return "[[party]] " + parts.joined(separator: " ")
     }
@@ -250,6 +258,8 @@ extension PartyPlayer {
         deviceID = try c.decodeIfPresent(String.self, forKey: .deviceID)
         photo = try c.decodeIfPresent(String.self, forKey: .photo)
         inbox = try c.decodeIfPresent([PrivateBeat].self, forKey: .inbox) ?? []
+        arc = try? c.decodeIfPresent(ArcCard.self, forKey: .arc)
+        arcOffered = try c.decodeIfPresent(Bool.self, forKey: .arcOffered) ?? false
     }
 }
 
@@ -265,6 +275,8 @@ extension Party {
         voteLimit = try c.decodeIfPresent(Int.self, forKey: .voteLimit)
         hiddenVotes = try c.decodeIfPresent(Bool.self, forKey: .hiddenVotes) ?? false
         choice = try? c.decodeIfPresent(PartyChoice.self, forKey: .choice)
+        yourCall = try c.decodeIfPresent(Bool.self, forKey: .yourCall) ?? true
+        retouched = try c.decodeIfPresent([String].self, forKey: .retouched) ?? []
         ceiling = try c.decodeIfPresent([String: Int].self, forKey: .ceiling) ?? [:]
         reaction = try? c.decodeIfPresent(ReactionBeat.self, forKey: .reaction)
         notes = try c.decodeIfPresent([String].self, forKey: .notes) ?? []

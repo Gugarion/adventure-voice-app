@@ -22,6 +22,12 @@ extension GameSession {
     @discardableResult
     func act(as id: UUID, _ text: String) -> Bool {
         guard let p = party.player(id) else { return false }
+        if let call = pendingCall {
+            // A check-in waits on its own player; anyone else's move waits for it.
+            guard call.player.id == id else { return false }
+            answerCall(text, by: id)
+            return true
+        }
         if party.mode.collectsMoves && party.reaction == nil { declare(id, text); return true }
         if let c = party.choice, party.reaction == nil {
             if let a = PartyChoice.interpret(text, options: c.options) { choose(a, by: id) }
@@ -418,6 +424,7 @@ extension GameSession {
     nonisolated static func publicView(of text: String) -> String {
         if text.hasPrefix("[[skip]]") { return "Someone asked to skip this moment." }
         if text.hasPrefix("[[party choice]]") { return choicePublicView(text) }
+        if text.hasPrefix("[[your call]]") { return YourCallRules.publicView(text) }
         if text.hasPrefix("[[secret from "), let end = text.range(of: "]]") {
             let name = text[text.index(text.startIndex, offsetBy: 14)..<end.lowerBound]
             return "\(name) did something in secret."

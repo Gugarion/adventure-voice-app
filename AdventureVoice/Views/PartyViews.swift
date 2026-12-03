@@ -60,6 +60,12 @@ struct PartyView: View {
                     }
                 }
 
+                Section {
+                    Toggle("Your call", isOn: Binding(get: { session.party.yourCall }, set: { session.setYourCall($0) }))
+                } footer: {
+                    Text("Before a character does something big their player didn't pick, the DM checks in with that player first. Any player can also touch and hold a passage to say \"that's not what my character would do\" and have it revised.")
+                }
+
                 NearbyPhonesSection(table: session.table, session: session)
                 CloudSection(cloud: session.cloud, session: session)
 
@@ -140,6 +146,32 @@ private struct PlayerEditor: View {
     let isNew: Bool
     @Environment(\.dismiss) private var dismiss
     @State private var confirmRemove = false
+    @State private var editingArc = false
+
+    /// The arc card: its player edits it (here, when they play on this phone); others only see it.
+    private var arcSection: some View {
+        let arc = session.party.player(player.id)?.arc
+        let names = { (id: UUID) -> String? in session.party.player(id).map { $0.character.isEmpty ? $0.name : $0.character } }
+        return Section {
+            if let arc { Text(arc.forDM(name: names)).font(.callout) }
+            if session.playsHere(player.id) {
+                Button(arc == nil ? "Fill in the arc card" : "Change the arc card", systemImage: "point.topleft.down.to.point.bottomright.curvepath") {
+                    editingArc = true
+                }
+            } else if arc == nil {
+                Text("Not filled in yet.").foregroundStyle(.secondary)
+            }
+        } header: {
+            Text("Arc card")
+        } footer: {
+            Text("What \(player.character) wants, a flaw or fear, a line they won't cross, and bonds. Only their player changes it.")
+        }
+        .sheet(isPresented: $editingArc) {
+            ArcCardEditor(character: player.character, others: session.arcOthers(for: player.id), card: arc ?? ArcCard()) {
+                session.setArc($0, for: player.id)
+            }
+        }
+    }
 
     var body: some View {
         Form {
@@ -160,6 +192,7 @@ private struct PlayerEditor: View {
                 Toggle("Here now", isOn: $player.present)
             }
             if !isNew { photoSection }
+            if !isNew, !player.character.isEmpty { arcSection }
             Section {
                 TextField("e.g. stays near Mira, avoids fights, never spends money", text: $player.autopilot, axis: .vertical)
                     .lineLimit(1...4)
@@ -221,6 +254,8 @@ private struct PlayerEditor: View {
             p.inbox = session.party.player(player.id)?.inbox ?? p.inbox    // don't undo messages that arrived meanwhile
             p.turns = session.party.player(player.id)?.turns ?? p.turns
             p.photo = session.party.player(player.id)?.photo      // set or removed from the photo buttons
+            p.arc = session.party.player(player.id)?.arc          // changed in its own sheet, by its player
+            p.arcOffered = session.party.player(player.id)?.arcOffered ?? p.arcOffered
             session.updatePlayer(p)
         }
         .confirmationDialog("Remove \(player.name)?", isPresented: $confirmRemove) {

@@ -16,6 +16,8 @@ enum TableMove: Equatable {
     case characterPhoto(Data)                   // a photo to draw their character from
     case characterLook(String, changed: Bool)   // their character's look changed in the story, or needs a fix
     case choice(ChoiceAction)                   // a vote, reaction, added option, stance or Meanwhile move
+    case retouch(entry: Int, fix: String, outcome: Bool)   // "that's not what my character would do"
+    case arc(ArcCard?)                          // their character's arc card (nil: skipped for now)
 }
 
 /// What the host's phone does with a move.
@@ -40,6 +42,8 @@ enum TableAction: Equatable {
     case characterPhoto(UUID, Data)
     case characterLook(UUID, String, changed: Bool)
     case choice(UUID, ChoiceAction)
+    case retouch(UUID, entry: Int, fix: String, outcome: Bool)
+    case arc(UUID, ArcCard?)
 
     /// The player the action came from.
     var player: UUID? {
@@ -48,7 +52,7 @@ enum TableAction: Equatable {
         case .act(let id, _), .secret(let id, _), .ownTimeMove(let id, _), .ownTimeSecret(let id, _), .react(let id, _),
              .voteSkip(let id, _), .ownTimeSkipVote(let id, _), .ask(let id, _, _), .setPresent(let id, _),
              .setOwnTime(let id, _), .limits(let id, _, _, _), .characterPhoto(let id, _),
-             .characterLook(let id, _, _), .choice(let id, _):
+             .characterLook(let id, _, _), .choice(let id, _), .retouch(let id, _, _, _), .arc(let id, _):
             return id
         case .requestSkip(let id), .ownTimeSkip(let id), .markRead(let id), .objectUndo(let id), .agreeUndo(let id):
             return id
@@ -88,6 +92,11 @@ enum TableMoveRules {
         case .choice(let a):
             // Party choice is for the players here live; on their own time, moves ride along with the round.
             return live && party.choice != nil ? .choice(id, a) : .none
+        case .retouch(let entry, let fix, let outcome):
+            let t = String(fix.trimmingCharacters(in: .whitespacesAndNewlines).prefix(YourCallRules.maxFixLength))
+            return party.yourCall && !t.isEmpty ? .retouch(id, entry: entry, fix: t, outcome: outcome) : .none
+        case .arc(let card):
+            return .arc(id, card)
         }
     }
 

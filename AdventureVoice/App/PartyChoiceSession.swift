@@ -7,7 +7,8 @@ extension GameSession {
     /// the party does instead of the first player to answer deciding for all.
     func startPartyChoice() {
         guard party.isMultiplayer, party.mode == .narrative, party.reaction == nil, !story.chapterComplete,
-              let turn = latestDMTurn, let parsed = turn.parsed, !parsed.options.isEmpty, parsed.playerOptions.isEmpty else { return }
+              let turn = latestDMTurn, let parsed = turn.parsed, !parsed.options.isEmpty, parsed.playerOptions.isEmpty,
+              parsed.yourCall == nil else { return }
         let voters = party.present.map(\.id)
         guard voters.count > 1 else { return }
         party.choice = PartyChoice.start(turn: turn.id, options: parsed.options, voters: voters,
@@ -63,9 +64,13 @@ extension GameSession {
     /// Who votes from the host's phone: the player whose turn it is here, unless they play from a phone of
     /// their own (they vote there); then the host.
     var choiceVoter: UUID? {
-        let local = { (p: PartyPlayer) in !self.table.hasPhone(p.id) && p.deviceID == nil }
-        if let a = party.active, local(a) { return a.id }
-        return party.player(party.hostID).flatMap { local($0) ? $0.id : nil }
+        if let a = party.active, playsHere(a.id) { return a.id }
+        return party.hostID.flatMap { playsHere($0) ? $0 : nil }
+    }
+
+    /// Whether a player votes and answers from this phone (the host's), rather than from a phone of their own.
+    func playsHere(_ id: UUID) -> Bool {
+        party.player(id).map { !table.hasPhone($0.id) && $0.deviceID == nil } ?? false
     }
 
     /// The host's "Go on without them": the round closes with the votes that are in.

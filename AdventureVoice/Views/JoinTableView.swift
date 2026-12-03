@@ -203,9 +203,16 @@ private struct GuestPlayView: View {
     @State private var lastSeen: Int?          // the last entry they saw, for "new since you last looked"
     @FocusState private var typing: Bool
     @State private var showSettings = false
+    @State private var showArc = false
+    @State private var arcSent = false           // answered the arc card offer; the table's copy follows shortly
+    @State private var retouching: RetouchTarget?
     @EnvironmentObject private var settings: AppSettings
 
     private var me: PartyPlayer? { state.you }
+    private var myCharacter: String { me.map { $0.character.isEmpty ? $0.name : $0.character } ?? "your character" }
+    struct RetouchTarget: Identifiable { let id: Int }
+    /// Their character is made and they haven't seen the arc card yet.
+    private var offerArc: Bool { me.map { !$0.character.isEmpty && !$0.arcOffered && $0.arc == nil } ?? false }
 
     init(guest: TableGuest, state: TableState) {
         self._guest = ObservedObject(wrappedValue: guest)
@@ -236,8 +243,20 @@ private struct GuestPlayView: View {
                                         .contextMenu {
                                             Button("Ask about this", systemImage: "questionmark.bubble") { asking = AskRequest(about: e.text) }
                                             Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = e.text }
+                                            if state.yourCall == true, me != nil {
+                                                Button("That's not what \(myCharacter) would do", systemImage: "pencil.line") {
+                                                    retouching = RetouchTarget(id: e.id)
+                                                }
+                                            }
                                         }
-                                    if let c = state.choice, c.turn == e.id {
+                                    if state.retouched?.contains(e.id) == true {
+                                        Label("Revised", systemImage: "pencil.line").font(.caption2).foregroundStyle(.secondary)
+                                    }
+                                    if let call = state.call, e.id == state.entries.last?.id {
+                                        YourCallCard(character: call.character.isEmpty ? call.name : call.character, player: call.name,
+                                                     text: call.text, alternatives: call.alternatives.map { TurnOption(letter: $0.letter, text: $0.text) },
+                                                     mine: call.player == me?.id, busy: state.busy, answer: { guest.say($0) })
+                                    } else if let c = state.choice, c.turn == e.id {
                                         PartyChoiceCard(choice: c, me: me?.id,
                                                         names: Dictionary(state.seats.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }),
                                                         busy: state.busy, send: { guest.send(.choice($0)) })
@@ -320,7 +339,7 @@ private struct GuestPlayView: View {
                            ask: { asking = AskRequest() }, guide: { showGuide = true }, pictures: { showPictures = true },
                            inbox: { showInbox = true }, secret: { showSecret = true }, limits: { showLimits = true },
                            look: { showPhoto = true }, setHere: { guest.send(.present($0)) },
-                           voices: { showVoices = true }, settings: { showSettings = true })
+                           arc: { showArc = true }, voices: { showVoices = true }, settings: { showSettings = true })
                 .equatable()
         }
         .sheet(isPresented: $showInbox) { GuestInbox(guest: guest, player: me) }
@@ -331,6 +350,18 @@ private struct GuestPlayView: View {
         .sheet(isPresented: $showGuide) { GuestStoryGuide(guest: guest) }
         .sheet(item: $loreShown) { GuestLoreView(guest: guest, open: $0.id) }
         .sheet(isPresented: $showLimits) { if let me { GuestLimits(guest: guest, player: me) } }
+        .sheet(isPresented: Binding(get: { showArc || (offerArc && !arcSent) }, set: { if !$0 { showArc = false } })) {
+            if let me {
+                ArcCardEditor(character: myCharacter,
+                              others: state.seats.filter { $0.id != me.id }.map { (id: $0.id, name: $0.character.isEmpty ? $0.name : $0.character) },
+                              card: me.arc ?? (me.arcOffered ? ArcCard() : nil)) { arcSent = true; guest.send(.arc($0)) }
+            }
+        }
+        .sheet(item: $retouching) { t in
+            RetouchSheet(character: myCharacter, canChangeOutcome: state.outcomeEntry == t.id) { fix, outcome in
+                guest.send(.retouch(entry: t.id, fix: fix, outcome: outcome))
+            }
+        }
         .sheet(isPresented: $showPhoto) { GuestLookView(guest: guest, character: me?.character ?? "") }
         .sheet(isPresented: $showPictures) {
             if let story = state.storyID { GuestPicturesView(story: story, tick: guest.pictureTick) }
@@ -788,7 +819,7 @@ private struct GuestStoryMenu: View, Equatable {
     let setHandsFree: (Bool) -> Void
     let ask, guide, pictures, inbox, secret, limits, look: () -> Void
     let setHere: (Bool) -> Void
-    let voices, settings: () -> Void
+    let arc, voices, settings: () -> Void
 
     static func == (a: GuestStoryMenu, b: GuestStoryMenu) -> Bool { a.handsFree == b.handsFree && a.here == b.here }
 
@@ -807,6 +838,7 @@ private struct GuestStoryMenu: View, Equatable {
                 Button("Do something in secret", systemImage: "eye.slash", action: secret)
                 Button("My limits and autopilot", systemImage: "slider.horizontal.3", action: limits)
                 Button("My character's look", systemImage: "person.crop.square", action: look)
+                Button("My arc card", systemImage: "point.topleft.down.to.point.bottomright.curvepath", action: arc)
                 Button(here ? "Step away (autopilot)" : "I'm back", systemImage: "figure.walk") { setHere(!here) }
             }
             Section("Customize") {

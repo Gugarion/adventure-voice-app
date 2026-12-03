@@ -18,6 +18,8 @@ extension TableMove {
         case .characterPhoto(let d): self = .characterPhoto(d)
         case .characterLook(let t, let c): self = .characterLook(t, changed: c)
         case .choice(let a): self = .choice(a)
+        case .retouch(let e, let f, let o): self = .retouch(entry: e, fix: f, outcome: o)
+        case .arc(let card): self = .arc(card)
         case .state, .notice, .picture, .voiceClip, .claim, .newPlayer, .wantPictures, .wantVoices, .leave: return nil
         }
     }
@@ -85,6 +87,10 @@ extension GameSession {
             lookFromPlayer(id, text, changed: changed)
         case .choice(let id, let a):
             choose(a, by: id)
+        case .retouch(let id, let entry, let fix, let outcome):
+            retouch(entry, fix: fix, outcome: outcome, by: id)
+        case .arc(let id, let card):
+            setArc(card, for: id)
         }
         return true
     }

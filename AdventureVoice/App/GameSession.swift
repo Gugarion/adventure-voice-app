@@ -273,6 +273,11 @@ final class GameSession: ObservableObject {
 
     /// Something the player (or, in multiplayer, the player whose turn it is) says or does.
     func send(_ text: String) {
+        if let call = pendingCall {                                      // a check-in waits on its player's answer
+            if !party.isMultiplayer || playsHere(call.player.id) { answerCall(text, by: call.player.id) }
+            else { notice = "The story is waiting on \(call.player.name)'s call." }
+            return
+        }
         guard party.isMultiplayer, let p = party.active else { post(text); return }
         if party.mode.collectsMoves && party.reaction == nil { declare(p.id, text); return }
         if party.choice != nil {                                        // a vote, an added option or a Meanwhile move
@@ -302,7 +307,7 @@ final class GameSession: ObservableObject {
             "[[host note]] The host of this game, speaking out of game, asks for these changes. Work them into the story from here on where they fit, without mentioning this note: "
             + hostNotes.map { "- " + $0 }.joined(separator: "\n"))]]
         if !hostNotes.isEmpty { hostNotes = []; store.saveHostNotes([], for: story) }
-        let noteBlocks = hostBlocks + contextNote()
+        let noteBlocks = hostBlocks + contextNote() + soloNotes()
         if party.isMultiplayer {
             let said = speaker.map { "\($0.label): \(text)" } ?? text
             var blocks: [JSON] = [["type": "text", "text": .string(party.header(speaker: speaker))]]
