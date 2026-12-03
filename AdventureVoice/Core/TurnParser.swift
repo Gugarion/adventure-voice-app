@@ -32,28 +32,47 @@ struct TurnOption: Hashable {
 }
 
 enum TurnParser {
+    private enum Line { case text(String), option(Int) }
+
     static func parse(_ text: String) -> ParsedTurn {
-        var bodyLines: [String] = []
-        var options: [(String, String)] = []
+        var lines: [Line] = []
+        var options: [(letter: String, text: String, raw: String)] = []
         var scene: SceneLine?
         var blocks: [(key: String, options: [(String, String)])] = []
 
-        for tagged in text.components(separatedBy: "\n") {
+        for tagged in withoutOutOfCharacterBrackets(text).components(separatedBy: "\n") {
             let raw = StoryText.stripTags(tagged)           // {speaker|mood} tags are for the voices only
             let line = raw.trimmingCharacters(in: .whitespaces)
             if let key = optionsMarker(line) { blocks.append((key, [])); continue }
             if let s = parseScene(line) { scene = s; continue }
             if let m = line.firstMatch(of: #/^\**\(?([ABC])[\)\.:]\**\s*(.+)$/#) {
-                let option = (String(m.1), String(m.2).replacingOccurrences(of: "**", with: ""))
-                if blocks.isEmpty { options.append(option) } else { blocks[blocks.count - 1].options.append(option) }
+                let letter = String(m.1), optionText = String(m.2).replacingOccurrences(of: "**", with: "")
+                if blocks.isEmpty {
+                    lines.append(.option(options.count))
+                    options.append((letter, optionText, raw))
+                } else {
+                    blocks[blocks.count - 1].options.append((letter, optionText))
+                }
                 continue
             }
-            bodyLines.append(raw)
+            lines.append(.text(raw))
         }
-        // Only treat them as buttons when there's a clean A, B, C set (A and B is enough for one player's own).
-        if options.map(\.0) != ["A", "B", "C"] {
-            bodyLines += options.map { "\($0.0)) \($0.1)" }
-            options = []
+        // The buttons are the last clean A, B, C run. The DM sometimes describes its ideas as a lettered list and
+        // then sums them up as short A) B) C) lines: the long ones stay in the text, the short ones are buttons.
+        // Anything that isn't a clean set (A and B only, say) stays in the text.
+        var chosen: Range<Int>?
+        if options.count >= 3 {
+            for start in stride(from: options.count - 3, through: 0, by: -1)
+            where options[start..<start + 3].map({ $0.letter }) == ["A", "B", "C"] {
+                chosen = start..<start + 3
+                break
+            }
+        }
+        var bodyLines: [String] = lines.compactMap {
+            switch $0 {
+            case .text(let t): return t
+            case .option(let i): return chosen?.contains(i) == true ? nil : options[i].raw
+            }
         }
         var players: [PlayerOptions] = []
         for b in blocks {
@@ -65,8 +84,37 @@ enum TurnParser {
             }
         }
         let body = bodyLines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-        return ParsedTurn(body: body, options: options.map { TurnOption(letter: $0.0, text: $0.1) }, scene: scene,
-                          playerOptions: players)
+        let buttons = chosen.map { range in options[range].map { TurnOption(letter: $0.letter, text: $0.text) } } ?? []
+        return ParsedTurn(body: body, options: buttons, scene: scene, playerOptions: players)
+    }
+
+    /// Out-of-character replies (session zero, recaps) come wrapped in [square brackets]. The brackets are for the
+    /// DM's own bookkeeping; on screen they'd only cling to the first word and the last option ("...Landing]").
+    /// Removes the opening bracket and the one that closes it, leaving [[scene: ...]] lines alone.
+    static func withoutOutOfCharacterBrackets(_ text: String) -> String {
+        let chars = Array(text)
+        guard let first = chars.firstIndex(where: { !$0.isWhitespace }), chars[first] == "[",
+              first + 1 >= chars.count || chars[first + 1] != "[" else { return text }
+        var depth = 0, i = first + 1, close: Int?
+        while i < chars.count {
+            if chars[i] == "[" && i + 1 < chars.count && chars[i + 1] == "[" {      // skip a whole [[...]]
+                if let end = text.range(of: "]]", range: text.index(text.startIndex, offsetBy: i)..<text.endIndex) {
+                    i = text.distance(from: text.startIndex, to: end.upperBound)
+                    continue
+                }
+                break
+            }
+            if chars[i] == "[" { depth += 1 }
+            if chars[i] == "]" {
+                if depth == 0 { close = i; break }
+                depth -= 1
+            }
+            i += 1
+        }
+        var out = chars
+        if let close { out.remove(at: close) }
+        out.remove(at: first)
+        return String(out)
     }
 
     /// `[[options: mira]]` starts one player's options; returns the key, lowercased.

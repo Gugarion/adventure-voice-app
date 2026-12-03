@@ -23,6 +23,38 @@ final class StoryTextTests: XCTestCase {
         XCTAssertEqual(turn.body, "Pick one.\nA) Left\nB) Right")
     }
 
+    func testIdeasListedTwiceStillGiveButtons() {
+        // Session zero: ideas described as a lettered list, then summed up as short options, all in brackets.
+        let text = """
+        [Let's set up your story. Three ideas:
+
+        A) A sworn sword in the north who finds strange signs in the snow.
+        B) A courtier at a war-torn court where two claimants fight.
+        C) A nobody with a talent for secrets in the capital.
+
+        A) The north
+        B) The war
+        C) The capital]
+        """
+        let turn = TurnParser.parse(text)
+        XCTAssertEqual(turn.options.map(\.text), ["The north", "The war", "The capital"])
+        XCTAssertTrue(turn.body.hasPrefix("Let's set up your story."))          // no stray bracket
+        XCTAssertTrue(turn.body.contains("A) A sworn sword in the north"))      // the long ideas stay readable
+        XCTAssertTrue(turn.body.hasSuffix("C) A nobody with a talent for secrets in the capital."))
+    }
+
+    func testOutOfCharacterBracketsComeOff() {
+        let turn = TurnParser.parse("[Pick what to leave out.\n\nA) Gore\nB) Spiders\nC) Let me name them.]")
+        XCTAssertEqual(turn.body, "Pick what to leave out.")
+        XCTAssertEqual(turn.options.last?.text, "Let me name them.")
+        // A bracketed aside before the story, then a scene line: only the aside's brackets go.
+        let mixed = TurnParser.parse("[Welcome back.] The rain falls.\nA) Wait\nB) Go\nC) Hide\n[[scene: rain on a road | cast: | place: road]]")
+        XCTAssertEqual(mixed.body, "Welcome back. The rain falls.")
+        XCTAssertEqual(mixed.scene?.scene, "rain on a road")
+        XCTAssertEqual(TurnParser.withoutOutOfCharacterBrackets("[[scene: x]] Then [this] stays."), "[[scene: x]] Then [this] stays.")
+        XCTAssertEqual(TurnParser.withoutOutOfCharacterBrackets("[Note [with] inner] text"), "Note [with] inner text")
+    }
+
     func testSceneLineNeedsAScene() {
         XCTAssertNil(TurnParser.parseScene("[[cast: a | place: b]]"))
         XCTAssertNil(TurnParser.parseScene("Just words"))
