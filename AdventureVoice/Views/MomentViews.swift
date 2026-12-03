@@ -84,3 +84,59 @@ struct CrawlCard: View {
         }
     }
 }
+
+/// "Switch to Storybook?" A vote on changing the table style, with no clock.
+struct StyleVoteCard: View {
+    let style: TableStyle
+    let vote: SkipVote
+    let me: UUID?
+    var canDecide = false              // the host can decide with the votes that are in
+    let send: (Bool) -> Void
+    var decide: () -> Void = {}
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Switch the table style to \(style.label)?").font(.caption).bold()
+            Text(style.explanation).font(.caption2).foregroundStyle(.secondary)
+            Text("\(vote.yes) yes, \(vote.no) no, \(vote.voters.count - vote.votes.count) still to vote").font(.caption2).foregroundStyle(.secondary)
+            HStack {
+                if let me, vote.voters.contains(me) {
+                    let mine = vote.votes[me.uuidString]
+                    Button(mine == true ? "Yes ✓" : "Yes") { send(true) }
+                    Button(mine == false ? "No ✓" : "No") { send(false) }
+                }
+                if canDecide { Spacer(); Button("Decide now", action: decide) }
+            }
+            .buttonStyle(.bordered).font(.caption)
+        }
+        .padding(8)
+        .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
+    }
+}
+
+/// Picking a table style to propose to the table.
+struct StylePicker: View {
+    let current: TableStyle
+    let propose: (TableStyle) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(TableStyle.allCases) { s in
+                    Button { if s != current { propose(s) }; dismiss() } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack { Text(s.label).font(.headline); if s == current { Image(systemName: "checkmark") } }
+                            Text(s.explanation).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .navigationTitle("Table style")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
+        }
+        .presentationDetents([.medium])
+    }
+}

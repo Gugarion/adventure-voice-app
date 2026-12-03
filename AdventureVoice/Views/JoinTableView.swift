@@ -205,6 +205,7 @@ private struct GuestPlayView: View {
     @State private var showSettings = false
     @State private var showArc = false
     @State private var showConfess = false
+    @State private var showStyle = false
     @State private var arcSent = false           // answered the arc card offer; the table's copy follows shortly
     @State private var retouching: RetouchTarget?
     @EnvironmentObject private var settings: AppSettings
@@ -366,7 +367,7 @@ private struct GuestPlayView: View {
                            ask: { asking = AskRequest() }, guide: { showGuide = true }, pictures: { showPictures = true },
                            inbox: { showInbox = true }, secret: { showSecret = true }, limits: { showLimits = true },
                            look: { showPhoto = true }, setHere: { guest.send(.present($0)) },
-                           arc: { showArc = true }, confess: { showConfess = true }, voices: { showVoices = true }, settings: { showSettings = true })
+                           arc: { showArc = true }, confess: { showConfess = true }, style: { showStyle = true }, voices: { showVoices = true }, settings: { showSettings = true })
                 .equatable()
         }
         .sheet(isPresented: $showInbox) { GuestInbox(guest: guest, player: me) }
@@ -383,6 +384,9 @@ private struct GuestPlayView: View {
                               others: state.seats.filter { $0.id != me.id }.map { (id: $0.id, name: $0.character.isEmpty ? $0.name : $0.character) },
                               card: me.arc ?? (me.arcOffered ? ArcCard() : nil), suggested: state.arcSuggestion) { arcSent = true; guest.send(.arc($0)) }
             }
+        }
+        .sheet(isPresented: $showStyle) {
+            StylePicker(current: state.style ?? .party) { guest.send(.proposeStyle($0.rawValue)) }
         }
         .sheet(isPresented: $showConfess) { ConfessionalSheet(character: myCharacter) { guest.send(.confess($0)) } }
         .sheet(item: $retouching) { t in
@@ -482,6 +486,9 @@ private struct GuestPlayView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        if let v = state.styleVote, let s = state.proposedStyle {
+            StyleVoteCard(style: s, vote: v, me: me?.id, send: { guest.send(.styleVote($0)) })
         }
         if let v = state.skipVote {
             VStack(alignment: .leading, spacing: 6) {
@@ -849,7 +856,7 @@ private struct GuestStoryMenu: View, Equatable {
     let setHandsFree: (Bool) -> Void
     let ask, guide, pictures, inbox, secret, limits, look: () -> Void
     let setHere: (Bool) -> Void
-    let arc, confess, voices, settings: () -> Void
+    let arc, confess, style, voices, settings: () -> Void
 
     static func == (a: GuestStoryMenu, b: GuestStoryMenu) -> Bool { a.handsFree == b.handsFree && a.here == b.here }
 
@@ -870,6 +877,7 @@ private struct GuestStoryMenu: View, Equatable {
                 Button("My limits and autopilot", systemImage: "slider.horizontal.3", action: limits)
                 Button("My character's look", systemImage: "person.crop.square", action: look)
                 Button("My arc card", systemImage: "point.topleft.down.to.point.bottomright.curvepath", action: arc)
+                Button("Table style", systemImage: "theatermasks", action: style)
                 Button(here ? "Step away (autopilot)" : "I'm back", systemImage: "figure.walk") { setHere(!here) }
             }
             Section("Customize") {

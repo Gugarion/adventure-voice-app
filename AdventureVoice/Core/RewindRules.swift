@@ -80,6 +80,9 @@ enum RewindRules {
         p.hiddenVotes = current.hiddenVotes
         p.yourCall = current.yourCall
         p.tableMood = current.tableMood
+        p.style = current.style
+        p.styleVote = current.styleVote
+        p.proposedStyle = current.proposedStyle
         p.mood = [:]
         p.removedPhones = current.removedPhones
         p.cloudShareURL = current.cloudShareURL

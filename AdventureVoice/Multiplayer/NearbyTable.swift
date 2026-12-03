@@ -95,6 +95,9 @@ struct TableState: Codable {
     var tableMood: Bool? = nil                   // the host lets players react to the DM's turns
     var mood: [String: [String]]? = nil          // this turn's emoji, by player
     var crawl: [String]? = nil                   // the chapter's Crawl, once it has ended
+    var style: TableStyle? = nil                 // the table style
+    var styleVote: SkipVote? = nil               // an open vote on switching to `proposedStyle`
+    var proposedStyle: TableStyle? = nil
 }
 
 enum TableMessage: Codable {
@@ -127,6 +130,8 @@ enum TableMessage: Codable {
     case confess(String)                         // a Confessional: what their character really thinks, for the DM alone
     case interview(String)                       // an answer in their private character interview
     case mood(String)                            // an emoji on the DM's latest turn (table mood)
+    case proposeStyle(String)                    // a table style to vote on
+    case styleVote(Bool)                         // a vote on the proposed table style
     case leave
 }
 
@@ -835,6 +840,9 @@ extension GameSession {
         state.lobby = inLobby ? true : nil
         state.clock = latestDMTurn?.parsed?.clock
         state.tableMood = party.tableMood ? true : nil
+        state.style = party.style
+        state.styleVote = party.styleVote
+        state.proposedStyle = party.proposedStyle
         state.mood = party.tableMood && !party.mood.isEmpty ? party.mood : nil
         if story.chapterComplete, phase != .thinking { state.crawl = crawlAwards }
         state.reconciling = pendingReconcile?.players.map(\.id)

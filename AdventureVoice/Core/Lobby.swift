@@ -32,7 +32,7 @@ enum LobbyRules {
 
     /// The first message of a story started from the lobby: setup together, characters later.
     static func setupNote(names: [String]) -> String {
-        "[[lobby]] Friends are starting this story together: \(names.joined(separator: ", ")). Run session zero for the shared story setup only, one topic per reply with three suggested answers as usual; the table votes on them and can add its own. Skip the player characters (topic 2): each player makes theirs with you in a private interview right after the setup. When the setup topics are done, sum them up in a sentence or two and end that reply with the line [[interviews]] and no options."
+        "[[lobby]] Friends are starting this story together: \(names.joined(separator: ", ")). Run session zero for the shared story setup only, one topic per reply with three suggested answers as usual; the table votes on them and can add its own. Skip the player characters (topic 2): each player makes theirs with you in a private interview right after the setup. Include the table style as a topic, with the suggested answers Party (friends steering the story together, the default) and Storybook (longer scenes, watching it unfold), and record the choice with update_party table_style. When the setup topics are done, sum them up in a sentence or two and end that reply with the line [[interviews]] and no options."
     }
 
     /// `[[interviews]]`: the DM finished the shared setup, so the private interviews start.

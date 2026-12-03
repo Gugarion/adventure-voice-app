@@ -78,6 +78,10 @@ enum DMToolRules {
             if !m.isOneShot { party.planSpan = nil }
             done.append("mode \(m.rawValue)")
         }
+        if let s = input["table_style"]?.stringValue.flatMap(TableStyle.named) {
+            party.style = s
+            done.append("table style \(s.label)")
+        }
         if let span = input["plan_span"]?.stringValue, !span.isEmpty {
             party.planSpan = span
             done.append("plan covers \(span)")

@@ -71,3 +71,45 @@ extension GameSession {
         return Crawl.awards(store.events(for: story), chapter: story.chapter) { id in roster.player(id)?.name }
     }
 }
+
+// MARK: Table styles
+
+extension GameSession {
+    /// Proposes a new table style. In the lobby, or with only one player here, it changes at once; otherwise
+    /// the players here vote, with no clock, and more than half decides.
+    func proposeStyle(_ style: TableStyle, by id: UUID?) {
+        guard style != party.style, party.styleVote == nil else { return }
+        let voters = party.present.map(\.id)
+        if inLobby || voters.count < 2 { applyStyle(style); return }
+        var vote = SkipVote(voters: voters)
+        if let id, voters.contains(id) { vote.votes[id.uuidString] = true }
+        updateParty { $0.styleVote = vote; $0.proposedStyle = style }
+        settleStyleVote()
+    }
+
+    func voteStyle(_ id: UUID, _ yes: Bool) {
+        guard var v = party.styleVote, v.voters.contains(id) else { return }
+        v.votes[id.uuidString] = yes
+        logEvent(.vote, player: id, "style", detail: yes ? "yes" : "no")
+        updateParty { $0.styleVote = v }
+        settleStyleVote()
+    }
+
+    /// Decides the style vote once more than half agree or disagree, everyone has voted, or the host decides now.
+    func settleStyleVote(now: Bool = false) {
+        guard var v = party.styleVote, let style = party.proposedStyle else { return }
+        let here = Set(party.present.map(\.id))
+        v.voters = v.voters.filter { here.contains($0) }
+        guard let yes = v.outcome(timeUp: now) else { updateParty { $0.styleVote = v }; return }
+        updateParty { $0.styleVote = nil; $0.proposedStyle = nil }
+        if yes { applyStyle(style) } else { notice = "The table kept the \(party.style.label) style." }
+    }
+
+    private func applyStyle(_ style: TableStyle) {
+        updateParty { p in
+            p.style = style
+            if p.isMultiplayer { p.notes.append("The table switched to the \(style.label) style.") }
+        }
+        notice = "Table style: \(style.label)."
+    }
+}

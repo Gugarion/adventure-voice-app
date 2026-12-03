@@ -21,6 +21,8 @@ enum TableMove: Equatable {
     case confess(String)                        // a Confessional, for the DM alone
     case interview(String)                      // an answer in their private character interview
     case mood(String)                           // an emoji on the DM's latest turn (table mood)
+    case proposeStyle(String)                   // a table style to vote on
+    case styleVote(Bool)                        // their vote on a proposed table style
 }
 
 /// What the host's phone does with a move.
@@ -50,6 +52,8 @@ enum TableAction: Equatable {
     case confess(UUID, String)
     case interview(UUID, String)
     case mood(UUID, String)
+    case proposeStyle(UUID, TableStyle)
+    case styleVote(UUID, Bool)
 
     /// The player the action came from.
     var player: UUID? {
@@ -59,7 +63,8 @@ enum TableAction: Equatable {
              .voteSkip(let id, _), .ownTimeSkipVote(let id, _), .ask(let id, _, _), .setPresent(let id, _),
              .setOwnTime(let id, _), .limits(let id, _, _, _), .characterPhoto(let id, _),
              .characterLook(let id, _, _), .choice(let id, _), .retouch(let id, _, _, _), .arc(let id, _),
-             .confess(let id, _), .interview(let id, _), .mood(let id, _):
+             .confess(let id, _), .interview(let id, _), .mood(let id, _),
+             .proposeStyle(let id, _), .styleVote(let id, _):
             return id
         case .requestSkip(let id), .ownTimeSkip(let id), .markRead(let id), .objectUndo(let id), .agreeUndo(let id):
             return id
@@ -107,6 +112,10 @@ enum TableMoveRules {
         case .confess(let text):
             let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
             return t.isEmpty ? .none : .confess(id, String(t.prefix(400)))
+        case .proposeStyle(let name):
+            return TableStyle.named(name).map { .proposeStyle(id, $0) } ?? .none
+        case .styleVote(let yes):
+            return party.styleVote != nil ? .styleVote(id, yes) : .none
         case .mood(let emoji):
             let e = emoji.trimmingCharacters(in: .whitespaces)
             return party.tableMood && !e.isEmpty && e.count <= 2 ? .mood(id, e) : .none

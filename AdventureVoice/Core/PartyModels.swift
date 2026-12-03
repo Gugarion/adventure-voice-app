@@ -127,6 +127,9 @@ struct Party: Codable, Hashable {
     var yourCall = true
     var retouched: [String] = []          // "<chapter>-<DM turn>" of passages revised by a Retouch
     var interviews: [String: Interview] = [:]   // player id -> their private character interview, while one runs
+    var style: TableStyle = .party        // how often the DM uses each kind of moment
+    var styleVote: SkipVote? = nil        // a table vote on changing the style to `proposedStyle` (yes: change)
+    var proposedStyle: TableStyle? = nil
     var tableMood = false                 // the host lets the DM see the table's emoji on its turns (tone only)
     var mood: [String: [String]] = [:]    // player id -> their emoji on the DM's latest turn
     var interviewsStart = false           // the interviews start the story: the Bonds round follows when all are done
@@ -242,9 +245,11 @@ struct Party: Codable, Hashable {
         if !onOwnTime.isEmpty, let d = deadline {
             parts.append("Players on their own time have until \(d.formatted(date: .abbreviated, time: .shortened)) for this round.")
         }
+        parts.append(style.forDM)
         parts += arcLines()
         if tableMood, let m = Crawl.moodLine(mood) { parts.append(m) }
         if !yourCall { parts.append("Your call is off at this table: no check-ins.") }
+        else if !style.checksIn { parts.append("No check-ins in this style.") }
         if !notes.isEmpty { parts.append("Table notes: " + notes.joined(separator: " ")) }
         return "[[party]] " + parts.joined(separator: " ")
     }
@@ -293,6 +298,9 @@ extension Party {
         interviews = (try? c.decodeIfPresent([String: Interview].self, forKey: .interviews)) ?? [:]
         interviewsStart = try c.decodeIfPresent(Bool.self, forKey: .interviewsStart) ?? false
         tableMood = try c.decodeIfPresent(Bool.self, forKey: .tableMood) ?? false
+        style = (try? c.decodeIfPresent(TableStyle.self, forKey: .style)) ?? .party
+        styleVote = try? c.decodeIfPresent(SkipVote.self, forKey: .styleVote)
+        proposedStyle = try? c.decodeIfPresent(TableStyle.self, forKey: .proposedStyle)
         mood = try c.decodeIfPresent([String: [String]].self, forKey: .mood) ?? [:]
         ceiling = try c.decodeIfPresent([String: Int].self, forKey: .ceiling) ?? [:]
         reaction = try? c.decodeIfPresent(ReactionBeat.self, forKey: .reaction)

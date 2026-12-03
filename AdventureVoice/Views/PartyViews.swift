@@ -74,6 +74,10 @@ struct PartyView: View {
                         Picker("Mode", selection: Binding(get: { session.party.mode }, set: { session.setMode($0) })) {
                             ForEach(Party.Mode.allCases) { Text($0.label).tag($0) }
                         }
+                        Picker("Table style", selection: Binding(get: { session.party.style },
+                                                                 set: { session.proposeStyle($0, by: session.party.hostID) })) {
+                            ForEach(TableStyle.allCases) { Text($0.label).tag($0) }
+                        }
                         Picker("Time limit for votes", selection: Binding(get: { session.party.voteLimit }, set: { session.setVoteLimit($0) })) {
                             Text("None, wait for everyone").tag(Int?.none)
                             ForEach([2, 5, 10, 30], id: \.self) { Text("\($0) minutes").tag(Int?.some($0)) }
@@ -83,7 +87,7 @@ struct PartyView: View {
                     } header: {
                         Text("How the table plays right now")
                     } footer: {
-                        Text(session.party.mode.explanation + " The DM switches modes as the story needs and says so in one line. Votes and planning rounds wait for everyone here unless you set a time limit, and you can always go on without the rest. With hidden votes, everyone sees who has voted but not what until the vote closes. The table mood line lets everyone react to the DM's turns with emoji; the DM sees the mood for tone and running gags only, never for outcomes.")
+                        Text(session.party.style.explanation + " Changing the style asks the players here first. " + session.party.mode.explanation + " The DM switches modes as the story needs and says so in one line. Votes and planning rounds wait for everyone here unless you set a time limit, and you can always go on without the rest. With hidden votes, everyone sees who has voted but not what until the vote closes. The table mood line lets everyone react to the DM's turns with emoji; the DM sees the mood for tone and running gags only, never for outcomes.")
                     }
 
                     Section {
@@ -288,6 +292,11 @@ struct PartyBar: View {
         let party = session.party
         VStack(alignment: .leading, spacing: 8) {
             if let v = party.skipVote { SkipVoteCard(session: session, vote: v) }
+            if let v = party.styleVote, let s = party.proposedStyle {
+                StyleVoteCard(style: s, vote: v, me: session.choiceVoter, canDecide: true,
+                              send: { yes in if let id = session.choiceVoter { session.voteStyle(id, yes) } },
+                              decide: { session.settleStyleVote(now: true) })
+            }
             if let r = party.reaction {
                 ReactionCard(session: session, beat: r)
             } else if party.mode.isOneShot {
