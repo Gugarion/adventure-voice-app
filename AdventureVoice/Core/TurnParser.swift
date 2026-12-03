@@ -12,6 +12,7 @@ struct ParsedTurn: Hashable {
     var scene: SceneLine?
     var playerOptions: [PlayerOptions] = []  // encounter and planning rounds: each player's own options
     var yourCall: YourCallCheck? = nil       // a check-in: the DM asks a player before their character acts
+    var snap = false                         // a split-second moment: only the spotlight player answers
 
     /// The options for a player, found by any of their keys (character key, character or player name),
     /// or the shared ones when this turn has none for them.
@@ -41,12 +42,14 @@ enum TurnParser {
         var scene: SceneLine?
         var blocks: [(key: String, options: [(String, String)])] = []
         var call: YourCallCheck?
+        var snap = false
 
         for tagged in withoutOutOfCharacterBrackets(text).components(separatedBy: "\n") {
             let raw = StoryText.stripTags(tagged)           // {speaker|mood} tags are for the voices only
             let line = raw.trimmingCharacters(in: .whitespaces)
             if let key = optionsMarker(line) { blocks.append((key, [])); continue }
             if let m = YourCallRules.marker(line) { call = YourCallCheck(key: m.key, text: m.text); continue }
+            if isSnapMarker(line) { snap = true; continue }
             if let s = parseScene(line) { scene = s; continue }
             if let m = line.firstMatch(of: #/^\**\(?([ABC])[\)\.:]\**\s*(.+)$/#) {
                 let letter = String(m.1), optionText = String(m.2).replacingOccurrences(of: "**", with: "")
@@ -90,7 +93,7 @@ enum TurnParser {
         }
         let body = bodyLines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
         let buttons = chosen.map { range in options[range].map { TurnOption(letter: $0.letter, text: $0.text) } } ?? []
-        return ParsedTurn(body: body, options: buttons, scene: scene, playerOptions: players, yourCall: call)
+        return ParsedTurn(body: body, options: buttons, scene: scene, playerOptions: players, yourCall: call, snap: snap)
     }
 
     /// Out-of-character replies (session zero, recaps) come wrapped in [square brackets]. The brackets are for the
@@ -120,6 +123,11 @@ enum TurnParser {
         if let close { out.remove(at: close) }
         out.remove(at: first)
         return String(out)
+    }
+
+    /// `[[snap]]`: a split-second moment for the spotlight player alone.
+    static func isSnapMarker(_ line: String) -> Bool {
+        line.firstMatch(of: #/^\[\[\s*snap\s*\]\]$/#.ignoresCase()) != nil
     }
 
     /// `[[options: mira]]` starts one player's options; returns the key, lowercased.

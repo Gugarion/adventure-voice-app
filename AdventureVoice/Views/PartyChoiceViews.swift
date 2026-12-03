@@ -3,6 +3,7 @@ import SwiftUI
 /// A Party choice round under the DM's turn, on the host's phone and on joined phones alike: tap an option to
 /// vote (and again to change it), react with an emoji, add one option of your own, say how you go along if
 /// you're outvoted, and give a private Meanwhile move. The host can go on without the rest.
+/// In a Spotlight it's one player's call: the others' taps are leans, and they can commit a Help or Hinder line.
 struct PartyChoiceCard: View {
     let choice: PartyChoice
     let me: UUID?                       // who votes from here (on the host's phone, the player whose turn it is)
@@ -16,6 +17,8 @@ struct PartyChoiceCard: View {
     @State private var optionText = ""
     @State private var meanwhileText = ""
     @State private var editingMeanwhile = false
+    @State private var assistHelp: Bool?             // writing a Help (true) or Hinder (false) line
+    @State private var assistText = ""
 
     private var myKey: String? { me?.uuidString }
     private var myVote: String? { myKey.flatMap { choice.votes[$0] } }
@@ -27,7 +30,8 @@ struct PartyChoiceCard: View {
             header
             ForEach(choice.options) { o in optionRow(o) }
             dmPicksRow
-            if let me, choice.voters.contains(me) { myControls(me) }
+            if let me, choice.voters.contains(me) || choice.decider == me { myControls(me) }
+            if let me, choice.voters.contains(me) || choice.decider == me { tableMenu(me) }
             let others = choice.writing.filter { $0 != me }
             if !others.isEmpty {
                 Text(others.map(name).joined(separator: ", ") + (others.count == 1 ? " is" : " are") + " writing an option…")
@@ -44,17 +48,20 @@ struct PartyChoiceCard: View {
     }
 
     private var header: some View {
-        let waiting = choice.voters.filter { choice.votes[$0.uuidString] == nil }
+        let waiting = choice.decider.map { d in choice.votes[d.uuidString] == nil ? [d] : [] }
+            ?? choice.voters.filter { choice.votes[$0.uuidString] == nil }
+        let title = choice.decider.map { $0 == me ? "Your decision. The table can lean." : "\(name($0))'s call. Lean, help or hinder." }
+            ?? "What does the party do?"
         return VStack(alignment: .leading, spacing: 2) {
             HStack {
-                Text("What does the party do?").font(.callout).bold()
+                Text(title).font(.callout).bold()
                 Spacer()
                 if let ends = choice.ends { CountdownText(ends: ends).font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
             }
             if let me, choice.voters.contains(me), names.count > 1, canGoOn {
                 Text("Voting as \(name(me))").font(.caption2).foregroundStyle(.secondary)
             }
-            Text(waiting.isEmpty ? "Everyone has voted." : "Waiting for: " + waiting.map(name).joined(separator: ", "))
+            Text(waiting.isEmpty ? (choice.decider == nil ? "Everyone has voted." : "Decided.") : "Waiting for: " + waiting.map(name).joined(separator: ", "))
                 .font(.caption2).foregroundStyle(.secondary)
             if choice.hidden { Text("Votes stay hidden until everyone has voted.").font(.caption2).foregroundStyle(.secondary) }
         }
@@ -84,7 +91,7 @@ struct PartyChoiceCard: View {
             }
             .buttonStyle(.plain)
             .disabled(me == nil || busy)
-            .accessibilityValue(picked ? "Your vote" : "")
+            .accessibilityValue(picked ? (choice.decider == nil || choice.decider == me ? "Your vote" : "Your lean") : "")
             HStack(spacing: 8) {
                 if !voters.isEmpty {
                     Text(voters.map(name).joined(separator: ", ")).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
@@ -116,9 +123,48 @@ struct PartyChoiceCard: View {
         }
     }
 
+    /// Fixing a wrong call: "This should be my call" makes it your Spotlight; "Let's all weigh in" makes a
+    /// Spotlight a table vote.
+    private func tableMenu(_ me: UUID) -> some View {
+        Menu {
+            if choice.decider != me { Button("This should be my call", systemImage: "person.fill.checkmark") { send(.claim) } }
+            if choice.decider != nil { Button("Let's all weigh in", systemImage: "person.3.fill") { send(.weighIn) } }
+        } label: {
+            Label("Whose decision is this?", systemImage: "arrow.triangle.branch").font(.caption2)
+        }
+    }
+
+    @ViewBuilder
+    private func assistControls(_ me: UUID, decider: UUID) -> some View {
+        if let help = assistHelp {
+            HStack {
+                TextField(help ? "How you help \(name(decider))" : "How you get in \(name(decider))'s way", text: $assistText, axis: .vertical)
+                    .textFieldStyle(.roundedBorder)
+                Button("Commit") { send(.assist(help: help, text: assistText)); assistHelp = nil }
+                    .disabled(assistText.trimmingCharacters(in: .whitespaces).isEmpty)
+                Button("Cancel", role: .cancel) { assistHelp = nil }
+            }
+            .font(.caption)
+        } else if let a = choice.assists[me.uuidString] {
+            HStack {
+                Label((a.help ? "You help: " : "You hinder: ") + a.text, systemImage: a.help ? "hand.raised" : "hand.thumbsdown")
+                    .font(.caption)
+                Spacer()
+                Button("Take back") { send(.assist(help: a.help, text: "")) }.font(.caption2)
+            }
+        } else {
+            HStack {
+                Button("Help", systemImage: "hand.raised") { assistText = ""; assistHelp = true }
+                Button("Hinder", systemImage: "hand.thumbsdown") { assistText = ""; assistHelp = false }
+            }
+            .font(.caption).buttonStyle(.bordered)
+        }
+    }
+
     @ViewBuilder
     private func myControls(_ me: UUID) -> some View {
-        if let v = myVote, v != PartyChoice.dmPicks {
+        if let d = choice.decider, d != me { assistControls(me, decider: d) }
+        if choice.decider == nil, let v = myVote, v != PartyChoice.dmPicks {
             Picker("If the party picks something else", selection: Binding(
                 get: { choice.stances[me.uuidString] ?? .along },
                 set: { send(.stance($0)) })) {

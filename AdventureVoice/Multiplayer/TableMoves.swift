@@ -20,6 +20,7 @@ extension TableMove {
         case .choice(let a): self = .choice(a)
         case .retouch(let e, let f, let o): self = .retouch(entry: e, fix: f, outcome: o)
         case .arc(let card): self = .arc(card)
+        case .confess(let t): self = .confess(t)
         case .state, .notice, .picture, .voiceClip, .claim, .newPlayer, .wantPictures, .wantVoices, .leave: return nil
         }
     }
@@ -91,6 +92,9 @@ extension GameSession {
             retouch(entry, fix: fix, outcome: outcome, by: id)
         case .arc(let id, let card):
             setArc(card, for: id)
+        case .confess(let id, let text):
+            guard repeats.allow(RepeatGuard.key("confess", player: id, text)) else { break }
+            confess(text, by: id)
         }
         return true
     }

@@ -30,9 +30,18 @@ extension GameSession {
         }
         if party.mode.collectsMoves && party.reaction == nil { declare(id, text); return true }
         if let c = party.choice, party.reaction == nil {
-            if let a = PartyChoice.interpret(text, options: c.options) { choose(a, by: id) }
+            if let a = PartyChoice.interpret(text, options: c.options) {
+                if case .add(let idea) = a, c.decider == id {
+                    // The spotlight player saying what they do is their decision, not just another option.
+                    choose(.add(idea), by: id)
+                    if let o = party.choice?.added(by: id) { choose(.vote(o.id), by: id) }
+                } else {
+                    choose(a, by: id)
+                }
+            }
             return true
         }
+        if let s = snapPlayer, s != id { return false }        // a Snap is one player's moment: the rest wait
         guard !isBusy else { return false }
         post(text, speaker: p, actors: [id])
         return true
@@ -179,10 +188,10 @@ extension GameSession {
         party.mode = mode
         party.notes.append("The table switched to \(mode.rawValue) mode.")
         if !mode.collectsMoves { declarations = [:] }
-        if mode != .plan { party.planSpan = nil; stopPlanTimer() }
-        if mode != .narrative { party.choice = nil; choiceTimer?.cancel(); choiceTimer = nil }
+        if !mode.isOneShot { party.planSpan = nil; stopPlanTimer() }
+        if !mode.hasRounds { party.choice = nil; choiceTimer?.cancel(); choiceTimer = nil }
         saveParty()
-        if mode == .narrative && !isBusy { startPartyChoice() }
+        if mode.hasRounds && party.choice == nil && !isBusy { startPartyChoice() }
     }
 
     /// The host's "Ask everyone first": the next stretch of story time waits until every player here has said
@@ -218,7 +227,7 @@ extension GameSession {
     func declare(_ id: UUID, _ text: String) {
         declarations[id] = text
         logMove(text, by: id)
-        if party.mode == .plan && planTimer == nil, let minutes = party.voteLimit,
+        if party.mode.isOneShot && planTimer == nil, let minutes = party.voteLimit,
            !TableMoveRules.roundReady(party, declared: Set(declarations.keys)) {
             // With a host time limit, the first plan starts the clock for the others; when it runs out, the DM
             // gets what's in. Without one, the round waits for everyone (or the host's Go on).
@@ -251,14 +260,14 @@ extension GameSession {
         declarations = [:]
         stopPlanTimer()
         party.activeID = party.present.first?.id
-        if party.mode == .plan {
-            // A planning round is one-shot: afterwards the table goes back to playing freely.
-            let span = party.planSpan
+        if party.mode.isOneShot {
+            // A planning round or montage is one-shot: afterwards the table goes back to playing freely.
+            let span = party.planSpan, mode = party.mode
             party.mode = .narrative
             party.planSpan = nil
             post(text, actors: Array(moves.keys), onFail: { [weak self] in
                 self?.declarations = moves
-                self?.updateParty { $0.mode = .plan; $0.planSpan = span }
+                self?.updateParty { $0.mode = mode; $0.planSpan = span }
             })
             return
         }

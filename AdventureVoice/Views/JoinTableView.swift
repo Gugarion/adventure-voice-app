@@ -204,6 +204,7 @@ private struct GuestPlayView: View {
     @FocusState private var typing: Bool
     @State private var showSettings = false
     @State private var showArc = false
+    @State private var showConfess = false
     @State private var arcSent = false           // answered the arc card offer; the table's copy follows shortly
     @State private var retouching: RetouchTarget?
     @EnvironmentObject private var settings: AppSettings
@@ -251,6 +252,9 @@ private struct GuestPlayView: View {
                                         }
                                     if state.retouched?.contains(e.id) == true {
                                         Label("Revised", systemImage: "pencil.line").font(.caption2).foregroundStyle(.secondary)
+                                    }
+                                    if let s = state.snapFor, e.id == state.entries.last?.id {
+                                        SnapBadge(name: state.seats.first { $0.id == s }?.name ?? "One player", mine: s == me?.id)
                                     }
                                     if let call = state.call, e.id == state.entries.last?.id {
                                         YourCallCard(character: call.character.isEmpty ? call.name : call.character, player: call.name,
@@ -339,7 +343,7 @@ private struct GuestPlayView: View {
                            ask: { asking = AskRequest() }, guide: { showGuide = true }, pictures: { showPictures = true },
                            inbox: { showInbox = true }, secret: { showSecret = true }, limits: { showLimits = true },
                            look: { showPhoto = true }, setHere: { guest.send(.present($0)) },
-                           arc: { showArc = true }, voices: { showVoices = true }, settings: { showSettings = true })
+                           arc: { showArc = true }, confess: { showConfess = true }, voices: { showVoices = true }, settings: { showSettings = true })
                 .equatable()
         }
         .sheet(isPresented: $showInbox) { GuestInbox(guest: guest, player: me) }
@@ -357,6 +361,7 @@ private struct GuestPlayView: View {
                               card: me.arc ?? (me.arcOffered ? ArcCard() : nil)) { arcSent = true; guest.send(.arc($0)) }
             }
         }
+        .sheet(isPresented: $showConfess) { ConfessionalSheet(character: myCharacter) { guest.send(.confess($0)) } }
         .sheet(item: $retouching) { t in
             RetouchSheet(character: myCharacter, canChangeOutcome: state.outcomeEntry == t.id) { fix, outcome in
                 guest.send(.retouch(entry: t.id, fix: fix, outcome: outcome))
@@ -395,7 +400,7 @@ private struct GuestPlayView: View {
             NarrationPrep(narrator: guest.narrator)
             TalkStatus(talk: talk, edit: { guest.draft = $0; typing = true })
             HStack(spacing: 10) {
-                TextField(state.mode == .plan ? "What will you do?" : state.mode == .encounter ? "Your move" : "Type anything, or tap the mic", text: $guest.draft, axis: .vertical)
+                TextField(state.mode == .montage ? "One line: what does your character do?" : state.mode == .plan ? "What will you do?" : state.mode == .encounter ? "Your move" : "Type anything, or tap the mic", text: $guest.draft, axis: .vertical)
                     .textFieldStyle(.roundedBorder)
                     .lineLimit(1...4)
                     .focused($typing)
@@ -490,12 +495,14 @@ private struct GuestPlayView: View {
                 }
                 .font(.caption)
             }
-        } else if state.mode == .plan {
+        } else if state.mode.isOneShot {
             let waiting = state.seats.filter { $0.present && !$0.declared }.map(\.name)
+            let montage = state.mode == .montage
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(state.yourMove.map { "Your plan: \($0)" }
-                         ?? "Plan together" + (state.planSpan.map { ": what will you do over \($0)?" } ?? ": what will you do next?"))
+                    Text(state.yourMove.map { montage ? "Your line: \($0)" : "Your plan: \($0)" }
+                         ?? (montage ? "Montage" + (state.planSpan.map { ": one line, what does your character do over \($0)?" } ?? ": one line, what does your character do?")
+                             : "Plan together" + (state.planSpan.map { ": what will you do over \($0)?" } ?? ": what will you do next?")))
                         .font(.caption).bold()
                     if !waiting.isEmpty { Text("Waiting for: " + waiting.joined(separator: ", ")).font(.caption2).foregroundStyle(.secondary) }
                 }
@@ -819,7 +826,7 @@ private struct GuestStoryMenu: View, Equatable {
     let setHandsFree: (Bool) -> Void
     let ask, guide, pictures, inbox, secret, limits, look: () -> Void
     let setHere: (Bool) -> Void
-    let arc, voices, settings: () -> Void
+    let arc, confess, voices, settings: () -> Void
 
     static func == (a: GuestStoryMenu, b: GuestStoryMenu) -> Bool { a.handsFree == b.handsFree && a.here == b.here }
 
@@ -828,6 +835,7 @@ private struct GuestStoryMenu: View, Equatable {
             Section("Talk") {
                 Button("Ask the DM", systemImage: "questionmark.bubble", action: ask)
                 Toggle("Hands-free", isOn: Binding(get: { handsFree }, set: setHandsFree))
+                Button("Confessional", systemImage: "bubble.left.and.text.bubble.right", action: confess)
             }
             Section("Story") {
                 Button("Story guide", systemImage: "book", action: guide)

@@ -96,8 +96,8 @@ enum RewindRules {
             then.arcOffered = now.arcOffered
             return then
         }
-        if p.mode == .plan { p.mode = .narrative }
-        if p.mode != .plan { p.planSpan = nil }
+        if p.mode.isOneShot { p.mode = .narrative }
+        if !p.mode.isOneShot { p.planSpan = nil }
         p.notes = saved.notes + current.notes.filter { !saved.notes.contains($0) }
         if p.player(p.activeID)?.present != true { p.activeID = p.present.first?.id ?? p.players.first?.id }
         return p

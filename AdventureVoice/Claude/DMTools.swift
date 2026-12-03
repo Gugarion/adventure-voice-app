@@ -134,9 +134,9 @@ enum DMTools {
             "input_schema": [
                 "type": "object",
                 "properties": [
-                    "mode": ["type": "string", "enum": ["narrative", "spotlight", "encounter", "plan"],
+                    "mode": ["type": "string", "enum": ["narrative", "spotlight", "encounter", "plan", "montage"],
                              "description": "plan: a planning round. Every present player says what they'll do over the next stretch of story time, then the app sends all the plans to you at once."],
-                    "plan_span": ["type": "string", "description": "Plan mode: the stretch of story time the round covers, like 'the next ten minutes' or 'until the bell at midnight'."],
+                    "plan_span": ["type": "string", "description": "Plan or montage mode: the stretch of story time the round covers, like 'the next ten minutes', 'until the bell at midnight' or 'the three-day ride to Kell'."],
                     "activities": [
                         "type": "array",
                         "description": "What a character is busy with in story time and until when, like 'picking the cabinet lock, about 10 minutes, done around 9:40'. Send an empty activity when they're free again.",

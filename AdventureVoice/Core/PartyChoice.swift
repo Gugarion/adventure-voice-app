@@ -30,6 +30,15 @@ enum ChoiceAction: Codable, Hashable {
     case stance(Stance)
     case meanwhile(String)                  // empty clears it
     case writing(Bool)                      // they started (or stopped) writing an option
+    case assist(help: Bool, text: String)   // Spotlight: one committed line helping or hindering (empty clears it)
+    case claim                              // "This should be my call": it becomes their Spotlight
+    case weighIn                            // "Let's all weigh in": a Spotlight becomes a table vote
+}
+
+/// A bystander's committed line during someone's Spotlight.
+struct Assist: Codable, Hashable {
+    var help: Bool
+    var text: String
 }
 
 /// One option to vote on: the DM's A, B, C, or one a player added.
@@ -44,6 +53,8 @@ struct ChoiceOption: Codable, Hashable, Identifiable {
 /// can change their vote), reacts, adds one option of their own, picks how they go along if outvoted, and
 /// may give a private Meanwhile move. It closes when everyone has voted, when the host goes on without the
 /// rest, or when the host's optional time limit runs out. Plain rules here, so they're under test.
+/// In a Spotlight (`decider` set) the decision is that player's: everyone else's votes are leans (advice),
+/// they can commit one Help or Hinder line, and it closes as soon as the spotlight player picks.
 struct PartyChoice: Codable, Hashable {
     static let dmPicks = "dm"
     static let quickReactions = ["😂", "😮", "❤️", "💀", "🔥", "👍"]
@@ -61,11 +72,14 @@ struct PartyChoice: Codable, Hashable {
     var started = Date()
     var ends: Date? = nil                   // the host's time limit, if one is set
     var hidden = false                      // who voted shows, not what, until it closes
+    var decider: UUID? = nil                // Spotlight: the player whose call it is
+    var assists: [String: Assist] = [:]     // Spotlight: player id -> their Help or Hinder line
+    static let maxAssistLength = 200
 
     static func start(turn: Int, options: [TurnOption], voters: [UUID], limitMinutes: Int?, hidden: Bool,
-                      now: Date = Date()) -> PartyChoice {
+                      decider: UUID? = nil, now: Date = Date()) -> PartyChoice {
         var c = PartyChoice(turn: turn, options: options.map { ChoiceOption(id: $0.letter, letter: $0.letter, text: $0.text) },
-                            voters: voters, started: now, hidden: hidden)
+                            voters: voters, started: now, hidden: hidden, decider: decider)
         if let m = limitMinutes, m > 0 { c.ends = now.addingTimeInterval(Double(m) * 60) }
         return c
     }
@@ -115,6 +129,20 @@ struct PartyChoice: Codable, Hashable {
         case .writing(let on):
             guard on != writing.contains(player) else { return false }
             if on { writing.append(player) } else { writing.removeAll { $0 == player } }
+        case .assist(let help, let raw):
+            guard let d = decider, d != player else { return false }
+            let text = String(raw.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxAssistLength))
+            let new = text.isEmpty ? nil : Assist(help: help, text: text)
+            guard assists[key] != new else { return false }
+            assists[key] = new
+        case .claim:
+            guard decider != player else { return false }
+            decider = player
+            assists[key] = nil
+        case .weighIn:
+            guard decider != nil else { return false }
+            decider = nil
+            assists = [:]
         }
         return true
     }
@@ -128,9 +156,16 @@ struct PartyChoice: Codable, Hashable {
 
     /// Players who are still expected to vote: those here when it opened who are still here.
     func voting(here: Set<UUID>) -> [UUID] { voters.filter { here.contains($0) } }
-    func waitingOn(here: Set<UUID>) -> [UUID] { voting(here: here).filter { votes[$0.uuidString] == nil } }
-    /// Everyone still here has voted.
-    func isComplete(here: Set<UUID>) -> Bool { !voting(here: here).isEmpty && waitingOn(here: here).isEmpty }
+    /// Who the round waits on: in a Spotlight, only its player (even while they're away); otherwise everyone here.
+    func waitingOn(here: Set<UUID>) -> [UUID] {
+        if let d = decider { return votes[d.uuidString] == nil ? [d] : [] }
+        return voting(here: here).filter { votes[$0.uuidString] == nil }
+    }
+    /// Everyone still here has voted, or the spotlight player has picked.
+    func isComplete(here: Set<UUID>) -> Bool {
+        if let d = decider { return votes[d.uuidString] != nil }
+        return !voting(here: here).isEmpty && waitingOn(here: here).isEmpty
+    }
     func timeUp(now: Date = Date()) -> Bool { ends.map { $0 <= now } ?? false }
 
     /// Votes per option (and for letting the DM pick), most first, in option order on a tie.
@@ -152,6 +187,7 @@ struct PartyChoice: Codable, Hashable {
     /// What the party does: the leading option; on a tie, the pick of the quietest player who voted for one of
     /// the tied options (fewest turns), so nobody has to be asked again. Nil when nobody voted.
     func winner(turns: [UUID: Int]) -> String? {
+        if let d = decider, let pick = votes[d.uuidString] { return pick }
         let lead = leaders()
         guard lead.count > 1 else { return lead.first }
         let backers = lead.flatMap { id in votes.filter { $0.value == id }.compactMap { UUID(uuidString: $0.key) } }
@@ -176,6 +212,7 @@ struct PartyChoice: Codable, Hashable {
         var c = self
         let mine = player?.uuidString
         c.meanwhile = c.meanwhile.filter { $0.key == mine }
+        c.assists = c.assists.filter { $0.key == mine }      // committed lines show when the DM plays them
         if hidden { c.votes = Dictionary(uniqueKeysWithValues: votes.map { ($0.key, $0.key == mine ? $0.value : "?") }) }
         return c
     }
@@ -187,9 +224,29 @@ struct PartyChoice: Codable, Hashable {
             guard let o = option(id) else { return "letting you pick" }
             return "\(o.letter)) \(o.text)" + (o.author.map { " (\(name($0))'s idea)" } ?? "")
         }
-        var lines = ["[[party choice]] The table voted."]
+        var lines = ["[[party choice]] " + (decider.map { "It was \(name($0))'s call (Spotlight), with the table weighing in." } ?? "The table voted.")]
         let t = voteCounts()
-        if t.isEmpty {
+        if let d = decider {
+            if let pick = votes[d.uuidString] {
+                lines.append(pick == Self.dmPicks ? "\(name(d)) lets you pick." : "\(name(d)) chose \(label(pick)).")
+            } else if let w = winner(turns: turns) {
+                lines.append("\(name(d)) didn't decide in time, so go with the table's leaning: \(label(w)).")
+            } else {
+                lines.append("\(name(d)) didn't decide in time: choose what fits \(name(d))'s character best.")
+            }
+            let leans = votes.compactMap { k, v -> String? in
+                guard k != d.uuidString, let id = UUID(uuidString: k) else { return nil }
+                return "\(name(id)): \(label(v))"
+            }.sorted()
+            if !leans.isEmpty { lines.append("Leans from the table (advice only): " + leans.joined(separator: "; ") + ".") }
+            let lines2 = assists.compactMap { k, a -> String? in
+                UUID(uuidString: k).map { "\(name($0)) \(a.help ? "helps" : "hinders"): \(a.text)" }
+            }.sorted()
+            if !lines2.isEmpty {
+                lines.append("Help or hinder (each one committed; play every one out honestly, with real effect on how it goes): "
+                             + lines2.joined(separator: "; ") + ".")
+            }
+        } else if t.isEmpty {
             lines.append("Nobody voted, so choose what fits the party best.")
         } else {
             lines.append("Votes: " + t.map { "\(label($0.id)): \($0.voters.map(name).joined(separator: ", "))" }.joined(separator: "; ") + ".")
@@ -235,6 +292,10 @@ struct PartyChoice: Codable, Hashable {
         let trim = CharacterSet(charactersIn: ",:;.- ").union(.whitespaces)
         func rest(after prefix: String) -> String { String(t.dropFirst(prefix.count)).trimmingCharacters(in: trim) }
         if lower.hasPrefix("meanwhile") { return .meanwhile(rest(after: "meanwhile")) }
+        if lower.hasPrefix("help") && lower.dropFirst(4).first.map({ ":, ".contains($0) }) == true { return .assist(help: true, text: rest(after: "help")) }
+        if lower.hasPrefix("hinder") { return .assist(help: false, text: rest(after: "hinder")) }
+        if ["this should be my call", "my call"].contains(lower.trimmingCharacters(in: .punctuationCharacters)) { return .claim }
+        if ["let's all weigh in", "let’s all weigh in", "lets all weigh in", "let us all weigh in"].contains(lower.trimmingCharacters(in: .punctuationCharacters)) { return .weighIn }
         for p in ["add an option", "add option", "new option"] where lower.hasPrefix(p) { return .add(rest(after: p)) }
         if ["let the dm pick", "let the dm choose", "dm's choice", "dm picks", "you pick", "you choose"].contains(where: lower.hasPrefix) {
             return .vote(dmPicks)

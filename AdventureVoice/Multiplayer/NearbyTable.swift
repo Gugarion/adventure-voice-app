@@ -84,6 +84,7 @@ struct TableState: Codable {
     var yourCall: Bool? = nil                    // Your call is on (check-ins and Retouch)
     var retouched: [Int]? = nil                  // entries revised by a Retouch
     var outcomeEntry: Int? = nil                 // the entry whose outcome a Retouch can still change
+    var snapFor: UUID? = nil                     // a Snap: only this player answers the latest turn
 }
 
 enum TableMessage: Codable {
@@ -113,6 +114,7 @@ enum TableMessage: Codable {
     case choice(ChoiceAction)                    // Party choice: a vote, reaction, added option, stance or Meanwhile move
     case retouch(entry: Int, fix: String, outcome: Bool)   // "that's not what my character would do"
     case arc(ArcCard?)                           // this player's arc card (nil: skipped for now)
+    case confess(String)                         // a Confessional: what their character really thinks, for the DM alone
     case leave
 }
 
@@ -817,6 +819,7 @@ extension GameSession {
         let revised = entries.suffix(40).filter(isRetouched).map(\.id)
         state.retouched = revised.isEmpty ? nil : revised
         state.outcomeEntry = latestDMTurn.flatMap { canChangeOutcome($0) ? $0.id : nil }
+        state.snapFor = snapPlayer
         // The notes can be long, so they go between turns rather than with every streamed word.
         if phase != .thinking && liveText.isEmpty {
             state.notes = StoryStore.playerView(of: StoryStore.shared.bible(for: story)).trimmingCharacters(in: .whitespacesAndNewlines)

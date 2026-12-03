@@ -278,6 +278,10 @@ final class GameSession: ObservableObject {
             else { notice = "The story is waiting on \(call.player.name)'s call." }
             return
         }
+        if let s = snapPlayer, let p = party.player(s) {                 // a Snap: only its player answers
+            if playsHere(s) { post(text, speaker: p, actors: [s]) } else { notice = "This moment is \(p.name)'s alone." }
+            return
+        }
         guard party.isMultiplayer, let p = party.active else { post(text); return }
         if party.mode.collectsMoves && party.reaction == nil { declare(p.id, text); return }
         if party.choice != nil {                                        // a vote, an added option or a Meanwhile move

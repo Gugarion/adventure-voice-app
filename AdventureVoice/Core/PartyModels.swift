@@ -39,6 +39,7 @@ struct PartyPlayer: Codable, Identifiable, Hashable {
     var inbox: [PrivateBeat] = []
     var arc: ArcCard?               // their character's arc card; only the player changes it
     var arcOffered = false          // the card was shown to them (they may have skipped it)
+    var spotlights = 0              // Spotlight calls they've made, for the spotlight ledger
 
     var label: String { character.isEmpty ? name : "\(name) (\(character))" }
     /// The keys the DM may use for this player's own options: character key, character's name (and its first
@@ -85,7 +86,7 @@ struct SkipVote: Codable, Hashable {
 /// Saved as party.json in the story's folder, so story backups include it.
 struct Party: Codable, Hashable {
     enum Mode: String, Codable, CaseIterable, Identifiable {
-        case narrative, spotlight, encounter, plan
+        case narrative, spotlight, encounter, plan, montage
         var id: String { rawValue }
         var label: String {
             switch self {
@@ -96,13 +97,18 @@ struct Party: Codable, Hashable {
         var explanation: String {
             switch self {
             case .narrative: return "With friends, everyone votes on the options, can add one, and can do something of their own meanwhile."
-            case .spotlight: return "One player's moment. The others can still react."
+            case .spotlight: return "One player's call. The others lean, react, add an option, and can help or hinder."
             case .encounter: return "Everyone declares, then the DM resolves it all at once."
             case .plan: return "Everyone says what they'll do over the next stretch of story time, then the DM plays it out together."
+            case .montage: return "Travel or downtime: everyone gives one line for what their character does, and the DM tells it as a montage."
             }
         }
         /// Modes where each present player gives a move and the DM resolves them all together.
-        var collectsMoves: Bool { self == .encounter || self == .plan }
+        var collectsMoves: Bool { self == .encounter || self == .plan || self == .montage }
+        /// One round, then the table goes back to narrative.
+        var isOneShot: Bool { self == .plan || self == .montage }
+        /// Modes where shared options open a table round (Party choice, or a Spotlight with the table weighing in).
+        var hasRounds: Bool { self == .narrative || self == .spotlight }
     }
 
     var players: [PartyPlayer] = []
@@ -200,8 +206,9 @@ struct Party: Codable, Hashable {
         }
         parts.append("Table: " + table.joined(separator: "; ") + ".")
         parts.append("Mode: \(mode.rawValue)" + (mode == .spotlight ? (player(spotlightID).map { ", on \($0.name)" } ?? "")
-            : mode == .plan ? (planSpan.map { ", covering \($0)" } ?? "") : "") + ".")
+            : mode.isOneShot ? (planSpan.map { ", covering \($0)" } ?? "") : "") + ".")
         parts.append("Turns so far: " + players.map { "\($0.name) \($0.turns)" }.joined(separator: ", ") + ".")
+        parts.append("Spotlights so far: " + players.map { "\($0.name) \($0.spotlights)" }.joined(separator: ", ") + ".")
         let lim = limits()
         if !lim.isEmpty {
             parts.append("Content limits for this turn (strictest of those here): "
@@ -260,6 +267,7 @@ extension PartyPlayer {
         inbox = try c.decodeIfPresent([PrivateBeat].self, forKey: .inbox) ?? []
         arc = try? c.decodeIfPresent(ArcCard.self, forKey: .arc)
         arcOffered = try c.decodeIfPresent(Bool.self, forKey: .arcOffered) ?? false
+        spotlights = try c.decodeIfPresent(Int.self, forKey: .spotlights) ?? 0
     }
 }
 

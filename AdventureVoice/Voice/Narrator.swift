@@ -235,6 +235,10 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
                 buffer = rest
                 continue
             }
+            if let close = after.range(of: "]]"), TurnParser.isSnapMarker("[[" + String(after[..<close.lowerBound]) + "]]") {
+                buffer = String(buffer[..<r.lowerBound]) + String(after[close.upperBound...])   // never spoken
+                continue
+            }
             if let close = after.range(of: "]]"), YourCallRules.marker("[[" + String(after[..<close.lowerBound]) + "]]") != nil {
                 // A check-in: read it out, with its alternatives, so a player listening hears the question.
                 let rest = String(after[close.upperBound...])
@@ -244,7 +248,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
                 continue
             }
             let start = after.drop { $0 == " " }.lowercased()
-            let markers = ["options", "your call"]
+            let markers = ["options", "your call", "snap"]
             if after.range(of: "]]") == nil,
                markers.contains(where: { $0.hasPrefix(String(start.prefix($0.count))) || start.hasPrefix($0) }) {
                 flush(all: false)                       // might be an options or check-in marker: wait for the rest

@@ -75,7 +75,7 @@ enum DMToolRules {
         if let m = input["mode"]?.stringValue.flatMap(Party.Mode.init(rawValue:)) {
             party.mode = m
             if !m.collectsMoves { clear = true }
-            if m != .plan { party.planSpan = nil }
+            if !m.isOneShot { party.planSpan = nil }
             done.append("mode \(m.rawValue)")
         }
         if let span = input["plan_span"]?.stringValue, !span.isEmpty {

@@ -289,11 +289,11 @@ struct PartyBar: View {
             if let v = party.skipVote { SkipVoteCard(session: session, vote: v) }
             if let r = party.reaction {
                 ReactionCard(session: session, beat: r)
-            } else if party.mode == .plan {
+            } else if party.mode.isOneShot {
                 let waiting = TableMoveRules.waitingFor(party, declared: Set(session.declarations.keys)).map(\.name)
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Plan together" + (party.planSpan.map { ": \($0)" } ?? "")).font(.caption).bold()
+                        Text(party.mode.label + (party.planSpan.map { ": \($0)" } ?? "")).font(.caption).bold()
                         if !waiting.isEmpty {
                             Text("Waiting for: " + waiting.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary)
                         }

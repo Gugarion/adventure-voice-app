@@ -36,7 +36,7 @@ enum TableActivityRules {
             return TableActivityStatus(phase: .waiting, waitingOn: open.flatMap { name($0) }, ends: v.ends)
         }
         if mode.collectsMoves {
-            let ends = mode == .plan ? planEnds : nil
+            let ends = mode.isOneShot ? planEnds : nil
             if here.contains(where: { mine.contains($0.id) && !$0.declared }) {
                 return TableActivityStatus(phase: .yourTurn, othersWaiting: others.filter(\.declared).count, ends: ends)
             }

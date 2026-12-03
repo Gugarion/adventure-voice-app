@@ -16,6 +16,9 @@ struct TableEvent: Codable, Hashable {
         case yourCall       // a player answered a check-in: `text` is their answer
         case retouch        // "that's not what my character would do": `text` is the fix, `detail` telling or outcome
         case arc            // a player set or skipped their arc card
+        case assist         // Help or Hinder during a Spotlight: `text` is the line, `detail` help or hinder
+        case claim          // "this should be my call" or "let's all weigh in"
+        case confessional   // what a character is really thinking, told to the DM alone
     }
     var id = UUID()
     var at = Date()

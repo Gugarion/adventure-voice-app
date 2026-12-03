@@ -22,6 +22,7 @@ struct PlayView: View {
     @State private var confirmLast: (redo: Bool, entry: RewindEntry)?
     @State private var undoReason = ""
     @State private var retouching: GameSession.Entry?
+    @State private var showConfess = false
     @Environment(\.dismiss) private var dismiss
 
     /// Other phones are at this story's table (nearby, or over iCloud).
@@ -142,6 +143,7 @@ struct PlayView: View {
                       stepBack: { showRewind = true }, table: { showParty = true },
                       privateMessages: { id in session.privateScreen = GameSession.PrivateScreen(playerID: id) },
                       secret: { id in session.openSecret(for: id) }, askFirst: { session.askEveryoneFirst() },
+                      confess: { showConfess = true },
                       voices: { showVoices = true }, looks: { showVisuals = true }, settings: { showSettings = true })
                 .equatable()
         }
@@ -192,6 +194,11 @@ struct PlayView: View {
         .sheet(isPresented: $showVoices) { CastVoicesView(session: session) }
         .sheet(isPresented: $showParty, onDismiss: reofferPrivateScreen) { PartyView(session: session) }
         .sheet(item: $session.privateScreen) { PrivateScreenView(session: session, screen: $0).presentationDetents([.large]) }
+        .sheet(isPresented: $showConfess) {
+            ConfessionalSheet(character: session.retoucher.map { $0.character.isEmpty ? $0.name : $0.character } ?? "your character") {
+                session.confess($0, by: session.retoucher?.id)
+            }
+        }
         .sheet(item: $retouching) { e in
             RetouchSheet(character: session.retoucher.map { $0.character.isEmpty ? $0.name : $0.character } ?? "your character",
                          canChangeOutcome: session.canChangeOutcome(e)) { fix, outcome in
@@ -367,6 +374,9 @@ private struct EntryView: View {
                     }
                 if session.isRetouched(entry) {
                     Label("Revised", systemImage: "pencil.line").font(.caption2).foregroundStyle(.secondary)
+                }
+                if isLatest, let s = session.snapPlayer, let p = session.party.player(s) {
+                    SnapBadge(name: p.name, mine: session.playsHere(s))
                 }
                 if isLatest, let call = session.pendingCall {
                     YourCallCard(character: call.player.character.isEmpty ? call.player.name : call.player.character,
@@ -762,7 +772,7 @@ private struct StoryMenu: View, Equatable {
     let setHandsFree: (Bool) -> Void
     let ask, guide, pictures, undoLast, redoLast, stepBack, table: () -> Void
     let privateMessages, secret: (UUID) -> Void
-    let askFirst, voices, looks, settings: () -> Void
+    let askFirst, confess, voices, looks, settings: () -> Void
 
     static func == (a: StoryMenu, b: StoryMenu) -> Bool {
         a.handsFree == b.handsFree && a.canStepBack == b.canStepBack && a.canUndo == b.canUndo
@@ -774,6 +784,7 @@ private struct StoryMenu: View, Equatable {
             Section("Talk") {
                 Button("Ask the DM", systemImage: "questionmark.bubble", action: ask)
                 Toggle("Hands-free", isOn: Binding(get: { handsFree }, set: setHandsFree))
+                Button("Confessional", systemImage: "bubble.left.and.text.bubble.right", action: confess)
             }
             Section("Story") {
                 Button("Story guide", systemImage: "book", action: guide)

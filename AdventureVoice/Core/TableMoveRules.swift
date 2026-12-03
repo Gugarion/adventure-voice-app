@@ -18,6 +18,7 @@ enum TableMove: Equatable {
     case choice(ChoiceAction)                   // a vote, reaction, added option, stance or Meanwhile move
     case retouch(entry: Int, fix: String, outcome: Bool)   // "that's not what my character would do"
     case arc(ArcCard?)                          // their character's arc card (nil: skipped for now)
+    case confess(String)                        // a Confessional, for the DM alone
 }
 
 /// What the host's phone does with a move.
@@ -44,6 +45,7 @@ enum TableAction: Equatable {
     case choice(UUID, ChoiceAction)
     case retouch(UUID, entry: Int, fix: String, outcome: Bool)
     case arc(UUID, ArcCard?)
+    case confess(UUID, String)
 
     /// The player the action came from.
     var player: UUID? {
@@ -52,7 +54,8 @@ enum TableAction: Equatable {
         case .act(let id, _), .secret(let id, _), .ownTimeMove(let id, _), .ownTimeSecret(let id, _), .react(let id, _),
              .voteSkip(let id, _), .ownTimeSkipVote(let id, _), .ask(let id, _, _), .setPresent(let id, _),
              .setOwnTime(let id, _), .limits(let id, _, _, _), .characterPhoto(let id, _),
-             .characterLook(let id, _, _), .choice(let id, _), .retouch(let id, _, _, _), .arc(let id, _):
+             .characterLook(let id, _, _), .choice(let id, _), .retouch(let id, _, _, _), .arc(let id, _),
+             .confess(let id, _):
             return id
         case .requestSkip(let id), .ownTimeSkip(let id), .markRead(let id), .objectUndo(let id), .agreeUndo(let id):
             return id
@@ -97,6 +100,9 @@ enum TableMoveRules {
             return party.yourCall && !t.isEmpty ? .retouch(id, entry: entry, fix: t, outcome: outcome) : .none
         case .arc(let card):
             return .arc(id, card)
+        case .confess(let text):
+            let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            return t.isEmpty ? .none : .confess(id, String(t.prefix(400)))
         }
     }
 
@@ -119,6 +125,13 @@ enum TableMoveRules {
     static func roundMessage(_ party: Party, moves: [UUID: String]) -> String {
         let lines = party.players.compactMap { p in moves[p.id].map { "\(p.label): \($0)" } }
         let missing = waitingFor(party, declared: Set(moves.keys)).map(\.name)
+        if party.mode == .montage {
+            let span = party.planSpan ?? "the time that passes"
+            var text = "Montage lines for \(span):\n" + lines.joined(separator: "\n")
+            if !missing.isEmpty { text += "\n(\(missing.joined(separator: ", ")) gave no line: give their characters something fitting.)" }
+            text += "\n[Tell this span as a short montage, a beat for each character woven together, then stop at the next real choice.]"
+            return text
+        }
         guard party.mode == .plan else {
             var text = "Moves this round:\n" + lines.joined(separator: "\n")
             if !missing.isEmpty { text += "\n(\(missing.joined(separator: ", ")) held back this round.)" }
