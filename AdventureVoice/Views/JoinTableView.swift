@@ -530,9 +530,7 @@ private struct GuestPlayView: View {
             let montage = state.mode == .montage
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(state.yourMove.map { montage ? "Your line: \($0)" : "Your plan: \($0)" }
-                         ?? (montage ? "Montage" + (state.planSpan.map { ": one line, what does your character do over \($0)?" } ?? ": one line, what does your character do?")
-                             : "Plan together" + (state.planSpan.map { ": what will you do over \($0)?" } ?? ": what will you do next?")))
+                    Text(oneShotTitle(move: state.yourMove, montage: montage, span: state.planSpan))
                         .font(.caption).bold()
                     if !waiting.isEmpty { Text("Waiting for: " + waiting.joined(separator: ", ")).font(.caption2).foregroundStyle(.secondary) }
                 }
@@ -897,4 +895,11 @@ private struct GuestStoryMenu: View, Equatable {
             }
         } label: { Image(systemName: "ellipsis.circle").accessibilityLabel("Story menu") }
     }
+}
+
+/// The heading of a planning or montage round on a joined phone, split out so the compiler checks it quickly.
+private func oneShotTitle(move: String?, montage: Bool, span: String?) -> String {
+    if let move { return montage ? "Your line: \(move)" : "Your plan: \(move)" }
+    if montage { return "Montage" + (span.map { ": one line, what does your character do over \($0)?" } ?? ": one line, what does your character do?") }
+    return "Plan together" + (span.map { ": what will you do over \($0)?" } ?? ": what will you do next?")
 }
