@@ -104,8 +104,10 @@ final class PictureModel: ObservableObject {
 struct PhonePainter: ImageBackend {
     var name: String { "iPhone" }
 
-    /// Distilled for four steps. Sizes are multiples of 16; reference pictures are kept small so three fit.
+    /// Distilled for four steps. Character sheets take a few more: every later picture copies its faces from
+    /// the sheet, and a sheet is painted once. Sizes are multiples of 16; reference pictures are kept small so three fit.
     static let steps = 4
+    static let sheetSteps = 6
     static let sceneSize = (width: 1024, height: 576)
     static let sheetSize = (width: 768, height: 768)
     static let referencePixels = 512 * 512
@@ -137,11 +139,12 @@ struct PhonePainter: ImageBackend {
 
         d.set(true, forKey: Self.paintingKey)
         defer { d.removeObject(forKey: Self.paintingKey) }
-        let touchUp = p.kind == .scene && !small && Self.touchesUpFaces
+        let touchUp = !small && Self.touchesUpFaces
+        let steps = p.kind == .scene || small ? Self.steps : Self.sheetSteps
         let style = p.style.isEmpty ? ImagePrompt.defaultStyle : p.style
         let job = Task.detached(priority: .userInitiated) { () throws -> CGImage in
             defer { Memory.clearCache() }
-            let image = try Self.paint(prompt: prompt, folder: folder, width: size.width, height: size.height, references: refs, seed: seed)
+            let image = try Self.paint(prompt: prompt, folder: folder, width: size.width, height: size.height, references: refs, seed: seed, steps: steps)
             return touchUp ? try Self.touchUpFaces(image, style: style, folder: folder, seed: seed) : image
         }
         return try await withTaskCancellationHandler { try await job.value } onCancel: { job.cancel() }
@@ -149,11 +152,11 @@ struct PhonePainter: ImageBackend {
 
     // MARK: Faces
 
-    /// Whether faces in scenes are painted again larger afterwards (Settings > Pictures; on unless turned off).
+    /// Whether faces in pictures and sheets are painted again larger afterwards (Settings > Pictures; on unless turned off).
     static let touchUpKey = "picture.faceTouchUp"
     static var touchesUpFaces: Bool { UserDefaults.standard.object(forKey: touchUpKey) as? Bool ?? true }
 
-    /// Finds the faces in a finished scene and paints each small one again at 512 x 512 from its own cut-out,
+    /// Finds the faces in a finished picture and paints each small one again at 512 x 512 from its own cut-out,
     /// then blends it back with a soft edge (see FaceTouchUp). If the touch-up can't finish (a voice needs the
     /// memory, or something goes wrong), the picture is kept as it was painted.
     private static func touchUpFaces(_ image: CGImage, style: String, folder: URL, seed: UInt64) throws -> CGImage {
@@ -228,7 +231,8 @@ struct PhonePainter: ImageBackend {
 
     /// The whole picture, one model part in memory at a time.
     private static func paint(prompt: String, folder: URL, width: Int, height: Int,
-                              references: [(pixels: [Float], width: Int, height: Int)], seed: UInt64) throws -> CGImage {
+                              references: [(pixels: [Float], width: Int, height: Int)], seed: UInt64,
+                              steps: Int = PhonePainter.steps) throws -> CGImage {
         let previous = Memory.cacheLimit
         Memory.cacheLimit = 64 * 1_048_576
         defer { Memory.cacheLimit = previous }
