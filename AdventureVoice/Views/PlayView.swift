@@ -11,6 +11,8 @@ struct PlayView: View {
     @State private var showMemories = false
     @State private var showVoices = false
     @State private var showParty = false
+    @State private var showMyCharacter = false
+    @State private var showStoryRules = false
     @State private var asking: AskRequest?
     @State private var guideTab: StoryGuideView.Tab?
     @State private var showSettings = false
@@ -152,8 +154,9 @@ struct PlayView: View {
                       stepBack: { showRewind = true }, table: { showParty = true },
                       privateMessages: { id in session.privateScreen = GameSession.PrivateScreen(playerID: id) },
                       secret: { id in session.openSecret(for: id) }, askFirst: { session.askEveryoneFirst() },
-                      confess: { showConfess = true },
-                      voices: { showVoices = true }, looks: { showVisuals = true }, settings: { showSettings = true })
+                      confess: { showConfess = true }, myCharacter: { showMyCharacter = true },
+                      voices: { showVoices = true }, looks: { showVisuals = true }, storyRules: { showStoryRules = true },
+                      settings: { showSettings = true })
                 .equatable()
         }
         // Leaving the story closes a table other phones are playing at, so ask first.
@@ -202,6 +205,8 @@ struct PlayView: View {
         .sheet(isPresented: $showMemories) { MemoriesView(session: session) }
         .sheet(isPresented: $showVoices) { CastVoicesView(session: session) }
         .sheet(isPresented: $showParty, onDismiss: reofferPrivateScreen) { PartyView(session: session) }
+        .sheet(isPresented: $showMyCharacter) { MyCharacterSheet(session: session) }
+        .sheet(isPresented: $showStoryRules) { StoryRulesView(session: session) }
         .sheet(item: $session.privateScreen) { PrivateScreenView(session: session, screen: $0).presentationDetents([.large]) }
         .sheet(isPresented: $showConfess) {
             ConfessionalSheet(character: session.retoucher.map { $0.character.isEmpty ? $0.name : $0.character } ?? "your character") {
@@ -803,7 +808,7 @@ private struct RedrawCard: View {
     }
 }
 
-/// The play screen's "..." menu, the same sections on every phone: Talk, Story, Table, Customize. Equal when
+/// The play screen's "..." menu, the same sections and items on every phone: Talk, Story, Table, This story. Equal when
 /// what it shows is the same, so the screen updating (narration moving to the next line or voice) leaves an
 /// open menu alone instead of rebuilding it mid-scroll.
 private struct StoryMenu: View, Equatable {
@@ -815,7 +820,7 @@ private struct StoryMenu: View, Equatable {
     let setHandsFree: (Bool) -> Void
     let ask, guide, pictures, undoLast, redoLast, stepBack, table: () -> Void
     let privateMessages, secret: (UUID) -> Void
-    let askFirst, confess, voices, looks, settings: () -> Void
+    let askFirst, confess, myCharacter, voices, looks, storyRules, settings: () -> Void
 
     static func == (a: StoryMenu, b: StoryMenu) -> Bool {
         a.handsFree == b.handsFree && a.canStepBack == b.canStepBack && a.canUndo == b.canUndo
@@ -832,14 +837,14 @@ private struct StoryMenu: View, Equatable {
             Section("Story") {
                 Button("Story guide", systemImage: "book", action: guide)
                 Button("Pictures", systemImage: "photo.stack", action: pictures)
-                if canStepBack {
-                    Button("Undo last turn", systemImage: "arrow.uturn.backward", action: undoLast).disabled(!canUndo)
-                    Button("New DM reply", systemImage: "arrow.clockwise", action: redoLast).disabled(!canUndo)
-                    Button("Go back further...", systemImage: "clock.arrow.circlepath", action: stepBack).disabled(!canUndo)
-                }
+                // Always listed, greyed out until there's something to go back to, so the menu keeps its shape.
+                Button("Undo last turn", systemImage: "arrow.uturn.backward", action: undoLast).disabled(!canUndo || !canStepBack)
+                Button("New DM reply", systemImage: "arrow.clockwise", action: redoLast).disabled(!canUndo || !canStepBack)
+                Button("Go back further...", systemImage: "clock.arrow.circlepath", action: stepBack).disabled(!canUndo || !canStepBack)
             }
             Section("Table") {
                 Button("Table", systemImage: "person.3", action: table)
+                Button("My character", systemImage: "person.crop.square", action: myCharacter)
                 // The same as on a joined phone, for the character whose turn it is on this phone.
                 if let me {
                     Button("Private messages", systemImage: "lock") { privateMessages(me) }
@@ -850,10 +855,11 @@ private struct StoryMenu: View, Equatable {
                     }
                 }
             }
-            Section("Customize") {
+            Section("This story") {
                 Button("Voices", systemImage: "person.wave.2", action: voices)
                 Button("Looks", systemImage: "paintpalette", action: looks)
-                Button("Settings", systemImage: "gearshape", action: settings)
+                Button("Story rules", systemImage: "checklist", action: storyRules)
+                Button("App settings", systemImage: "gearshape", action: settings)
             }
         } label: { Image(systemName: "ellipsis.circle").accessibilityLabel("Story menu") }
     }

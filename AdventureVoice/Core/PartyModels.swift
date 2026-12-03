@@ -88,10 +88,14 @@ struct Party: Codable, Hashable {
     enum Mode: String, Codable, CaseIterable, Identifiable {
         case narrative, spotlight, encounter, plan, montage
         var id: String { rawValue }
+        /// Named by what the players do (the DM's tools use the raw names).
         var label: String {
             switch self {
+            case .narrative: return "Vote together"
+            case .spotlight: return "One player decides"
+            case .encounter: return "Everyone at once"
             case .plan: return "Plan together"
-            default: return rawValue.capitalized
+            case .montage: return "Montage"
             }
         }
         var explanation: String {

@@ -32,6 +32,7 @@ struct RewindEntry: Codable, Identifiable, Hashable {
     var label: String
     var bible: String
     var universeBible: String?
+    var speakerID: UUID? = nil      // whose move it was before (nil in stories from before this was kept)
 }
 
 extension StoryStore {
@@ -57,7 +58,8 @@ extension StoryStore {
             }
         }
         store(p, pointURL(p.id, s))
-        let entry = RewindEntry(id: p.id, created: p.created, label: p.label, bible: p.bible, universeBible: p.universeBible)
+        let entry = RewindEntry(id: p.id, created: p.created, label: p.label, bible: p.bible, universeBible: p.universeBible,
+                                speakerID: p.speakerID)
         let (kept, dropped) = RewindRules.prune(rewindEntries(for: s) + [entry])
         for d in dropped { try? FileManager.default.removeItem(at: pointURL(d.id, s)) }
         store(kept, rewindIndexURL(s))

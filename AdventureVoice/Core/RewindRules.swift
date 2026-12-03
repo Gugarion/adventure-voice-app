@@ -9,6 +9,7 @@ struct UndoProposal: Codable, Hashable {
     var label: String              // "before Sam's move"
     var redo = false               // the DM's reply is made again rather than the move given back
     var reason: String? = nil      // why, if the host said: the DM learns from it
+    var by: UUID? = nil            // a player taking back their own move (nil: the host stepped back)
     var asking: [UUID] = []        // the players whose turns it takes back
     var agreed: [UUID] = []
     var waitingOn: [UUID] { asking.filter { !agreed.contains($0) } }

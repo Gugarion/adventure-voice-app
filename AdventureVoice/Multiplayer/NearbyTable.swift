@@ -50,6 +50,8 @@ struct TableSeat: Codable, Identifiable, Hashable {
     var active: Bool
     var declared: Bool
     var taken: Bool              // the host or another phone is playing them
+    var host: Bool? = nil        // the table's host
+    var ownTime: Bool? = nil     // playing on their own time
 }
 
 /// Everything one joined phone needs to show the table. Built separately for each phone.
@@ -100,6 +102,11 @@ struct TableState: Codable {
     var proposedStyle: TableStyle? = nil
     var ownFaces: Int? = nil                     // this player's own reaction faces painted so far (nil: no photo given)
     var faceSetSize: Int? = nil                  // how many faces a full set has
+    var voteLimit: Int? = nil                    // the host's time limit for votes, in minutes (nil: wait for everyone)
+    var hiddenVotes: Bool? = nil                 // votes stay hidden until everyone has voted
+    var ceiling: [String: Int]? = nil            // the host's content limits for the whole table
+    var canPaint: Bool? = nil                    // the host's phone paints pictures by itself, so a player can ask for one
+    var takeBack: Bool? = nil                    // this player has a move they can take back now
 }
 
 enum TableMessage: Codable {
@@ -135,6 +142,9 @@ enum TableMessage: Codable {
     case proposeStyle(String)                    // a table style to vote on
     case styleVote(Bool)                         // a vote on the proposed table style
     case ownFace(Data?)                          // a photo (JPEG, about 1 MP) for this player's own reaction faces; nil deletes them
+    case takeBack                                // take back my last move
+    case wantPicture(Int)                        // please paint this turn
+    case pronounce(String)                       // how my character's name is said
     case leave
 }
 
@@ -813,7 +823,7 @@ extension GameSession {
             TableSeat(id: p.id, name: p.name, character: p.character, present: p.present || p.ownTime,
                       active: p.id == party.active?.id,
                       declared: declarations[p.id] != nil || party.ownTimeMoves[p.id.uuidString] != nil,
-                      taken: p.id == party.hostID || taken(p.id))
+                      taken: p.id == party.hostID || taken(p.id), host: p.id == party.hostID, ownTime: p.ownTime)
         }
         var state = TableState(storyID: story.id, title: story.title, chapter: story.chapter, entries: shown,
                           live: TableHost.liveView(liveText), busy: phase == .thinking, seats: seats,
@@ -847,6 +857,11 @@ extension GameSession {
         state.styleVote = party.styleVote
         state.proposedStyle = party.proposedStyle
         state.ownFaces = playerID.flatMap(ownFaceCount)
+        state.voteLimit = party.voteLimit
+        state.hiddenVotes = party.hiddenVotes
+        state.ceiling = party.ceiling.isEmpty ? nil : party.ceiling
+        state.canPaint = settings.backendKind.isAutomatic && settings.backend != nil
+        state.takeBack = playerID.map { canUndo && lastMove(by: $0) != nil }
         state.faceSetSize = faceSetSize
         state.mood = party.tableMood && !party.mood.isEmpty ? party.mood : nil
         if story.chapterComplete, phase != .thinking { state.crawl = crawlAwards }

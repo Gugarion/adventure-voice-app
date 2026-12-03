@@ -57,18 +57,40 @@ extension GameSession {
     /// with no clock; over only the host's own turns it goes ahead at once.
     /// `redo`: the same move goes to the DM again for a new reply, instead of being given back.
     /// `reason`: why, if the host said; the DM gets it as feedback.
-    func requestUndo(to id: UUID, redo: Bool = false, reason: String = "") {
+    /// `by`: a player taking back their own move; the host is asked too, and the player counts as agreeing.
+    func requestUndo(to id: UUID, redo: Bool = false, reason: String = "", by player: UUID? = nil) {
         guard canUndo, let i = rewindList.firstIndex(where: { $0.id == id }) else { return }
         let why = reason.trimmingCharacters(in: .whitespacesAndNewlines)
         let actors = rewindList[i...].map { e -> [UUID] in
             guard let p = store.restorePoint(e.id, for: story)?.point else { return [] }
             return [p.speakerID].compactMap { $0 } + p.actors
         }
-        let asking = RewindRules.playersToAsk(actors, host: party.hostID, onOwnPhone: onOwnPhones)
-        let proposal = UndoProposal(pointID: id, label: "before \u{201C}\(rewindList[i].label)\u{201D}", redo: redo,
-                                    reason: why.isEmpty ? nil : why, asking: asking)
-        guard !asking.isEmpty else { performUndo(proposal); return }
+        var asking = RewindRules.playersToAsk(actors, host: party.hostID, onOwnPhone: onOwnPhones)
+        var agreed: [UUID] = []
+        if let player {
+            if let host = party.hostID, host != player, !asking.contains(host) { asking.append(host) }
+            if asking.contains(player) { agreed.append(player) }
+        }
+        var proposal = UndoProposal(pointID: id, label: "before \u{201C}\(rewindList[i].label)\u{201D}", redo: redo,
+                                    reason: why.isEmpty ? nil : why, asking: asking, agreed: agreed)
+        proposal.by = player
+        guard !proposal.waitingOn.isEmpty else { performUndo(proposal); return }
         undoProposal = proposal
+    }
+
+    /// The latest restore point before a move this player made, if there's one to go back to.
+    func lastMove(by player: UUID) -> UUID? {
+        rewindList.last { $0.speakerID == player }?.id
+    }
+
+    /// "Take back my last move", from any player: it goes through the same asking as an undo, with the host asked too.
+    func takeBack(by player: UUID) {
+        guard let p = party.player(player) else { return }
+        guard canUndo, let point = lastMove(by: player) else {
+            notice = "\(p.name)'s last move can't be taken back right now."
+            return
+        }
+        requestUndo(to: point, reason: "\(p.name) took back their move.", by: player)
     }
 
     /// A player agreed to step back. Once everyone asked has, it happens.

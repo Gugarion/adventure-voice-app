@@ -190,8 +190,10 @@ private struct GuestPlayView: View {
     @ObservedObject private var talk: TalkInput
     @State private var showInbox = false
     @State private var showSecret = false
-    @State private var showLimits = false
-    @State private var showPhoto = false
+    @State private var showPlayers = false
+    @State private var showRules = false
+    @State private var showMyCharacter = false
+    @State private var confirmTakeBack = false
     @State private var showPictures = false
     @State private var asking: AskRequest?
     @State private var showVoices = false
@@ -205,7 +207,6 @@ private struct GuestPlayView: View {
     @State private var showSettings = false
     @State private var showArc = false
     @State private var showConfess = false
-    @State private var showStyle = false
     @State private var arcSent = false           // answered the arc card offer; the table's copy follows shortly
     @State private var retouching: RetouchTarget?
     @EnvironmentObject private var settings: AppSettings
@@ -245,6 +246,9 @@ private struct GuestPlayView: View {
                                         .contextMenu {
                                             Button("Ask about this", systemImage: "questionmark.bubble") { asking = AskRequest(about: e.text) }
                                             Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = e.text }
+                                            if state.canPaint == true, pictureURL(for: e.id) == nil {
+                                                Button("Ask for a picture", systemImage: "paintbrush") { guest.send(.wantPicture(e.id)) }
+                                            }
                                             if state.yourCall == true, me != nil {
                                                 Button("That's not what \(myCharacter) would do", systemImage: "pencil.line") {
                                                     retouching = RetouchTarget(id: e.id)
@@ -362,12 +366,12 @@ private struct GuestPlayView: View {
         }
         .toolbar {
             // Built only from the few values it shows, so narration moving on doesn't rebuild it while it's open.
-            GuestStoryMenu(handsFree: settings.handsFree, here: me.map { $0.present || $0.ownTime } ?? true,
+            GuestStoryMenu(handsFree: settings.handsFree, canTakeBack: state.takeBack == true,
                            setHandsFree: { settings.handsFree = $0; if !$0 { talk.cancelAutoListen() } },
                            ask: { asking = AskRequest() }, guide: { showGuide = true }, pictures: { showPictures = true },
-                           inbox: { showInbox = true }, secret: { showSecret = true }, limits: { showLimits = true },
-                           look: { showPhoto = true }, setHere: { guest.send(.present($0)) },
-                           arc: { showArc = true }, confess: { showConfess = true }, style: { showStyle = true }, voices: { showVoices = true }, settings: { showSettings = true })
+                           takeBack: { confirmTakeBack = true }, players: { showPlayers = true }, rules: { showRules = true },
+                           myCharacter: { showMyCharacter = true }, inbox: { showInbox = true }, secret: { showSecret = true },
+                           confess: { showConfess = true }, voices: { showVoices = true }, settings: { showSettings = true })
                 .equatable()
         }
         .sheet(isPresented: $showInbox) { GuestInbox(guest: guest, player: me) }
@@ -377,7 +381,14 @@ private struct GuestPlayView: View {
         .sheet(isPresented: $showSettings) { SettingsView().environmentObject(settings) }
         .sheet(isPresented: $showGuide) { GuestStoryGuide(guest: guest) }
         .sheet(item: $loreShown) { GuestLoreView(guest: guest, open: $0.id) }
-        .sheet(isPresented: $showLimits) { if let me { GuestLimits(guest: guest, player: me) } }
+        .sheet(isPresented: $showPlayers) { GuestPlayersView(seats: state.seats, me: me?.id) }
+        .sheet(isPresented: $showRules) { GuestTableRulesView(state: state) { guest.send(.proposeStyle($0.rawValue)) } }
+        .sheet(isPresented: $showMyCharacter) { GuestMyCharacterView(guest: guest) }
+        .confirmationDialog("Take back your last move?", isPresented: $confirmTakeBack, titleVisibility: .visible) {
+            Button("Take it back", role: .destructive) { guest.send(.takeBack) }
+        } message: {
+            Text("The host, and anyone whose turn it would undo, are asked first.")
+        }
         .sheet(isPresented: Binding(get: { showArc || (offerArc && !arcSent) }, set: { if !$0 { showArc = false } })) {
             if let me {
                 ArcCardEditor(character: myCharacter,
@@ -385,16 +396,12 @@ private struct GuestPlayView: View {
                               card: me.arc ?? (me.arcOffered ? ArcCard() : nil), suggested: state.arcSuggestion) { arcSent = true; guest.send(.arc($0)) }
             }
         }
-        .sheet(isPresented: $showStyle) {
-            StylePicker(current: state.style ?? .party) { guest.send(.proposeStyle($0.rawValue)) }
-        }
         .sheet(isPresented: $showConfess) { ConfessionalSheet(character: myCharacter) { guest.send(.confess($0)) } }
         .sheet(item: $retouching) { t in
             RetouchSheet(character: myCharacter, canChangeOutcome: state.outcomeEntry == t.id) { fix, outcome in
                 guest.send(.retouch(entry: t.id, fix: fix, outcome: outcome))
             }
         }
-        .sheet(isPresented: $showPhoto) { GuestLookView(guest: guest, character: me?.character ?? "") }
         .sheet(isPresented: $showPictures) {
             if let story = state.storyID { GuestPicturesView(story: story, tick: guest.pictureTick) }
         }
@@ -687,19 +694,17 @@ private struct SecretMove: View {
 
 /// The player's own character's look: a photo the host's phone draws them from (sent once, not kept here),
 /// and changes over the story (older, injured, a new outfit) or fixes, which the DM writes into the looks.
-private struct GuestLookView: View {
+struct GuestLookView: View {
     @ObservedObject var guest: TableGuest
     let character: String
     @State private var sentPhoto = false
     @State private var change = ""
     @State private var inStory = true
     @State private var sentChange = false
-    @Environment(\.dismiss) private var dismiss
 
     private var who: String { character.isEmpty ? "Your character" : character }
 
     var body: some View {
-        NavigationStack {
             Form {
                 Section {
                     CharacterPhotoButtons(hasPhoto: sentPhoto) { jpeg in
@@ -734,20 +739,17 @@ private struct GuestLookView: View {
                     Text("A change in the story keeps the old look for earlier pictures. After a fix, the host can paint the old pictures again.")
                 }
             }
-            .navigationTitle("My character's look")
+            .navigationTitle("Look and photo")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-        }
     }
 }
 
-private struct GuestLimits: View {
+struct GuestLimits: View {
     @ObservedObject var guest: TableGuest
     @State var player: PartyPlayer
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        NavigationStack {
             Form {
                 Section {
                     ForEach(ContentDial.allCases) { d in
@@ -766,10 +768,9 @@ private struct GuestLimits: View {
                     Text("Your character can't die or make a big personal choice while you're away. Those wait for you.")
                 }
             }
-            .navigationTitle("My limits")
+            .navigationTitle("Limits and autopilot")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
                         guest.send(.limits(dials: player.dials, hardLines: player.hardLines, autopilot: player.autopilot))
@@ -777,7 +778,6 @@ private struct GuestLimits: View {
                     }
                 }
             }
-        }
     }
 }
 
@@ -857,17 +857,17 @@ struct TableDownloadsBar: View {
     }
 }
 
-/// A joined phone's "..." menu, with the same sections as the host's: Talk, Story, Table, Customize. Equal when
-/// what it shows is the same, so an open menu isn't rebuilt mid-scroll as the story moves on.
+/// A joined phone's "..." menu, with the same sections and items as the host's (anything host-only is left
+/// out, never moved): Talk, Story, Table, This story. Equal when what it shows is the same, so an open menu isn't
+/// rebuilt mid-scroll as the story moves on.
 private struct GuestStoryMenu: View, Equatable {
     let handsFree: Bool
-    let here: Bool                 // at the table, not stepped away
+    let canTakeBack: Bool
     let setHandsFree: (Bool) -> Void
-    let ask, guide, pictures, inbox, secret, limits, look: () -> Void
-    let setHere: (Bool) -> Void
-    let arc, confess, style, voices, settings: () -> Void
+    let ask, guide, pictures, takeBack, players, rules, myCharacter, inbox, secret: () -> Void
+    let confess, voices, settings: () -> Void
 
-    static func == (a: GuestStoryMenu, b: GuestStoryMenu) -> Bool { a.handsFree == b.handsFree && a.here == b.here }
+    static func == (a: GuestStoryMenu, b: GuestStoryMenu) -> Bool { a.handsFree == b.handsFree && a.canTakeBack == b.canTakeBack }
 
     var body: some View {
         Menu {
@@ -879,19 +879,18 @@ private struct GuestStoryMenu: View, Equatable {
             Section("Story") {
                 Button("Story guide", systemImage: "book", action: guide)
                 Button("Pictures", systemImage: "photo.stack", action: pictures)
+                Button("Take back my last move", systemImage: "arrow.uturn.backward", action: takeBack).disabled(!canTakeBack)
             }
             Section("Table") {
+                Button("Players", systemImage: "person.3", action: players)
+                Button("Table rules", systemImage: "list.bullet.rectangle", action: rules)
+                Button("My character", systemImage: "person.crop.square", action: myCharacter)
                 Button("Private messages", systemImage: "lock", action: inbox)
                 Button("Secret move", systemImage: "eye.slash", action: secret)
-                Button("My limits and autopilot", systemImage: "slider.horizontal.3", action: limits)
-                Button("My character's look", systemImage: "person.crop.square", action: look)
-                Button("My arc card", systemImage: "point.topleft.down.to.point.bottomright.curvepath", action: arc)
-                Button("Table style", systemImage: "theatermasks", action: style)
-                Button(here ? "Step away" : "I'm back", systemImage: "figure.walk") { setHere(!here) }
             }
-            Section("Customize") {
+            Section("This story") {
                 Button("Voices", systemImage: "person.wave.2", action: voices)
-                Button("Settings", systemImage: "gearshape", action: settings)
+                Button("App settings", systemImage: "gearshape", action: settings)
             }
         } label: { Image(systemName: "ellipsis.circle").accessibilityLabel("Story menu") }
     }

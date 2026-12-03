@@ -95,3 +95,27 @@ final class ReactionFaceTests: XCTestCase {
         XCTAssertEqual(TableMoveRules.action(for: .ownFace(photo), player: nil, live: true, party: party), .none)
     }
 }
+
+final class PlayerRequestTests: XCTestCase {
+    func testRequestsFromAnotherPhone() {
+        var party = Party()
+        party.players = [PartyPlayer(name: "Host"), PartyPlayer(name: "Ana")]
+        let ana = party.players[1].id
+        XCTAssertEqual(TableMoveRules.action(for: .takeBack, player: ana, live: true, party: party), .takeBack(ana))
+        XCTAssertEqual(TableMoveRules.action(for: .wantPicture(7), player: ana, live: false, party: party), .wantPicture(ana, 7))
+        XCTAssertEqual(TableMoveRules.action(for: .pronounce("  mah-RAH "), player: ana, live: true, party: party), .pronounce(ana, "mah-RAH"))
+        XCTAssertEqual(TableMoveRules.action(for: .pronounce("   "), player: ana, live: true, party: party), .none)
+        XCTAssertEqual(TableMoveRules.action(for: .takeBack, player: nil, live: true, party: party), .none)
+    }
+
+    func testSeatStatus() {
+        XCTAssertEqual(TableSeatRules.status(present: true, ownTime: false), "Here")
+        XCTAssertEqual(TableSeatRules.status(present: false, ownTime: false), "Away, on autopilot")
+        XCTAssertEqual(TableSeatRules.status(present: true, ownTime: true), "Playing on their own time")
+    }
+
+    func testModesNamedByWhatPlayersDo() {
+        XCTAssertEqual(Party.Mode.narrative.label, "Vote together")
+        XCTAssertEqual(Party.Mode.spotlight.label, "One player decides")
+    }
+}

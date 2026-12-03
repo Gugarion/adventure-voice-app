@@ -60,12 +60,6 @@ struct PartyView: View {
                     }
                 }
 
-                Section {
-                    Toggle("Your call", isOn: Binding(get: { session.party.yourCall }, set: { session.setYourCall($0) }))
-                } footer: {
-                    Text("Before a character does something big their player didn't pick, the DM checks in with that player first. Any player can also touch and hold a passage to say \"that's not what my character would do\" and have it revised.")
-                }
-
                 NearbyPhonesSection(table: session.table, session: session)
                 CloudSection(cloud: session.cloud, session: session)
 
@@ -88,19 +82,6 @@ struct PartyView: View {
                         Text("How the table plays right now")
                     } footer: {
                         Text(session.party.style.explanation + " Changing the style asks the players here first. " + session.party.mode.explanation + " The DM switches modes as the story needs and says so in one line. Votes and planning rounds wait for everyone here unless you set a time limit, and you can always go on without the rest. With hidden votes, everyone sees who has voted but not what until the vote closes. The table mood line lets everyone react to the DM's turns with emoji; the DM sees the mood for tone and running gags only, never for outcomes.")
-                    }
-
-                    Section {
-                        ForEach(ContentDial.allCases) { d in
-                            DialPicker(title: d.label, level: Binding(
-                                get: { session.party.ceiling[d.rawValue] },
-                                set: { session.setCeiling(d, $0) }),
-                                unsetLabel: "No limit")
-                        }
-                    } header: {
-                        Text("Host limits for the whole table")
-                    } footer: {
-                        Text("The story plays at the strictest setting of these limits and the players who are here.")
                     }
 
                     let held = session.party.players.filter { !$0.held.isEmpty }
@@ -144,11 +125,69 @@ struct PartyView: View {
     }
 }
 
-/// One player's name, character, autopilot, limits and profile.
-private struct PlayerEditor: View {
+/// The character of whoever is playing on this phone now: look and photo, reaction faces, arc card, limits,
+/// autopilot and stepping away, the same things a joined phone has under My character.
+struct MyCharacterSheet: View {
+    @ObservedObject var session: GameSession
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let me = session.party.active ?? session.party.player(session.party.hostID) {
+                    PlayerEditor(session: session, player: me, isNew: false, mine: true)
+                } else {
+                    Text("Nobody is playing on this phone yet.").foregroundStyle(.secondary)
+                }
+            }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+        .onAppear { session.ensureHost() }
+    }
+}
+
+/// This story's own rules: Your call, and the content limits for everyone at the table.
+struct StoryRulesView: View {
+    @ObservedObject var session: GameSession
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Toggle("Your call", isOn: Binding(get: { session.party.yourCall }, set: { session.setYourCall($0) }))
+                } footer: {
+                    Text("Before a character does something big their player didn't pick, the DM checks with that player first. Any player can also have a passage revised: \"that's not what my character would do\".")
+                }
+                if session.party.isMultiplayer {
+                    Section {
+                        ForEach(ContentDial.allCases) { d in
+                            DialPicker(title: d.label, level: Binding(
+                                get: { session.party.ceiling[d.rawValue] },
+                                set: { session.setCeiling(d, $0) }),
+                                unsetLabel: "No limit")
+                        }
+                    } header: {
+                        Text("Content limits for the whole table")
+                    } footer: {
+                        Text("The story plays at the strictest of these and the limits of the players who are here.")
+                    }
+                }
+            }
+            .navigationTitle("Story rules")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+    }
+}
+
+/// One player's name, character, autopilot, limits and profile. `mine`: it's the player on this phone, opened
+/// from My character, so it reads as theirs and can't remove them.
+struct PlayerEditor: View {
     @ObservedObject var session: GameSession
     @State var player: PartyPlayer
     let isNew: Bool
+    var mine = false
     @Environment(\.dismiss) private var dismiss
     @State private var confirmRemove = false
     @State private var editingArc = false
@@ -236,11 +275,16 @@ private struct PlayerEditor: View {
                         .onDelete { player.held.remove(atOffsets: $0) }
                 }
             }
-            if !isNew {
+            if !isNew, mine {
+                Section {
+                    Button(player.present ? "Step away" : "I'm back", systemImage: "figure.walk") { player.present.toggle() }
+                } footer: {
+                    Text("While you're away, your character stays with the group on autopilot, and big personal choices wait for you.")
+                }
+            }
+            if !isNew, !mine {
                 Section {
                     Button("Remove from this story", role: .destructive) { confirmRemove = true }
-                } footer: {
-                    Text("To read their private messages, touch and hold their name above the reply box.")
                 }
             }
         }

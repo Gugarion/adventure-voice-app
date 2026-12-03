@@ -24,6 +24,9 @@ enum TableMove: Equatable {
     case proposeStyle(String)                   // a table style to vote on
     case styleVote(Bool)                        // their vote on a proposed table style
     case ownFace(Data?)                         // a photo of their face for their own reaction faces (nil: delete them)
+    case takeBack                               // take back their last move (the undo consent flow asks the others)
+    case wantPicture(Int)                       // ask the host's phone to paint this turn (TableEntry id)
+    case pronounce(String)                      // how their character's name is said
 }
 
 /// What the host's phone does with a move.
@@ -56,6 +59,9 @@ enum TableAction: Equatable {
     case proposeStyle(UUID, TableStyle)
     case styleVote(UUID, Bool)
     case ownFace(UUID, Data?)
+    case takeBack(UUID)
+    case wantPicture(UUID, Int)
+    case pronounce(UUID, String)
 
     /// The player the action came from.
     var player: UUID? {
@@ -66,9 +72,9 @@ enum TableAction: Equatable {
              .setOwnTime(let id, _), .limits(let id, _, _, _), .characterPhoto(let id, _),
              .characterLook(let id, _, _), .choice(let id, _), .retouch(let id, _, _, _), .arc(let id, _),
              .confess(let id, _), .interview(let id, _), .mood(let id, _),
-             .proposeStyle(let id, _), .styleVote(let id, _), .ownFace(let id, _):
+             .proposeStyle(let id, _), .styleVote(let id, _), .ownFace(let id, _), .wantPicture(let id, _), .pronounce(let id, _):
             return id
-        case .requestSkip(let id), .ownTimeSkip(let id), .markRead(let id), .objectUndo(let id), .agreeUndo(let id):
+        case .requestSkip(let id), .ownTimeSkip(let id), .markRead(let id), .objectUndo(let id), .agreeUndo(let id), .takeBack(let id):
             return id
         }
     }
@@ -81,6 +87,8 @@ enum TableAction: Equatable {
 /// work out which seat a move came from (a nearby phone's connection, or a signed move over iCloud)
 /// and deliver it.
 enum TableMoveRules {
+    static let maxPronunciationLength = 60
+
     /// The action for a move from the phone playing `player` (nil: it hasn't picked a character yet).
     static func action(for move: TableMove, player: UUID?, live: Bool, party: Party) -> TableAction {
         guard let id = player else { return .none }
@@ -118,6 +126,11 @@ enum TableMoveRules {
             return TableStyle.named(name).map { .proposeStyle(id, $0) } ?? .none
         case .styleVote(let yes):
             return party.styleVote != nil ? .styleVote(id, yes) : .none
+        case .takeBack: return .takeBack(id)
+        case .wantPicture(let entry): return .wantPicture(id, entry)
+        case .pronounce(let raw):
+            let t = String(raw.trimmingCharacters(in: .whitespacesAndNewlines).prefix(TableMoveRules.maxPronunciationLength))
+            return t.isEmpty ? .none : .pronounce(id, t)
         case .ownFace(let data):
             guard let data else { return .ownFace(id, nil) }
             return CharacterPhotoRules.acceptable(byteCount: data.count) ? .ownFace(id, data) : .none
@@ -175,5 +188,13 @@ enum TableMoveRules {
         let n = name.trimmingCharacters(in: .whitespaces)
         guard let existing = party.find(n), existing.name.lowercased() == n.lowercased() else { return nil }
         return existing
+    }
+}
+
+/// How a player at the table is shown in the Players list.
+enum TableSeatRules {
+    static func status(present: Bool, ownTime: Bool) -> String {
+        if ownTime { return "Playing on their own time" }
+        return present ? "Here" : "Away, on autopilot"
     }
 }
