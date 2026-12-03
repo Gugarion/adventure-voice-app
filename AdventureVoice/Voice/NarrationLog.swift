@@ -12,9 +12,9 @@ final class NarrationLog: ObservableObject {
         var voice: String          // engine and voice, like "Kokoro bm_george"
         var characters: Int
         var synthSeconds: Double   // waiting for and making the audio
-        var audioSeconds: Double   // how long it plays (0: read by an Apple voice)
+        var audioSeconds: Double   // how long it plays (0: skipped, or read by an Apple voice)
         var retries: Int
-        var outcome: String        // "ok", "redone", "Apple voice", "odd audio, Apple stand-in"
+        var outcome: String        // "ok", "redone", "skipped", "odd audio, skipped"
     }
 
     @Published private(set) var entries: [Entry] = []

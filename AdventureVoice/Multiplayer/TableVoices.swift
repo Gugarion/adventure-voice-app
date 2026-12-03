@@ -203,7 +203,7 @@ extension TableGuest {
     }
 
     /// Asks the host for a couple of missing clips at a time; ones that don't arrive are asked for again
-    /// later, and given up on after a few tries (Apple voices read those parts).
+    /// later, and given up on after a few tries (those parts are skipped).
     func askForVoices() {
         let ids = voiceTries.next(from: missingVoices, limit: 2)
         guard !ids.isEmpty else { return }

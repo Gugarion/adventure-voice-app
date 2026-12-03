@@ -44,7 +44,7 @@ struct VoiceEditor: View {
             }
         }
         if TTSHost.isDisabled(profile.engine) {
-            Text("This engine is switched off because the app ran out of memory loading it. Apple voices read instead. Turn it back on in Settings > Voices > Advanced > Test voice engines.")
+            Text("This engine is switched off because the app ran out of memory loading it. Its lines are skipped (the text still shows). Turn it back on in Settings > Voices > Advanced > Test voice engines.")
                 .font(.caption).foregroundStyle(.orange)
         }
     }
@@ -397,7 +397,7 @@ struct DownloadedModelsSection: View {
                 if let item = pending { delete(item) }
             }
         } message: {
-            Text("Voices that use it read with an Apple voice until it downloads again.")
+            Text("Lines in voices that use it wait for it to download again the next time they're read.")
         }
     }
 

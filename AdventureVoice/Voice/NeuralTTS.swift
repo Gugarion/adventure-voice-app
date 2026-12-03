@@ -19,9 +19,11 @@ final class VoiceDownloads: ObservableObject {
 ///
 /// Even with the increased memory limit, the bigger models come close to what iOS allows, so this host is defensive:
 /// - it checks the memory iOS says the app can still use before loading a model,
-/// - it leaves a marker while a model loads, so if iOS kills the app for using too much memory,
-///   the next launch turns that engine off and explains why instead of crashing again,
-/// - any failure returns nil and the caller falls back to an Apple voice for that line.
+/// - it never starts loading while the app is off screen (iOS closes apps that use the GPU in the background),
+/// - it leaves a marker only while a model is actually loading on screen, so if iOS closes the app then, the
+///   next launch counts it, and two in a row turn that engine off instead of crashing again,
+/// - any failure returns nil and the caller skips that line silently (its text stays on screen); a line is
+///   never read in another voice.
 actor TTSHost {
     static let shared = TTSHost()
 
@@ -47,8 +49,8 @@ actor TTSHost {
     // MARK: Pausing
 
     /// iOS doesn't let apps use the GPU once they leave the screen, and work already running can get the app
-    /// killed, so generation stops between chunks while the app isn't active (the line falls back to an
-    /// Apple voice, which can keep reading in the background).
+    /// killed, so generation stops between chunks while the app isn't active and no model starts loading
+    /// (the line is skipped).
     private static let inactive = OSAllocatedUnfairLock(initialState: false)
     nonisolated static var isPaused: Bool { inactive.withLock { $0 } }
 
@@ -63,6 +65,9 @@ actor TTSHost {
         let nc = NotificationCenter.default
         nc.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { _ in
             inactive.withLock { $0 = true }
+            // A load still running as the app leaves the screen may be closed by iOS for that alone,
+            // which says nothing about whether the model fits, so it isn't counted against the engine.
+            UserDefaults.standard.removeObject(forKey: loadingMarker)
         }
         nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
             inactive.withLock { $0 = false }
@@ -84,12 +89,18 @@ actor TTSHost {
     static let lastCrashStepKey = "tts.lastCrashStep"
 
     /// Records what the voice engine is doing right now, with free memory, so a crash can be traced.
-    nonisolated static func step(_ e: TTSEngine, _ what: String) {
+    /// `onGPU`: the model is working on screen (speaking), so iOS closing the app now counts against the engine
+    /// like a crash while loading does.
+    nonisolated static func step(_ e: TTSEngine, _ what: String, onGPU: Bool = false) {
         let name = e.displayName
         UserDefaults.standard.set("\(name): \(what) (\(availableMemoryMB()) MB free)", forKey: stepKey)
+        if onGPU { UserDefaults.standard.set(e.rawValue, forKey: loadingMarker) }
     }
 
-    nonisolated static func stepDone() { UserDefaults.standard.removeObject(forKey: stepKey) }
+    nonisolated static func stepDone() {
+        UserDefaults.standard.removeObject(forKey: stepKey)
+        UserDefaults.standard.removeObject(forKey: loadingMarker)
+    }
 
     /// The step the app was on when it last closed unexpectedly, if any.
     nonisolated static var lastCrashStep: String? { UserDefaults.standard.string(forKey: lastCrashStepKey) }
@@ -111,13 +122,13 @@ actor TTSHost {
         let strikes = d.integer(forKey: strikesKey(engine)) + 1
         d.set(strikes, forKey: strikesKey(engine))
         if strikes < 2 {
-            return "The app closed while loading the \(name) voice. It will try once more; if it happens again, \(name) is switched off and Apple voices are used instead."
+            return "The app closed while loading the \(name) voice. It will try once more; if it happens again, \(name) is switched off and its lines are skipped (the text still shows)."
         }
         d.set(true, forKey: crashedKey(engine))
-        return "The app closed twice while loading the \(name) voice, most likely because it needed more memory than iOS allowed. That engine is switched off and Apple voices are used instead. You can try it again from Settings > Voices > Advanced > Test voice engines."
+        return "The app closed twice while loading the \(name) voice, most likely because it needed more memory than iOS allowed. That engine is switched off and its lines are skipped (the text still shows). You can try it again from Settings > Voices > Advanced > Test voice engines."
     }
 
-    /// A model that loaded and spoke a line fits, so its strikes are cleared.
+    /// A model that loaded fits, so its strikes are cleared.
     nonisolated static func clearStrikes(_ e: TTSEngine) {
         UserDefaults.standard.removeObject(forKey: strikesKey(e))
     }
@@ -175,13 +186,14 @@ actor TTSHost {
     @discardableResult
     /// `evict` lets a voice preview free other models to make room. The story never evicts, so
     /// Kokoro narration and Qwen3 dialogue stay loaded side by side when both fit; when they don't,
-    /// the one that doesn't fit falls back to an Apple voice instead of the two swapping every line.
+    /// the lines of the one that doesn't fit are skipped instead of the two swapping every line.
     private func load(_ e: TTSEngine, repo: String, evict: Bool = false) async throws -> SpeechGenerationModel {
         if let m = models[repo] { return m }
         if let task = loadTasks[repo] { return try await task.value.model }
         guard !Self.isDisabled(e) else {
             throw ImageError(message: "This voice engine was switched off after the app ran out of memory.")
         }
+        guard !Self.isPaused else { throw ImageError(message: "Voices load only while the app is on screen.") }
         if !cacheLimitSet {
             Memory.cacheLimit = 64 * 1_048_576      // keep MLX's buffer cache small on a phone
             cacheLimitSet = true
@@ -212,20 +224,23 @@ actor TTSHost {
                 throw ImageError(message: "Not enough memory for this voice: it needs about \(realNeed) MB and iOS allows the app about \(freeNow) MB more right now."
                     + (canEvict ? "" : " Close other voices with Test voice engines, or use one engine for both narrator and characters."))
             }
+            // The download may have taken a while: still on screen? Loading off screen gets the app closed.
+            guard !Self.isPaused else { throw ImageError(message: "Voices load only while the app is on screen.") }
             // Only the load itself counts as a possible out-of-memory crash, not the download.
-            UserDefaults.standard.set(e.rawValue, forKey: Self.loadingMarker)
-            Self.step(e, "loading the model into memory")
+            Self.step(e, "loading the model into memory", onGPU: true)
             let m: SpeechGenerationModel
             do {
                 // MLX's default error handler closes the app on any error (a damaged download, or Metal running
                 // out of memory). withError turns those into thrown errors so the app can recover.
                 m = try await withError { try await TTS.loadModel(modelRepo: repo) }
             } catch {
-                UserDefaults.standard.removeObject(forKey: Self.loadingMarker)
                 Self.stepDone()
                 throw Self.loadFailed(e, repo: repo, dir: dir, error: error)
             }
-            Self.step(e, "model loaded")
+            // Loaded: it fits. Nothing after this counts as a crash while loading (an app iOS later closes in
+            // the background, or one swiped away, isn't a sign the model doesn't fit).
+            Self.clearStrikes(e)
+            Self.stepDone()
             return ModelBox(m)
         }
         loadTasks[repo] = task
@@ -269,7 +284,7 @@ actor TTSHost {
     nonisolated static func loadFailed(_ e: TTSEngine, repo: String, dir: URL, error: Error) -> ImageError {
         let text = "\(error)".lowercased()
         if text.contains("memory") || text.contains("alloc") {
-            return ImageError(message: "Not enough memory to load the \(e.displayName) voice right now. Apple voices read instead.")
+            return ImageError(message: "Not enough memory to load the \(e.displayName) voice right now. Its lines are skipped until it fits.")
         }
         ModelStorage.forget(repo, dir: dir)
         return ImageError(message: "The \(e.displayName) voice files were damaged, so they were cleared and are downloading again.")
@@ -474,7 +489,7 @@ actor TTSHost {
         if let kokoro = model as? KokoroModel { kokoro.speed = Float(profile.speed) }
         do {
             var samples: [Float] = []
-            Self.step(profile.engine, "speaking a line")
+            Self.step(profile.engine, "speaking a line", onGPU: true)
             for try await chunk in model.generateSamplesStream(
                 text: text, voice: voice, refAudio: nil, refText: nil,
                 language: profile.engine == .qwen3 ? "English" : nil,
@@ -483,12 +498,10 @@ actor TTSHost {
                 if Self.shouldStop() { Self.stepDone(); return nil }
                 samples += chunk
             }
-            // The first successful line proves the model fits; clear the crash marker.
-            UserDefaults.standard.removeObject(forKey: Self.loadingMarker)
-            Self.clearStrikes(profile.engine)
             Self.stepDone()
             return samples.isEmpty ? nil : Audio(samples: samples, sampleRate: model.sampleRate)
         } catch {
+            Self.stepDone()
             return nil
         }
     }
@@ -504,7 +517,7 @@ extension TTSHost {
         Self.seedRandom(attempt == 0 ? voiceID : voiceID + "#\(attempt)")
         do {
             var samples: [Float] = []
-            Self.step(.custom, "speaking a line")
+            Self.step(.custom, "speaking a line", onGPU: true)
             for try await chunk in model.generateSamplesStream(
                 text: text, voice: nil, refAudio: ref, refText: voice.transcript, language: "English",
                 generationParameters: Self.steadiness(for: model, engine: .custom, hasMood: false, characters: text.count)
@@ -512,11 +525,10 @@ extension TTSHost {
                 if Self.shouldStop() { Self.stepDone(); return nil }
                 samples += chunk
             }
-            UserDefaults.standard.removeObject(forKey: Self.loadingMarker)
-            Self.clearStrikes(.custom)
             Self.stepDone()
             return samples.isEmpty ? nil : Audio(samples: samples, sampleRate: model.sampleRate)
         } catch {
+            Self.stepDone()
             return nil
         }
     }
@@ -539,7 +551,7 @@ extension TTSHost {
         Self.seedRandom(VoiceAnchors.key(source))
         var samples: [Float] = []
         do {
-            Self.step(.qwen3, "locking a voice")
+            Self.step(.qwen3, "locking a voice", onGPU: true)
             for try await chunk in model.generateSamplesStream(
                 text: VoiceAnchors.line, voice: voice, refAudio: nil, refText: nil, language: "English",
                 generationParameters: Self.steadiness(for: model, engine: .qwen3, hasMood: false)
@@ -549,6 +561,7 @@ extension TTSHost {
             }
             Self.stepDone()
         } catch {
+            Self.stepDone()
             return false
         }
         guard Double(samples.count) / Double(model.sampleRate) > 3 else { return false }
@@ -607,7 +620,7 @@ extension TTSHost {
         let model = try await loadForDesign(repo: repo)
         defer { Memory.clearCache() }
         var samples: [Float] = []
-        Self.step(.design, "designing a voice")
+        Self.step(.design, "designing a voice", onGPU: true)
         for try await chunk in model.generateSamplesStream(
             text: line, voice: description, refAudio: nil, refText: nil, language: "English"
         ) {
@@ -617,8 +630,6 @@ extension TTSHost {
             }
             samples += chunk
         }
-        UserDefaults.standard.removeObject(forKey: Self.loadingMarker)
-        Self.clearStrikes(.design)
         Self.stepDone()
         guard !samples.isEmpty else { throw ImageError(message: "The designer produced no audio. Try again or change the description.") }
         return Audio(samples: samples, sampleRate: model.sampleRate)

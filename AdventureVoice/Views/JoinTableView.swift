@@ -740,7 +740,7 @@ private struct GuestPicturesView: View {
 }
 
 /// The host's voices and pictures arriving on this phone, with how far along they are. Play never waits:
-/// Apple voices read until a voice is in, and pictures fill in as they come.
+/// lines in a voice that isn't in yet are skipped, and pictures fill in as they come.
 struct TableDownloadsBar: View {
     @ObservedObject var guest: TableGuest
     @State private var hidden = false
@@ -757,7 +757,7 @@ struct TableDownloadsBar: View {
                     ProgressView(value: Double(v.have), total: Double(max(v.total, 1))) {
                         Text("Host's voices: \(v.have) of \(v.total)").font(.caption)
                     }
-                    Text("Apple voices read until they arrive.").font(.caption2).foregroundStyle(.secondary)
+                    Text("Lines in a voice that hasn't arrived yet are skipped.").font(.caption2).foregroundStyle(.secondary)
                 }
                 if picsComing {
                     ProgressView(value: Double(picsHave), total: Double(max(pics, 1))) {

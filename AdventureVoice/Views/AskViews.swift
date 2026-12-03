@@ -425,11 +425,11 @@ struct GuestVoicesView: View {
                             }
                         }
                         if progress.failed > 0 {
-                            Text("\(progress.failed) of the host's voices couldn't be sent, so Apple voices read those parts.")
+                            Text("\(progress.failed) of the host's voices couldn't be sent, so those parts are skipped.")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                     } footer: {
-                        Text("Apple voices read until each one arrives.")
+                        Text("Lines in a voice that hasn't arrived yet are skipped.")
                     }
                 }
             }

@@ -5,8 +5,8 @@ import UserNotifications
 /// Keeps the app running while a table is open (hosting, or joined from another phone), so switching to
 /// the camera or another app doesn't drop anyone. It plays silence through the app's background audio
 /// mode, mixes with other apps' sound so it never interrupts them, and starts again after an
-/// interruption (a call, or the camera recording video). While in the background the narrator reads with
-/// Apple voices, because iOS doesn't let apps use the GPU there.
+/// interruption (a call, or the camera recording video). While in the background, lines already voiced play
+/// and new ones are skipped, because iOS doesn't let apps use the GPU there.
 @MainActor
 final class StayActive {
     static let shared = StayActive()
