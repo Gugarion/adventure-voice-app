@@ -2,19 +2,21 @@ import CoreGraphics
 import Foundation
 
 /// Eyes come out wrong when a face is small in a picture: FLUX.2 klein paints the whole scene in four steps, and
-/// a face a few dozen pixels high doesn't get enough detail. After a scene is painted on the iPhone, each
+/// a face a few dozen pixels high doesn't get enough detail. After a scene or character sheet is painted on the iPhone, each
 /// face found in it is cut out, painted again larger (the cut-out as the reference picture, so it stays the
 /// same face), and blended back in with a soft edge. Plain geometry and wording here, so it's under test.
 enum FaceTouchUp {
     /// The size each face is painted again at.
     static let patchSize = 512
-    /// At most this many faces per picture, biggest first, so a crowd doesn't take minutes.
+    /// At most this many faces per picture, biggest first, so a crowd doesn't take minutes. A character sheet
+    /// has three views of the one face, so it gets all three.
     static let maxFaces = 2
+    static let maxSheetFaces = 3
 
     /// The squares to paint again, in pixels from the top-left corner, from faces found in a `width` x
     /// `height` picture (normalised, origin bottom-left, as Vision reports them). Faces too small to tell or
     /// big enough to already be fine are skipped, as is one that overlaps a square already chosen.
-    static func regions(faces: [CGRect], width: Int, height: Int) -> [CGRect] {
+    static func regions(faces: [CGRect], width: Int, height: Int, limit: Int = maxFaces) -> [CGRect] {
         let w = CGFloat(width), h = CGFloat(height)
         var chosen: [CGRect] = []
         for f in faces.sorted(by: { $0.height > $1.height }) {
@@ -27,7 +29,7 @@ enum FaceTouchUp {
             let square = CGRect(x: x.rounded(), y: y.rounded(), width: side, height: side)
             guard !chosen.contains(where: { $0.intersects(square) }) else { continue }
             chosen.append(square)
-            if chosen.count == maxFaces { break }
+            if chosen.count == limit { break }
         }
         return chosen
     }

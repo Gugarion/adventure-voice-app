@@ -141,11 +141,12 @@ struct PhonePainter: ImageBackend {
         defer { d.removeObject(forKey: Self.paintingKey) }
         let touchUp = !small && Self.touchesUpFaces
         let steps = p.kind == .scene || small ? Self.steps : Self.sheetSteps
+        let faceLimit = p.kind == .scene ? FaceTouchUp.maxFaces : FaceTouchUp.maxSheetFaces
         let style = p.style.isEmpty ? ImagePrompt.defaultStyle : p.style
         let job = Task.detached(priority: .userInitiated) { () throws -> CGImage in
             defer { Memory.clearCache() }
             let image = try Self.paint(prompt: prompt, folder: folder, width: size.width, height: size.height, references: refs, seed: seed, steps: steps)
-            return touchUp ? try Self.touchUpFaces(image, style: style, folder: folder, seed: seed) : image
+            return touchUp ? try Self.touchUpFaces(image, style: style, folder: folder, seed: seed, limit: faceLimit) : image
         }
         return try await withTaskCancellationHandler { try await job.value } onCancel: { job.cancel() }
     }
@@ -159,12 +160,12 @@ struct PhonePainter: ImageBackend {
     /// Finds the faces in a finished picture and paints each small one again at 512 x 512 from its own cut-out,
     /// then blends it back with a soft edge (see FaceTouchUp). If the touch-up can't finish (a voice needs the
     /// memory, or something goes wrong), the picture is kept as it was painted.
-    private static func touchUpFaces(_ image: CGImage, style: String, folder: URL, seed: UInt64) throws -> CGImage {
+    private static func touchUpFaces(_ image: CGImage, style: String, folder: URL, seed: UInt64, limit: Int) throws -> CGImage {
         let request = VNDetectFaceRectanglesRequest()
         try? VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
         let faces = (request.results ?? []).map(\.boundingBox)
         var result = image
-        for (i, square) in FaceTouchUp.regions(faces: faces, width: image.width, height: image.height).enumerated() {
+        for (i, square) in FaceTouchUp.regions(faces: faces, width: image.width, height: image.height, limit: limit).enumerated() {
             if Task.isCancelled { throw CancellationError() }
             guard let crop = image.cropping(to: square),
                   let big = resized(crop, side: FaceTouchUp.patchSize),

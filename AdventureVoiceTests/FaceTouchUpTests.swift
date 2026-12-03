@@ -34,6 +34,7 @@ final class FaceTouchUpTests: XCTestCase {
     func testAtMostTwoFaces() {
         let faces = (0..<5).map { CGRect(x: 0.1 + 0.18 * Double($0), y: 0.4, width: 0.04, height: 0.1) }
         XCTAssertEqual(FaceTouchUp.regions(faces: faces, width: 1024, height: 576).count, 2)
+        XCTAssertEqual(FaceTouchUp.regions(faces: faces, width: 1024, height: 576, limit: FaceTouchUp.maxSheetFaces).count, 3)
     }
 
     func testPromptKeepsTheFace() {
