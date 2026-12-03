@@ -76,6 +76,11 @@ struct MoodRow: View {
             }
             .disabled(me == nil || mine.count >= Crawl.moodPerPlayer)
             .accessibilityLabel("React to this turn")
+            // Why the button greys out: a few reactions each per turn.
+            if me != nil && !mine.isEmpty {
+                Text("\(min(mine.count, Crawl.moodPerPlayer)) of \(Crawl.moodPerPlayer)").font(.caption).foregroundStyle(.secondary)
+                    .accessibilityLabel("\(mine.count) of \(Crawl.moodPerPlayer) reactions used")
+            }
         }
     }
 }

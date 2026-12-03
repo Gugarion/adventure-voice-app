@@ -1,15 +1,19 @@
 import SwiftUI
 
-/// Before a story started with friends: who has joined, and the host's Start.
+/// Before a story started with friends: who has joined, and the host's Invite and Start. Joined phones see the
+/// same roster without the buttons.
 struct LobbyCard: View {
     let players: [(name: String, here: Bool, ownPhone: Bool)]
-    let invite: () -> Void
-    let start: () -> Void
+    var invite: (() -> Void)? = nil        // nil on a joined phone
+    var start: (() -> Void)? = nil
+    @State private var confirmAlone = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Lobby").font(.headline)
-            Text("Invite your friends, then start whenever you like; anyone can join later too. You'll set up the story together by voting, make your characters at the same time on your own phones, then tie them together.")
+            Text(start == nil
+                 ? "The story starts when the host is ready. You'll set it up together by voting, then make your characters at the same time."
+                 : "Invite your friends, then start whenever you like; anyone can join later too. You'll set up the story together by voting, make your characters at the same time on your own phones, then tie them together.")
                 .font(.callout).foregroundStyle(.secondary)
             ForEach(players.indices, id: \.self) { i in
                 let p = players[i]
@@ -17,13 +21,25 @@ struct LobbyCard: View {
                     Circle().fill(p.here ? Color.green : Color.secondary.opacity(0.4)).frame(width: 10, height: 10)
                         .accessibilityLabel(p.here ? "Ready" : "Not here")
                     Text(p.name)
-                    if p.ownPhone { Image(systemName: "iphone").foregroundStyle(.secondary) }
+                    if p.ownPhone { Image(systemName: "iphone").foregroundStyle(.secondary).accessibilityLabel("On their own phone") }
                 }
             }
-            HStack {
-                Button("Invite friends", systemImage: "person.badge.plus", action: invite).buttonStyle(.bordered)
-                Spacer()
-                Button("Start the story", systemImage: "play.fill", action: start).buttonStyle(.borderedProminent)
+            if let invite, let start {
+                HStack {
+                    Button("Invite friends", systemImage: "person.badge.plus", action: invite).buttonStyle(.bordered)
+                    Spacer()
+                    Button("Start the story", systemImage: "play.fill") {
+                        // Starting before anyone joined sets the story up alone, so check first.
+                        if players.contains(where: \.ownPhone) { start() } else { confirmAlone = true }
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+                .confirmationDialog("Nobody has joined yet. Start anyway?", isPresented: $confirmAlone, titleVisibility: .visible) {
+                    Button("Start anyway", action: start)
+                    Button("Wait for friends", role: .cancel) {}
+                } message: {
+                    Text("Friends can still join later.")
+                }
             }
         }
         .padding()
@@ -31,7 +47,8 @@ struct LobbyCard: View {
     }
 }
 
-/// A player's private character interview with the DM, with the others' progress underneath.
+/// A player's private character interview with the DM, with the others' progress underneath. Answers go in the
+/// story's own text box (or the mic), so there's only one place to type.
 struct InterviewPanel: View {
     let player: String
     let lines: [InterviewLine]
@@ -39,8 +56,7 @@ struct InterviewPanel: View {
     let done: Bool
     let creating: [String]            // everyone still making a character
     var choosePlayer: AnyView? = nil  // on a phone shared by several players: whose interview this is
-    let send: (String) -> Void
-    @State private var answer = ""
+    let send: (String) -> Void          // a suggested answer, tapped
 
     private var suggestions: [TurnOption] {
         guard let last = lines.last, last.dm, !done else { return [] }
@@ -71,13 +87,10 @@ struct InterviewPanel: View {
             if !done {
                 ForEach(suggestions, id: \.letter) { o in
                     Button("\(o.letter)) \(o.text)") { send("\(o.letter)) \(o.text)") }
-                        .font(.caption).buttonStyle(.bordered).disabled(thinking)
+                        .buttonStyle(.bordered).disabled(thinking)
                 }
-                HStack {
-                    TextField("Your answer", text: $answer, axis: .vertical).textFieldStyle(.roundedBorder)
-                    Button("Send") { send(answer); answer = "" }
-                        .disabled(thinking || answer.trimmingCharacters(in: .whitespaces).isEmpty)
-                }
+                Label("Answer in the text box below, or with the mic.", systemImage: "arrow.down")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             let others = creating.filter { $0 != player }
             if !others.isEmpty {

@@ -26,6 +26,11 @@ extension TableGuest {
     /// Sends a move to the host, unless the DM is still busy with the last one (then it goes back in the text box).
     @discardableResult
     func say(_ text: String) -> Bool {
+        // Still making their character: the words answer the DM's interview.
+        if let s = state, let me = s.you, s.interview != nil, (s.creating ?? []).contains(me.id) {
+            send(.interview(text))
+            return true
+        }
         if let s = state, s.busy && !s.mode.collectsMoves && !usesCloud {
             notice = "The DM is still telling the story. Try again in a moment."
             draft = text

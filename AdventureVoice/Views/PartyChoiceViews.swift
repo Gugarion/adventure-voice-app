@@ -1,8 +1,9 @@
 import SwiftUI
 
 /// A Party choice round under the DM's turn, on the host's phone and on joined phones alike: tap an option to
-/// vote (and again to change it), react with an emoji, add one option of your own, say how you go along if
-/// you're outvoted, and give a private Meanwhile move. The host can go on without the rest.
+/// vote (and again to change it), react with an emoji, and add one option of your own. Behind More: a private
+/// Meanwhile move, letting the DM pick, and whose decision it is. How you go along if outvoted is asked only
+/// once another option is ahead of yours. The host can go on without the rest.
 /// In a Spotlight it's one player's call: the others' taps are leans, and they can commit a Help or Hinder line.
 struct PartyChoiceCard: View {
     let choice: PartyChoice
@@ -30,17 +31,16 @@ struct PartyChoiceCard: View {
         VStack(alignment: .leading, spacing: 8) {
             header
             ForEach(choice.options) { o in optionRow(o) }
-            dmPicksRow
+            dmPicksLine
             if let me, choice.voters.contains(me) || choice.decider == me { myControls(me) }
-            if let me, choice.voters.contains(me) || choice.decider == me { tableMenu(me) }
             let others = choice.writing.filter { $0 != me }
             if !others.isEmpty {
                 Text(others.map(name).joined(separator: ", ") + (others.count == 1 ? " is" : " are") + " writing an option...")
-                    .font(.caption2).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(.secondary)
             }
             if canGoOn {
                 Button("Go on without them", systemImage: "forward.end") { goOn() }
-                    .font(.caption).buttonStyle(.bordered)
+                    .buttonStyle(.bordered)
                     .disabled(busy)
             }
         }
@@ -107,7 +107,7 @@ struct PartyChoiceCard: View {
                             Button(ReactionFaceRules.menuTitle(e)) { send(.react(option: o.id, emoji: e)) }
                         }
                     } label: {
-                        Image(systemName: "face.smiling").font(.caption)
+                        Image(systemName: "face.smiling").frame(minWidth: 44, minHeight: 32)
                     }
                     .accessibilityLabel("React to \(o.letter)")
                 }
@@ -116,27 +116,34 @@ struct PartyChoiceCard: View {
         }
     }
 
-    private var dmPicksRow: some View {
-        let picked = myVote == PartyChoice.dmPicks
+    /// Who let the DM pick, once anyone has (the choice itself is under More).
+    @ViewBuilder private var dmPicksLine: some View {
         let voters = backers(PartyChoice.dmPicks)
-        return HStack {
-            Button(picked ? "Let the DM pick ✓" : "Let the DM pick") { send(.vote(PartyChoice.dmPicks)) }
-                .buttonStyle(.bordered).font(.caption)
-                .tint(picked ? Color.accentColor : Color.secondary)
-                .disabled(me == nil || busy)
-            if !voters.isEmpty { Text(voters.map(name).joined(separator: ", ")).font(.caption2).foregroundStyle(.secondary) }
+        if !voters.isEmpty {
+            Label("Let the DM pick: " + voters.map(name).joined(separator: ", "), systemImage: "dice")
+                .font(.caption).foregroundStyle(.secondary)
         }
     }
 
-    /// Fixing a wrong call: "This should be my call" makes it your Spotlight; "Let's all weigh in" makes a
-    /// Spotlight a table vote.
-    private func tableMenu(_ me: UUID) -> some View {
-        Menu {
-            if choice.decider != me { Button("This should be my call", systemImage: "person.fill.checkmark") { send(.claim) } }
-            if choice.decider != nil { Button("Let's all weigh in", systemImage: "person.3.fill") { send(.weighIn) } }
+    /// The rarer moves, kept behind one button: a private Meanwhile move, letting the DM pick, and fixing a
+    /// wrong call ("This should be my call" makes it your Spotlight; "Let's all weigh in" makes it a table vote).
+    private func moreMenu(_ me: UUID) -> some View {
+        let dmPicked = myVote == PartyChoice.dmPicks
+        return Menu {
+            Button(choice.meanwhile[me.uuidString] == nil ? "Meanwhile..." : "Change my Meanwhile move", systemImage: "eye.slash") {
+                meanwhileText = choice.meanwhile[me.uuidString] ?? ""
+                editingMeanwhile = true
+            }
+            Button(dmPicked ? "Letting the DM pick ✓" : "Let the DM pick", systemImage: "dice") { send(.vote(PartyChoice.dmPicks)) }
+                .disabled(busy)
+            Section("Whose decision is this?") {
+                if choice.decider != me { Button("This should be my call", systemImage: "person.fill.checkmark") { send(.claim) } }
+                if choice.decider != nil { Button("Let's all weigh in", systemImage: "person.3.fill") { send(.weighIn) } }
+            }
         } label: {
-            Label("Whose decision is this?", systemImage: "arrow.triangle.branch").font(.caption2)
+            Label("More", systemImage: "ellipsis.circle")
         }
+        .buttonStyle(.bordered)
     }
 
     @ViewBuilder
@@ -149,33 +156,33 @@ struct PartyChoiceCard: View {
                     .disabled(assistText.trimmingCharacters(in: .whitespaces).isEmpty)
                 Button("Cancel", role: .cancel) { assistHelp = nil }
             }
-            .font(.caption)
+            .buttonStyle(.bordered)
         } else if let a = choice.assists[me.uuidString] {
             HStack {
                 Label((a.help ? "You help: " : "You hinder: ") + a.text, systemImage: a.help ? "hand.raised" : "hand.thumbsdown")
                     .font(.caption)
                 Spacer()
-                Button("Take back") { send(.assist(help: a.help, text: "")) }.font(.caption2)
+                Button("Take back") { send(.assist(help: a.help, text: "")) }.buttonStyle(.bordered)
             }
         } else {
             HStack {
                 Button("Help", systemImage: "hand.raised") { assistText = ""; assistHelp = true }
                 Button("Hinder", systemImage: "hand.thumbsdown") { assistText = ""; assistHelp = false }
             }
-            .font(.caption).buttonStyle(.bordered)
+            .buttonStyle(.bordered)
         }
     }
 
     @ViewBuilder
     private func myControls(_ me: UUID) -> some View {
         if let d = choice.decider, d != me { assistControls(me, decider: d) }
-        if choice.decider == nil, let v = myVote, v != PartyChoice.dmPicks {
+        // Only worth asking once another option is ahead of yours.
+        if choice.isBehind(me) {
             Picker("If the party picks something else", selection: Binding(
                 get: { choice.stances[me.uuidString] ?? .along },
                 set: { send(.stance($0)) })) {
                 ForEach(Stance.allCases) { Text($0.label).tag($0) }
             }
-            .font(.caption)
         }
         if writing {
             HStack {
@@ -191,7 +198,7 @@ struct PartyChoiceCard: View {
                     send(.writing(false))
                 }
             }
-            .font(.caption)
+            .buttonStyle(.bordered)
         } else {
             HStack {
                 Button(mine == nil ? "Add an option" : "Edit my option", systemImage: "plus.bubble") {
@@ -200,29 +207,29 @@ struct PartyChoiceCard: View {
                     send(.writing(true))
                 }
                 if mine != nil { Button("Take it back", role: .destructive) { send(.withdraw) } }
+                Spacer()
+                moreMenu(me)
             }
-            .font(.caption).buttonStyle(.bordered)
+            .buttonStyle(.bordered)
         }
         if editingMeanwhile {
-            HStack {
-                TextField("Meanwhile, I...", text: $meanwhileText, axis: .vertical)
-                    .textFieldStyle(.roundedBorder)
-                Button("Save") {
-                    send(.meanwhile(meanwhileText))
-                    editingMeanwhile = false
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    TextField("Meanwhile, I...", text: $meanwhileText, axis: .vertical)
+                        .textFieldStyle(.roundedBorder)
+                    Button("Save") {
+                        send(.meanwhile(meanwhileText))
+                        editingMeanwhile = false
+                    }
+                    .buttonStyle(.bordered)
                 }
+                Text("Only the DM sees it, and works it into the same scene.").font(.caption).foregroundStyle(.secondary)
             }
-            .font(.caption)
         } else if let m = choice.meanwhile[me.uuidString] {
             Button { meanwhileText = m; editingMeanwhile = true } label: {
-                Label("Meanwhile: \(m)", systemImage: "eye.slash").font(.caption).multilineTextAlignment(.leading)
+                Label("Meanwhile: \(m)", systemImage: "eye.slash").font(.callout).multilineTextAlignment(.leading)
             }
             .buttonStyle(.plain)
-        } else {
-            Button("Meanwhile...", systemImage: "eye.slash") { meanwhileText = ""; editingMeanwhile = true }
-                .font(.caption).buttonStyle(.bordered)
         }
-        Text("Meanwhile moves are seen only by the DM, who works them into the same scene.")
-            .font(.caption2).foregroundStyle(.secondary)
     }
 }

@@ -357,23 +357,6 @@ private struct GuestLoreCard: View {
 
 // MARK: Voices on a joined phone
 
-/// Stop or repeat the story's voice on a joined phone.
-struct GuestReadAloudButton: View {
-    @ObservedObject var guest: TableGuest
-    @ObservedObject var narrator: Narrator
-
-    var body: some View {
-        if narrator.isSpeaking {
-            Button("Stop reading", systemImage: "speaker.slash") { narrator.stop() }
-        } else if let last = guest.state?.entries.last(where: \.dm) {
-            Button("Repeat", systemImage: "arrow.counterclockwise") {
-                guest.prepareNarrator()
-                narrator.speakAll(last.spoken ?? last.text)
-            }
-        }
-    }
-}
-
 /// The story's voices on a joined phone: the host's, locked, or this player's own picks when the host allows it.
 struct GuestVoicesView: View {
     @ObservedObject var guest: TableGuest

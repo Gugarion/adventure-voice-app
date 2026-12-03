@@ -34,7 +34,14 @@ final class GameSession: ObservableObject {
         }
     }
     /// A problem to show. With hands-free on it's also said aloud, since the player may not be looking.
-    @Published var error: String? { didSet { if let e = error, e != oldValue, handsFreeActive { narrator.sayBrief(e) } } }
+    @Published var error: String? {
+        didSet {
+            if error == nil { turnFailed = false }
+            if let e = error, e != oldValue, handsFreeActive { narrator.sayBrief(e) }
+        }
+    }
+    /// The error is a turn that didn't reach the DM, with the player's words back in the text box: "Try again" sends them.
+    @Published var turnFailed = false
     @Published var draft = ""                                // typed reply box
     @Published var handsFreeActive: Bool {
         didSet {
@@ -269,6 +276,12 @@ final class GameSession: ObservableObject {
 
     func choose(_ option: TurnOption) { send("\(option.letter)) \(option.text)") }
 
+    /// The error banner's "Try again": sends the words a failed turn gave back.
+    func retryTurn() {
+        error = nil
+        sendDraft()
+    }
+
     func sendDraft() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
@@ -279,6 +292,11 @@ final class GameSession: ObservableObject {
     /// Something the player (or, in multiplayer, the player whose turn it is) says or does.
     func send(_ text: String) {
         if inLobby { notice = "Start the story from the lobby first."; return }
+        // A player still making their character answers their interview from the same text box.
+        if let p = party.active, party.interviews[p.id.uuidString]?.done == false, playsHere(p.id) {
+            interviewAnswer(text, by: p.id)
+            return
+        }
         if interviewsRunning { notice = "The story waits while everyone makes their character."; return }
         if let call = pendingCall {                                      // a check-in waits on its player's answer
             if !party.isMultiplayer || playsHere(call.player.id) { answerCall(text, by: call.player.id) }
@@ -418,6 +436,7 @@ final class GameSession: ObservableObject {
             let cancelled = error is CancellationError || (error as? URLError)?.code == .cancelled
             if !cancelled { self.error = error.localizedDescription }
             onFail()
+            turnFailed = !cancelled && !draft.isEmpty
         }
     }
 

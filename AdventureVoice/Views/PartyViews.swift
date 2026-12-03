@@ -41,7 +41,7 @@ struct PartyView: View {
                 } header: {
                     Text("Players")
                 } footer: {
-                    Text("Add everyone sharing this phone here; friends on their own phones join through Invite.")
+                    Text("Add everyone sharing this phone here; friends on their own phones join through Invite. Above the text box, a tick means their move is in, a phone that they play on their own phone, and a lock that private messages wait.")
                 }
 
                 if let main = session.mainCharacter, !session.party.players.contains(where: { $0.character == main.name }) {
@@ -389,100 +389,80 @@ private struct DialPicker: View {
     }
 }
 
-/// Shown above the reply box in multiplayer: who is acting, the mode, this round's moves and reactions.
+/// Under the DM's latest turn in multiplayer: the skip and table-style votes and the plan to react to.
+struct TableVotes: View {
+    @ObservedObject var session: GameSession
+
+    var body: some View {
+        let party = session.party
+        if let v = party.skipVote { SkipVoteCard(session: session, vote: v) }
+        if let v = party.styleVote, let s = party.proposedStyle {
+            StyleVoteCard(style: s, vote: v, me: session.choiceVoter, canDecide: true,
+                          send: { yes in if let id = session.choiceVoter { session.voteStyle(id, yes) } },
+                          decide: { session.settleStyleVote(now: true) })
+        }
+        if let r = party.reaction { ReactionCard(session: session, beat: r) }
+    }
+}
+
+/// Above the reply box on a shared phone in multiplayer: whose turn it is on this phone (tap a name to switch),
+/// and who is ready in a round of moves, with "Change my move".
 struct PartyBar: View {
     @ObservedObject var session: GameSession
 
     var body: some View {
         let party = session.party
-        VStack(alignment: .leading, spacing: 8) {
-            if let v = party.skipVote { SkipVoteCard(session: session, vote: v) }
-            if let v = party.styleVote, let s = party.proposedStyle {
-                StyleVoteCard(style: s, vote: v, me: session.choiceVoter, canDecide: true,
-                              send: { yes in if let id = session.choiceVoter { session.voteStyle(id, yes) } },
-                              decide: { session.settleStyleVote(now: true) })
-            }
-            if let r = party.reaction {
-                ReactionCard(session: session, beat: r)
-            } else if party.mode.isOneShot {
-                let waiting = TableMoveRules.waitingFor(party, declared: Set(session.declarations.keys)).map(\.name)
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(party.mode.label + (party.planSpan.map { ": \($0)" } ?? "")).font(.caption).bold()
-                        if !waiting.isEmpty {
-                            Text("Waiting for: " + waiting.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                    Spacer()
-                    if let ends = session.planEnds { CountdownText(ends: ends).font(.caption.monospacedDigit()) }
-                    Button("Go on without them") { session.resolveEncounter() }
-                        .font(.caption)
-                        .disabled(session.declarations.isEmpty || session.phase == .thinking)
-                }
-            } else if party.mode == .encounter {
-                HStack {
-                    Text("Encounter: \(session.declarations.count) of \(party.present.count) moves in").font(.caption).bold()
-                    Spacer()
-                    Button("Go on without them") { session.resolveEncounter() }
-                        .font(.caption)
-                        .disabled(session.declarations.isEmpty || session.phase == .thinking)
-                }
-            } else if party.mode == .spotlight, let p = party.player(party.spotlightID) {
-                Text("Spotlight on \(p.name)").font(.caption).bold()
-            }
+        VStack(alignment: .leading, spacing: 6) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
-                    ForEach(party.players) { p in
-                        let active = p.id == party.active?.id
-                        Button { session.setActive(p.id) } label: {
-                            HStack(spacing: 4) {
-                                if party.mode.collectsMoves && session.declarations[p.id] != nil {
-                                    Image(systemName: "checkmark.circle.fill")
-                                }
-                                if session.table.hasPhone(p.id) { Image(systemName: "iphone") }
-                                else if !p.unread.isEmpty { Image(systemName: "lock.fill") }
-                                Text(p.name)
-                            }
-                            .font(.callout)
-                            .padding(.horizontal, 10).padding(.vertical, 5)
-                            .background(active ? Color.accentColor.opacity(0.25) : Color.secondary.opacity(0.12), in: Capsule())
-                            .opacity(p.present ? 1 : 0.45)
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(!p.present)
-                        .contextMenu {
-                            Button("Secret move", systemImage: "eye.slash") { session.openSecret(for: p.id) }
-                            if !p.inbox.isEmpty {
-                                Button("Private messages", systemImage: "lock") {
-                                    session.privateScreen = GameSession.PrivateScreen(playerID: p.id)
-                                }
-                            }
-                            if party.mode.collectsMoves && session.declarations[p.id] != nil {
-                                Button("Change my move", systemImage: "arrow.uturn.backward") {
-                                    session.undeclare(p.id); session.setActive(p.id)
-                                }
-                            }
-                        }
-                    }
-                    Button("Skip this moment", systemImage: "forward") { session.requestSkip(by: party.active?.id) }
-                        .font(.caption).buttonStyle(.bordered)
-                        .disabled(party.skipVote != nil)
-                    // Visible, not only on a long press: the player whose turn it is acts in secret or reads their messages.
-                    if let a = party.active {
-                        Button("Secret move", systemImage: "eye.slash") { session.openSecret(for: a.id) }
-                            .font(.caption).buttonStyle(.bordered)
-                        if !a.inbox.isEmpty {
-                            Button("Private messages", systemImage: "lock") { session.privateScreen = GameSession.PrivateScreen(playerID: a.id) }
-                                .font(.caption).buttonStyle(.bordered)
-                        }
-                    }
+                    Text("Playing now:").font(.caption).foregroundStyle(.secondary)
+                    ForEach(party.players) { p in chip(p, active: p.id == party.active?.id) }
                 }
             }
             if party.mode.collectsMoves && !session.declarations.isEmpty {
                 // Moves stay hidden until they're revealed together; only who is ready shows.
                 let r = TogetherRules.readiness(party, declared: Set(session.declarations.keys))
-                Text(Self.readinessLine(ready: r.ready, deciding: r.deciding))
-                    .font(.caption).foregroundStyle(.secondary)
+                HStack {
+                    Text(Self.readinessLine(ready: r.ready, deciding: r.deciding))
+                        .font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    if let a = party.active, session.declarations[a.id] != nil {
+                        Button("Change my move", systemImage: "arrow.uturn.backward") { session.undeclare(a.id) }
+                            .buttonStyle(.bordered).font(.callout)
+                    }
+                }
+            }
+        }
+    }
+
+    /// A player's name: filled in when it's theirs to play on this phone. A tick when their move is in, a phone
+    /// when they play on their own phone, a lock when private messages wait (explained on the Players page).
+    private func chip(_ p: PartyPlayer, active: Bool) -> some View {
+        let party = session.party
+        return Button { session.setActive(p.id) } label: {
+            HStack(spacing: 4) {
+                if party.mode.collectsMoves && session.declarations[p.id] != nil {
+                    Image(systemName: "checkmark.circle.fill").accessibilityLabel("Move in")
+                }
+                if session.table.hasPhone(p.id) { Image(systemName: "iphone").accessibilityLabel("On their own phone") }
+                else if !p.unread.isEmpty { Image(systemName: "lock.fill").accessibilityLabel("Private messages waiting") }
+                Text(p.name).bold(active)
+            }
+            .font(.callout)
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .foregroundStyle(active ? Color.white : Color.primary)
+            .background(active ? Color.accentColor : Color.secondary.opacity(0.12), in: Capsule())
+            .opacity(p.present ? 1 : 0.45)
+        }
+        .buttonStyle(.plain)
+        .disabled(!p.present)
+        .accessibilityAddTraits(active ? .isSelected : [])
+        .contextMenu {
+            Button("Secret move", systemImage: "eye.slash") { session.openSecret(for: p.id) }
+            if !p.inbox.isEmpty {
+                Button("Private messages", systemImage: "lock") {
+                    session.privateScreen = GameSession.PrivateScreen(playerID: p.id)
+                }
             }
         }
     }

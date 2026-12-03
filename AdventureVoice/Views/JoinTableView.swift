@@ -63,7 +63,8 @@ struct JoinTableView: View {
                     Button(guest.status == .connected ? "Leave" : "Close") { guest.leave(); dismiss() }
                 }
             }
-            .alert("From the host", isPresented: Binding(get: { guest.notice != nil }, set: { if !$0 { guest.notice = nil } })) {
+            // At the table, notices show in the status strip; before that (finding a game), as an alert.
+            .alert("From the host", isPresented: Binding(get: { guest.notice != nil && !atTable }, set: { if !$0 { guest.notice = nil } })) {
                 Button("OK") { guest.notice = nil }
             } message: { Text(guest.notice ?? "") }
         }
@@ -74,6 +75,9 @@ struct JoinTableView: View {
             if let link = new?.rejoin { guest.rejoinTable(link) }
         }
     }
+
+    /// Playing at a table, where the status strip shows notices.
+    private var atTable: Bool { guest.status == .connected && guest.state?.you != nil }
 
     /// One "Find a game" screen: it looks nearby by itself, or goes straight back to a seat from a turn notice.
     private func findAutomatically() {
@@ -194,6 +198,7 @@ private struct GuestPlayView: View {
     @State private var showRules = false
     @State private var showMyCharacter = false
     @State private var confirmTakeBack = false
+    @State private var confirmSkip = false
     @State private var showPictures = false
     @State private var asking: AskRequest?
     @State private var showVoices = false
@@ -229,6 +234,9 @@ private struct GuestPlayView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 14) {
+                        if state.lobby == true {
+                            LobbyCard(players: state.seats.map { (name: $0.name, here: $0.present, ownPhone: $0.taken && $0.host != true) })
+                        }
                         ForEach(state.entries) { e in
                             if let seen = lastSeen, e.id == seen + 1 {
                                 Label("New since you last looked", systemImage: "sparkles")
@@ -255,6 +263,7 @@ private struct GuestPlayView: View {
                                                 }
                                             }
                                         }
+                                    if !(e.id == lastDM && !state.live.isEmpty) { turnMenu(e) }
                                     if state.retouched?.contains(e.id) == true {
                                         Label("Revised", systemImage: "pencil.line").font(.caption2).foregroundStyle(.secondary)
                                     }
@@ -272,6 +281,7 @@ private struct GuestPlayView: View {
                                     if let s = state.snapFor, e.id == state.entries.last?.id {
                                         SnapBadge(name: state.seats.first { $0.id == s }?.name ?? "One player", mine: s == me?.id)
                                     }
+                                    if e.id == lastDM { guestVotes }
                                     if let call = state.call, e.id == state.entries.last?.id {
                                         YourCallCard(character: call.character.isEmpty ? call.name : call.character, player: call.name,
                                                      text: call.text, alternatives: call.alternatives.map { TurnOption(letter: $0.letter, text: $0.text) },
@@ -280,7 +290,7 @@ private struct GuestPlayView: View {
                                         PartyChoiceCard(choice: c, me: me?.id,
                                                         names: Dictionary(state.seats.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }),
                                                         busy: state.busy, face: { faceURL($0, $1) }, send: { guest.send(.choice($0)) })
-                                    } else {
+                                    } else if e.id == lastDM {
                                         ForEach(e.options, id: \.letter) { o in
                                             Button { guest.say("\(o.letter)) \(o.text)") } label: {
                                                 HStack(alignment: .top) {
@@ -294,6 +304,10 @@ private struct GuestPlayView: View {
                                             .buttonStyle(.plain)
                                             .disabled(state.busy)
                                         }
+                                    } else if let picked = picked(after: e) {
+                                        // Older turns keep only what was picked, as one line.
+                                        Label("\(picked.letter)) \(picked.text)", systemImage: "checkmark")
+                                            .font(.callout).foregroundStyle(.secondary)
                                     }
                                 }
                                 .id(e.id)
@@ -351,10 +365,6 @@ private struct GuestPlayView: View {
                     if !empty && atBottom { followingTurn = true; withAnimation { proxy.scrollTo("live", anchor: .top) } }
                 }
             }
-            if state.lobby == true {
-                Label("You're in the lobby. The story starts when the host is ready.", systemImage: "person.3")
-                    .font(.callout).padding()
-            }
             if let lines = state.interview, let me {
                 let creating = (state.creating ?? []).compactMap { id in state.seats.first { $0.id == id }?.name }
                 InterviewPanel(player: me.name, lines: lines, thinking: state.interviewThinking == true,
@@ -366,12 +376,13 @@ private struct GuestPlayView: View {
         }
         .toolbar {
             // Built only from the few values it shows, so narration moving on doesn't rebuild it while it's open.
-            GuestStoryMenu(handsFree: settings.handsFree, canTakeBack: state.takeBack == true,
+            GuestStoryMenu(chapter: state.chapter, unread: me?.unread.count ?? 0, handsFree: settings.handsFree, canTakeBack: state.takeBack == true,
                            setHandsFree: { settings.handsFree = $0; if !$0 { talk.cancelAutoListen() } },
                            ask: { asking = AskRequest() }, guide: { showGuide = true }, pictures: { showPictures = true },
                            takeBack: { confirmTakeBack = true }, players: { showPlayers = true }, rules: { showRules = true },
                            myCharacter: { showMyCharacter = true }, inbox: { showInbox = true }, secret: { showSecret = true },
-                           confess: { showConfess = true }, voices: { showVoices = true }, settings: { showSettings = true })
+                           confess: { showConfess = true }, skip: { confirmSkip = true },
+                           voices: { showVoices = true }, settings: { showSettings = true })
                 .equatable()
         }
         .sheet(isPresented: $showInbox) { GuestInbox(guest: guest, player: me) }
@@ -389,7 +400,8 @@ private struct GuestPlayView: View {
         } message: {
             Text("The host, and anyone whose turn it would undo, are asked first.")
         }
-        .sheet(isPresented: Binding(get: { showArc || (offerArc && !arcSent) }, set: { if !$0 { showArc = false } })) {
+        // Offered from the status strip, never opened by itself.
+        .sheet(isPresented: $showArc) {
             if let me {
                 ArcCardEditor(character: myCharacter,
                               others: state.seats.filter { $0.id != me.id }.map { (id: $0.id, name: $0.character.isEmpty ? $0.name : $0.character) },
@@ -405,9 +417,15 @@ private struct GuestPlayView: View {
         .sheet(isPresented: $showPictures) {
             if let story = state.storyID { GuestPicturesView(story: story, tick: guest.pictureTick) }
         }
-        .onChange(of: me?.unread.count ?? 0) { old, new in if new > old { showInbox = true } }
+        .modifier(SkipConfirmation(isPresented: $confirmSkip) { guest.send(.skip) })
+        .task(id: guest.notice) {
+            // A notice is announced for VoiceOver, and left up longer while it's on.
+            guard let notice = guest.notice else { return }
+            UIAccessibility.post(notification: .announcement, argument: notice)
+            try? await Task.sleep(nanoseconds: UIAccessibility.isVoiceOverRunning ? 20_000_000_000 : 8_000_000_000)
+            if guest.notice == notice { guest.notice = nil }
+        }
         .onAppear {
-            if (me?.unread.count ?? 0) > 0 { showInbox = true }
             if let id = state.storyID, let seen = UserDefaults.standard.object(forKey: "table.seen.\(id)") as? Int,
                seen < (state.entries.last?.id ?? 0) {
                 lastSeen = seen
@@ -423,18 +441,10 @@ private struct GuestPlayView: View {
 
     private var controls: some View {
         VStack(spacing: 8) {
-            if guest.reconnecting {
-                HStack(spacing: 6) {
-                    ProgressView().controlSize(.small)
-                    Text("Reconnecting to the host's phone...").font(.caption)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            banner
-            NarrationPrep(narrator: guest.narrator)
+            GuestStatus(narrator: guest.narrator, lines: statusLines)
             TalkStatus(talk: talk, edit: { guest.draft = $0; typing = true })
             HStack(spacing: 10) {
-                TextField(state.mode == .montage ? "One line: what does your character do?" : state.mode == .plan ? "What will you do?" : state.mode == .encounter ? "Your move" : "Type anything, or tap the mic", text: $guest.draft, axis: .vertical)
+                TextField(placeholder, text: $guest.draft, axis: .vertical)
                     .textFieldStyle(.roundedBorder)
                     .lineLimit(1...4)
                     .focused($typing)
@@ -448,52 +458,53 @@ private struct GuestPlayView: View {
                     Button(action: sendDraft) { Image(systemName: "arrow.up.circle.fill").font(.title) }
                         .accessibilityLabel("Send")
                 }
-                Button {
-                    if talk.listening { talk.finish() } else { talk.listen() }
-                } label: {
-                    Image(systemName: talk.listening ? "waveform.circle.fill" : "mic.circle.fill")
-                        .font(.system(size: 40))
-                        .symbolEffect(.pulse, isActive: talk.listening)
-                }
-                .accessibilityLabel(talk.listening ? "Send what I said" : "Talk")
+                GuestMic(talk: talk, narrator: guest.narrator, handsFree: settings.handsFree,
+                         setHandsFree: { settings.handsFree = $0; if !$0 { talk.cancelAutoListen() } })
             }
-            HStack {
-                Button("Skip this moment", systemImage: "forward") { guest.send(.skip) }
-                GuestReadAloudButton(guest: guest, narrator: guest.narrator)
-                Button("Secret move", systemImage: "eye.slash") { showSecret = true }
-                Spacer()
-                if let me, !me.unread.isEmpty {
-                    Button("Private messages (\(me.unread.count))", systemImage: "lock.fill") { showInbox = true }
-                }
-            }
-            .font(.footnote)
         }
         .padding()
         .background(.bar)
     }
 
-    @ViewBuilder private var banner: some View {
-        if let u = state.undo {
-            let asked = me.map { u.waitingOn.contains($0.id) } ?? false
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(asked ? (u.redo ? "The host wants a new DM reply that undoes your turn" : "The host wants to step back past your turn")
-                               : (u.redo ? "The host is asking the DM for a new reply" : "The host is stepping the story back"))
-                        .font(.callout).bold()
-                    let waiting = u.waitingOn.compactMap { id in state.seats.first { $0.id == id }?.name }
-                    Text(u.label + (asked || waiting.isEmpty ? "" : ". Waiting for \(TableActivityStatus.names(waiting))."))
-                        .font(.caption2).foregroundStyle(.secondary).lineLimit(2)
-                }
-                Spacer()
-                if asked {
-                    Button("Allow") { guest.send(.agreeUndo) }
-                        .buttonStyle(.borderedProminent).font(.caption)
-                    Button("Keep my turn") { guest.send(.objectUndo) }
-                        .buttonStyle(.bordered).font(.caption)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+    private var placeholder: String {
+        if let me, state.interview != nil, (state.creating ?? []).contains(me.id) { return "Your answer to the DM" }
+        switch state.mode {
+        case .montage: return "One line: what does your character do?"
+        case .plan: return "What will you do?"
+        case .encounter: return "Your move"
+        default: return "Type anything, or tap the mic"
         }
+    }
+
+    /// The id of the DM's latest turn, under which every table decision sits.
+    private var lastDM: Int? { state.entries.last(where: \.dm)?.id }
+
+    /// The option the next move after an older turn picked, if it was one of its options.
+    private func picked(after e: TableEntry) -> TurnOption? {
+        guard let reply = state.entries.first(where: { !$0.dm && $0.id > e.id }) else { return nil }
+        return TurnOption.picked(e.options.map { TurnOption(letter: $0.letter, text: $0.text) }, reply: reply.text)
+    }
+
+    private func turnMenu(_ e: TableEntry) -> some View {
+        let latest = e.id == lastDM
+        var revise: (title: String, run: () -> Void)? = nil
+        if state.yourCall == true && me != nil {
+            revise = (title: "That's not what \(myCharacter) would do", run: { retouching = RetouchTarget(id: e.id) })
+        }
+        var picture: (() -> Void)? = nil
+        if state.canPaint == true && pictureURL(for: e.id) == nil { picture = { guest.send(.wantPicture(e.id)) } }
+        var stop: (() -> Void)? = nil
+        if latest && guest.narrator.isSpeaking { stop = { guest.narrator.stop() } }
+        var skip: (() -> Void)? = nil
+        if latest && state.skipVote == nil { skip = { confirmSkip = true } }
+        return TurnActionsMenu(ask: { asking = AskRequest(about: e.text) }, copy: { UIPasteboard.general.string = e.text },
+                               revise: revise, picture: picture,
+                               readAgain: { guest.prepareNarrator(); guest.narrator.speakAll(e.spoken ?? e.text) },
+                               stopReading: stop, skip: skip)
+    }
+
+    /// Under the DM's latest turn: the table-style and skip votes, and the plan to react to.
+    @ViewBuilder private var guestVotes: some View {
         if let v = state.styleVote, let s = state.proposedStyle {
             StyleVoteCard(style: s, vote: v, me: me?.id, send: { guest.send(.styleVote($0)) })
         }
@@ -501,7 +512,7 @@ private struct GuestPlayView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Someone wants to skip this moment").font(.callout).bold()
                 Text("\(v.yes) to skip, \(v.no) to keep going, \(v.voters.count - v.votes.count) still to vote")
-                    .font(.caption2).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(.secondary)
                 if let me, v.voters.contains(me.id) {
                     let mine = v.votes[me.id.uuidString]
                     HStack {
@@ -514,10 +525,11 @@ private struct GuestPlayView: View {
                             .accessibilityValue(mine == false ? "Your vote" : "")
                     }
                     .buttonStyle(.bordered)
-                    .font(.caption)
                 }
             }
+            .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
         }
         if let r = state.reaction, let me, r.players.contains(me.id) {
             VStack(alignment: .leading, spacing: 6) {
@@ -530,32 +542,68 @@ private struct GuestPlayView: View {
                             .tint(r.answers[me.id.uuidString] == answer ? Color.accentColor : Color.secondary)
                     }
                 }
-                .font(.caption)
             }
-        } else if state.mode.isOneShot {
-            let waiting = state.seats.filter { $0.present && !$0.declared }.map(\.name)
-            let montage = state.mode == .montage
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(oneShotTitle(move: state.yourMove, montage: montage, span: state.planSpan))
-                        .font(.caption).bold()
-                    if !waiting.isEmpty { Text("Waiting for: " + waiting.joined(separator: ", ")).font(.caption2).foregroundStyle(.secondary) }
-                }
-                Spacer()
-                if let ends = state.planEnds { CountdownText(ends: ends).font(.caption.monospacedDigit()) }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        } else if state.mode == .encounter {
-            let waiting = state.seats.filter { $0.present && !$0.declared }.map(\.name)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(state.yourMove.map { "Your move: \($0)" } ?? "Encounter: declare your move").font(.caption).bold()
-                if !waiting.isEmpty { Text("Waiting for " + waiting.joined(separator: ", ")).font(.caption2).foregroundStyle(.secondary) }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        } else if state.mode == .spotlight, let s = state.seats.first(where: { $0.id == state.spotlight }) {
-            Text(s.id == me?.id ? "The spotlight is on you" : "Spotlight on \(s.name)").font(.caption).bold()
-                .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(10)
+            .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
         }
+    }
+
+    /// Everything that used to stack above the text box, as status lines: one shows at a time.
+    private var statusLines: [StatusLine] {
+        var out: [StatusLine] = []
+        if guest.reconnecting {
+            out.append(StatusLine(id: "reconnect", rank: .connection, icon: "antenna.radiowaves.left.and.right",
+                                  text: "Reconnecting to the host's phone...", progress: -1))
+        }
+        if let n = guest.notice {
+            out.append(StatusLine(id: "notice", rank: .notice, icon: "info.circle", text: n, close: { guest.notice = nil }))
+        }
+        if let me, !me.unread.isEmpty {
+            let n = me.unread.count
+            out.append(StatusLine(id: "inbox", rank: .privateMessage, icon: "lock.fill",
+                                  text: n == 1 ? "1 private message" : "\(n) private messages",
+                                  actions: [.init(title: "Open") { showInbox = true }]))
+        }
+        if offerArc && !arcSent {
+            out.append(StatusLine(id: "arc", rank: .needsYou, icon: "sparkles", text: "Your character's arc card is ready",
+                                  detail: "What they want, and who they're tied to.",
+                                  actions: [.init(title: "Open", prominent: true) { showArc = true }]))
+        }
+        if let u = state.undo { out.append(undoLine(u)) }
+        if let round = roundLine { out.append(round) }
+        return out
+    }
+
+    private func undoLine(_ u: UndoProposal) -> StatusLine {
+        let asked = me.map { u.waitingOn.contains($0.id) } ?? false
+        let waiting = u.waitingOn.compactMap { id in state.seats.first { $0.id == id }?.name }
+        let mine = u.by != nil && u.by == me?.id
+        let text = mine ? "Asking to take back your last move" : asked ? (u.redo ? "The host wants a new DM reply that undoes your turn" : "The host wants to step back past your turn")
+                         : (u.redo ? "The host is asking the DM for a new reply" : "The host is stepping the story back")
+        let detail = u.label + (asked || waiting.isEmpty ? "" : ". Waiting for \(TableActivityStatus.names(waiting)).")
+        let actions: [StatusLine.Action] = asked
+            ? [.init(title: "Allow", prominent: true) { guest.send(.agreeUndo) }, .init(title: "Keep my turn") { guest.send(.objectUndo) }]
+            : []
+        return StatusLine(id: "undo", rank: asked ? .needsYou : .round, icon: "arrow.uturn.backward", text: text, detail: detail, actions: actions)
+    }
+
+    /// The round in play: a plan or montage, an encounter, or whose spotlight it is.
+    private var roundLine: StatusLine? {
+        let waiting = state.seats.filter { $0.present && !$0.declared }.map(\.name)
+        let detail = waiting.isEmpty ? nil : "Waiting for: " + waiting.joined(separator: ", ")
+        if state.mode.isOneShot {
+            let title = oneShotTitle(move: state.yourMove, montage: state.mode == .montage, span: state.planSpan)
+            return StatusLine(id: "round", rank: .round, icon: "person.3.sequence", text: title, detail: detail, ends: state.planEnds)
+        }
+        if state.mode == .encounter {
+            let title = state.yourMove.map { "Your move: \($0)" } ?? "Encounter: declare your move"
+            return StatusLine(id: "round", rank: .round, icon: "person.3.sequence", text: title, detail: detail)
+        }
+        if state.mode == .spotlight, let s = state.seats.first(where: { $0.id == state.spotlight }) {
+            return StatusLine(id: "round", rank: .round, icon: "light.overhead.right",
+                              text: s.id == me?.id ? "The spotlight is on you" : "Spotlight on \(s.name)")
+        }
+        return nil
     }
 
     /// The scene's picture, once it has arrived from the host's phone.
@@ -580,6 +628,36 @@ private struct GuestPlayView: View {
         guard !t.isEmpty else { return }
         guest.draft = ""
         guest.say(t)
+    }
+}
+
+/// A joined phone's status strip, with narration being prepared (watched here, so only the strip redraws).
+private struct GuestStatus: View {
+    @ObservedObject var narrator: Narrator
+    let lines: [StatusLine]
+
+    var body: some View {
+        var all = lines
+        if let p = narrator.preparing {
+            all.append(StatusLine(id: "narration", rank: .narration, icon: "waveform", text: NarrationPrep.caption(p),
+                                  progress: p.textDone ? Double(p.ready) / Double(max(p.total, 1)) : -1))
+        }
+        return StatusStrip(lines: all)
+    }
+}
+
+/// A joined phone's talk button: the same one as the host's.
+private struct GuestMic: View {
+    @ObservedObject var talk: TalkInput
+    @ObservedObject var narrator: Narrator
+    let handsFree: Bool
+    let setHandsFree: (Bool) -> Void
+
+    var body: some View {
+        let mode: MicButton.Mode = talk.listening ? .listening : narrator.isSpeaking ? .reading : .idle
+        // Listening stops the reading first, so a tap while it reads is "stop reading and talk".
+        MicButton(state: mode, handsFree: handsFree, tap: { if talk.listening { talk.finish() } else { talk.listen() } },
+                  setHandsFree: setHandsFree)
     }
 }
 
@@ -861,20 +939,26 @@ struct TableDownloadsBar: View {
 /// out, never moved): Talk, Story, Table, This story. Equal when what it shows is the same, so an open menu isn't
 /// rebuilt mid-scroll as the story moves on.
 private struct GuestStoryMenu: View, Equatable {
+    let chapter: Int
+    let unread: Int
     let handsFree: Bool
     let canTakeBack: Bool
     let setHandsFree: (Bool) -> Void
     let ask, guide, pictures, takeBack, players, rules, myCharacter, inbox, secret: () -> Void
-    let confess, voices, settings: () -> Void
+    let confess, skip, voices, settings: () -> Void
 
-    static func == (a: GuestStoryMenu, b: GuestStoryMenu) -> Bool { a.handsFree == b.handsFree && a.canTakeBack == b.canTakeBack }
+    static func == (a: GuestStoryMenu, b: GuestStoryMenu) -> Bool {
+        a.chapter == b.chapter && a.unread == b.unread && a.handsFree == b.handsFree && a.canTakeBack == b.canTakeBack
+    }
 
     var body: some View {
         Menu {
+            Text("Chapter \(chapter)")
             Section("Talk") {
                 Button("Ask the DM", systemImage: "questionmark.bubble", action: ask)
                 Toggle("Hands-free", isOn: Binding(get: { handsFree }, set: setHandsFree))
                 Button("Confessional", systemImage: "bubble.left.and.text.bubble.right", action: confess)
+                Button("Skip this moment...", systemImage: "forward", action: skip)
             }
             Section("Story") {
                 Button("Story guide", systemImage: "book", action: guide)
@@ -885,14 +969,20 @@ private struct GuestStoryMenu: View, Equatable {
                 Button("Players", systemImage: "person.3", action: players)
                 Button("Table rules", systemImage: "list.bullet.rectangle", action: rules)
                 Button("My character", systemImage: "person.crop.square", action: myCharacter)
-                Button("Private messages", systemImage: "lock", action: inbox)
+                Button(unread > 0 ? "Private messages (\(unread))" : "Private messages", systemImage: "lock", action: inbox)
                 Button("Secret move", systemImage: "eye.slash", action: secret)
             }
             Section("This story") {
                 Button("Voices", systemImage: "person.wave.2", action: voices)
                 Button("App settings", systemImage: "gearshape", action: settings)
             }
-        } label: { Image(systemName: "ellipsis.circle").accessibilityLabel("Story menu") }
+        } label: {
+            Image(systemName: "ellipsis.circle")
+                .overlay(alignment: .topTrailing) {
+                    if unread > 0 { Circle().fill(.orange).frame(width: 9, height: 9).offset(x: 3, y: -3) }
+                }
+                .accessibilityLabel(unread > 0 ? "Story menu, private messages waiting" : "Story menu")
+        }
     }
 }
 

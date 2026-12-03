@@ -195,6 +195,15 @@ struct PartyChoice: Codable, Hashable {
         return quietest.flatMap { votes[$0.uuidString] } ?? lead.first
     }
 
+    /// Another option has more votes than this player's pick, so "if the party picks something else" matters.
+    func isBehind(_ player: UUID) -> Bool {
+        guard decider == nil, let mine = votes[player.uuidString], mine != Self.dmPicks, let lead = leaders().first else { return false }
+        let counts = voteCounts()
+        let mineCount = counts.first { $0.id == mine }?.voters.count ?? 0
+        let leadCount = counts.first { $0.id == lead }?.voters.count ?? 0
+        return leadCount > mineCount
+    }
+
     /// Emoji on an option, most used first.
     func reactionCounts(_ id: String) -> [(emoji: String, count: Int)] {
         var counts: [String: Int] = [:]

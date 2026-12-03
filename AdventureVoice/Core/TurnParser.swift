@@ -34,6 +34,11 @@ struct PlayerOptions: Hashable {
 struct TurnOption: Hashable {
     var letter: String
     var text: String
+
+    /// The option a reply picked ("B) Run", possibly after a speaker's name), or nil for anything typed freely.
+    static func picked(_ options: [TurnOption], reply: String) -> TurnOption? {
+        options.first { reply.contains("\($0.letter)) \($0.text)") }
+    }
 }
 
 enum TurnParser {

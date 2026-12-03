@@ -27,6 +27,19 @@ final class PartyChoiceTests: XCTestCase {
         XCTAssertEqual(c.winner(turns: [:]), "B")
     }
 
+    func testBehindOnlyWhenAnotherOptionLeads() {
+        var c = round()
+        c.apply(.vote("A"), by: kit)
+        XCTAssertFalse(c.isBehind(kit), "alone in the lead")
+        c.apply(.vote("B"), by: sam)
+        XCTAssertFalse(c.isBehind(kit), "a tie isn't behind")
+        c.apply(.vote("B"), by: ana)
+        XCTAssertTrue(c.isBehind(kit))
+        XCTAssertFalse(c.isBehind(sam))
+        c.apply(.vote(PartyChoice.dmPicks), by: kit)
+        XCTAssertFalse(c.isBehind(kit), "letting the DM pick has nothing to be outvoted on")
+    }
+
     func testTimeLimit() {
         let c = round(limit: 5)
         XCTAssertEqual(c.ends, Date(timeIntervalSince1970: 300))

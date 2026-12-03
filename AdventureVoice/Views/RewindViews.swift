@@ -57,36 +57,6 @@ struct RewindListView: View {
     }
 }
 
-/// On the host's screen while the players whose turns an undo takes back decide.
-struct UndoWaitBanner: View {
-    @ObservedObject var session: GameSession
-
-    var body: some View {
-        if let u = session.undoProposal, let by = u.by, let host = session.party.hostID, u.waitingOn.contains(host) {
-            // A player wants to take back their own move: the host says yes or no.
-            HStack {
-                Text("\(session.party.player(by)?.name ?? "A player") wants to take back their last move.").font(.caption).bold()
-                Spacer()
-                Button("Allow") { session.agreeToUndo(by: host) }.buttonStyle(.borderedProminent)
-                Button("Keep it") { session.objectToUndo(by: nil) }.buttonStyle(.bordered)
-            }
-            .font(.callout)
-        } else if let u = session.undoProposal {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    let names = u.waitingOn.compactMap { session.party.player($0)?.name }
-                    Text("Waiting for \(TableActivityStatus.names(names)) to agree").font(.caption).bold()
-                    Text((u.redo ? "A new DM reply to " : "Going back to ") + u.label + ". It undoes their turn, so they're asked first.")
-                        .font(.caption2).foregroundStyle(.secondary).lineLimit(2)
-                }
-                Spacer()
-                Button("Cancel") { session.objectToUndo(by: nil) }
-                    .buttonStyle(.bordered).font(.caption)
-            }
-        }
-    }
-}
-
 /// A countdown to `ends`, or nothing once it has passed. Takes "now" once, so the range can't run backwards
 /// (a range whose start is after its end closes the app).
 struct CountdownText: View {

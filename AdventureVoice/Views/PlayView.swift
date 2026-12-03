@@ -27,13 +27,15 @@ struct PlayView: View {
     @State private var undoReason = ""
     @State private var retouching: GameSession.Entry?
     @State private var showConfess = false
-    @State private var interviewing: UUID?           // on a shared phone: whose interview is shown
+    @State private var editingArc: ArcTarget?
+    @State private var confirmSkip = false
     @Environment(\.dismiss) private var dismiss
 
     /// Other phones are at this story's table (nearby, or over iCloud).
     private var tableOpen: Bool { session.table.isOpen || session.cloud.isConnected }
 
     struct LoreLink: Identifiable { let id: UUID }
+    struct ArcTarget: Identifiable { let id: UUID }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -50,7 +52,7 @@ struct PlayView: View {
                             EntryView(entry: entry, session: session,
                                       isLatest: entry.id == session.latestDMTurn?.id,
                                       ask: { asking = AskRequest(about: $0) },
-                                      retouch: { retouching = $0 })
+                                      retouch: { retouching = $0 }, skip: { confirmSkip = true })
                                 .id(entry.id)
                         }
                         if session.streaming {
@@ -125,29 +127,13 @@ struct PlayView: View {
             }
 
             interviewPanel
-            VoiceDownloadBars().padding(.horizontal).padding(.top, 4)
-            if let notice = session.notice {
-                Label(notice, systemImage: "waveform").font(.caption).foregroundStyle(.secondary)
-                    .padding(.horizontal).padding(.top, 4)
-                    .onTapGesture { session.notice = nil }
-                    .task(id: notice) {
-                        // Announced for VoiceOver, and left up longer while it's on.
-                        UIAccessibility.post(notification: .announcement, argument: notice)
-                        try? await Task.sleep(nanoseconds: UIAccessibility.isVoiceOverRunning ? 20_000_000_000 : 8_000_000_000)
-                        if session.notice == notice { session.notice = nil }
-                    }
-            }
-            if let error = session.error {
-                Text(error).font(.footnote).foregroundStyle(.red).padding(.horizontal)
-                    .onTapGesture { session.error = nil }
-            }
             controls
         }
-        .navigationTitle("\(session.story.title) · Ch. \(session.story.chapter)")
+        .navigationTitle(session.story.title)          // the chapter is at the top of the story menu
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             // Built only from the few values it shows, so narration moving on doesn't rebuild it while it's open.
-            StoryMenu(handsFree: session.handsFreeActive, canStepBack: session.rewindList.last != nil, canUndo: session.canUndo,
+            StoryMenu(chapter: session.story.chapter, unread: localUnread, handsFree: session.handsFreeActive, canStepBack: session.rewindList.last != nil, canUndo: session.canUndo,
                       me: session.party.isMultiplayer ? session.party.active?.id : nil, canAskFirst: session.party.mode != .plan,
                       multiplayer: session.party.isMultiplayer,
                       setHandsFree: { session.handsFreeActive = $0 },
@@ -158,7 +144,7 @@ struct PlayView: View {
                       invite: { showInvite = true }, tableRules: { showTableRules = true },
                       privateMessages: { id in session.privateScreen = GameSession.PrivateScreen(playerID: id) },
                       secret: { id in session.openSecret(for: id) }, askFirst: { session.askEveryoneFirst() },
-                      confess: { showConfess = true }, myCharacter: { showMyCharacter = true },
+                      confess: { showConfess = true }, skip: { confirmSkip = true }, myCharacter: { showMyCharacter = true },
                       voices: { showVoices = true }, looks: { showVisuals = true }, storyRules: { showStoryRules = true },
                       settings: { showSettings = true })
                 .equatable()
@@ -231,10 +217,14 @@ struct PlayView: View {
                 session.retouch(e.id, fix: fix, outcome: outcome, by: session.retoucher?.id)
             }
         }
-        .sheet(item: Binding(get: { session.privateScreen == nil ? session.arcToOffer : nil }, set: { _ in })) { p in
-            ArcCardEditor(character: p.character, others: session.arcOthers(for: p.id), card: p.arc,
-                          suggested: session.suggestedArc(for: p.id)) { session.setArc($0, for: p.id) }
+        // Offered from the status strip, never opened by itself.
+        .sheet(item: $editingArc) { t in
+            if let p = session.party.player(t.id) {
+                ArcCardEditor(character: p.character, others: session.arcOthers(for: p.id), card: p.arc,
+                              suggested: session.suggestedArc(for: p.id)) { session.setArc($0, for: p.id) }
+            }
         }
+        .modifier(SkipConfirmation(isPresented: $confirmSkip) { session.requestSkip(by: session.party.active?.id) })
         .modifier(AppleImageSheet(session: session))
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true   // keep the screen on while playing
@@ -253,41 +243,42 @@ struct PlayView: View {
     }
 
 
-    /// A private character interview for a player on this phone, while one runs.
+    /// A private character interview for a player on this phone, while one runs. The answer goes in the text
+    /// box below, as the player whose turn it is on this phone.
     @ViewBuilder
     private var interviewPanel: some View {
         let party = session.party
         let local = party.players.filter { party.interviews[$0.id.uuidString] != nil && session.playsHere($0.id) }
-        if let p = local.first(where: { $0.id == interviewing }) ?? local.first, let i = party.interviews[p.id.uuidString] {
+        if let p = local.first(where: { $0.id == party.active?.id }) ?? local.first, let i = party.interviews[p.id.uuidString] {
             let creating = party.players.filter { party.interviews[$0.id.uuidString]?.done == false }.map(\.name)
             InterviewPanel(player: p.name, lines: i.lines.map { InterviewLine(dm: $0.dm, text: $0.dm ? LobbyRules.visible($0.text) : $0.text) },
                            thinking: session.interviewThinking.contains(p.id), done: i.done, creating: creating,
-                           choosePlayer: local.count > 1 ? AnyView(Menu("Switch") {
-                               ForEach(local) { q in Button(q.name) { interviewing = q.id } }
-                           }.font(.caption)) : nil,
+                           choosePlayer: interviewSwitch(local, shown: p.id),
                            send: { session.interviewAnswer($0, by: p.id) })
                 .padding(.horizontal).padding(.top, 4)
             if session.party.interviewsStart && session.interviewsRunning {
                 Button("Go on without them", systemImage: "forward.end") { session.finishInterviews(force: true) }
-                    .font(.caption).buttonStyle(.bordered).padding(.horizontal)
+                    .buttonStyle(.bordered).padding(.horizontal)
             }
         }
     }
 
+    /// On a shared phone: answer as the player shown, or switch to another player's interview.
+    private func interviewSwitch(_ local: [PartyPlayer], shown: UUID) -> AnyView? {
+        if shown != session.party.active?.id {
+            return AnyView(Button("Answer as \(session.party.player(shown)?.name ?? "them")") { session.setActive(shown) }
+                .buttonStyle(.bordered))
+        }
+        guard local.count > 1 else { return nil }
+        return AnyView(Menu("Switch") {
+            ForEach(local) { q in Button(q.name) { session.setActive(q.id) } }
+        })
+    }
+
     private var controls: some View {
         VStack(spacing: 8) {
-            if !session.artJobs.isEmpty {
-                Button { showPaintQueue = true } label: {
-                    Label(session.artJobs.count == 1 ? "1 picture painting" : "\(session.artJobs.count) pictures painting",
-                          systemImage: "paintbrush")
-                        .font(.caption)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
-            }
-            NarrationPrep(narrator: session.narrator)
-            UndoWaitBanner(session: session)
+            HostStatusStrip(session: session, showPaintQueue: { showPaintQueue = true },
+                            openArc: { editingArc = ArcTarget(id: $0) })
             if session.party.isMultiplayer { PartyBar(session: session) }
             if session.phase == .listening {
                 HStack(alignment: .top) {
@@ -341,20 +332,9 @@ struct PlayView: View {
                         .disabled(session.phase == .thinking)
                         .accessibilityLabel("Send")
                 }
-                micButton
+                MicButton(state: micState, handsFree: session.handsFreeActive, disabled: session.phase == .thinking,
+                          tap: micTapped, setHandsFree: { session.handsFreeActive = $0 })
             }
-            HStack {
-                Button("Repeat", systemImage: "arrow.counterclockwise") { session.repeatLast() }
-                    .accessibilityHint("Reads the DM's last turn again")
-                Spacer()
-                if session.turnRunning {
-                    Button("Cancel turn", systemImage: "xmark.circle", role: .destructive) { session.cancelTurn() }
-                }
-                if session.phase == .speaking {
-                    Button("Stop reading", systemImage: "forward.end") { session.interrupt() }
-                }
-            }
-            .font(.footnote)
         }
         .padding()
         .background(.bar)
@@ -370,25 +350,34 @@ struct PlayView: View {
         }
     }
 
-    private var placeholder: String {
-        guard session.party.isMultiplayer, let p = session.party.active else { return "Type anything, or tap the mic" }
-        return session.party.mode.collectsMoves ? "\(p.name), what's your move?" : "\(p.name), type or tap the mic"
+    /// Private messages waiting for players on this phone.
+    private var localUnread: Int {
+        session.party.players.filter { !session.table.hasPhone($0.id) && $0.deviceID == nil }.reduce(0) { $0 + $1.unread.count }
     }
 
-    private var micButton: some View {
-        Button {
-            switch session.phase {
-            case .listening: session.listener.finish()
-            case .speaking: session.interrupt()
-            default: session.listen()
-            }
-        } label: {
-            Image(systemName: session.phase == .listening ? "waveform.circle.fill" : "mic.circle.fill")
-                .font(.system(size: 40))
-                .symbolEffect(.pulse, isActive: session.phase == .listening)
+    private var placeholder: String {
+        let party = session.party
+        if let p = party.active, party.interviews[p.id.uuidString]?.done == false, session.playsHere(p.id) {
+            return "\(p.name), your answer to the DM"
         }
-        .disabled(session.phase == .thinking)
-        .accessibilityLabel(session.phase == .listening ? "Send what I said" : session.phase == .speaking ? "Stop reading and talk" : "Talk")
+        guard party.isMultiplayer, let p = party.active else { return "Type anything, or tap the mic" }
+        return party.mode.collectsMoves ? "\(p.name), what's your move?" : "\(p.name), type or tap the mic"
+    }
+
+    private var micState: MicButton.Mode {
+        switch session.phase {
+        case .listening: return .listening
+        case .speaking: return .reading
+        default: return .idle
+        }
+    }
+
+    private func micTapped() {
+        switch session.phase {
+        case .listening: session.listener.finish()
+        case .speaking: session.interrupt()
+        default: session.listen()
+        }
     }
 }
 
@@ -398,6 +387,32 @@ private struct EntryView: View {
     let isLatest: Bool
     var ask: (String) -> Void = { _ in }
     var retouch: (GameSession.Entry) -> Void = { _ in }
+    var skip: () -> Void = {}
+
+    /// The option the next move picked, if it was one of these.
+    private func pickedOption(_ options: [TurnOption]) -> TurnOption? {
+        guard let i = session.entries.firstIndex(where: { $0.id == entry.id }),
+              let reply = session.entries[(i + 1)...].first(where: { $0.role == .player }) else { return nil }
+        return TurnOption.picked(options, reply: reply.text)
+    }
+
+    private var stopReading: (() -> Void)? {
+        guard isLatest && session.phase == .speaking else { return nil }
+        let s = session
+        return { s.narrator.stop() }
+    }
+
+    private var skipAction: (() -> Void)? {
+        guard isLatest && session.party.isMultiplayer && session.party.skipVote == nil else { return nil }
+        return skip
+    }
+
+    /// "That's not what Mara would do", when Your call is on and someone here plays.
+    private var revise: (title: String, run: () -> Void)? {
+        guard session.party.yourCall, let who = session.retoucher else { return nil }
+        let e = entry
+        return (title: "That's not what \(who.character.isEmpty ? who.name : who.character) would do", run: { retouch(e) })
+    }
 
     var body: some View {
         switch entry.role {
@@ -415,11 +430,12 @@ private struct EntryView: View {
                     .contextMenu {
                         Button("Ask about this", systemImage: "questionmark.bubble") { ask(passage) }
                         Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = passage }
-                        if session.party.yourCall, let who = session.retoucher {
-                            Button("That's not what \(who.character.isEmpty ? who.name : who.character) would do",
-                                   systemImage: "pencil.line") { retouch(entry) }
-                        }
+                        if let revise { Button(revise.title, systemImage: "pencil.line", action: revise.run) }
                     }
+                if !(isLatest && session.streaming) {
+                    TurnActionsMenu(ask: { ask(passage) }, copy: { UIPasteboard.general.string = passage }, revise: revise,
+                                    readAgain: { session.speak(entry) }, stopReading: stopReading, skip: skipAction)
+                }
                 if session.isRetouched(entry) {
                     Label("Revised", systemImage: "pencil.line").font(.caption2).foregroundStyle(.secondary)
                 }
@@ -438,6 +454,9 @@ private struct EntryView: View {
                 if isLatest, let s = session.snapPlayer, let p = session.party.player(s) {
                     SnapBadge(name: p.name, mine: session.playsHere(s))
                 }
+                // Every table decision sits here, under the latest turn: the skip and style votes, the plan to
+                // react to, then Your call and the Party choice.
+                if isLatest, session.party.isMultiplayer { TableVotes(session: session) }
                 if isLatest, let call = session.pendingCall {
                     YourCallCard(character: call.player.character.isEmpty ? call.player.name : call.player.character,
                                  player: call.player.name, text: call.check.text, alternatives: call.check.alternatives,
@@ -457,19 +476,24 @@ private struct EntryView: View {
                         Text("\(owner.character.isEmpty ? owner.name : owner.character)'s options").font(.caption).bold()
                             .foregroundStyle(.secondary)
                     }
-                    ForEach(options, id: \.letter) { o in
-                        Button { session.choose(o) } label: {
-                            HStack(alignment: .top) {
-                                Text(o.letter).bold().frame(width: 22)
-                                Text(o.text).multilineTextAlignment(.leading)
-                                Spacer()
+                    if isLatest {
+                        ForEach(options, id: \.letter) { o in
+                            Button { session.choose(o) } label: {
+                                HStack(alignment: .top) {
+                                    Text(o.letter).bold().frame(width: 22)
+                                    Text(o.text).multilineTextAlignment(.leading)
+                                    Spacer()
+                                }
+                                .padding(10)
+                                .background(Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 10))
                             }
-                            .padding(10)
-                            .background(Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 10))
+                            .buttonStyle(.plain)
+                            .disabled(session.phase == .thinking)
                         }
-                        .buttonStyle(.plain)
-                        .disabled(!isLatest || session.phase == .thinking)
-                        .opacity(isLatest ? 1 : 0.5)
+                    } else if let picked = pickedOption(options) {
+                        // Older turns keep only what was picked, as one line.
+                        Label("\(picked.letter)) \(picked.text)", systemImage: "checkmark")
+                            .font(.callout).foregroundStyle(.secondary)
                     }
                 }
             }
@@ -824,6 +848,8 @@ private struct RedrawCard: View {
 /// what it shows is the same, so the screen updating (narration moving to the next line or voice) leaves an
 /// open menu alone instead of rebuilding it mid-scroll.
 private struct StoryMenu: View, Equatable {
+    let chapter: Int
+    let unread: Int                // private messages waiting for players on this phone
     let handsFree: Bool
     let canStepBack: Bool
     let canUndo: Bool
@@ -833,19 +859,21 @@ private struct StoryMenu: View, Equatable {
     let setHandsFree: (Bool) -> Void
     let ask, guide, pictures, undoLast, redoLast, stepBack, players, invite, tableRules: () -> Void
     let privateMessages, secret: (UUID) -> Void
-    let askFirst, confess, myCharacter, voices, looks, storyRules, settings: () -> Void
+    let askFirst, confess, skip, myCharacter, voices, looks, storyRules, settings: () -> Void
 
     static func == (a: StoryMenu, b: StoryMenu) -> Bool {
-        a.handsFree == b.handsFree && a.canStepBack == b.canStepBack && a.canUndo == b.canUndo
+        a.chapter == b.chapter && a.unread == b.unread && a.handsFree == b.handsFree && a.canStepBack == b.canStepBack && a.canUndo == b.canUndo
             && a.me == b.me && a.canAskFirst == b.canAskFirst && a.multiplayer == b.multiplayer
     }
 
     var body: some View {
         Menu {
+            Text("Chapter \(chapter)")
             Section("Talk") {
                 Button("Ask the DM", systemImage: "questionmark.bubble", action: ask)
                 Toggle("Hands-free", isOn: Binding(get: { handsFree }, set: setHandsFree))
                 Button("Confessional", systemImage: "bubble.left.and.text.bubble.right", action: confess)
+                if multiplayer { Button("Skip this moment...", systemImage: "forward", action: skip) }
             }
             Section("Story") {
                 Button("Story guide", systemImage: "book", action: guide)
@@ -864,7 +892,7 @@ private struct StoryMenu: View, Equatable {
                 Button("My character", systemImage: "person.crop.square", action: myCharacter)
                 // The same as on a joined phone, for the character whose turn it is on this phone.
                 if let me {
-                    Button("Private messages", systemImage: "lock") { privateMessages(me) }
+                    Button(unread > 0 ? "Private messages (\(unread))" : "Private messages", systemImage: "lock") { privateMessages(me) }
                     Button("Secret move", systemImage: "eye.slash") { secret(me) }
                     // Host only: the next stretch of story time waits for everyone's plans.
                     if canAskFirst {
@@ -878,6 +906,12 @@ private struct StoryMenu: View, Equatable {
                 Button("Story rules", systemImage: "checklist", action: storyRules)
                 Button("App settings", systemImage: "gearshape", action: settings)
             }
-        } label: { Image(systemName: "ellipsis.circle").accessibilityLabel("Story menu") }
+        } label: {
+            Image(systemName: "ellipsis.circle")
+                .overlay(alignment: .topTrailing) {
+                    if unread > 0 { Circle().fill(.orange).frame(width: 9, height: 9).offset(x: 3, y: -3) }
+                }
+                .accessibilityLabel(unread > 0 ? "Story menu, private messages waiting" : "Story menu")
+        }
     }
 }
