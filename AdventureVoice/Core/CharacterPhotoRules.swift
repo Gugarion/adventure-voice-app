@@ -23,10 +23,11 @@ enum CharacterPhotoRules {
 
     static func isPhotoFile(_ name: String) -> Bool { name.hasPrefix(filePrefix) }
 
-    /// How every character sheet is laid out: three full-body views at the same scale. (A large portrait beside
-    /// them made the model mix scales and draw the bodies oversized; on the iPhone, the faces get their detail
-    /// from the face touch-up instead.)
-    static let sheetLayout = "Three full-body views side by side at the same scale: front, three-quarter and profile, each with natural, realistic body proportions and the whole figure in frame from head to feet, the face clearly drawn with well-formed eyes. Neutral grey background, consistent design. No text."
+    /// How every character sheet is laid out (on a wide canvas): three full-body views at the same scale on one
+    /// plain background. A large portrait beside them made the model mix scales and draw the bodies oversized,
+    /// and on a square canvas the figures came out squeezed and cropped; on the iPhone, the faces get their
+    /// detail from the face touch-up instead. The story's style still sets how it's painted, never the backdrop.
+    static let sheetLayout = "Three full-body views side by side at the same scale and height: front, three-quarter and profile, each with natural, realistic body proportions, the whole figure in frame from the top of the head to the feet with space around it, the face clearly drawn with well-formed eyes. One plain, flat neutral grey background behind all three, with no scenery, weather or effects. Consistent design. No text."
 
     /// The reference sheet prompt when the character has a photo: the person in picture 1 becomes the character.
     static func sheetPrompt(name: String, look: String, style: String) -> String {

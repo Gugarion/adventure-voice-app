@@ -186,7 +186,7 @@ struct QwenEditBackend: ImageBackend {
         let pos = encode(Self.prompt(for: p))
         let neg = encode("")
         let sheet = p.kind != .scene
-        let latent = node("EmptySD3LatentImage", ["width": .number(sheet ? 1024 : 1344), "height": .number(sheet ? 1024 : 768),
+        let latent = node("EmptySD3LatentImage", ["width": .number(sheet ? 1280 : 1344), "height": .number(sheet ? 832 : 768),
                                                   "batch_size": 1])
         let sampler = node("KSampler", [
             "model": out(norm), "positive": out(pos), "negative": out(neg), "latent_image": out(latent),

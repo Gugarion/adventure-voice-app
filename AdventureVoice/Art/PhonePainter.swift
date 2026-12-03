@@ -109,7 +109,7 @@ struct PhonePainter: ImageBackend {
     static let steps = 4
     static let sheetSteps = 6
     static let sceneSize = (width: 1024, height: 576)
-    static let sheetSize = (width: 768, height: 768)
+    static let sheetSize = (width: 1024, height: 688)        // wide: three standing figures side by side
     static let referencePixels = 512 * 512
     /// Weights read at once (the larger of text encoder and transformer) plus room for the picture.
     static let memoryNeededMB = 3200
@@ -126,7 +126,7 @@ struct PhonePainter: ImageBackend {
         let small = d.bool(forKey: Self.smallKey)
         let prompt = QwenEditBackend.prompt(for: p)     // the same wording as the PC: "the Captain from picture 1"
         var size = p.kind == .scene ? Self.sceneSize : Self.sheetSize
-        if small { size = p.kind == .scene ? (768, 432) : (640, 640) }
+        if small { size = p.kind == .scene ? (768, 432) : (768, 512) }
         let refs = p.references.prefix(small ? 2 : 3)
             .compactMap { Self.pixels($0, maxPixels: small ? 384 * 384 : Self.referencePixels) }
         let seed = UInt64(truncatingIfNeeded: p.seed == 0 ? Int.random(in: 1..<2_000_000_000) : p.seed)
