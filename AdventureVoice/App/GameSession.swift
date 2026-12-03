@@ -514,7 +514,7 @@ final class GameSession: ObservableObject {
 
     // MARK: Display
 
-    private func rebuildEntries() {
+    func rebuildEntries() {
         var out: [Entry] = []
         var dmTurn = 0
         for m in messages {

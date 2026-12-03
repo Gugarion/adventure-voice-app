@@ -49,7 +49,7 @@ enum YourCallRules {
     /// `[[your call: mara]] Mara is about to ...` -> ("mara", "Mara is about to ...").
     static func marker(_ line: String) -> (key: String, text: String)? {
         guard let m = line.firstMatch(of: #/^\[\[\s*your call\s*:\s*([^\]]+?)\s*\]\]\s*(.*)$/#.ignoresCase()) else { return nil }
-        let key = String(m.1).lowercased()
+        let key = String(m.1).trimmingCharacters(in: .whitespaces).lowercased()
         return key.isEmpty ? nil : (key, String(m.2).trimmingCharacters(in: .whitespaces))
     }
 
