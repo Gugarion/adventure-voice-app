@@ -200,6 +200,7 @@ extension GameSession {
     /// Records one player's move this round, then moves on to the next player, or resolves once everyone is in.
     func declare(_ id: UUID, _ text: String) {
         declarations[id] = text
+        logMove(text, by: id)
         if party.mode == .plan && planTimer == nil && !TableMoveRules.roundReady(party, declared: Set(declarations.keys)) {
             // The first plan starts the clock for the others; when it runs out, the DM gets what's in.
             let seconds = party.planSeconds
@@ -251,6 +252,7 @@ extension GameSession {
 
     func react(_ id: UUID, _ answer: String) {
         guard var r = party.reaction else { return }
+        logEvent(.reaction, player: id, answer)
         r.answers[id.uuidString] = answer
         party.reaction = r
         if answer == Self.reactionAnswers[2] {
@@ -293,6 +295,7 @@ extension GameSession {
 
     func voteSkip(_ id: UUID, _ yes: Bool) {
         guard var v = party.skipVote, v.voters.contains(id) else { return }
+        logEvent(.vote, player: id, "skip", detail: yes ? "yes" : "no")
         v.votes[id.uuidString] = yes
         updateParty { $0.skipVote = v }
         settleSkipVote(timeUp: false)

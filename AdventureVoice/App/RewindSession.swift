@@ -48,48 +48,54 @@ extension GameSession {
         refreshRewind()
     }
 
-    /// Players on other phones, who are asked before the story steps back.
-    var othersAtTable: Bool {
-        party.isMultiplayer && party.players.contains { $0.id != party.hostID && (table.hasPhone($0.id) || $0.deviceID != nil) }
+    /// Players playing from their own phones (nearby or over iCloud), who are asked before their turns are undone.
+    var onOwnPhones: Set<UUID> {
+        Set(party.players.filter { $0.id != party.hostID && (table.hasPhone($0.id) || $0.deviceID != nil) }.map(\.id))
     }
 
-    /// Steps back to before a move. With other phones at the table, they get 15 seconds to object first.
+    /// Steps back to before a move. Players whose turns it takes back, on their own phones, are asked first,
+    /// with no clock; over only the host's own turns it goes ahead at once.
     /// `redo`: the same move goes to the DM again for a new reply, instead of being given back.
-    func requestUndo(to id: UUID, redo: Bool = false) {
-        guard canUndo, let entry = rewindList.first(where: { $0.id == id }) else { return }
-        guard othersAtTable else { performUndo(id, redo: redo); return }
-        undoProposal = UndoProposal(pointID: id, label: "before \u{201C}\(entry.label)\u{201D}", redo: redo)
-        undoTimer?.cancel()
-        undoTimer = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(UndoProposal.seconds * 1_000_000_000))
-            guard !Task.isCancelled, let self, let p = self.undoProposal else { return }
-            self.undoProposal = nil
-            self.performUndo(p.pointID, redo: p.redo)
+    /// `reason`: why, if the host said; the DM gets it as feedback.
+    func requestUndo(to id: UUID, redo: Bool = false, reason: String = "") {
+        guard canUndo, let i = rewindList.firstIndex(where: { $0.id == id }) else { return }
+        let why = reason.trimmingCharacters(in: .whitespacesAndNewlines)
+        let actors = rewindList[i...].map { e -> [UUID] in
+            guard let p = store.restorePoint(e.id, for: story)?.point else { return [] }
+            return [p.speakerID].compactMap { $0 } + p.actors
+        }
+        let asking = RewindRules.playersToAsk(actors, host: party.hostID, onOwnPhone: onOwnPhones)
+        let proposal = UndoProposal(pointID: id, label: "before \u{201C}\(rewindList[i].label)\u{201D}", redo: redo,
+                                    reason: why.isEmpty ? nil : why, asking: asking)
+        guard !asking.isEmpty else { performUndo(proposal); return }
+        undoProposal = proposal
+    }
+
+    /// A player agreed to step back. Once everyone asked has, it happens.
+    func agreeToUndo(by id: UUID) {
+        guard var p = undoProposal, p.asking.contains(id), !p.agreed.contains(id) else { return }
+        p.agreed.append(id)
+        if p.waitingOn.isEmpty {
+            undoProposal = nil
+            performUndo(p)
+        } else {
+            undoProposal = p
         }
     }
 
-    /// The host doesn't want to wait for objections: step back now.
-    func undoNow() {
-        guard let p = undoProposal else { return }
-        undoTimer?.cancel()
-        undoTimer = nil
-        undoProposal = nil
-        performUndo(p.pointID, redo: p.redo)
-    }
-
-    /// A player objected (or the host changed their mind): nothing is undone.
+    /// A player said no (or the host changed their mind): nothing is undone.
     func objectToUndo(by id: UUID?) {
         guard undoProposal != nil else { return }
-        undoTimer?.cancel()
-        undoTimer = nil
         undoProposal = nil
         if let p = party.player(id), id != party.hostID {
-            notice = "\(p.name) objected, so the story wasn't stepped back."
+            notice = "\(p.name) said no, so the story wasn't stepped back."
         }
     }
 
+    private func performUndo(_ p: UndoProposal) { performUndo(p.pointID, redo: p.redo, reason: p.reason) }
+
     /// Puts everything back to just before the move and forgets every move after it.
-    func performUndo(_ id: UUID, redo: Bool) {
+    func performUndo(_ id: UUID, redo: Bool, reason: String? = nil) {
         guard phase != .thinking, !turnRunning else { return }
         guard let found = store.restorePoint(id, for: story) else {
             error = "That point can't be restored any more."
@@ -124,9 +130,12 @@ extension GameSession {
         party = RewindRules.mergeParty(current: party, saved: point.party)
         saveParty()
         store.dropRestorePoints(from: id, for: story)
+        logUndo(to: point.story.chapter, turn: point.messageCount, label: point.label, reason: reason)
         refreshRewind()
         loadChapter()
         phase = .idle
+        // Why the host stepped back goes to the DM with the next turn (the new reply, for a redo).
+        if let reason { addHostNote(RewindRules.reasonNote(reason, label: "\u{201C}\(point.label)\u{201D}", redo: redo)) }
         let who = point.speakerID.flatMap { party.player($0) }
         if redo {
             if point.sent.hasPrefix("Begin Chapter") && story.chapterComplete {

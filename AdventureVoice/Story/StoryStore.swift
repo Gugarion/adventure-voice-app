@@ -394,6 +394,15 @@ final class StoryStore {
         write(n, dir(s).appendingPathComponent("host-notes.json"))
     }
 
+    /// What happened at the table: options, moves, votes, reactions, undos (see TableLog).
+    func events(for s: StoryMeta) -> [TableEvent] {
+        read([TableEvent].self, dir(s).appendingPathComponent("events.json")) ?? []
+    }
+
+    func saveEvents(_ e: [TableEvent], for s: StoryMeta) {
+        write(e, dir(s).appendingPathComponent("events.json"))
+    }
+
     // MARK: Character voices
 
     /// Each speaker's voice by visual guide key, so a character always sounds the same.

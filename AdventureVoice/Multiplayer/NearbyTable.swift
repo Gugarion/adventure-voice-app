@@ -8,7 +8,7 @@ import UIKit
 enum TableWire {
     static let service = "adv-table"           // also listed under NSBonjourServices in project.yml
     /// Raise when phones on different builds could misunderstand each other. Builds before this had none (1).
-    static let version = 7                     // 3: planning rounds; 4: undo with objections; 6: character photos; 7: iCloud only
+    static let version = 8                     // 3: planning rounds; 4: undo with objections; 6: character photos; 7: iCloud only; 8: undo asks the players it affects
     static let mismatch = "The phones at this table have different versions of Adventure Together. Update every phone to the latest build so nothing goes missing."
 
     static func encode(_ m: TableMessage) -> Data? {
@@ -67,7 +67,7 @@ struct TableState: Codable {
     var notes: String? = nil                     // the story notes without the DM Vault; sent between turns only
     var planSpan: String? = nil                  // planning round: the stretch of story time it covers
     var planEnds: Date? = nil                    // planning round: when the DM gets the plans that are in
-    var undo: UndoProposal? = nil                // the host is stepping the story back; anyone may object
+    var undo: UndoProposal? = nil                // the host wants to step back past these players' turns
     var notices: [TableNotice]? = nil            // recent joins and leaves, shown briefly on every phone
     var removed: Bool? = nil                     // the host took this phone off the table
 }
@@ -93,6 +93,7 @@ enum TableMessage: Codable {
     case present(Bool)
     case limits(dials: [String: Int], hardLines: String, autopilot: String)
     case objectUndo                              // don't step the story back
+    case agreeUndo                               // yes, step the story back past my turn
     case characterPhoto(Data)                    // a photo (JPEG, about 1 MP) to draw this player's character from
     case characterLook(String, changed: Bool)    // how their character looks now: changed in the story, or a fix
     case leave

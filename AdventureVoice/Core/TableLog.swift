@@ -1,0 +1,51 @@
+import Foundation
+
+/// One thing that happened at the table, kept for the end-of-chapter recap and the DM's sense of the table
+/// (who voted against the party, whose idea won, what made everyone laugh). Stored on the host's phone with
+/// the story; nothing acts on it yet. Secret moves are never logged.
+struct TableEvent: Codable, Hashable {
+    enum Kind: String, Codable {
+        case options        // the DM's options for a turn: `text` holds them, one "A) ..." line each
+        case move           // a player's move: `detail` is the option letter it picked, if it picked one
+        case vote           // a vote: `text` is what was voted on ("skip"), `detail` the answer
+        case reaction       // a reaction to another player's plan: `text` is the answer
+        case undo           // the story stepped back: `text` is where to, `detail` the optional reason
+    }
+    var id = UUID()
+    var at = Date()
+    var chapter: Int
+    var turn: Int                   // how many messages the chapter had when it happened
+    var kind: Kind
+    var player: UUID?
+    var text: String
+    var detail: String? = nil
+}
+
+enum TableLog {
+    /// Events kept per story (the newest), so the file stays small over a long novel.
+    static let kept = 5000
+
+    /// Adds an event, keeping only the newest ones.
+    static func appending(_ e: TableEvent, to log: [TableEvent]) -> [TableEvent] {
+        Array((log + [e]).suffix(kept))
+    }
+
+    /// The log after the story stepped back to `turn` messages into `chapter`: everything from that point on
+    /// is gone, as the turns are.
+    static func steppedBack(_ log: [TableEvent], chapter: Int, turn: Int) -> [TableEvent] {
+        log.filter { $0.chapter < chapter || ($0.chapter == chapter && $0.turn < turn) }
+    }
+
+    /// The letter of the option a move picked ("B) Hide" or "b"), if any of `options` matches.
+    static func optionLetter(_ move: String, options: [TurnOption]) -> String? {
+        let t = move.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let m = t.firstMatch(of: #/^\(?([A-Ca-c])(?:[\)\.:]|$)/#) else { return nil }
+        let letter = String(m.1).uppercased()
+        return options.contains { $0.letter == letter } ? letter : nil
+    }
+
+    /// The options of a turn, one line each, as the log keeps them.
+    static func optionsText(_ options: [TurnOption]) -> String {
+        options.map { "\($0.letter)) \($0.text)" }.joined(separator: "\n")
+    }
+}

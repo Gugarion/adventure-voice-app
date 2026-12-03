@@ -5,6 +5,7 @@ struct RewindListView: View {
     @ObservedObject var session: GameSession
     @Environment(\.dismiss) private var dismiss
     @State private var choice: RewindEntry?
+    @State private var reason = ""
 
     var body: some View {
         NavigationStack {
@@ -33,18 +34,21 @@ struct RewindListView: View {
             .navigationTitle("Step back")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
-            .confirmationDialog("Step back to before this move?", isPresented: Binding(get: { choice != nil }, set: { if !$0 { choice = nil } }),
-                                titleVisibility: .visible, presenting: choice) { e in
+            .alert("Step back to before this move?", isPresented: Binding(get: { choice != nil }, set: { if !$0 { choice = nil } }),
+                   presenting: choice) { e in
+                TextField("Why? (optional, helps the DM)", text: $reason)
                 Button("Step back", role: .destructive) {
-                    // Close this sheet first and step back once the dialog and sheet have finished animating
+                    // Close this sheet first and step back once the alert and sheet have finished animating
                     // away: rebuilding the whole story mid-dismissal could leave the screen unresponsive.
-                    let id = e.id
+                    let id = e.id, why = reason
+                    reason = ""
                     dismiss()
                     Task { @MainActor in
                         try? await Task.sleep(nanoseconds: 600_000_000)
-                        session.requestUndo(to: id)
+                        session.requestUndo(to: id, reason: why)
                     }
                 }
+                Button("Cancel", role: .cancel) { reason = "" }
             } message: { e in
                 let later = session.rewindList.count - (session.rewindList.firstIndex(of: e) ?? 0) - 1
                 Text("\u{201C}\(e.label)\u{201D}" + (later > 0 ? " and \(later) later turn\(later == 1 ? "" : "s") will be removed." : " will be removed."))
@@ -53,7 +57,7 @@ struct RewindListView: View {
     }
 }
 
-/// On the host's screen while the other phones have their chance to object.
+/// On the host's screen while the players whose turns an undo takes back decide.
 struct UndoWaitBanner: View {
     @ObservedObject var session: GameSession
 
@@ -61,13 +65,12 @@ struct UndoWaitBanner: View {
         if let u = session.undoProposal {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(u.redo ? "New DM reply in a moment" : "Stepping back in a moment").font(.caption).bold()
-                    Text("Anyone at the table can object. " + u.label).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
+                    let names = u.waitingOn.compactMap { session.party.player($0)?.name }
+                    Text("Waiting for \(TableActivityStatus.names(names)) to agree").font(.caption).bold()
+                    Text((u.redo ? "A new DM reply to " : "Stepping back to ") + u.label + ". It undoes their turn, so they're asked first.")
+                        .font(.caption2).foregroundStyle(.secondary).lineLimit(2)
                 }
                 Spacer()
-                CountdownText(ends: u.ends).font(.caption.monospacedDigit())
-                Button(u.redo ? "Now" : "Undo now") { session.undoNow() }
-                    .buttonStyle(.borderedProminent).font(.caption)
                 Button("Cancel") { session.objectToUndo(by: nil) }
                     .buttonStyle(.bordered).font(.caption)
             }

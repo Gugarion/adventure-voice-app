@@ -52,9 +52,13 @@ extension CloudTables {
             }
         }
         let last = table.state.entries.last
-        let due = NudgeRules.due(statuses: statuses, chapter: table.state.chapter, lastEntry: last?.id, text: last?.text ?? "",
+        var due = NudgeRules.due(statuses: statuses, chapter: table.state.chapter, lastEntry: last?.id, text: last?.text ?? "",
                                  anyoneCanAct: table.state.mode == .narrative,
                                  sent: sent, host: TableCodec.phoneID)
+        if let undo = table.state.undo {
+            let asked = table.claims.filter { undo.waitingOn.contains($0.value) }.map(\.key)
+            due = NudgeRules.withUndoAsks(due, asked: asked, undo: undo.pointID, sent: sent)
+        }
         guard !due.isEmpty else { return }
         let records = due.map { n -> CKRecord in
             let r = CKRecord(recordType: Self.nudgeType,

@@ -43,6 +43,13 @@ enum NudgeRules {
         }
     }
 
+    /// Players the host is asking before an undo takes back their turn: told once per undo, ahead of any turn nudge.
+    static func withUndoAsks(_ due: [Nudge], asked: [String], undo: UUID, sent: [String: String]) -> [Nudge] {
+        let k = "undo:\(undo.uuidString)"
+        let asks = asked.sorted().filter { sent[$0] != k }.map { Nudge(phone: $0, key: k, body: "The host wants to undo your turn") }
+        return asks + due.filter { n in !asked.contains(n.phone) }
+    }
+
     /// The nudge record's name in the public database: one per player per table, overwritten each turn, so
     /// nothing piles up.
     static func recordName(story: String, phone: String) -> String { "nudge-\(story)-\(phone)" }

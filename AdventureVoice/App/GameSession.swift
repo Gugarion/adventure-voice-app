@@ -68,8 +68,7 @@ final class GameSession: ObservableObject {
     var planTimer: Task<Void, Never>?
     @Published var planEnds: Date?                       // a live planning round resolves itself at this time
     @Published var rewindList: [RewindEntry] = []         // restore points for Undo, oldest first
-    @Published var undoProposal: UndoProposal?            // the host is stepping back, waiting for objections
-    var undoTimer: Task<Void, Never>?
+    @Published var undoProposal: UndoProposal?            // the host is stepping back, waiting for players to agree
     var repeats = RepeatGuard()                          // the same move twice in a row is taken once
     var pendingPoint: (point: RestorePoint, bible: String, universeBible: String?)?   // kept once the turn works
     var skipAfterTurn = false          // the table voted to skip while the DM was busy
@@ -292,6 +291,7 @@ final class GameSession: ObservableObject {
         narrator.stop()
         error = nil
         let rollbackPoint = messages.count
+        logMove(text, by: speaker?.id)               // before the turn, so it reads the options it answers
         let partyBefore = party
         let notesBefore = hostNotes
         pendingPoint = makeRestorePoint(text: text, speaker: speaker, actors: actors, hostNotes: notesBefore)
@@ -323,6 +323,7 @@ final class GameSession: ObservableObject {
         rebuildEntries()
         let failed: @MainActor () -> Void = { [weak self] in
             guard let self else { return }
+            self.unlogTurn(from: rollbackPoint)
             self.party = partyBefore
             self.saveParty()
             if !notesBefore.isEmpty {
@@ -364,6 +365,7 @@ final class GameSession: ObservableObject {
             keepPendingPoint()
             liveText = ""
             rebuildEntries()
+            logOptions()
             if phase == .thinking { phase = .speaking }
             narrator.finishTurn()
             if party.isMultiplayer, let body = latestDMTurn?.parsed?.body {

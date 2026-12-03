@@ -12,6 +12,7 @@ enum TableMove: Equatable {
     case present(Bool)
     case limits(dials: [String: Int], hardLines: String, autopilot: String)
     case objectUndo                             // "don't step the story back"
+    case agreeUndo                              // "yes, step back past my turn"
     case characterPhoto(Data)                   // a photo to draw their character from
     case characterLook(String, changed: Bool)   // their character's look changed in the story, or needs a fix
 }
@@ -34,6 +35,7 @@ enum TableAction: Equatable {
     case setOwnTime(UUID, Bool)                 // on their own time: back, or taking a break
     case limits(UUID, dials: [String: Int], hardLines: String, autopilot: String)
     case objectUndo(UUID)
+    case agreeUndo(UUID)
     case characterPhoto(UUID, Data)
     case characterLook(UUID, String, changed: Bool)
 
@@ -46,7 +48,7 @@ enum TableAction: Equatable {
              .setOwnTime(let id, _), .limits(let id, _, _, _), .characterPhoto(let id, _),
              .characterLook(let id, _, _):
             return id
-        case .requestSkip(let id), .ownTimeSkip(let id), .markRead(let id), .objectUndo(let id):
+        case .requestSkip(let id), .ownTimeSkip(let id), .markRead(let id), .objectUndo(let id), .agreeUndo(let id):
             return id
         }
     }
@@ -76,6 +78,7 @@ enum TableMoveRules {
         case .limits(let dials, let hardLines, let autopilot):
             return .limits(id, dials: dials, hardLines: hardLines, autopilot: autopilot)
         case .objectUndo: return .objectUndo(id)
+        case .agreeUndo: return .agreeUndo(id)
         case .characterPhoto(let data): return CharacterPhotoRules.acceptable(byteCount: data.count) ? .characterPhoto(id, data) : .none
         case .characterLook(let text, let changed):
             let t = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(300))

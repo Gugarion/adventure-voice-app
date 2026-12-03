@@ -418,15 +418,23 @@ private struct GuestPlayView: View {
 
     @ViewBuilder private var banner: some View {
         if let u = state.undo {
+            let asked = me.map { u.waitingOn.contains($0.id) } ?? false
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(u.redo ? "The host is asking the DM for a new reply" : "The host is stepping the story back").font(.callout).bold()
-                    Text(u.label).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
+                    Text(asked ? (u.redo ? "The host wants a new DM reply that undoes your turn" : "The host wants to step back past your turn")
+                               : (u.redo ? "The host is asking the DM for a new reply" : "The host is stepping the story back"))
+                        .font(.callout).bold()
+                    let waiting = u.waitingOn.compactMap { id in state.seats.first { $0.id == id }?.name }
+                    Text(u.label + (asked || waiting.isEmpty ? "" : ". Waiting for \(TableActivityStatus.names(waiting))."))
+                        .font(.caption2).foregroundStyle(.secondary).lineLimit(2)
                 }
                 Spacer()
-                CountdownText(ends: u.ends).font(.caption.monospacedDigit())
-                Button("Object") { guest.send(.objectUndo) }
-                    .buttonStyle(.bordered).font(.caption)
+                if asked {
+                    Button("OK") { guest.send(.agreeUndo) }
+                        .buttonStyle(.borderedProminent).font(.caption)
+                    Button("Keep it") { guest.send(.objectUndo) }
+                        .buttonStyle(.bordered).font(.caption)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }

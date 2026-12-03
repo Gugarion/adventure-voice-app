@@ -1,19 +1,35 @@
 import CryptoKit
 import Foundation
 
-/// The host asking every phone at the table before stepping the story back. Anyone may object within the
-/// time; silence lets it go ahead.
+/// The host stepping the story back past turns other players took from their own phones. Those players are
+/// asked, with no clock: it goes ahead once they all agree, and anyone saying no keeps the story as it is.
+/// Stepping back only over the host's own turns (or turns played on the host's phone) asks nobody.
 struct UndoProposal: Codable, Hashable {
-    static let seconds: TimeInterval = 15
     var pointID: UUID
     var label: String              // "before Sam's move"
     var redo = false               // the DM's reply is made again rather than the move given back
-    var started = Date()
-    var ends: Date { started.addingTimeInterval(Self.seconds) }
+    var reason: String? = nil      // why, if the host said: the DM learns from it
+    var asking: [UUID] = []        // the players whose turns it takes back
+    var agreed: [UUID] = []
+    var waitingOn: [UUID] { asking.filter { !agreed.contains($0) } }
 }
 
 /// Plain rules for stepping a story back to before a move: always linear, no branches, no redo.
 enum RewindRules {
+    /// Who to ask before stepping back over turns taken by `actors` (each turn's speaker and anyone acting in
+    /// it, oldest first): players on their own phones, not the host, each once.
+    static func playersToAsk(_ actors: [[UUID]], host: UUID?, onOwnPhone: Set<UUID>) -> [UUID] {
+        var out: [UUID] = []
+        for id in actors.joined() where id != host && onOwnPhone.contains(id) && !out.contains(id) { out.append(id) }
+        return out
+    }
+
+    /// The note the DM gets when the host says why they stepped back, so it doesn't make the same misstep.
+    static func reasonNote(_ reason: String, label: String, redo: Bool) -> String {
+        let what = redo ? "asked for a new reply to \(label)" : "stepped the story back to before \(label)"
+        return "The host \(what), because: \(reason). Take this as feedback on how you're playing the story and its characters, and carry it forward; if it says something about how a player wants their character played, update their profile with update_party."
+    }
+
     /// Restore points kept per story (the newest ones).
     static let kept = 50
 

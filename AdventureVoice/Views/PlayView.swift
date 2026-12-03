@@ -20,6 +20,7 @@ struct PlayView: View {
     @State private var confirmLeave = false
     @State private var showRewind = false
     @State private var confirmLast: (redo: Bool, entry: RewindEntry)?
+    @State private var undoReason = ""
     @Environment(\.dismiss) private var dismiss
 
     /// Other phones are at this story's table (nearby, or over iCloud).
@@ -178,19 +179,21 @@ struct PlayView: View {
             }
         }
         .sheet(isPresented: $showRewind) { RewindListView(session: session) }
-        .confirmationDialog(confirmLast?.redo == true ? "Ask the DM for a new reply?" : "Undo the last turn?",
-                            isPresented: Binding(get: { confirmLast != nil }, set: { if !$0 { confirmLast = nil } }),
-                            titleVisibility: .visible) {
+        .alert(confirmLast?.redo == true ? "Ask the DM for a new reply?" : "Undo the last turn?",
+               isPresented: Binding(get: { confirmLast != nil }, set: { if !$0 { confirmLast = nil } })) {
+            TextField("Why? (optional, helps the DM)", text: $undoReason)
             if let c = confirmLast {
                 Button(c.redo ? "New reply" : "Undo", role: .destructive) {
-                    // Let the dialog finish closing before the story is rebuilt.
-                    let id = c.entry.id, redo = c.redo
+                    // Let the alert finish closing before the story is rebuilt.
+                    let id = c.entry.id, redo = c.redo, reason = undoReason
+                    undoReason = ""
                     Task { @MainActor in
                         try? await Task.sleep(nanoseconds: 400_000_000)
-                        session.requestUndo(to: id, redo: redo)
+                        session.requestUndo(to: id, redo: redo, reason: reason)
                     }
                 }
             }
+            Button("Cancel", role: .cancel) { undoReason = "" }
         } message: {
             if let c = confirmLast {
                 Text(c.redo ? "The DM's reply to \u{201C}\(c.entry.label)\u{201D} is replaced with a new one. There's no going back to the old one."

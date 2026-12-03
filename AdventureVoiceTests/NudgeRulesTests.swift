@@ -43,6 +43,15 @@ final class NudgeRulesTests: XCTestCase {
         XCTAssertEqual(NudgeRules.fingerprint(""), String(UInt32(2_166_136_261), radix: 36))
     }
 
+    func testAnUndoAskComesFirstAndOnce() {
+        let undo = UUID()
+        let due = [NudgeRules.Nudge(phone: "sam", key: "t", body: "Your turn"), NudgeRules.Nudge(phone: "ana", key: "t", body: "Your turn")]
+        let out = NudgeRules.withUndoAsks(due, asked: ["sam"], undo: undo, sent: [:])
+        XCTAssertEqual(out.map(\.phone), ["sam", "ana"])
+        XCTAssertEqual(out.first?.body, "The host wants to undo your turn")
+        XCTAssertEqual(NudgeRules.withUndoAsks([], asked: ["sam"], undo: undo, sent: ["sam": "undo:\(undo.uuidString)"]), [])
+    }
+
     func testOneRecordPerPlayerPerTable() {
         XCTAssertEqual(NudgeRules.recordName(story: "S", phone: "P"), "nudge-S-P")
     }
