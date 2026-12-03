@@ -23,3 +23,29 @@ extension GameSession {
 
     static let maxConfessionalLength = 400
 }
+
+// MARK: Together: reconciliation
+
+extension GameSession {
+    /// A reconciliation the story is waiting on: two moves clashed, and only those players answer.
+    var pendingReconcile: (players: [PartyPlayer], text: String)? {
+        guard party.isMultiplayer, let last = entries.last, last.role == .dm, let r = last.parsed?.reconcile else { return nil }
+        let players = r.keys.compactMap { party.find($0) }
+        return players.isEmpty ? nil : (players, r.text)
+    }
+
+    /// One clashing player's answer. Once every one of them who is here has answered, they go to the DM together.
+    func reconcileMove(_ text: String, by id: UUID) {
+        guard let rc = pendingReconcile, rc.players.contains(where: { $0.id == id }) else { return }
+        declarations[id] = text
+        logMove(text, by: id)
+        let waiting = rc.players.filter { $0.present && declarations[$0.id] == nil }
+        if let next = waiting.first(where: { playsHere($0.id) }) { party.activeID = next.id; saveParty() }
+        guard waiting.isEmpty, !isBusy else { return }
+        let moves = rc.players.compactMap { p in declarations[p.id].map { (label: p.label, move: $0) } }
+        let actors = Array(declarations.keys)
+        let kept = declarations
+        declarations = [:]
+        post(TogetherRules.reconcileMessage(moves, clash: rc.text), actors: actors, onFail: { [weak self] in self?.declarations = kept })
+    }
+}

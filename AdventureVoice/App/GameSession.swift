@@ -284,6 +284,11 @@ final class GameSession: ObservableObject {
             else { notice = "The story is waiting on \(call.player.name)'s call." }
             return
         }
+        if let rc = pendingReconcile {                                   // only the players in the clash answer
+            if let p = party.active, rc.players.contains(where: { $0.id == p.id }), playsHere(p.id) { reconcileMove(text, by: p.id) }
+            else { notice = "Waiting for " + rc.players.map(\.name).joined(separator: " and ") + " to settle the clash." }
+            return
+        }
         if let s = snapPlayer, let p = party.player(s) {                 // a Snap: only its player answers
             if playsHere(s) { post(text, speaker: p, actors: [s]) } else { notice = "This moment is \(p.name)'s alone." }
             return

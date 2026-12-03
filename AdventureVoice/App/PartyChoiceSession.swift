@@ -10,7 +10,7 @@ extension GameSession {
     func startPartyChoice() {
         guard party.isMultiplayer, party.reaction == nil, !story.chapterComplete,
               let turn = latestDMTurn, let parsed = turn.parsed, !parsed.options.isEmpty, parsed.playerOptions.isEmpty,
-              parsed.yourCall == nil, !parsed.snap else { return }
+              parsed.yourCall == nil, !parsed.snap, parsed.reconcile == nil else { return }
         let decider: UUID?
         switch party.mode {
         case .narrative: decider = nil

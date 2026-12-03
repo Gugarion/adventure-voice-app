@@ -403,6 +403,13 @@ private struct EntryView: View {
                 if session.isRetouched(entry) {
                     Label("Revised", systemImage: "pencil.line").font(.caption2).foregroundStyle(.secondary)
                 }
+                if isLatest, let clock = entry.parsed?.clock {
+                    Label(clock, systemImage: "hourglass").font(.caption).foregroundStyle(.orange)
+                }
+                if isLatest, let rc = session.pendingReconcile {
+                    Label("Settling a clash: " + rc.players.map(\.name).joined(separator: " and ") + " answer", systemImage: "arrow.triangle.merge")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 if isLatest, let s = session.snapPlayer, let p = session.party.player(s) {
                     SnapBadge(name: p.name, mine: session.playsHere(s))
                 }

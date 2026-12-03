@@ -364,9 +364,11 @@ struct PartyBar: View {
                 }
             }
             if party.mode.collectsMoves && !session.declarations.isEmpty {
-                ForEach(party.players.filter { session.declarations[$0.id] != nil }) { p in
-                    Text("\(p.name): \(session.declarations[p.id] ?? "")").font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                }
+                // Moves stay hidden until they're revealed together; only who is ready shows.
+                let r = TogetherRules.readiness(party, declared: Set(session.declarations.keys))
+                Text((r.ready.isEmpty ? "" : "Ready: " + r.ready.joined(separator: ", "))
+                     + (r.deciding.isEmpty ? "" : (r.ready.isEmpty ? "" : " · ") + "Deciding: " + r.deciding.joined(separator: ", ")))
+                    .font(.caption).foregroundStyle(.secondary)
             }
         }
     }

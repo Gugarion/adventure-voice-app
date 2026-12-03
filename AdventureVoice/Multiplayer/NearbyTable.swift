@@ -90,6 +90,8 @@ struct TableState: Codable {
     var interviewThinking: Bool? = nil           // the DM is writing this player's next interview question
     var creating: [UUID]? = nil                  // players still making their character
     var arcSuggestion: ArcCard? = nil            // the arc card this player's interview suggests
+    var clock: String? = nil                     // a split scene's story-time countdown
+    var reconciling: [UUID]? = nil               // two moves clashed: only these players answer
 }
 
 enum TableMessage: Codable {
@@ -827,6 +829,8 @@ extension GameSession {
         state.outcomeEntry = latestDMTurn.flatMap { canChangeOutcome($0) ? $0.id : nil }
         state.snapFor = snapPlayer
         state.lobby = inLobby ? true : nil
+        state.clock = latestDMTurn?.parsed?.clock
+        state.reconciling = pendingReconcile?.players.map(\.id)
         if let id = playerID, let i = party.interviews[id.uuidString] {
             state.interview = i.lines.map { InterviewLine(dm: $0.dm, text: $0.dm ? LobbyRules.visible($0.text) : $0.text) }
             state.interviewThinking = interviewThinking.contains(id)

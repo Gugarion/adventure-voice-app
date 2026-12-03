@@ -235,8 +235,13 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
                 buffer = rest
                 continue
             }
-            if let close = after.range(of: "]]"), TurnParser.isSnapMarker("[[" + String(after[..<close.lowerBound]) + "]]") {
+            if let close = after.range(of: "]]"), isSilentMarker("[[" + String(after[..<close.lowerBound]) + "]]") {
                 buffer = String(buffer[..<r.lowerBound]) + String(after[close.upperBound...])   // never spoken
+                continue
+            }
+            if let close = after.range(of: "]]"), TogetherRules.reconcileMarker("[[" + String(after[..<close.lowerBound]) + "]]") != nil {
+                // A clash between two moves: the line after the marker is read as story.
+                buffer = String(buffer[..<r.lowerBound]) + String(after[close.upperBound...])
                 continue
             }
             if let close = after.range(of: "]]"), YourCallRules.marker("[[" + String(after[..<close.lowerBound]) + "]]") != nil {
@@ -248,7 +253,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
                 continue
             }
             let start = after.drop { $0 == " " }.lowercased()
-            let markers = ["options", "your call", "snap"]
+            let markers = ["options", "your call", "snap", "reconcile", "clock", "interviews"]
             if after.range(of: "]]") == nil,
                markers.contains(where: { $0.hasPrefix(String(start.prefix($0.count))) || start.hasPrefix($0) }) {
                 flush(all: false)                       // might be an options or check-in marker: wait for the rest
@@ -261,6 +266,11 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
             return
         }
         flush(all: false)
+    }
+
+    /// Markers the app reads but nobody hears: a Snap, a story clock, the start of the interviews.
+    private func isSilentMarker(_ m: String) -> Bool {
+        TurnParser.isSnapMarker(m) || TogetherRules.clockMarker(m) != nil || LobbyRules.isInterviewsMarker(m)
     }
 
     private func startOptions(for key: String) {

@@ -5,7 +5,7 @@ import Foundation
 extension GameSession {
     /// Messages that aren't a player's own words, so they aren't given back in the text box when undone.
     static func isHiddenMove(_ text: String) -> Bool {
-        ["[[", "Begin Chapter", "Moves this round:", "Plans for ", "The players on their own time have moved."]
+        ["[[", "Begin Chapter", "Moves this round:", "Plans for ", "Montage lines for ", "Reconciliation", "The players on their own time have moved."]
             .contains { text.hasPrefix($0) }
     }
 

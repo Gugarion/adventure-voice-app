@@ -29,6 +29,11 @@ extension GameSession {
             answerCall(text, by: id)
             return true
         }
+        if let rc = pendingReconcile {
+            guard rc.players.contains(where: { $0.id == id }) else { return false }   // the rest wait for the clash
+            reconcileMove(text, by: id)
+            return true
+        }
         if party.mode.collectsMoves && party.reaction == nil { declare(id, text); return true }
         if let c = party.choice, party.reaction == nil {
             if let a = PartyChoice.interpret(text, options: c.options) {

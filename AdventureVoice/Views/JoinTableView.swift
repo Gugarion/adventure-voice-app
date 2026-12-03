@@ -253,6 +253,14 @@ private struct GuestPlayView: View {
                                     if state.retouched?.contains(e.id) == true {
                                         Label("Revised", systemImage: "pencil.line").font(.caption2).foregroundStyle(.secondary)
                                     }
+                                    if let clock = state.clock, e.id == state.entries.last?.id {
+                                        Label(clock, systemImage: "hourglass").font(.caption).foregroundStyle(.orange)
+                                    }
+                                    if let rc = state.reconciling, e.id == state.entries.last?.id {
+                                        let names = rc.compactMap { id in state.seats.first { $0.id == id }?.name }
+                                        Label(rc.contains(where: { $0 == me?.id }) ? "Your move settles a clash" : "Settling a clash: " + names.joined(separator: " and ") + " answer",
+                                              systemImage: "arrow.triangle.merge").font(.caption).foregroundStyle(.secondary)
+                                    }
                                     if let s = state.snapFor, e.id == state.entries.last?.id {
                                         SnapBadge(name: state.seats.first { $0.id == s }?.name ?? "One player", mine: s == me?.id)
                                     }
