@@ -79,6 +79,8 @@ enum RewindRules {
         p.voteLimit = current.voteLimit
         p.hiddenVotes = current.hiddenVotes
         p.yourCall = current.yourCall
+        p.tableMood = current.tableMood
+        p.mood = [:]
         p.removedPhones = current.removedPhones
         p.cloudShareURL = current.cloudShareURL
         p.skipVote = nil

@@ -127,6 +127,8 @@ struct Party: Codable, Hashable {
     var yourCall = true
     var retouched: [String] = []          // "<chapter>-<DM turn>" of passages revised by a Retouch
     var interviews: [String: Interview] = [:]   // player id -> their private character interview, while one runs
+    var tableMood = false                 // the host lets the DM see the table's emoji on its turns (tone only)
+    var mood: [String: [String]] = [:]    // player id -> their emoji on the DM's latest turn
     var interviewsStart = false           // the interviews start the story: the Bonds round follows when all are done
     var ceiling: [String: Int] = [:]      // the host's limits for the whole table
     var reaction: ReactionBeat?
@@ -241,6 +243,7 @@ struct Party: Codable, Hashable {
             parts.append("Players on their own time have until \(d.formatted(date: .abbreviated, time: .shortened)) for this round.")
         }
         parts += arcLines()
+        if tableMood, let m = Crawl.moodLine(mood) { parts.append(m) }
         if !yourCall { parts.append("Your call is off at this table: no check-ins.") }
         if !notes.isEmpty { parts.append("Table notes: " + notes.joined(separator: " ")) }
         return "[[party]] " + parts.joined(separator: " ")
@@ -289,6 +292,8 @@ extension Party {
         retouched = try c.decodeIfPresent([String].self, forKey: .retouched) ?? []
         interviews = (try? c.decodeIfPresent([String: Interview].self, forKey: .interviews)) ?? [:]
         interviewsStart = try c.decodeIfPresent(Bool.self, forKey: .interviewsStart) ?? false
+        tableMood = try c.decodeIfPresent(Bool.self, forKey: .tableMood) ?? false
+        mood = try c.decodeIfPresent([String: [String]].self, forKey: .mood) ?? [:]
         ceiling = try c.decodeIfPresent([String: Int].self, forKey: .ceiling) ?? [:]
         reaction = try? c.decodeIfPresent(ReactionBeat.self, forKey: .reaction)
         notes = try c.decodeIfPresent([String].self, forKey: .notes) ?? []

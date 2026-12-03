@@ -54,6 +54,9 @@ struct PlayView: View {
                         } else if session.phase == .thinking {
                             ProgressView("The DM is thinking...").id("live")
                         }
+                        if session.awaitingNextChapter && session.phase != .thinking && session.party.isMultiplayer {
+                            CrawlCard(chapter: session.story.chapter, awards: session.crawlAwards)
+                        }
                         if session.awaitingNextChapter && session.phase == .idle {
                             Button("Begin Chapter \(session.story.chapter + 1)") { session.beginNextChapter() }
                                 .buttonStyle(.borderedProminent)
@@ -402,6 +405,11 @@ private struct EntryView: View {
                     }
                 if session.isRetouched(entry) {
                     Label("Revised", systemImage: "pencil.line").font(.caption2).foregroundStyle(.secondary)
+                }
+                if isLatest, session.party.isMultiplayer, session.party.tableMood, !session.streaming {
+                    MoodRow(mood: session.party.mood, me: session.choiceVoter) { e in
+                        if let id = session.choiceVoter { session.moodReact(e, by: id) }
+                    }
                 }
                 if isLatest, let clock = entry.parsed?.clock {
                     Label(clock, systemImage: "hourglass").font(.caption).foregroundStyle(.orange)

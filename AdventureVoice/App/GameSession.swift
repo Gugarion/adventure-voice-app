@@ -336,6 +336,7 @@ final class GameSession: ObservableObject {
             party.ownTimeSecrets = [:]
             party.ownTimeSkips = []
             party.choice = nil                       // a round closes with whatever goes to the DM next
+            party.mood = [:]                         // the table's mood went with this message
             choiceTimer?.cancel()
             choiceTimer = nil
             saveParty()

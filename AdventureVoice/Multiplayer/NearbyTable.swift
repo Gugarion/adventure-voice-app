@@ -92,6 +92,9 @@ struct TableState: Codable {
     var arcSuggestion: ArcCard? = nil            // the arc card this player's interview suggests
     var clock: String? = nil                     // a split scene's story-time countdown
     var reconciling: [UUID]? = nil               // two moves clashed: only these players answer
+    var tableMood: Bool? = nil                   // the host lets players react to the DM's turns
+    var mood: [String: [String]]? = nil          // this turn's emoji, by player
+    var crawl: [String]? = nil                   // the chapter's Crawl, once it has ended
 }
 
 enum TableMessage: Codable {
@@ -123,6 +126,7 @@ enum TableMessage: Codable {
     case arc(ArcCard?)                           // this player's arc card (nil: skipped for now)
     case confess(String)                         // a Confessional: what their character really thinks, for the DM alone
     case interview(String)                       // an answer in their private character interview
+    case mood(String)                            // an emoji on the DM's latest turn (table mood)
     case leave
 }
 
@@ -830,6 +834,9 @@ extension GameSession {
         state.snapFor = snapPlayer
         state.lobby = inLobby ? true : nil
         state.clock = latestDMTurn?.parsed?.clock
+        state.tableMood = party.tableMood ? true : nil
+        state.mood = party.tableMood && !party.mood.isEmpty ? party.mood : nil
+        if story.chapterComplete, phase != .thinking { state.crawl = crawlAwards }
         state.reconciling = pendingReconcile?.players.map(\.id)
         if let id = playerID, let i = party.interviews[id.uuidString] {
             state.interview = i.lines.map { InterviewLine(dm: $0.dm, text: $0.dm ? LobbyRules.visible($0.text) : $0.text) }

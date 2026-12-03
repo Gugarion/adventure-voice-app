@@ -79,10 +79,11 @@ struct PartyView: View {
                             ForEach([2, 5, 10, 30], id: \.self) { Text("\($0) minutes").tag(Int?.some($0)) }
                         }
                         Toggle("Hide votes until everyone has voted", isOn: Binding(get: { session.party.hiddenVotes }, set: { session.setHiddenVotes($0) }))
+                        Toggle("Table mood line", isOn: Binding(get: { session.party.tableMood }, set: { session.setTableMood($0) }))
                     } header: {
                         Text("How the table plays right now")
                     } footer: {
-                        Text(session.party.mode.explanation + " The DM switches modes as the story needs and says so in one line. Votes and planning rounds wait for everyone here unless you set a time limit, and you can always go on without the rest. With hidden votes, everyone sees who has voted but not what until the vote closes.")
+                        Text(session.party.mode.explanation + " The DM switches modes as the story needs and says so in one line. Votes and planning rounds wait for everyone here unless you set a time limit, and you can always go on without the rest. With hidden votes, everyone sees who has voted but not what until the vote closes. The table mood line lets everyone react to the DM's turns with emoji; the DM sees the mood for tone and running gags only, never for outcomes.")
                     }
 
                     Section {

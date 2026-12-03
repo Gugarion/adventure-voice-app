@@ -55,7 +55,7 @@ extension GameSession {
         case .meanwhile(let text) where !text.isEmpty:
             logEvent(.meanwhile, player: id, text)
         case .react(let option, let emoji):
-            logEvent(.reaction, player: id, emoji, detail: c.option(option)?.letter)
+            logEvent(.emoji, player: id, emoji, detail: c.option(option)?.letter)
         case .assist(let help, let text) where !text.isEmpty:
             logEvent(.assist, player: id, text, detail: help ? "help" : "hinder")
         case .claim:
@@ -98,6 +98,10 @@ extension GameSession {
         choiceTimer?.cancel()
         choiceTimer = nil
         let turns = Dictionary(party.players.map { ($0.id, $0.turns) }, uniquingKeysWith: { a, _ in a })
+        if let w = c.winner(turns: turns) {
+            let o = c.option(w)
+            logEvent(.decided, player: o?.author, o?.text ?? "the DM's pick", detail: o?.letter ?? PartyChoice.dmPicks)
+        }
         let roster = party
         let text = c.message(name: { roster.player($0)?.label ?? "A player" }, turns: turns)
         let actors = Array(Set(c.votes.keys.compactMap(UUID.init(uuidString:)) + c.meanwhile.keys.compactMap(UUID.init(uuidString:))

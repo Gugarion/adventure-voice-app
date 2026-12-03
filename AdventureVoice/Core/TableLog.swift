@@ -2,7 +2,7 @@ import Foundation
 
 /// One thing that happened at the table, kept for the end-of-chapter recap and the DM's sense of the table
 /// (who voted against the party, whose idea won, what made everyone laugh). Stored on the host's phone with
-/// the story; nothing acts on it yet. Secret moves are never logged.
+/// the story, and read for the end-of-chapter Crawl (Crawl.swift). Secret moves are never logged.
 struct TableEvent: Codable, Hashable {
     enum Kind: String, Codable {
         case options        // the DM's options for a turn: `text` holds them, one "A) ..." line each
@@ -19,6 +19,8 @@ struct TableEvent: Codable, Hashable {
         case assist         // Help or Hinder during a Spotlight: `text` is the line, `detail` help or hinder
         case claim          // "this should be my call" or "let's all weigh in"
         case confessional   // what a character is really thinking, told to the DM alone
+        case emoji          // an emoji reaction: `text` is the emoji, `detail` the option letter (or "turn" for the DM's turn)
+        case decided        // a Party choice or Spotlight closed: `text` is what won, `detail` its letter; `player` the idea's author
     }
     var id = UUID()
     var at = Date()

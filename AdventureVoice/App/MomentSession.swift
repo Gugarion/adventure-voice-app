@@ -49,3 +49,25 @@ extension GameSession {
         post(TogetherRules.reconcileMessage(moves, clash: rc.text), actors: actors, onFail: { [weak self] in self?.declarations = kept })
     }
 }
+
+// MARK: Table mood and the Crawl
+
+extension GameSession {
+    func setTableMood(_ on: Bool) { updateParty { $0.tableMood = on; if !on { $0.mood = [:] } } }
+
+    /// An emoji on the DM's latest turn. Only a few per player count, so spamming does nothing.
+    func moodReact(_ emoji: String, by id: UUID) {
+        guard party.tableMood, party.player(id) != nil else { return }
+        var list = party.mood[id.uuidString] ?? []
+        guard list.count < Crawl.moodPerPlayer else { return }
+        list.append(emoji)
+        logEvent(.emoji, player: id, emoji, detail: "turn")
+        updateParty { $0.mood[id.uuidString] = list }
+    }
+
+    /// The Crawl for the chapter that just ended.
+    var crawlAwards: [String] {
+        let roster = party
+        return Crawl.awards(store.events(for: story), chapter: story.chapter) { id in roster.player(id)?.name }
+    }
+}

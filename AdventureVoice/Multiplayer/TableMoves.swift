@@ -22,6 +22,7 @@ extension TableMove {
         case .arc(let card): self = .arc(card)
         case .confess(let t): self = .confess(t)
         case .interview(let t): self = .interview(t)
+        case .mood(let e): self = .mood(e)
         case .state, .notice, .picture, .voiceClip, .claim, .newPlayer, .wantPictures, .wantVoices, .leave: return nil
         }
     }
@@ -98,6 +99,8 @@ extension GameSession {
             confess(text, by: id)
         case .interview(let id, let text):
             interviewAnswer(text, by: id)
+        case .mood(let id, let emoji):
+            moodReact(emoji, by: id)
         }
         return true
     }

@@ -253,6 +253,9 @@ private struct GuestPlayView: View {
                                     if state.retouched?.contains(e.id) == true {
                                         Label("Revised", systemImage: "pencil.line").font(.caption2).foregroundStyle(.secondary)
                                     }
+                                    if state.tableMood == true, e.id == state.entries.last?.id, state.live.isEmpty {
+                                        MoodRow(mood: state.mood ?? [:], me: me?.id) { guest.send(.mood($0)) }
+                                    }
                                     if let clock = state.clock, e.id == state.entries.last?.id {
                                         Label(clock, systemImage: "hourglass").font(.caption).foregroundStyle(.orange)
                                     }
@@ -297,6 +300,7 @@ private struct GuestPlayView: View {
                                     .id(e.id)
                             }
                         }
+                        if let crawl = state.crawl { CrawlCard(chapter: state.chapter, awards: crawl) }
                         if !state.live.isEmpty { Text(state.live).id("live") }
                         else if state.busy { ProgressView("The DM is thinking...").id("live") }
                         Color.clear.frame(height: 1).id("bottom")
