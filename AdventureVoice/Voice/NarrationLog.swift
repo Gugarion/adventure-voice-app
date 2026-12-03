@@ -1,6 +1,6 @@
 import Foundation
 
-/// How long each line of the last few turns took to voice, for Settings > Voices > Advanced > Test voice engines.
+/// How long each line of the last few turns took to voice, for Settings > Developer > Test voice engines.
 /// Kept in memory only, never saved or sent anywhere.
 @MainActor
 final class NarrationLog: ObservableObject {

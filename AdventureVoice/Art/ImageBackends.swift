@@ -243,7 +243,7 @@ struct ComfyClient {
 
     struct QwenModels { var unet, lora, clip, vae: String }
 
-    /// What the PC says about itself, for Settings > Your PC > Test connection.
+    /// What the PC says about itself, for Settings > Pictures on my PC > Your PC > Test connection.
     func systemStats() async throws -> String {
         var req = URLRequest(url: baseURL.appendingPathComponent("system_stats"))
         req.timeoutInterval = 10

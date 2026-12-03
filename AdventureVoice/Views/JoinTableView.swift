@@ -389,7 +389,7 @@ private struct GuestPlayView: View {
         .sheet(isPresented: $showSecret) { SecretMove(guest: guest) }
         .sheet(item: $asking) { GuestAskView(guest: guest, request: $0) }
         .sheet(isPresented: $showVoices) { GuestVoicesView(guest: guest) }
-        .sheet(isPresented: $showSettings) { SettingsView().environmentObject(settings) }
+        .sheet(isPresented: $showSettings) { SettingsView(inStory: true).environmentObject(settings) }
         .sheet(isPresented: $showGuide) { GuestStoryGuide(guest: guest) }
         .sheet(item: $loreShown) { GuestLoreView(guest: guest, open: $0.id) }
         .sheet(isPresented: $showPlayers) { GuestPlayersView(seats: state.seats, me: me?.id) }

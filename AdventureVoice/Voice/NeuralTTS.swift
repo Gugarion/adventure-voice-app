@@ -125,7 +125,7 @@ actor TTSHost {
             return "The app closed while loading the \(name) voice. It will try once more; if it happens again, \(name) is switched off and its lines are skipped (the text still shows)."
         }
         d.set(true, forKey: crashedKey(engine))
-        return "The app closed twice while loading the \(name) voice, most likely because it needed more memory than iOS allowed. That engine is switched off and its lines are skipped (the text still shows). You can try it again from Settings > Voices > Advanced > Test voice engines."
+        return "The app closed twice while loading the \(name) voice, most likely because it needed more memory than iOS allowed. That engine is switched off and its lines are skipped (the text still shows). You can turn it back on from its warning in the voice settings."
     }
 
     /// A model that loaded fits, so its strikes are cleared.
@@ -360,7 +360,7 @@ actor TTSHost {
         var error: String?
     }
 
-    /// Loads an engine and voices one line, measuring memory and time, for Settings > Voices > Advanced > Test voice engines.
+    /// Loads an engine and voices one line, measuring memory and time, for Settings > Developer > Test voice engines.
     func test(_ profile: VoiceProfile, repo: String, line: String) async -> TestResult {
         let before = Self.availableMemoryMB()
         let t0 = Date()

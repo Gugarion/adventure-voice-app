@@ -79,7 +79,7 @@ private struct OwnStorySetup: View {
                 }
                 .pickerStyle(.inline)
             } header: { Text("2. The storyteller's voice") } footer: {
-                Text("Kokoro runs on your iPhone. It downloads the first time it's needed, so use Wi-Fi. Until it has downloaded, the story is shown but not read. Change it any time in Settings > Voices.")
+                Text("Kokoro runs on your iPhone. It downloads the first time it's needed, so use Wi-Fi. Until it has downloaded, the story is shown but not read. Change it any time in Settings > Narrator voice.")
             }
             Section {
                 Toggle("Hands-free", isOn: $s.handsFree)
@@ -95,7 +95,7 @@ private struct OwnStorySetup: View {
                 }
                 .pickerStyle(.inline)
             } header: { Text("4. Pictures of scenes") } footer: {
-                Text("On iPhone paints on this phone with a free model, which starts downloading once you start (\(PictureModel.downloadLabel), best on Wi-Fi). The free generator gets only the scene's description, never names or story text. My PC needs ComfyUI set up; add its address in Settings > Your PC.")
+                Text("On iPhone paints on this phone with a free model, which starts downloading once you start (\(PictureModel.downloadLabel), best on Wi-Fi). The free generator gets only the scene's description, never names or story text. My PC needs ComfyUI set up; add its address in Settings > Pictures > Pictures on my PC.")
             }
             Section {
                 Button("Start a story") { apply(); done() }

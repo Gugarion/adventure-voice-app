@@ -1,10 +1,12 @@
 import SwiftUI
 import AVFoundation
+import UniformTypeIdentifiers
 
-/// Settings in seven groups, everyday choices first and technical ones under Advanced.
-/// Each control lives in exactly one place.
-/// Reachable from the Library and from inside a story.
+/// App settings, everyday choices first: The DM, Narrator voice, Reading aloud, Hands-free, Pictures, Playing
+/// with friends, Stories and backups, then Storage, About and a closed Developer section. Each control lives in
+/// exactly one place. Reachable from the Library and, as "App settings", from inside a story.
 struct SettingsView: View {
+    var inStory = false
     @EnvironmentObject var s: AppSettings
     @Environment(\.dismiss) private var dismiss
     @StateObject private var previewNarrator = Narrator()
@@ -13,35 +15,51 @@ struct SettingsView: View {
     @State private var joinName = TableGuest.savedName
     @State private var keyCheck: String?
     @State private var checkingKey = false
-    @State private var storage: String?
-    @State private var cleaning = false
-    @State private var cleanResult: String?
+    @State private var showDeveloper = false
     @AppStorage("highlightReading") private var highlightReading = true
     @AppStorage("preciseWords") private var preciseWords = true
     @AppStorage(NarrationStart.key) private var narrationStart = NarrationStart.smart.rawValue
     @AppStorage("table.readAloud") private var readAloudJoined = true
-    @AppStorage(YourPC.hostKey) private var pcHost = ""
+    @AppStorage(StorySync.enabledKey) private var syncStories = true
 
     var body: some View {
         NavigationStack {
             Form {
-                storyteller
-                voices
+                if inStory {
+                    Section {
+                        Text("These apply to every story. This story's own voices, looks and rules are in its menu.")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
+                }
+                theDM
+                narratorVoice
+                readingAloud
                 handsFree
                 pictures
-                yourPC
                 friends
-                backups
+                stories
+                Section {
+                    NavigationLink("Storage") { StorageView() }
+                    NavigationLink("About") { AboutView() }
+                }
+                Section {
+                    DisclosureGroup("Developer", isExpanded: $showDeveloper) {
+                        NavigationLink("Voice model names") { ModelNamesView() }
+                        NavigationLink("Test voice engines") { VoiceEngineTestView() }
+                    }
+                } footer: {
+                    Text("For testing. The defaults are the tested ones.")
+                }
             }
-            .navigationTitle("Settings")
+            .navigationTitle(inStory ? "App settings" : "Settings")
             .onDisappear { previewNarrator.stop() }
             .toolbar { Button("Done") { dismiss() } }
         }
     }
 
-    // MARK: Storyteller
+    // MARK: The DM
 
-    private var storyteller: some View {
+    private var theDM: some View {
         Section {
             SecureField("Anthropic API key (sk-ant-...)", text: $s.apiKey)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -53,12 +71,19 @@ struct SettingsView: View {
             }
             .disabled(s.apiKey.isEmpty || checkingKey)
             if let keyCheck { Text(keyCheck).font(.caption).foregroundStyle(.secondary) }
-            Picker("Storytelling", selection: Binding(get: { QualityPreset.current(s) }, set: { $0.apply(to: s) })) {
-                ForEach(QualityPreset.allCases) { Text($0.label).tag($0) }
+            Picker("Story quality", selection: Binding(get: { QualityPreset.current(s) }, set: { $0.apply(to: s) })) {
+                ForEach(QualityPreset.allCases) { q in
+                    VStack(alignment: .leading) {
+                        Text(q.label)
+                        Text(q.note).font(.caption).foregroundStyle(.secondary)
+                    }
+                    .tag(q)
+                }
             }
-            NavigationLink("Advanced") { StorytellerAdvanced() }
-        } header: { Text("Storyteller") } footer: {
-            Text("The story runs on Claude with your API key, from console.anthropic.com. It's kept in your iPhone's Keychain and only sent to Anthropic; testing it doesn't use any of your credit. You don't need a key to join a friend's game.")
+            .pickerStyle(.navigationLink)
+            NavigationLink("More storyteller options") { StorytellerAdvanced() }
+        } header: { Text("The DM") } footer: {
+            Text("Your key stays in this iPhone's Keychain and is only sent to Anthropic. Joining a friend's game doesn't need one.")
         }
     }
 
@@ -72,9 +97,9 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: Voices
+    // MARK: Narrator voice
 
-    private var voices: some View {
+    private var narratorVoice: some View {
         Section {
             VoiceEditor(profile: $s.narratorProfile)
             Button("Hear the narrator", systemImage: "play.circle") {
@@ -86,18 +111,26 @@ struct SettingsView: View {
                 ForEach(TTSEngine.speaking) { Text($0.label).tag($0) }
             }
             NavigationLink("Voice library: design or clone") { MyVoicesView() }
-            Picker("Start reading when", selection: $narrationStart) {
-                ForEach(NarrationStart.allCases) { Text($0.label).tag($0.rawValue) }
+            NavigationLink("More voice options") { VoicesAdvanced() }
+        } header: { Text("Narrator voice") } footer: {
+            Text("The default narrator for every story. Until a voice has downloaded, its lines are shown but not read.")
+        }
+    }
+
+    // MARK: Reading aloud
+
+    private var readingAloud: some View {
+        Section {
+            NavigationLink { NarrationStartPicker(choice: $narrationStart) } label: {
+                LabeledContent("Start reading when", value: (NarrationStart(rawValue: narrationStart) ?? .smart).label)
             }
             Toggle("Read the A/B/C options aloud", isOn: $s.readOptions)
-            Toggle("Read the story aloud on joined phones", isOn: $readAloudJoined)
             Toggle("Highlight words as they're read", isOn: $highlightReading)
             if highlightReading {
                 Toggle("Precise word highlighting for AI voices", isOn: $preciseWords)
             }
-            NavigationLink("Advanced") { VoicesAdvanced() }
-        } header: { Text("Voices") } footer: {
-            Text("Kokoro and Qwen3-TTS run on your iPhone; each downloads once (use Wi-Fi). A line is only ever read in its own voice: until a voice has downloaded, its lines are shown but not read. This narrator is the default for every story; a story can have its own, and each character gets their own voice the first time they speak (both in the story's menu, under Customize > Voices). Precise highlighting listens to each line on the phone to find the words, and highlights the sentence when it can't be sure. AI voices are made just ahead of the reading. Smart learns how fast each voice is on this phone and starts as soon as the reading won't catch up with it; waiting for the whole turn is the safest, right away the quickest. The text shows as it arrives either way.")
+        } header: { Text("Reading aloud") } footer: {
+            Text("Precise highlighting listens to each line on the phone to find the words.")
         }
     }
 
@@ -138,6 +171,7 @@ struct SettingsView: View {
             if s.backendKind.isAutomatic {
                 Toggle("Paint every turn", isOn: $s.autoIllustrate)
             }
+            // The PC, its address and its checks appear only once it's the chosen painter.
             if s.backendKind == .comfyUI {
                 NavigationLink("Pictures on my PC") { MyPCSettings() }
             }
@@ -154,71 +188,36 @@ struct SettingsView: View {
                 .onChange(of: joinName) { _, n in TableGuest.savedName = n.trimmingCharacters(in: .whitespaces) }
             Toggle("Stay at the table in the background", isOn: $stayActive)
                 .onChange(of: stayActive) { _, on in StayActive.enabled = on }
+            Toggle("Read aloud when I join a friend's game", isOn: $readAloudJoined)
         } header: { Text("Playing with friends") } footer: {
-            Text("While you host or join, switching to another app keeps you at the table; lines not yet voiced are skipped until you're back. Friends playing from anywhere join over iCloud, and their phones tell them when it's their turn, even with the app closed.")
+            Text("While you host or join, switching to another app keeps you at the table; lines not yet voiced are skipped until you're back.")
         }
     }
 
-    // MARK: Your PC
+    // MARK: Stories and backups
 
-    private var yourPC: some View {
+    private var stories: some View {
         Section {
-            NavigationLink { YourPCSettings() } label: {
-                LabeledContent("Your PC", value: pcHost.isEmpty ? "Not set" : YourPC.displayName)
-            }
-        } header: { Text("Your PC") } footer: {
-            Text("Optional. One address for the computer that paints pictures (ComfyUI) and runs the PC helper.")
-        }
-    }
-
-    // MARK: Backups and storage
-
-    private var backups: some View {
-        Section {
+            Toggle("Sync stories with iCloud", isOn: $syncStories)
+                .onChange(of: syncStories) { _, on in if on { Task { await StorySync.shared.sync() } } }
             BackupControls()
-            LabeledContent("Stories and pictures", value: storage ?? "...")
-            Button {
-                cleaning = true
-                Task {
-                    let freed = await Task.detached { StoryStore.shared.cleanUp() }.value
-                    cleanResult = freed > 0 ? "Freed \(ModelStorage.label(freed))." : "Nothing to clear."
-                    cleaning = false
-                    await measureStorage()
-                }
-            } label: {
-                HStack {
-                    Text("Free up space")
-                    Spacer()
-                    if cleaning { ProgressView() } else if let cleanResult { Text(cleanResult).foregroundStyle(.secondary) }
-                }
-            }
-            .disabled(cleaning)
-        } header: { Text("Backups and storage") } footer: {
-            Text("A backup is one file with all your stories, pictures, looks and voices; press and hold a story in the Library to back up just that one. Free up space keeps the newest \(StoryStore.keptBibleVersions) versions of each story's notes, removes picture files nothing uses, and drops pictures from tables you haven't joined for a month. Your stories, chosen pictures and looks stay.")
+            StoryFileImport()
+        } header: { Text("Stories and backups") } footer: {
+            Text("Sync keeps your stories the same on your devices, in a private part of your iCloud only this app reads. A backup is one file with your stories, pictures, looks and voices.")
         }
-        .task { await measureStorage() }
-    }
-
-    private func measureStorage() async {
-        let root = StoryStore.shared.root.deletingLastPathComponent()
-        let bytes = await Task.detached {
-            ModelStorage.size(of: root.appendingPathComponent("Stories")) + ModelStorage.size(of: root.appendingPathComponent("Universes"))
-                + ModelStorage.size(of: root.appendingPathComponent("TablePictures"))
-        }.value
-        storage = ModelStorage.label(bytes)
     }
 
     private var illustrationFooter: String {
         switch s.backendKind {
         case .phone:
-            return "Paints on your iPhone with FLUX.2 klein, a free open model, with no PC or internet needed once it's downloaded. Each character is painted once on a reference sheet (from their photo if they have one), and every scene is painted from those sheets, so faces and outfits stay the same. A picture takes about a minute and paints only while nothing is being read: the voices step aside while it paints and come back by themselves, and if the story needs to speak, the picture waits."
+            return "Paints on your iPhone with FLUX.2 klein, a free open model, with no PC or internet needed once it's downloaded. Each character is painted once on a reference sheet (from their photo if they have one), and every scene is painted from those sheets, so faces and outfits stay the same. A picture takes about a minute and paints only while nothing is being read."
         case .apple:
-            return "Apple's generator runs on your iPhone and needs Apple Intelligence. Since iOS 27, Apple only allows it through its own Image Playground screen, so tap Paint and then confirm the picture there. It opens with the scene, the looks and any reference picture already filled in."
+            return "Apple's generator runs on your iPhone and needs Apple Intelligence. Since iOS 27, Apple only allows it through its own Image Playground screen, so tap Paint and then confirm the picture there."
         case .web:
-            return "Free and automatic, with no account. The scene description (never names or story text) is sent to pollinations.ai, a third-party service. Consistency comes from the art style and looks; it can't use reference pictures."
+            return "Free and automatic, with no account. The scene description (never names or story text) is sent to pollinations.ai, a third-party service. It can't use reference pictures."
         case .comfyUI:
             return s.comfyPreset == .qwenEdit
-                ? "Best consistency. The PC helper, if you run it, starts ComfyUI when a picture is needed and stops it after it sits idle. Your PC paints each character once on a reference sheet (front, three-quarter and profile), then paints every scene from those sheets, so faces and outfits stay the same. Each picture takes a minute or two, so they paint in the background while the story goes on. Paint a sheet again or replace it in Looks."
+                ? "Best consistency. Your PC paints each character once on a reference sheet, then every scene from those sheets. Each picture takes a minute or two, so they paint in the background while the story goes on."
                 : "Run ComfyUI on your PC and paste a workflow (Export API) with \"%PROMPT%\", \"%SEED%\" and optionally %REF_IMAGE% placeholders."
         case .off:
             return "No pictures."
@@ -236,6 +235,167 @@ struct SettingsView: View {
     }
 }
 
+/// "Start reading when", with what each choice means.
+private struct NarrationStartPicker: View {
+    @Binding var choice: String
+
+    var body: some View {
+        Form {
+            Section {
+                Picker("Start reading when", selection: $choice) {
+                    ForEach(NarrationStart.allCases) { Text($0.label).tag($0.rawValue) }
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+            } footer: {
+                Text("AI voices are made just ahead of the reading. Smart learns how fast each voice is on this phone and starts as soon as the reading won't catch up with it. Waiting for the whole turn is the safest, right away the quickest. The text shows as it arrives either way.")
+            }
+        }
+        .navigationTitle("Start reading when")
+    }
+}
+
+/// "Import a story from a file": a text or Markdown file of story notes, never shown once imported.
+struct StoryFileImport: View {
+    @State private var importing = false
+    @State private var message: String?
+
+    var body: some View {
+        Button("Import a story from a file", systemImage: "square.and.arrow.down") { importing = true }
+            .fileImporter(isPresented: $importing, allowedContentTypes: [.plainText, UTType(filenameExtension: "md") ?? .plainText]) { result in
+                guard case .success(let url) = result else { return }
+                let ok = url.startAccessingSecurityScopedResource()
+                defer { if ok { url.stopAccessingSecurityScopedResource() } }
+                guard let text = try? String(contentsOf: url, encoding: .utf8) else {
+                    message = "Couldn't read that file."
+                    return
+                }
+                let heading = text.split(separator: "\n").first { $0.hasPrefix("#") }
+                let title = heading.map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "# ")) }
+                    ?? url.deletingPathExtension().lastPathComponent
+                StoryStore.shared.createStory(title: title, bible: text)
+                message = "Added \u{201C}\(title)\u{201D} to your Library."
+                NotificationCenter.default.post(name: StorySync.changed, object: nil)
+            }
+        if let message { Text(message).font(.footnote).foregroundStyle(.secondary) }
+    }
+}
+
+/// Everything that takes space, with its size and a way to clean it up.
+struct StorageView: View {
+    @State private var storage: String?
+    @State private var cleaning = false
+    @State private var cleanResult: String?
+
+    var body: some View {
+        Form {
+            Section {
+                LabeledContent("Stories and pictures", value: storage ?? "...")
+                Button {
+                    cleaning = true
+                    Task {
+                        let freed = await Task.detached { StoryStore.shared.cleanUp() }.value
+                        cleanResult = freed > 0 ? "Freed \(ModelStorage.label(freed))." : "Nothing to clear."
+                        cleaning = false
+                        await measure()
+                    }
+                } label: {
+                    HStack {
+                        Text("Free up space")
+                        Spacer()
+                        if cleaning { ProgressView() } else if let cleanResult { Text(cleanResult).foregroundStyle(.secondary) }
+                    }
+                }
+                .disabled(cleaning)
+            } header: { Text("Stories") } footer: {
+                Text("Free up space keeps the newest \(StoryStore.keptBibleVersions) versions of each story's notes, removes picture files nothing uses, and drops pictures from tables you haven't joined for a month. Your stories, chosen pictures and looks stay.")
+            }
+            DownloadedModelsSection()
+            Section("Picture model") {
+                PictureModelStorageRow()
+            }
+        }
+        .navigationTitle("Storage")
+        .task { await measure() }
+    }
+
+    private func measure() async {
+        let root = StoryStore.shared.root.deletingLastPathComponent()
+        let bytes = await Task.detached {
+            ModelStorage.size(of: root.appendingPathComponent("Stories")) + ModelStorage.size(of: root.appendingPathComponent("Universes"))
+                + ModelStorage.size(of: root.appendingPathComponent("TablePictures"))
+        }.value
+        storage = ModelStorage.label(bytes)
+    }
+}
+
+/// The version, the policies and support (when this build has their addresses), and credits.
+struct AboutView: View {
+    private var version: String {
+        let info = Bundle.main.infoDictionary
+        let v = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let b = info?["CFBundleVersion"] as? String ?? "?"
+        return "\(v) (\(b))"
+    }
+
+    /// A web address from this build's settings (set when the app is built, never written into the code).
+    private func link(_ key: String) -> URL? {
+        guard let s = Bundle.main.object(forInfoDictionaryKey: key) as? String, !s.isEmpty, s.hasPrefix("https://") else { return nil }
+        return URL(string: s)
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                LabeledContent("Version", value: version)
+                if let url = link("PrivacyPolicyURL") { Link("Privacy policy", destination: url) }
+                if let url = link("SupportURL") { Link("Support", destination: url) }
+            }
+            Section {
+                Text("Stories are told by Claude, from Anthropic, with your own API key.")
+                Text("Voices: Kokoro and Qwen3-TTS, run on this iPhone with mlx-audio-swift and MLX.")
+                Text("Pictures on this iPhone: FLUX.2 klein 4B by Black Forest Labs (Apache 2.0), adapted from mlx-swift-image (MIT).")
+            } header: { Text("Credits") } footer: {
+                Text("Models are downloaded from Hugging Face when you choose them; none are bundled. Full licence texts are in the app's third-party notices.")
+            }
+            Section {
+                Text("Your API key stays in this iPhone's Keychain. Story text goes to Anthropic to be told. A photo for a character's look is sent once to Anthropic to be described and kept only on the phone that paints. Nothing is sent anywhere else unless you choose the free web painter, which gets the scene description only.")
+                    .font(.callout)
+            } header: { Text("Your data") }
+        }
+        .navigationTitle("About")
+    }
+}
+
+/// The Hugging Face model names for the voices: for testing only, with a reset.
+struct ModelNamesView: View {
+    @EnvironmentObject var s: AppSettings
+
+    var body: some View {
+        Form {
+            Section {
+                TextField("Kokoro model", text: $s.kokoroRepo)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled().font(.caption.monospaced())
+                TextField("Qwen3-TTS model", text: $s.qwenRepo)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled().font(.caption.monospaced())
+                TextField("Voice clone model", text: $s.cloneRepo)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled().font(.caption.monospaced())
+                TextField("Voice designer model", text: $s.designRepo)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled().font(.caption.monospaced())
+                Button("Reset to defaults") {
+                    s.kokoroRepo = AppSettings.defaultKokoroRepo
+                    s.qwenRepo = AppSettings.defaultQwenRepo
+                    s.cloneRepo = AppSettings.defaultCloneRepo
+                    s.designRepo = AppSettings.defaultDesignRepo
+                }
+            } footer: {
+                Text("Hugging Face model names. The defaults are the tested ones; a wrong name stops that voice from downloading.")
+            }
+        }
+        .navigationTitle("Voice model names")
+    }
+}
+
 
 /// Best, balanced or cheapest storytelling, which sets the model and effort together.
 enum QualityPreset: String, CaseIterable, Identifiable {
@@ -246,7 +406,17 @@ enum QualityPreset: String, CaseIterable, Identifiable {
         case .best: "Best (Opus)"
         case .balanced: "Balanced (Sonnet)"
         case .cheapest: "Cheapest (Haiku)"
-        case .custom: "Custom (see Advanced)"
+        case .custom: "Custom (see More storyteller options)"
+        }
+    }
+
+    /// How it differs, in speed and cost.
+    var note: String {
+        switch self {
+        case .best: "The richest writing. Slower, and costs the most per turn."
+        case .balanced: "Strong writing at a lower cost. A good default."
+        case .cheapest: "The fastest and lowest cost, with simpler writing."
+        case .custom: "Your own model and effort."
         }
     }
     private var setting: (model: String, effort: String)? {
@@ -293,11 +463,11 @@ struct StorytellerAdvanced: View {
                 Text("Answers Ask the DM and lore look-ups, which can't change the story. Haiku costs the least.")
             }
         }
-        .navigationTitle("Storyteller")
+        .navigationTitle("More storyteller options")
     }
 }
 
-/// The Apple fallback voice, steady Qwen3 voices, engine tests, downloaded models and model names.
+/// The Apple fallback voice and steady Qwen3 voices.
 struct VoicesAdvanced: View {
     @EnvironmentObject var s: AppSettings
     @State private var voices = Narrator.availableVoices()
@@ -322,31 +492,11 @@ struct VoicesAdvanced: View {
             }
             Section {
                 Toggle("Steady Qwen3 voices", isOn: $lockQwen)
-                NavigationLink("Test voice engines") { VoiceEngineTestView() }
-                NavigationLink("Downloaded voice models") { Form { DownloadedModelsSection() }.navigationTitle("Voice models") }
             } footer: {
-                Text("Steady voices record each Qwen3 voice once and speak every line from that recording, so a character sounds the same all story. Downloaded voice models shows what's on this phone and lets you delete them.")
-            }
-            Section {
-                TextField("Kokoro model", text: $s.kokoroRepo)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled().font(.caption.monospaced())
-                TextField("Qwen3-TTS model", text: $s.qwenRepo)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled().font(.caption.monospaced())
-                TextField("Voice clone model", text: $s.cloneRepo)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled().font(.caption.monospaced())
-                TextField("Voice designer model", text: $s.designRepo)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled().font(.caption.monospaced())
-                Button("Reset to defaults") {
-                    s.kokoroRepo = AppSettings.defaultKokoroRepo
-                    s.qwenRepo = AppSettings.defaultQwenRepo
-                    s.cloneRepo = AppSettings.defaultCloneRepo
-                    s.designRepo = AppSettings.defaultDesignRepo
-                }
-            } header: { Text("Model downloads") } footer: {
-                Text("Hugging Face model names. The defaults are the tested ones.")
+                Text("Steady voices record each Qwen3 voice once and speak every line from that recording, so a character sounds the same all story.")
             }
         }
-        .navigationTitle("Voices")
+        .navigationTitle("More voice options")
     }
 }
 

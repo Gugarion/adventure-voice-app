@@ -11,7 +11,7 @@ import UIKit
 /// it's never read in another voice.
 ///
 /// Lines are voiced ahead of playback. By default nothing plays until the whole turn is voiced, so it then
-/// plays without gaps, even when it switches voices (Settings > Voices > Start reading when).
+/// plays without gaps, even when it switches voices (Settings > Reading aloud > Start reading when).
 @MainActor
 final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     @Published private(set) var isSpeaking = false

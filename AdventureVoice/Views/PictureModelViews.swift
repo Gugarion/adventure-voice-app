@@ -1,5 +1,33 @@
 import SwiftUI
 
+/// Settings > Storage: the picture model, with its size, and a way to delete it.
+struct PictureModelStorageRow: View {
+    @ObservedObject private var model = PictureModel.shared
+    @State private var size: Int64?
+    @State private var confirm = false
+
+    var body: some View {
+        Group {
+            if model.downloaded {
+                LabeledContent("FLUX.2 klein", value: size.map(ModelStorage.label) ?? "...")
+                Button("Delete picture model", role: .destructive) { confirm = true }
+                    .confirmationDialog("Delete the picture model?", isPresented: $confirm, titleVisibility: .visible) {
+                        Button("Delete", role: .destructive) { model.delete(); size = nil }
+                    } message: {
+                        Text("Pictures on this iPhone stop until it's downloaded again (\(PictureModel.downloadLabel)).")
+                    }
+            } else {
+                Text("Not downloaded.").foregroundStyle(.secondary)
+            }
+        }
+        .task {
+            model.refresh()
+            guard let folder = PictureModel.folder else { return }
+            size = await Task.detached { ModelStorage.size(of: folder) }.value
+        }
+    }
+}
+
 /// Settings > Pictures when the iPhone paints: download the picture model once, see its progress, or delete it.
 struct PictureModelRow: View {
     @ObservedObject private var model = PictureModel.shared
@@ -26,7 +54,6 @@ struct PictureModelRow: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 ReactionFaceToggles()
-                Button("Delete picture model", role: .destructive) { model.delete() }
             } else {
                 Button("Download picture model (\(PictureModel.downloadLabel))", systemImage: "arrow.down.circle") { model.download() }
                 Text("Use Wi-Fi. It's downloaded once and stays on this iPhone.").font(.caption).foregroundStyle(.secondary)

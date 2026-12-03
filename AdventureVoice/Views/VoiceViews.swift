@@ -44,15 +44,19 @@ struct VoiceEditor: View {
         }
         if profile.engine == .custom {
             if CustomVoices.all().isEmpty {
-                Text("No voices yet. Design or record one in Settings > Voices > Voice library.").font(.caption).foregroundStyle(.secondary)
+                Text("No voices yet. Design or record one in Settings > Narrator voice > Voice library.").font(.caption).foregroundStyle(.secondary)
             } else {
                 Text("A designed or cloned voice keeps the delivery of its sample, so the DM's moods don't change it.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
         if TTSHost.isDisabled(profile.engine) {
-            Text("This engine is switched off because the app ran out of memory loading it. Its lines are skipped (the text still shows). Turn it back on in Settings > Voices > Advanced > Test voice engines.")
-                .font(.caption).foregroundStyle(.orange)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("This engine is switched off because the app ran out of memory loading it. Its lines are skipped (the text still shows).")
+                    .font(.caption).foregroundStyle(.orange)
+                Button("Turn it back on") { TTSHost.reenable(profile.engine); voicesChanged += 1 }
+                    .buttonStyle(.bordered)
+            }
         }
     }
 
@@ -137,7 +141,7 @@ struct CastVoicesView: View {
     }
 }
 
-/// This story's narrator. Settings > Voices keeps the default every story starts with.
+/// This story's narrator. Settings > Narrator voice keeps the default every story starts with.
 private struct StoryNarratorEditor: View {
     @ObservedObject var session: GameSession
     @State private var profile: VoiceProfile
@@ -158,7 +162,7 @@ private struct StoryNarratorEditor: View {
                     else { session.setStoryNarrator(profile) }
                 }))
             } footer: {
-                Text("The default narrator is the one in Settings > Voices. A narrator picked here is only for this story.")
+                Text("The default narrator is the one in App settings > Narrator voice. A narrator picked here is only for this story.")
             }
             if own {
                 Section { VoiceEditor(profile: $profile) }
@@ -394,7 +398,7 @@ struct DownloadedModelsSection: View {
         } header: {
             Text("Downloaded models")
         } footer: {
-            Text("Delete a model to free space. It downloads again (on Wi-Fi, ideally) the next time a voice needs it. Steady voices and your Voice library are small and kept; delete library voices from Settings > Voices > Voice library. Pictures don't use downloaded models on this phone.")
+            Text("Delete a model to free space. It downloads again (on Wi-Fi, ideally) the next time a voice needs it. Steady voices and your Voice library are small and kept; delete library voices from Settings > Narrator voice > Voice library. Pictures don't use downloaded models on this phone.")
         }
         .task { await refresh() }
         .confirmationDialog("Delete \(pending?.repo.components(separatedBy: "/").last ?? "this model")?",

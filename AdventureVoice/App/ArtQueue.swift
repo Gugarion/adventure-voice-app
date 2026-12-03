@@ -35,7 +35,7 @@ extension GameSession {
         guard settings.backend != nil else {
             error = settings.backendKind == .phone
                 ? PhonePainterError.notDownloaded.localizedDescription
-                : "Add your PC's address in Settings > Your PC first."
+                : "Add your PC's address in Settings > Pictures > Pictures on my PC first."
             return
         }
         queueScene(chapter: chapter, turn: turn, scene: scene)

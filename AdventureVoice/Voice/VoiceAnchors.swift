@@ -9,7 +9,7 @@ import Foundation
 /// locked voice (the clone copies the clip's delivery), which is the price of consistency.
 /// Anchors live with My voices on this phone (hidden from the list) and are shared by every story.
 enum VoiceAnchors {
-    /// On unless "Steady Qwen3 voices" is turned off in Settings > Voices > Advanced.
+    /// On unless "Steady Qwen3 voices" is turned off in Settings > Narrator voice > More voice options.
     static var enabled: Bool {
         get { UserDefaults.standard.object(forKey: "tts.lockQwen") as? Bool ?? true }
         set { UserDefaults.standard.set(newValue, forKey: "tts.lockQwen") }

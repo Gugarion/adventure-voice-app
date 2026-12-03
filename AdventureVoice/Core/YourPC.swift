@@ -1,6 +1,6 @@
 import Foundation
 
-/// The player's own computer, typed once in Settings > Your PC. Pictures (ComfyUI) and the PC helper run
+/// The player's own computer, typed once in Settings > Pictures on my PC > Your PC. Pictures (ComfyUI) and the PC helper run
 /// there, each on its own port, so every address in the app comes from this one name.
 enum YourPC {
     static let defaultComfyPort = 8443

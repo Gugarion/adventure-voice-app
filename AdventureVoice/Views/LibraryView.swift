@@ -1,13 +1,14 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Universes and their stories, plus standalone stories. Bibles are imported without ever being displayed.
+/// The Library: universes and their stories, plus standalone stories, with New story and Import under +, and
+/// Join a friend's game pinned underneath. Backups and iCloud sync are in Settings > Stories and backups.
+/// Story notes are imported without ever being displayed.
 struct LibraryView: View {
     @EnvironmentObject var settings: AppSettings
     @State private var stories = StoryStore.shared.stories()
     @State private var universes = StoryStore.shared.universes()
     @State private var showSettings = false
-    @AppStorage(StorySync.enabledKey) private var syncStories = true
     @State private var importing = false
     @State private var exportDoc: BackupDocument?
     @State private var exportName = ""
@@ -19,6 +20,10 @@ struct LibraryView: View {
     @State private var notesFor: UniverseMeta?
     @State private var joiningTable = false
     @State private var invite: Invite?
+    @State private var renamingStory: StoryMeta?
+    @State private var renamingUniverse: UniverseMeta?
+    @State private var renameText = ""
+    @State private var tables: [UUID: (friends: Int, waiting: Int)] = [:]   // stories played with friends
     @State private var welcome = !UserDefaults.standard.bool(forKey: "welcome.seen") && StoryStore.shared.stories().isEmpty
 
     /// Which universe a new story starts in (nil universe = standalone or pick in the sheet).
@@ -45,71 +50,105 @@ struct LibraryView: View {
                             Label(u.name, systemImage: "globe")
                             Spacer()
                             Menu {
+                                Button("Rename", systemImage: "pencil") { renameText = u.name; renamingUniverse = u }
                                 Button("Universe notes (no spoilers)", systemImage: "book") { notesFor = u }
                                 Button("Delete universe", systemImage: "trash", role: .destructive) { pendingUniverseDelete = u }
-                            } label: { Image(systemName: "ellipsis.circle") }
+                            } label: { Image(systemName: "ellipsis.circle").frame(minWidth: 44, minHeight: 44) }
+                            .accessibilityLabel("Actions for \(u.name)")
                         }
                     }
                 }
 
                 let standalone = stories.filter { s in s.universeID == nil || !universes.contains { $0.id == s.universeID } }
                 if !standalone.isEmpty {
-                    Section {
+                    Section(universes.isEmpty ? "Stories" : "Standalone stories") {
                         ForEach(standalone) { storyRow($0) }
-                    } header: {
-                        Text(universes.isEmpty ? "Stories" : "Standalone stories")
-                    } footer: {
-                        Text("Swipe left on a story, or press and hold it, to delete it.")
                     }
                 }
 
-                Section {
-                    Button("Join a friend's game", systemImage: "person.3") { invite = nil; joiningTable = true }
-                } header: { Text("Play with friends") } footer: {
-                    Text("No API key needed to join: the host's phone runs the story.")
-                }
-
-                Section("Add") {
-                    Button("New story", systemImage: "sparkles") { newStoryIn = NewStoryTarget(universe: nil) }
-                    Button("Import a story from a file", systemImage: "square.and.arrow.down") { importing = true }
-                    ForEach(StoryStore.bundledBibles(), id: \.title) { b in
-                        if !stories.contains(where: { $0.title == b.title }) {
-                            Button("Install \u{201C}\(b.title)\u{201D}") {
+                let bundled = StoryStore.bundledBibles().filter { b in !stories.contains(where: { $0.title == b.title }) }
+                if !bundled.isEmpty {
+                    Section("Ready to play") {
+                        ForEach(bundled, id: \.title) { b in
+                            Button("Install \u{201C}\(b.title)\u{201D}", systemImage: "book.closed") {
                                 StoryStore.shared.createStory(title: b.title, bible: b.text)
                                 refresh()
                             }
                         }
                     }
                 }
-
-                Section {
-                    BackupControls(canBackUp: !(stories.isEmpty && universes.isEmpty), onRestore: refresh)
-                    if let m = backupMessage { Text(m).font(.footnote).foregroundStyle(.secondary) }
-                } header: { Text("Backups") } footer: {
-                    Text("A backup is one file with your stories, their chapters, pictures, looks and voices, your universes, the voices you designed or recorded, and framework notes. Save it to Files, then import it into another copy of the app. Stories already on this phone are left as they are. Spoilers stay sealed: the file isn't readable at a glance, so don't go digging in it.")
+                if let m = backupMessage {
+                    Text(m).font(.footnote).foregroundStyle(.secondary)
                 }
-
-                Section {
-                    Toggle("Sync stories with iCloud", isOn: $syncStories)
-                        .onChange(of: syncStories) { _, on in if on { Task { await StorySync.shared.sync() } } }
-                } footer: {
-                    Text("Your stories and universes stay the same on all your devices signed in to your iCloud, in a private part of it only this app can read. The newest change wins. Undo history stays with each device. It uses your iCloud storage.")
-                }
-
             }
-            .navigationTitle("Adventures")
+            .overlay {
+                if stories.isEmpty && universes.isEmpty {
+                    ContentUnavailableView {
+                        Label("No stories yet", systemImage: "book")
+                    } description: {
+                        Text("Start one with the + button, or join a friend's game.")
+                    } actions: {
+                        Button("New story") { newStoryIn = NewStoryTarget(universe: nil) }.buttonStyle(.borderedProminent)
+                    }
+                }
+            }
+            // Joining is one tap away, pinned under the list.
+            .safeAreaInset(edge: .bottom) {
+                Button { invite = nil; joiningTable = true } label: {
+                    Label("Join a friend's game", systemImage: "person.3").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+                .padding(.horizontal)
+                .padding(.bottom, 8)
+                .background(.bar)
+            }
+            .navigationTitle("Library")
             .navigationDestination(for: StoryMeta.self) { s in
                 PlayView(session: GameSession(story: s, settings: settings))
                     .onDisappear(perform: refresh)
             }
             .toolbar {
-                Button { showSettings = true } label: { Image(systemName: "gearshape").accessibilityLabel("Settings") }
+                ToolbarItem(placement: .primaryAction) {
+                    Menu {
+                        Button("New story", systemImage: "sparkles") { newStoryIn = NewStoryTarget(universe: nil) }
+                        Button("Import a story from a file", systemImage: "square.and.arrow.down") { importing = true }
+                    } label: { Image(systemName: "plus").accessibilityLabel("New story") }
+                }
+                ToolbarItem(placement: .secondaryAction) {
+                    Button { showSettings = true } label: { Label("Settings", systemImage: "gearshape") }
+                }
             }
-            .sheet(isPresented: $showSettings) { SettingsView() }
+            .alert("Rename story", isPresented: Binding(get: { renamingStory != nil }, set: { if !$0 { renamingStory = nil } })) {
+                TextField("Title", text: $renameText)
+                Button("Rename") {
+                    if var s = renamingStory, let name = LibraryRules.cleanName(renameText) {
+                        s.title = name
+                        StoryStore.shared.save(s)
+                        refresh()
+                    }
+                    renamingStory = nil
+                }
+                Button("Cancel", role: .cancel) { renamingStory = nil }
+            }
+            .alert("Rename universe", isPresented: Binding(get: { renamingUniverse != nil }, set: { if !$0 { renamingUniverse = nil } })) {
+                TextField("Name", text: $renameText)
+                Button("Rename") {
+                    if var u = renamingUniverse, let name = LibraryRules.cleanName(renameText) {
+                        u.name = name
+                        StoryStore.shared.save(u)
+                        refresh()
+                    }
+                    renamingUniverse = nil
+                }
+                Button("Cancel", role: .cancel) { renamingUniverse = nil }
+            }
+            .sheet(isPresented: $showSettings, onDismiss: refresh) { SettingsView() }
             .fullScreenCover(isPresented: $joiningTable) { JoinTableView(invite: invite) }
             .onOpenURL(perform: openLink)
             .onReceive(DeepLinks.shared.$url.compactMap { $0 }) { openLink($0) }
             .onReceive(NotificationCenter.default.publisher(for: StorySync.changed)) { _ in refresh() }
+            .task { refresh() }
             .fullScreenCover(isPresented: $welcome) {
                 WelcomeView { choice in
                     UserDefaults.standard.set(true, forKey: "welcome.seen")
@@ -187,20 +226,48 @@ struct LibraryView: View {
     }
 
     private func storyRow(_ s: StoryMeta) -> some View {
-        NavigationLink(value: s) {
-            VStack(alignment: .leading) {
+        let table = tables[s.id]
+        let tableLine = table.flatMap { LibraryRules.tableLine(friends: $0.friends, movesWaiting: $0.waiting) }
+        return NavigationLink(value: s) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text(s.title).font(.headline)
-                Text("Chapter \(s.chapter)\(s.chapterComplete ? " complete" : "")")
-                    .font(.caption).foregroundStyle(.secondary)
+                HStack(spacing: 4) {
+                    Text(LibraryRules.chapterLine(s.chapter, complete: s.chapterComplete))
+                    Text("·")
+                    Text(s.updated, format: .relative(presentation: .named))
+                    if let tableLine {
+                        Text("·")
+                        Label(tableLine, systemImage: "person.2.fill").labelStyle(.titleAndIcon)
+                    }
+                }
+                .font(.caption).foregroundStyle(.secondary)
             }
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            Button("Delete", systemImage: "trash", role: .destructive) { pendingDelete = s }
+            Button("Delete", systemImage: "trash") { pendingDelete = s }.tint(.red)
+            Button("Back up", systemImage: "square.and.arrow.up") { export(s) }.tint(.blue)
+        }
+        .swipeActions(edge: .leading) {
+            Button("Rename", systemImage: "pencil") { renameText = s.title; renamingStory = s }.tint(.orange)
         }
         .contextMenu {
-            Button("Export this story", systemImage: "square.and.arrow.up") { export(s) }
+            Button("Rename", systemImage: "pencil") { renameText = s.title; renamingStory = s }
+            Menu("Move to universe", systemImage: "globe") {
+                Button("None (standalone)") { move(s, to: nil) }.disabled(s.universeID == nil)
+                ForEach(universes) { u in
+                    Button(u.name) { move(s, to: u) }.disabled(s.universeID == u.id)
+                }
+            }
+            Button("Back up this story", systemImage: "square.and.arrow.up") { export(s) }
             Button("Delete story", systemImage: "trash", role: .destructive) { pendingDelete = s }
         }
+    }
+
+    private func move(_ story: StoryMeta, to universe: UniverseMeta?) {
+        var s = story
+        s.universeID = universe?.id
+        StoryStore.shared.save(s)
+        refresh()
     }
 
     /// The welcome screen's "Start a story": a standalone quick-start story, opened straight away.
@@ -231,6 +298,13 @@ struct LibraryView: View {
     private func refresh() {
         stories = StoryStore.shared.stories()
         universes = StoryStore.shared.universes()
+        var t: [UUID: (friends: Int, waiting: Int)] = [:]
+        for s in stories {
+            let party = StoryStore.shared.party(for: s)
+            let friends = party.players.filter { $0.deviceID != nil }.count
+            if friends > 0 || party.cloudShareURL != nil { t[s.id] = (friends: friends, waiting: party.ownTimeMoves.count) }
+        }
+        tables = t
     }
 }
 

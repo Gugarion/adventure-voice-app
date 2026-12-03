@@ -1,6 +1,6 @@
 import Foundation
 
-/// When the narration starts playing, set in Settings > Voices.
+/// When the narration starts playing, set in Settings > Reading aloud.
 enum NarrationStart: String, CaseIterable, Identifiable {
     case smart, wholeTurn, firstParagraph, rightAway
     var id: String { rawValue }

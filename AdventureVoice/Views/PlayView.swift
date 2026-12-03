@@ -5,10 +5,8 @@ struct PlayView: View {
     @StateObject var session: GameSession
     @State private var atBottom = true
     @State private var followingTurn = false       // a turn started streaming while the reader was at the latest
-    @State private var showPaintQueue = false
+    @State private var picturesTab: PicturesView.Tab?
     @State private var countWhenLeft = 0
-    @State private var showVisuals = false
-    @State private var showMemories = false
     @State private var showVoices = false
     @State private var showParty = false
     @State private var showInvite = false
@@ -137,7 +135,7 @@ struct PlayView: View {
                       me: session.party.isMultiplayer ? session.party.active?.id : nil, canAskFirst: session.party.mode != .plan,
                       multiplayer: session.party.isMultiplayer,
                       setHandsFree: { session.handsFreeActive = $0 },
-                      ask: { asking = AskRequest() }, guide: { guideTab = .notes }, pictures: { showMemories = true },
+                      ask: { asking = AskRequest() }, guide: { guideTab = .notes }, pictures: { picturesTab = .timeline },
                       undoLast: { if let last = session.rewindList.last { confirmLast = (false, last) } },
                       redoLast: { if let last = session.rewindList.last { confirmLast = (true, last) } },
                       stepBack: { showRewind = true }, players: { showParty = true },
@@ -145,7 +143,7 @@ struct PlayView: View {
                       privateMessages: { id in session.privateScreen = GameSession.PrivateScreen(playerID: id) },
                       secret: { id in session.openSecret(for: id) }, askFirst: { session.askEveryoneFirst() },
                       confess: { showConfess = true }, skip: { confirmSkip = true }, myCharacter: { showMyCharacter = true },
-                      voices: { showVoices = true }, looks: { showVisuals = true }, storyRules: { showStoryRules = true },
+                      voices: { showVoices = true }, looks: { picturesTab = .looks }, storyRules: { showStoryRules = true },
                       settings: { showSettings = true })
                 .equatable()
         }
@@ -194,11 +192,9 @@ struct PlayView: View {
         }
         .sheet(item: $asking) { AskDMView(session: session, request: $0) }
         .sheet(item: $guideTab) { StoryGuideView(session: session, tab: $0) }
-        .sheet(isPresented: $showSettings, onDismiss: session.settingsChanged) { SettingsView().environmentObject(settings) }
+        .sheet(isPresented: $showSettings, onDismiss: session.settingsChanged) { SettingsView(inStory: true).environmentObject(settings) }
         .sheet(item: $loreShown) { LoreSheet(session: session, id: $0.id) }
-        .sheet(isPresented: $showVisuals) { VisualGuideView(session: session) }
-        .sheet(isPresented: $showPaintQueue) { PaintQueueView(session: session) }
-        .sheet(isPresented: $showMemories) { MemoriesView(session: session) }
+        .sheet(item: $picturesTab) { PicturesView(session: session, tab: $0) }
         .sheet(isPresented: $showVoices) { CastVoicesView(session: session) }
         .sheet(isPresented: $showParty, onDismiss: reofferPrivateScreen) { PartyView(session: session) }
         .sheet(isPresented: $showMyCharacter) { MyCharacterSheet(session: session) }
@@ -277,7 +273,7 @@ struct PlayView: View {
 
     private var controls: some View {
         VStack(spacing: 8) {
-            HostStatusStrip(session: session, showPaintQueue: { showPaintQueue = true },
+            HostStatusStrip(session: session, showPaintQueue: { picturesTab = .painting },
                             openArc: { editingArc = ArcTarget(id: $0) })
             if session.party.isMultiplayer { PartyBar(session: session) }
             if session.phase == .listening {
@@ -739,34 +735,6 @@ private struct PCPicturesView: View {
 }
 
 /// The pictures on their way, in the order the PC paints them, each with Cancel.
-private struct PaintQueueView: View {
-    @ObservedObject var session: GameSession
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            List {
-                if session.artJobs.isEmpty { Text("Nothing is being painted.").foregroundStyle(.secondary) }
-                ForEach(Array(session.artJobs.enumerated()), id: \.element.id) { i, job in
-                    HStack(alignment: .top) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(job.key.flatMap { session.visualGuide.entry($0)?.name }.map { "Reference sheet: \($0)" } ?? job.label)
-                                .font(.callout).lineLimit(2)
-                            Text(i == 0 ? "Painting" : "Queued (\(GameSession.ordinal(i + 1)))")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Button("Cancel", role: .destructive) { session.cancelArt(job) }
-                            .buttonStyle(.bordered).font(.caption)
-                    }
-                }
-            }
-            .navigationTitle("Pictures painting")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Done") { dismiss() } }
-        }
-    }
-}
 
 /// The DM's turn while it streams. Only this redraws as words arrive.
 private struct LiveTurnText: View {

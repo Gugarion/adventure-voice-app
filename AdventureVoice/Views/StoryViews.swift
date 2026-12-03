@@ -294,7 +294,7 @@ struct MemoriesView: View {
                 }
                 .padding()
             }
-            .navigationTitle("Pictures")
+            .navigationTitle("Timeline")
             .toolbar { Button("Done") { dismiss() } }
         }
     }

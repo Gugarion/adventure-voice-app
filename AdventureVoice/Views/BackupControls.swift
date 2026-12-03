@@ -1,7 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// "Back up all stories" and "Import a story backup", the same in the Library and in Settings.
+/// "Back up all stories" and "Import a story backup", in Settings > Stories and backups.
 struct BackupControls: View {
     var canBackUp = true
     var onRestore: () -> Void = {}

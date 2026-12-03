@@ -51,7 +51,7 @@ enum PCHelper {
     }
 
     /// What the helper on Your PC says is running ("comfy": "running" or "stopped"), or nil when
-    /// no helper answers. For Settings > Your PC > Test connection.
+    /// no helper answers. For Settings > Pictures on my PC > Your PC > Test connection.
     static func status() async -> JSON? {
         guard let helper = base(near: nil) else { return nil }
         return await call(helper, "status", nil)
