@@ -144,11 +144,11 @@ extension GameSession {
     }
 
     /// Skip the rest of the narration and start listening right away.
-    func interrupt() {
+    /// Stop while the story is read: the reading stops, and that's all. The mic opens only when it's tapped.
+    func stopReading() {
         cancelAutoListen()
         narrator.stop()
-        phase = .idle
-        listen()
+        if phase == .speaking { phase = .idle }
     }
 
     func repeatLast() {

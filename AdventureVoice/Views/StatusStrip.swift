@@ -206,7 +206,7 @@ struct MicButton: View {
         switch state {
         case .idle: return "Talk"
         case .listening: return "Send what I said"
-        case .reading: return "Stop reading and talk"
+        case .reading: return "Stop reading"
         }
     }
 

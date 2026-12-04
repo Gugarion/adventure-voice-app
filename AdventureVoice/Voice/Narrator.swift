@@ -332,6 +332,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
 
     func stop() {
         generation += 1
+        announced = true            // a stopped turn never counts as finished, so it never opens the mic by itself
         queue.removeAll()
         ready.removeAll()
         pendingTiming.removeAll()

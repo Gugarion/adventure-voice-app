@@ -388,7 +388,7 @@ struct PlayView: View {
     private func micTapped() {
         switch session.phase {
         case .listening: session.listener.finish()
-        case .speaking: session.interrupt()
+        case .speaking: session.stopReading()
         default: session.listen()
         }
     }
@@ -413,7 +413,7 @@ private struct EntryView: View {
     private var stopReading: (() -> Void)? {
         guard isLatest && session.phase == .speaking else { return nil }
         let s = session
-        return { s.narrator.stop() }
+        return { s.stopReading() }
     }
 
     private var skipAction: (() -> Void)? {

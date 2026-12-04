@@ -698,9 +698,10 @@ private struct GuestMic: View {
 
     var body: some View {
         let mode: MicButton.Mode = talk.listening ? .listening : narrator.isSpeaking ? .reading : .idle
-        // Listening stops the reading first, so a tap while it reads is "stop reading and talk".
-        MicButton(state: mode, handsFree: handsFree, tap: { if talk.listening { talk.finish() } else { talk.listen() } },
-                  setHandsFree: setHandsFree)
+        // A tap while it reads only stops the reading; the mic opens on the next tap.
+        MicButton(state: mode, handsFree: handsFree, tap: {
+            if talk.listening { talk.finish() } else if narrator.isSpeaking { narrator.stop() } else { talk.listen() }
+        }, setHandsFree: setHandsFree)
     }
 }
 
