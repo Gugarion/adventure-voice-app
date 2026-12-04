@@ -164,7 +164,7 @@ struct PartyChoiceCard: View {
     private func reactMenu(_ o: ChoiceOption) -> some View {
         Menu {
             ForEach(PartyChoice.quickReactions, id: \.self) { e in
-                Button(ReactionFaceRules.menuTitle(e)) { send(.react(option: o.id, emoji: e)) }
+                ReactionMenuButton(emoji: e, url: myKey.flatMap { face($0, e) }) { send(.react(option: o.id, emoji: e)) }
             }
         } label: {
             Image(systemName: "face.smiling").foregroundStyle(.secondary).frame(width: 44, height: 44)

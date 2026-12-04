@@ -73,7 +73,7 @@ struct MoodRow: View {
             }
             Menu {
                 ForEach(PartyChoice.quickReactions, id: \.self) { e in
-                    Button(ReactionFaceRules.menuTitle(e)) { react(e) }
+                    ReactionMenuButton(emoji: e, url: me.flatMap { face($0.uuidString, e) }) { react(e) }
                 }
             } label: {
                 Image(systemName: "face.smiling").font(.callout)

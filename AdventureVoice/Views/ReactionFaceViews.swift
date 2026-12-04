@@ -19,6 +19,34 @@ struct ReactionFace: View {
     }
 }
 
+/// One reaction in a react menu. Once the player's face for it is painted, the face is its icon (each face as
+/// soon as it's done, not only once the whole set is); until then it's the emoji.
+struct ReactionMenuButton: View {
+    let emoji: String
+    let url: URL?
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            if let icon = url.flatMap(Self.icon) {
+                Label { Text(FaceExpression.from(emoji: emoji)?.label ?? emoji) } icon: { Image(uiImage: icon) }
+            } else {
+                Text(ReactionFaceRules.menuTitle(emoji))
+            }
+        }
+    }
+
+    /// The face at menu-icon size, in its own colours (menus draw icons as one-colour templates otherwise).
+    static func icon(_ url: URL) -> UIImage? {
+        guard let face = UIImage(contentsOfFile: url.path) else { return nil }
+        let side: CGFloat = 30
+        let small = UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { _ in
+            face.draw(in: CGRect(x: 0, y: 0, width: side, height: side))
+        }
+        return small.withRenderingMode(.alwaysOriginal)
+    }
+}
+
 /// A player's own reaction faces, painted from a photo of their face: they agree first, then pick the photo,
 /// and can delete the photo and the faces at any time.
 struct OwnFaceSection: View {
