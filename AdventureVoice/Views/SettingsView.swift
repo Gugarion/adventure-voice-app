@@ -597,7 +597,7 @@ struct VoiceCommandsView: View {
     var body: some View {
         List {
             Section {
-                ForEach(VoiceCommand.help, id: \.said) { row($0) }
+                ForEach(VoiceCommand.helpLines, id: \.said) { row($0) }
             } footer: {
                 Text("Say one on its own when the mic is open. Anything else goes to the story as your move.")
             }

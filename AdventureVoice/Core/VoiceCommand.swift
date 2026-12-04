@@ -22,7 +22,7 @@ enum VoiceCommand: Equatable {
     case say(String)             // anything else goes to the story
 
     /// Commands everyone can say, for the list in Settings and the story menu.
-    static let help: [(said: String, does: String)] = [
+    static let helpLines: [(said: String, does: String)] = [
         ("\"A\", \"B\" or \"C\" (or \"option B\")", "Picks that option"),
         ("\"Repeat\" or \"say that again\"", "Reads the last turn again"),
         ("\"Stop reading\"", "Stops the narration"),
