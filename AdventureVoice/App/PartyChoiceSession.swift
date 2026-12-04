@@ -38,6 +38,7 @@ extension GameSession {
             return
         }
         scheduleChoiceTimer()
+        summarizeLongOptions()
         settleChoice()
     }
 
@@ -73,7 +74,31 @@ extension GameSession {
             break
         }
         updateParty { $0.choice = c }
+        if case .add = action { summarizeLongOptions() }
         settleChoice()
+    }
+
+    /// Sums up each long option for its row, with the quick model and the same key as the story. The whole
+    /// text is what the DM gets; until the summary is in (or if it can't be made), the row shows its opening.
+    func summarizeLongOptions() {
+        guard let c = party.choice, !settings.apiKey.isEmpty else { return }
+        for o in c.options where o.needsSummary {
+            let key = o.id + "|" + o.text
+            guard !summarizing.contains(key) else { continue }
+            summarizing.insert(key)
+            let client = settings.askClient, text = o.text, id = o.id
+            Task { [weak self] in
+                let system: JSON = [["type": "text", "text": .string("You write short button labels for the Adventure Together app. Reply with only the label.")]]
+                let reply = try? await client.stream(system: system,
+                                                     messages: [["role": "user", "content": .string(ChoiceOption.summaryPrompt(text))]],
+                                                     tools: [], maxTokens: 100) { _ in }
+                guard let self else { return }
+                self.summarizing.remove(key)
+                let said = reply?.content.filter { $0["type"]?.stringValue == "text" }.compactMap { $0["text"]?.stringValue }.joined() ?? ""
+                guard let summary = ChoiceOption.cleanSummary(said), var now = self.party.choice else { return }
+                if now.setSummary(summary, for: id, of: text) { self.updateParty { $0.choice = now } }
+            }
+        }
     }
 
     /// Closes the round once everyone here has voted, or when the time limit runs out.

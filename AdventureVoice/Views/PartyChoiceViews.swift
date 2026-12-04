@@ -21,6 +21,7 @@ struct PartyChoiceCard: View {
     @State private var editingMeanwhile = false
     @State private var assistHelp: Bool?             // writing a Help (true) or Hinder (false) line
     @State private var assistText = ""
+    @State private var expanded: Set<String> = []     // long options shown whole
 
     private var myKey: String? { me?.uuidString }
     private var myVote: String? { myKey.flatMap { choice.votes[$0] } }
@@ -94,6 +95,7 @@ struct PartyChoiceCard: View {
                 optionButton(o)
                 if me != nil { reactMenu(o) }
             }
+            if o.isLong { WholeTextToggle(expanded: $expanded, id: o.id) }
             if !voters.isEmpty || !reactions.isEmpty {
                 HStack(spacing: 8) {
                     if !voters.isEmpty {
@@ -132,7 +134,7 @@ struct PartyChoiceCard: View {
             HStack(alignment: .top) {
                 Text(o.letter).bold().frame(width: 22)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(o.text).multilineTextAlignment(.leading)
+                    Text(expanded.contains(o.id) ? o.text : o.shown).multilineTextAlignment(.leading)
                     if let a = o.author {
                         HStack(spacing: 6) {
                             Text("\(name(a))'s idea").font(.caption).foregroundStyle(.secondary)
@@ -320,6 +322,7 @@ struct TypingDots: View {
 /// then one line saying how it was decided.
 struct ChoiceResultCard: View {
     let result: ChoiceResult
+    @State private var expanded: Set<String> = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -341,7 +344,7 @@ struct ChoiceResultCard: View {
             HStack(alignment: .top) {
                 Text(row.letter).bold().frame(width: 22)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(row.text).multilineTextAlignment(.leading)
+                    Text(expanded.contains(row.id) ? (row.full ?? row.text) : row.text).multilineTextAlignment(.leading)
                     if let a = row.author { Text("\(a)'s idea").font(.caption).foregroundStyle(.secondary) }
                 }
                 Spacer()
@@ -358,6 +361,7 @@ struct ChoiceResultCard: View {
             .padding(10)
             .background(row.won ? Color.accentColor.opacity(0.22) : Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 10))
             .opacity(row.won || !row.voters.isEmpty ? 1 : 0.6)
+            if row.full != nil { WholeTextToggle(expanded: $expanded, id: row.id) }
             if !row.voters.isEmpty || !row.reactions.isEmpty {
                 HStack(spacing: 8) {
                     if !row.voters.isEmpty {
@@ -370,5 +374,24 @@ struct ChoiceResultCard: View {
                 .padding(.horizontal, 4)
             }
         }
+    }
+}
+
+/// Under a long option, which shows as its summary: "Show the whole option" / "Show less".
+struct WholeTextToggle: View {
+    @Binding var expanded: Set<String>
+    let id: String
+
+    var body: some View {
+        let open = expanded.contains(id)
+        Button(open ? "Show less" : "Show the whole option", systemImage: open ? "chevron.up" : "chevron.down") {
+            withAnimation(.easeInOut(duration: 0.2)) {
+                if open { expanded.remove(id) } else { expanded.insert(id) }
+            }
+        }
+        .font(.caption)
+        .buttonStyle(.borderless)
+        .oneLine()
+        .padding(.leading, 32)                          // under the option's text, past its letter
     }
 }

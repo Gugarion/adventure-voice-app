@@ -43,11 +43,57 @@ struct Assist: Codable, Hashable {
 }
 
 /// One option to vote on: the DM's A, B, C, or one a player added.
+/// A long option shows as a short summary, with the whole text a tap away; the DM always gets the whole text.
 struct ChoiceOption: Codable, Hashable, Identifiable {
     var id: String
     var letter: String
     var text: String
     var author: UUID? = nil
+    var summary: String? = nil          // a short version of a long option, written by Claude
+
+    /// Longer than this, an option is summed up for the row.
+    static let summaryOver = 90
+
+    var isLong: Bool { text.count > Self.summaryOver }
+    var needsSummary: Bool { isLong && summary == nil }
+    /// What the option row shows: the summary of a long option (until it's in, its opening words), else the text.
+    var shown: String { isLong ? (summary ?? Self.opening(text)) : text }
+
+    /// The first sentence, or the first words, of a long option, until its summary is in.
+    static func opening(_ text: String) -> String {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let end = t.firstIndex(where: { ".!?".contains($0) }), t.distance(from: t.startIndex, to: end) < summaryOver {
+            return String(t[...end])
+        }
+        var out = ""
+        for word in t.split(separator: " ") {
+            if out.count + word.count + 1 > summaryOver - 1 { break }
+            out += (out.isEmpty ? "" : " ") + word
+        }
+        return (out.isEmpty ? String(t.prefix(summaryOver - 1)) : out) + "…"
+    }
+
+    /// What Claude is asked, to sum a long option up.
+    static func summaryPrompt(_ text: String) -> String {
+        """
+        A player in a tabletop role-playing game proposed this option for their party to vote on. Sum it up for \
+        a button in at most 12 words, in the same voice (an action, like "Sneak in through the vents and cut the \
+        power"). Keep names and the key action. Reply with only the summary.
+
+        \(text)
+        """
+    }
+
+    /// Claude's reply made into a summary: one line, no quotes or markdown, not longer than a row. Nil when
+    /// there's nothing usable (the row keeps the opening words).
+    static func cleanSummary(_ reply: String) -> String? {
+        var s = reply.split(separator: "\n").first.map(String.init) ?? ""
+        for junk in ["**", "__", "`"] { s = s.replacingOccurrences(of: junk, with: "") }
+        s = s.trimmingCharacters(in: CharacterSet(charactersIn: "\"'\u{201C}\u{201D} ").union(.whitespaces))
+        if s.lowercased().hasPrefix("summary:") { s = String(s.dropFirst(8)).trimmingCharacters(in: .whitespaces) }
+        guard s.contains(where: \.isLetter) else { return nil }
+        return s.count > summaryOver ? opening(s) : s
+    }
 }
 
 /// A Party choice round: after a DM turn with shared options at a multiplayer table, everyone here votes (and
@@ -59,7 +105,7 @@ struct ChoiceOption: Codable, Hashable, Identifiable {
 struct PartyChoice: Codable, Hashable {
     static let dmPicks = "dm"
     static let quickReactions = FaceExpression.allCases.map(\.emoji)     // each shows as the player's painted face when there is one
-    static let maxOptionLength = 200
+    static let maxOptionLength = 4000           // long ones show as a summary, with the whole text a tap away
     static let maxMeanwhileLength = 300
 
     var turn: Int                           // the DM turn it answers (its entry id)
@@ -122,6 +168,14 @@ struct PartyChoice: Codable, Hashable {
     }
 
     func option(_ id: String) -> ChoiceOption? { options.first { $0.id == id } }
+
+    /// Puts in a long option's summary, if the option still says what was summed up. False otherwise.
+    @discardableResult
+    mutating func setSummary(_ summary: String, for id: String, of text: String) -> Bool {
+        guard let i = options.firstIndex(where: { $0.id == id }), options[i].text == text, options[i].isLong else { return false }
+        options[i].summary = summary
+        return true
+    }
     func added(by player: UUID) -> ChoiceOption? { options.first { $0.author == player } }
 
     /// Applies a player's action. Returns false when nothing changed (a repeat, or something not allowed).
@@ -142,6 +196,7 @@ struct PartyChoice: Codable, Hashable {
             if let i = options.firstIndex(where: { $0.author == player }) {
                 guard options[i].text != text else { return false }
                 options[i].text = text
+                options[i].summary = nil                         // summed up again
                 let id = options[i].id
                 votes = votes.filter { $0.value != id }          // editing resets only the votes on it
             } else {

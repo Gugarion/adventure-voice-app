@@ -82,6 +82,7 @@ final class GameSession: ObservableObject {
     var skipTimer: Task<Void, Never>?
     var planTimer: Task<Void, Never>?
     @Published var interviewThinking: Set<UUID> = []     // private character interviews waiting on the DM
+    var summarizing: Set<String> = []                   // long added options being summed up (option id + text)
     var choiceTimer: Task<Void, Never>?                  // a Party choice round's time limit, when the host set one
     @Published var planEnds: Date?                       // a live planning round resolves itself at this time
     @Published var rewindList: [RewindEntry] = []         // restore points for Undo, oldest first

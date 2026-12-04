@@ -18,6 +18,7 @@ struct ChoiceResult: Codable, Hashable {
         var voters: [String]
         var reactions: [Reaction]
         var won: Bool
+        var full: String? = nil         // a long option's whole text (`text` is then its summary)
         var id: String { letter }
     }
 
@@ -35,9 +36,9 @@ extension PartyChoice {
             votes.filter { $0.value == id }.compactMap { UUID(uuidString: $0.key) }.map(name).sorted()
         }
         let rows = options.map { o in
-            ChoiceResult.Row(letter: o.letter, text: o.text, author: o.author.map(name), voters: names(for: o.id),
+            ChoiceResult.Row(letter: o.letter, text: o.shown, author: o.author.map(name), voters: names(for: o.id),
                              reactions: reactionCounts(o.id).map { ChoiceResult.Reaction(emoji: $0.emoji, count: $0.count) },
-                             won: o.id == won)
+                             won: o.id == won, full: o.isLong ? o.text : nil)
         }
         return ChoiceResult(decider: decider.map(name), rows: rows, dmPick: names(for: Self.dmPicks),
                             outcome: outcomeLine(won: won, name: name, turns: turns, current: current))
