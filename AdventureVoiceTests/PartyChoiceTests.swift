@@ -70,7 +70,7 @@ final class PartyChoiceTests: XCTestCase {
         XCTAssertNil(c.reactions[mine!.id])
         XCTAssertFalse(c.apply(.withdraw, by: sam))
         XCTAssertFalse(c.apply(.add("   "), by: kit))
-        c.apply(.add(String(repeating: "x", count: 500)), by: kit)
+        c.apply(.add(String(repeating: "x", count: PartyChoice.maxOptionLength + 100)), by: kit)
         XCTAssertEqual(c.added(by: kit)?.text.count, PartyChoice.maxOptionLength)
     }
 
