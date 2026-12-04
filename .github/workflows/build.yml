@@ -49,5 +49,8 @@ jobs:
       - name: Run the unit tests
         run: |
           xcodebuild -project AdventureVoice.xcodeproj -scheme AdventureVoiceTests \
-            -destination 'platform=macOS' test | tail -n 120
-          exit ${PIPESTATUS[0]}
+            -destination 'platform=macOS' test 2>&1 | tee "$RUNNER_TEMP/test.log" | tail -n 60
+          status=${PIPESTATUS[0]}
+          echo "---- failing tests ----"
+          grep -E "error: |' failed \(" "$RUNNER_TEMP/test.log" | sort -u | head -n 40 || true
+          exit $status
