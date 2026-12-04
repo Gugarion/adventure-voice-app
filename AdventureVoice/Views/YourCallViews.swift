@@ -52,6 +52,7 @@ struct YourCallCard: View {
         }
         .padding(10)
         .background(Color.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+        .waitingGlow(mine && !busy)
     }
 }
 

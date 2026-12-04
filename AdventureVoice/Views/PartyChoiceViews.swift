@@ -31,13 +31,10 @@ struct PartyChoiceCard: View {
         VStack(alignment: .leading, spacing: 8) {
             header
             ForEach(choice.options) { o in optionRow(o) }
+            // A ghost row where each option being written will appear, with dots, like someone typing in Messages.
+            ForEach(choice.ghosts(except: me), id: \.player) { g in ghostRow(letter: g.letter, writer: g.player) }
             dmPicksLine
             if let me, choice.voters.contains(me) || choice.decider == me { myControls(me) }
-            let others = choice.writing.filter { $0 != me }
-            if !others.isEmpty {
-                Text(others.map(name).joined(separator: ", ") + (others.count == 1 ? " is" : " are") + " writing an option...")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
             if canGoOn {
                 Button("Go on without them", systemImage: "forward.end") { goOn() }
                     .buttonStyle(.bordered)
@@ -46,6 +43,10 @@ struct PartyChoiceCard: View {
         }
         .padding(10)
         .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+        .waitingGlow(me.map { WaitingCue.choiceWaits(choice, on: [$0]) } ?? false)
+        .animation(.easeInOut(duration: 0.2), value: choice.writing)
+        // Leaving with an option half written: the others' dots stop too.
+        .onDisappear { if writing { send(.writing(false)) } }
     }
 
     private var header: some View {
@@ -107,6 +108,24 @@ struct PartyChoiceCard: View {
         }
     }
 
+    /// An option still being written: dimmed, with a dashed outline, in the spot it will take.
+    private func ghostRow(letter: String, writer: UUID) -> some View {
+        HStack(alignment: .center) {
+            Text(letter).bold().frame(width: 22).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 4) {
+                TypingDots()
+                Text("\(name(writer)) is writing an option").font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+        }
+        .padding(10)
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.secondary.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
+        .padding(.trailing, me == nil ? 0 : 48)          // lines up with the option rows beside their react button
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Option \(letter): \(name(writer)) is writing it")
+        .transition(.opacity)
+    }
+
     private func optionButton(_ o: ChoiceOption) -> some View {
         let picked = myVote == o.id
         return Button { send(.vote(o.id)) } label: {
@@ -114,7 +133,12 @@ struct PartyChoiceCard: View {
                 Text(o.letter).bold().frame(width: 22)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(o.text).multilineTextAlignment(.leading)
-                    if let a = o.author { Text("\(name(a))'s idea").font(.caption).foregroundStyle(.secondary) }
+                    if let a = o.author {
+                        HStack(spacing: 6) {
+                            Text("\(name(a))'s idea").font(.caption).foregroundStyle(.secondary)
+                            if choice.editing(except: me).contains(a) { TypingDots().scaleEffect(0.8) }
+                        }
+                    }
                 }
                 Spacer()
                 if picked { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor) }
@@ -253,5 +277,37 @@ struct PartyChoiceCard: View {
             }
             .buttonStyle(.plain)
         }
+    }
+}
+
+/// Three dots that rise and fade in turn, as in Messages when someone is typing. Still with Reduce Motion.
+struct TypingDots: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 0.1, paused: reduceMotion)) { t in
+            HStack(spacing: 4) {
+                ForEach(0..<3, id: \.self) { i in dot(i, at: t.date) }
+            }
+        }
+        .padding(.horizontal, 11).padding(.vertical, 8)
+        .background(Color.secondary.opacity(0.18), in: Capsule())
+        .accessibilityHidden(true)
+    }
+
+    private func dot(_ i: Int, at date: Date) -> some View {
+        let lift = reduceMotion ? 0 : Self.lift(i, at: date.timeIntervalSinceReferenceDate)
+        return Circle()
+            .frame(width: 7, height: 7)
+            .foregroundStyle(.secondary)
+            .opacity(0.4 + 0.6 * lift)
+            .offset(y: -3 * lift)
+    }
+
+    /// 0 to 1 and back for each dot in turn, one round every 1.2 seconds.
+    private static func lift(_ i: Int, at seconds: Double) -> Double {
+        let phase = (seconds / 1.2 - Double(i) * 0.2).truncatingRemainder(dividingBy: 1)
+        let p = phase < 0 ? phase + 1 : phase
+        return p < 0.4 ? sin(p / 0.4 * .pi) : 0
     }
 }

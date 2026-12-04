@@ -453,7 +453,10 @@ private struct GuestPlayView: View {
         }
         .modifier(SkipConfirmation(isPresented: $confirmSkip) { guest.send(.skip) })
         .sheet(isPresented: $showCommands) { CommandsSheet(showHost: false) }
-        .onChange(of: needsMe) { _, now in if now { Haptics.needsYou() } }     // felt in a pocket, hands-free
+        // A chime and a tap when something new waits on this player (felt in a pocket, hands-free).
+        .onChange(of: state.waiting(on: me?.id)) { old, new in
+            if WaitingCue.shouldCue(before: old, now: new) { TableCue.play(reading: guest.narrator.isSpeaking) }
+        }
         .task(id: guest.notice) {
             // A notice is announced for VoiceOver, and left up longer while it's on.
             guard let notice = guest.notice else { return }
@@ -497,6 +500,7 @@ private struct GuestPlayView: View {
                 GuestMic(talk: talk, narrator: guest.narrator, handsFree: settings.handsFree,
                          setHandsFree: { settings.handsFree = $0; if !$0 { talk.cancelAutoListen() } })
             }
+            .waitingGlow(!state.waiting(on: me?.id).isDisjoint(with: [.turn, .move]), cornerRadius: 10)
         }
         .padding()
         .background(.bar)
@@ -510,29 +514,6 @@ private struct GuestPlayView: View {
         case .encounter: return "Your move"
         default: return "Type anything, or tap the mic"
         }
-    }
-
-    /// The table is waiting on this player: a check-in, a vote, a plan to react to, a move, an undo to agree to.
-    private var needsMe: Bool {
-        guard let me else { return false }
-        return state.call?.player == me.id || choiceWaitsOnMe(me.id) || voteWaitsOnMe(me.id)
-            || state.undo?.waitingOn.contains(me.id) == true || moveWaitsOnMe(me.id)
-    }
-
-    private func choiceWaitsOnMe(_ id: UUID) -> Bool {
-        guard let c = state.choice, c.votes[id.uuidString] == nil else { return false }
-        return c.decider.map { $0 == id } ?? c.voters.contains(id)
-    }
-
-    private func voteWaitsOnMe(_ id: UUID) -> Bool {
-        if let v = state.skipVote, v.voters.contains(id), v.votes[id.uuidString] == nil { return true }
-        if let r = state.reaction, r.players.contains(id), r.answers[id.uuidString] == nil { return true }
-        return false
-    }
-
-    private func moveWaitsOnMe(_ id: UUID) -> Bool {
-        guard state.mode.collectsMoves, let seat = state.seats.first(where: { $0.id == id }) else { return false }
-        return seat.present && !seat.declared
     }
 
     /// The id of the DM's latest turn, under which every table decision sits.

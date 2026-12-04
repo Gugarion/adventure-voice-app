@@ -172,6 +172,10 @@ struct PlayView: View {
                 }
             }
         }
+        // A chime and a tap when something new waits on a player on this phone (WaitingCue).
+        .onChange(of: session.waitingHere) { old, new in
+            if WaitingCue.shouldCue(before: old, now: new) { TableCue.play(reading: session.phase == .speaking) }
+        }
         .sheet(isPresented: $showRewind) { RewindListView(session: session) }
         .alert(confirmLast?.redo == true ? "Ask the DM for a new reply?" : "Undo the last turn?",
                isPresented: Binding(get: { confirmLast != nil }, set: { if !$0 { confirmLast = nil } })) {
@@ -343,6 +347,7 @@ struct PlayView: View {
                 MicButton(state: micState, handsFree: session.handsFreeActive, disabled: session.phase == .thinking,
                           tap: micTapped, setHandsFree: { session.handsFreeActive = $0 })
             }
+            .waitingGlow(!session.waitingHere.isDisjoint(with: [.turn, .move]), cornerRadius: 10)
         }
         .padding()
         .background(.bar)

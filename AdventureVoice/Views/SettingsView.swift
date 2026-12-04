@@ -21,6 +21,7 @@ struct SettingsView: View {
     @AppStorage("preciseWords") private var preciseWords = true
     @AppStorage(NarrationStart.key) private var narrationStart = NarrationStart.smart.rawValue
     @AppStorage("table.readAloud") private var readAloudJoined = true
+    @AppStorage(TableCue.chimeKey) private var chimeWhenWaited = true
     @AppStorage(StorySync.enabledKey) private var syncStories = true
     @AppStorage(Narrator.voiceOverReadsKey) private var voiceOverReads = false
     @AppStorage(AppAppearance.key) private var appearance = AppAppearance.dark.rawValue
@@ -196,8 +197,9 @@ struct SettingsView: View {
             Toggle("Stay at the table in the background", isOn: $stayActive)
                 .onChange(of: stayActive) { _, on in StayActive.enabled = on }
             Toggle("Read aloud when I join a friend's game", isOn: $readAloudJoined)
+            Toggle("Chime when the table is waiting on me", isOn: $chimeWhenWaited)
         } header: { Text("Playing with friends") } footer: {
-            Text("While you host or join, switching to another app keeps you at the table; lines not yet voiced are skipped until you're back.")
+            Text("While you host or join, switching to another app keeps you at the table; lines not yet voiced are skipped until you're back. The chime plays once when it's your turn or a vote waits on you, with a tap you can feel.")
         }
     }
 

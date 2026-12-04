@@ -149,4 +149,42 @@ final class PartyChoiceTests: XCTestCase {
         XCTAssertEqual(PartyChoice.interpret("We set the stable on fire", options: o), .add("We set the stable on fire"))
         XCTAssertNil(PartyChoice.interpret("  ", options: o))
     }
+
+    func testTypingDotsShowWhoIsWritingUntilTheyAddOrStop() {
+        var c = round()
+        XCTAssertTrue(c.apply(.writing(true), by: kit))
+        XCTAssertFalse(c.apply(.writing(true), by: kit), "already writing")
+        c.apply(.writing(true), by: sam)
+        XCTAssertEqual(c.writing, [kit, sam])
+        XCTAssertEqual(c.visible(to: ana).writing, [kit, sam], "every phone sees who is writing")
+        c.apply(.add("We climb the wall"), by: kit)
+        XCTAssertEqual(c.writing, [sam], "adding ends the dots")
+        c.apply(.writing(false), by: sam)
+        XCTAssertTrue(c.writing.isEmpty, "cancelling ends them too")
+    }
+
+    func testGhostRowsTakeTheLettersTheOptionsWillGet() {
+        var c = round()
+        c.apply(.writing(true), by: kit)
+        c.apply(.writing(true), by: sam)
+        XCTAssertEqual(c.ghosts(except: ana).map(\.letter), ["D", "E"])
+        XCTAssertEqual(c.ghosts(except: ana).map(\.player), [kit, sam])
+        XCTAssertEqual(c.ghosts(except: kit).map(\.player), [sam], "your own ghost isn't shown to you")
+        c.apply(.add("We climb the wall"), by: kit)
+        XCTAssertEqual(c.ghosts(except: ana).map(\.letter), ["E"], "the next one moves up")
+        c.apply(.writing(true), by: kit)
+        XCTAssertTrue(c.ghosts(except: ana).allSatisfy { $0.player != kit }, "editing your own option isn't a new one")
+        XCTAssertEqual(c.editing(except: ana), [kit])
+    }
+
+    func testANewOptionClearsTheVotesAlreadyCast() {
+        var c = round()
+        c.apply(.vote("A"), by: kit)
+        c.apply(.vote("B"), by: sam)
+        c.apply(.stance(.grumbling), by: sam)
+        XCTAssertTrue(c.apply(.add("We climb the wall"), by: ana))
+        XCTAssertTrue(c.votes.isEmpty, "everyone votes again with the new option in")
+        XCTAssertEqual(c.stances[sam.uuidString], .grumbling, "how they go along stays")
+        XCTAssertEqual(c.waitingOn(here: [kit, sam, ana]), [kit, sam, ana])
+    }
 }

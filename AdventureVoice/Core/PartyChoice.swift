@@ -84,6 +84,27 @@ struct PartyChoice: Codable, Hashable {
         return c
     }
 
+    /// Beside the typing dots: who is writing an option right now.
+    /// What a new option does to the votes already cast. For now everyone votes again, so the new option gets a
+    /// fair look (the player's rule, 2026-12). One switch, so it's easy to change: `.keep` leaves votes as they are.
+    enum NewOptionVotes { case clearAll, keep }
+    static let newOptionVotes = NewOptionVotes.clearAll
+
+    /// The players writing a new option (not editing their own), each with the letter it will get, in order.
+    /// Their ghost rows show where it will appear.
+    func ghosts(except me: UUID?) -> [(player: UUID, letter: String)] {
+        let new = writing.filter { $0 != me && added(by: $0) == nil }
+        let first = UInt32(nextLetter().unicodeScalars.first?.value ?? 90)
+        return new.enumerated().map { i, p in
+            (p, UnicodeScalar(min(first + UInt32(i), 90)).map { String(Character($0)) } ?? "Z")
+        }
+    }
+
+    /// Players rewriting the option they already added.
+    func editing(except me: UUID?) -> Set<UUID> {
+        Set(writing.filter { $0 != me && added(by: $0) != nil })
+    }
+
     func option(_ id: String) -> ChoiceOption? { options.first { $0.id == id } }
     func added(by player: UUID) -> ChoiceOption? { options.first { $0.author == player } }
 
@@ -106,6 +127,7 @@ struct PartyChoice: Codable, Hashable {
                 votes = votes.filter { $0.value != id }          // editing resets only the votes on it
             } else {
                 options.append(ChoiceOption(id: "p-" + key, letter: nextLetter(), text: text, author: player))
+                if Self.newOptionVotes == .clearAll { votes = [:] }
             }
         case .withdraw:
             guard let mine = added(by: player) else { return false }
