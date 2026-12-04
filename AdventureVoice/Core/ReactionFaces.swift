@@ -161,8 +161,8 @@ enum ReactionFaceRules {
     static func prompt(name: String, look: String, style: String, expression e: FaceExpression, fromPhoto: Bool) -> String {
         let who = fromPhoto
             ? "the person in picture 1, drawn as a character in this style; keep their face shape, hair, skin tone and features so they're clearly recognisable"
-            : "\(name) from picture 1\(look.isEmpty ? "" : " (\(look))"); keep their face, hair, colouring and any distinctive features exactly as in picture 1"
-        return "\(style). A reaction portrait: the head and shoulders of \(who). Expression: \(e.look). A big, clear, exaggerated expression that reads at a glance at a small size, like an emoji. Centred, the whole head in frame, facing the viewer. One plain, flat background in a single soft colour. No text."
+            : "the character from picture 1\(look.isEmpty ? "" : " (\(look))"); keep their face, hair, colouring and any distinctive features exactly as in picture 1"
+        return "\(style). A reaction portrait: the head and shoulders of \(who). Expression: \(e.look). A big, clear, exaggerated expression that reads at a glance at a small size, like an emoji. Centred, the whole head in frame, facing the viewer. One plain, flat background in a single soft colour."
     }
 }
 

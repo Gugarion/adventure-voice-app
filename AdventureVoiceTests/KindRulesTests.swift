@@ -16,9 +16,10 @@ final class KindRulesTests: XCTestCase {
     }
 
     func testMemberSheetCopiesTheKindFromPictureOne() {
-        let p = KindRules.memberSheetPrompt(name: "Ithren", look: "One of the Ashkin: tall. young", kindName: "Ashkin", style: "Ink")
-        XCTAssertTrue(p.hasPrefix("Ink. Character sheet: Ithren"))
-        XCTAssertTrue(p.contains("Ithren is one of the Ashkin, the same species as the being in picture 1"))
+        let p = KindRules.memberSheetPrompt(look: "One of the Ashkin: tall. young", kindName: "Ashkin", style: "Ink")
+        XCTAssertTrue(p.hasPrefix("Ink. Full-figure reference painting of One of the Ashkin"))
+        XCTAssertTrue(p.contains("This character is one of the Ashkin, the same species as the being in picture 1"))
+        XCTAssertFalse(p.contains("Ithren"), "a name in the prompt gets painted as a label")
         XCTAssertTrue(p.contains("keep only the species traits"))
         XCTAssertTrue(p.contains("Everything else follows this description, not picture 1"))
         XCTAssertTrue(p.hasSuffix(CharacterPhotoRules.sheetLayout))

@@ -41,11 +41,11 @@ enum LookRules {
 
     /// The sheet prompt for a changed look, drawn from the sheet of the look before it, so it's clearly the
     /// same character, place or vehicle.
-    static func changedSheetPrompt(name: String, look: String, style: String, character: Bool) -> String {
+    static func changedSheetPrompt(look: String, style: String, character: Bool) -> String {
         if character {
-            return "\(style). Character sheet: the same person as in picture 1, \(name), now: \(look). Keep their face and identity; change only what the description says. \(CharacterPhotoRules.sheetLayout)"
+            return "\(style). Full-figure reference painting of the same person as in picture 1, now: \(look). Keep their face and identity; change only what the description says. \(CharacterPhotoRules.sheetLayout)"
         }
-        return "\(style). Reference sheet: \(name), the same one as in picture 1, now: \(look). Keep its design; change only what the description says. A wide establishing view and a closer detail view side by side, consistent design. No text."
+        return "\(style). Reference painting of the same one as in picture 1, now: \(look). Keep its design; change only what the description says. A wide establishing view and a closer detail view side by side, consistent design."
     }
 
     /// One picture, for working out what to redraw.

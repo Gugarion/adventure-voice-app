@@ -27,7 +27,7 @@ enum CharacterPhotoRules {
     /// with FLUX.2 klein 4B: this wording on a 1248 x 832 canvas at six steps gives figures about 7.5 to 8 heads
     /// tall, the same face in every view and a real turn. A shorter canvas made the figures squat, and painting
     /// each view on its own (front first) gave unreliable turns at three times the time and memory.
-    static let sheetLayout = "Character turnaround of the same character shown three times, identical face, hair and outfit in every view: front view, three-quarter view and side profile, standing side by side. Realistic adult proportions, about eight heads tall, long legs, small feet and hands in proportion. Each full figure fits inside the frame with empty space above the head and below the boots. Plain flat grey studio background. No text."
+    static let sheetLayout = "The same character shown three times, identical face, hair and outfit in every view: front view, three-quarter view and side profile, standing side by side. Realistic adult proportions, about eight heads tall, long legs, small feet and hands in proportion. Each full figure fits inside the frame with empty space above the head and below the boots. Plain flat grey studio background."
 
     /// The iPhone's character sheet canvas (multiples of 16), and the one used only when the player chose
     /// smaller pictures in Settings > Pictures, after a warning.
@@ -36,8 +36,8 @@ enum CharacterPhotoRules {
 
     /// The reference sheet prompt when the character has a photo: the person in picture 1 becomes the character.
     static func sheetPrompt(name: String, look: String, style: String) -> String {
-        let who = look.isEmpty ? name : "\(name), \(look)"
-        return "\(style). Character sheet: turn the person in picture 1 into \(who). Keep their face shape, hair, skin tone and build, so they're clearly recognisable. \(sheetLayout)"
+        let who = look.isEmpty ? "the character" : look       // no name: a name in the prompt gets painted as a label
+        return "\(style). Full-figure reference painting: turn the person in picture 1 into \(who). Keep their face shape, hair, skin tone and build, so they're clearly recognisable. \(sheetLayout)"
     }
 
     /// What Claude is asked when it looks at the photo, to write the character's fixed look to match.

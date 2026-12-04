@@ -33,9 +33,9 @@ enum KindRules {
     /// Tested in ComfyUI: with the whole kind sheet as picture 1, every member came out a near-copy of it (a
     /// small one not small, an elder losing their staff and robes); the head alone, with this wording, keeps
     /// the species and lets the description set the rest.
-    static func memberSheetPrompt(name: String, look: String, kindName: String, style: String) -> String {
-        let who = look.isEmpty ? name : "\(name), \(look)"
-        return "\(style). Character sheet: \(who). \(name) is one of the \(kindName), the same species as the being in picture 1: keep only the species traits from picture 1 (the head and face shape, skin, eyes and hands). Everything else follows this description, not picture 1: height, build, posture, age, clothing, colours and anything carried. \(CharacterPhotoRules.sheetLayout)"
+    static func memberSheetPrompt(look: String, kindName: String, style: String) -> String {
+        let who = look.isEmpty ? "a character" : look         // no name: a name in the prompt gets painted as a label
+        return "\(style). Full-figure reference painting of \(who). This character is one of the \(kindName), the same species as the being in picture 1: keep only the species traits from picture 1 (the head and face shape, skin, eyes and hands). Everything else follows this description, not picture 1: height, build, posture, age, clothing, colours and anything carried. \(CharacterPhotoRules.sheetLayout)"
     }
 
     /// The side the head crop is scaled to before it's used as picture 1.

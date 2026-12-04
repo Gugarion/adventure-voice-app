@@ -36,11 +36,11 @@ final class LookRulesTests: XCTestCase {
     }
 
     func testChangedSheetsKeepTheSameOne() {
-        let p = LookRules.changedSheetPrompt(name: "Mira", look: "older, grey streak", style: "Ink", character: true)
+        let p = LookRules.changedSheetPrompt(look: "older, grey streak", style: "Ink", character: true)
         XCTAssertTrue(p.hasPrefix("Ink."))
-        XCTAssertTrue(p.contains("same person as in picture 1, Mira, now: older, grey streak"))
-        XCTAssertTrue(LookRules.changedSheetPrompt(name: "the Kestrel", look: "refitted", style: "Ink", character: false)
-            .contains("the Kestrel, the same one as in picture 1, now: refitted"))
+        XCTAssertTrue(p.contains("same person as in picture 1, now: older, grey streak"))
+        XCTAssertTrue(LookRules.changedSheetPrompt(look: "refitted", style: "Ink", character: false)
+            .contains("the same one as in picture 1, now: refitted"))
     }
 
     func testOnlyKeptPicturesThatShowItAreRedrawn() {

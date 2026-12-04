@@ -66,7 +66,8 @@ final class ReactionFaceTests: XCTestCase {
     func testPrompt() {
         let sheet = ReactionFaceRules.prompt(name: "Mara", look: "red braid", style: "Oil painting", expression: .smirking, fromPhoto: false)
         XCTAssertTrue(sheet.hasPrefix("Oil painting."))
-        XCTAssertTrue(sheet.contains("Mara from picture 1 (red braid)"))
+        XCTAssertTrue(sheet.contains("the character from picture 1 (red braid)"))
+        XCTAssertFalse(sheet.contains("Mara"), "a name in the prompt gets painted as a label")
         XCTAssertTrue(sheet.contains(FaceExpression.smirking.look))
         let photo = ReactionFaceRules.prompt(name: "", look: "", style: "Oil painting", expression: .clown, fromPhoto: true)
         XCTAssertTrue(photo.contains("the person in picture 1"))

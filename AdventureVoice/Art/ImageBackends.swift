@@ -26,7 +26,7 @@ struct ImagePrompt {
     var jobTag = String(UUID().uuidString.prefix(8)).lowercased()
 
     /// Used when the story has no art style yet.
-    static let defaultStyle = "Epic cinematic concept art, richly detailed oil painting, dramatic volumetric light, painterly brushwork like a high-budget fantasy art book"
+    static let defaultStyle = "Epic cinematic fantasy painting, richly detailed oil painting, dramatic volumetric light, painterly brushwork like a high-budget fantasy film's matte paintings"
 
     /// A shorter version for Apple's sheet, which takes several short concepts.
     var conceptTexts: [String] {
@@ -82,7 +82,7 @@ struct PollinationsBackend: ImageBackend {
     var name: String { "Web" }
 
     func generate(_ p: ImagePrompt) async throws -> CGImage {
-        let prompt = String(p.fullText.prefix(900))
+        let prompt = String(PictureWords.ready(p.fullText).prefix(900))
         // Plain ASCII letters and digits only; everything else is percent-encoded.
         let safe = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.~")
         guard let encoded = prompt.addingPercentEncoding(withAllowedCharacters: safe),
@@ -124,7 +124,7 @@ struct ComfyUIBackend: ImageBackend {
     func generate(_ p: ImagePrompt) async throws -> CGImage {
         var workflow = workflowTemplate
         guard workflow.contains("%PROMPT%") else { throw ImageError(message: "The ComfyUI workflow needs a \"%PROMPT%\" placeholder.") }
-        let promptLiteral = String(decoding: try JSON.encoder.encode(JSON.string(p.fullText)), as: UTF8.self)
+        let promptLiteral = String(decoding: try JSON.encoder.encode(JSON.string(PictureWords.ready(p.fullText))), as: UTF8.self)
         workflow = workflow.replacingOccurrences(of: "\"%PROMPT%\"", with: promptLiteral)
         workflow = workflow.replacingOccurrences(of: "\"%SEED%\"", with: String(p.seed))
         if workflow.contains("%REF_IMAGE%") {
@@ -202,39 +202,42 @@ struct QwenEditBackend: ImageBackend {
         return try await comfy.run(.object(graph), onQueued: p.onQueued)
     }
 
-    /// Pictures are named in order ("the Captain from picture 1"), which is how the edit model links them.
-    static func prompt(for p: ImagePrompt) -> String {
+    /// Pictures are referred to in order ("the one from picture 1"), which is how the edit model links them.
+    /// Every prompt goes through PictureWords, so no writing ends up in the picture.
+    static func prompt(for p: ImagePrompt) -> String { PictureWords.ready(rawPrompt(for: p)) }
+
+    private static func rawPrompt(for p: ImagePrompt) -> String {
         let style = p.style.isEmpty ? ImagePrompt.defaultStyle : p.style
         switch p.kind {
         case .characterSheet:
             // Drawn from the look before a change, or from the player's photo (the person in picture 1).
             if !p.references.isEmpty, let l = p.looks.first {
-                if let kind = p.kindName { return KindRules.memberSheetPrompt(name: l.name, look: l.look, kindName: kind, style: style) }
-                return p.fromEarlierSheet ? LookRules.changedSheetPrompt(name: l.name, look: l.look, style: style, character: true)
+                if let kind = p.kindName { return KindRules.memberSheetPrompt(look: l.look, kindName: kind, style: style) }
+                return p.fromEarlierSheet ? LookRules.changedSheetPrompt(look: l.look, style: style, character: true)
                     : CharacterPhotoRules.sheetPrompt(name: l.name, look: l.look, style: style)
             }
-            let who = p.looks.first.map { "\($0.name), \($0.look)" } ?? p.scene
-            return "\(style). Character sheet: \(who). \(CharacterPhotoRules.sheetLayout)"
+            let who = p.looks.first.map { $0.look.isEmpty ? "a character" : $0.look } ?? p.scene   // names get painted as labels
+            return "\(style). Full-figure reference painting of \(who). \(CharacterPhotoRules.sheetLayout)"
         case .placeSheet:
             if p.fromEarlierSheet, !p.references.isEmpty, let l = p.looks.first {
-                return LookRules.changedSheetPrompt(name: l.name, look: l.look, style: style, character: false)
+                return LookRules.changedSheetPrompt(look: l.look, style: style, character: false)
             }
-            let what = p.looks.first.map { "\($0.name), \($0.look)" } ?? p.scene
-            return "\(style). Reference sheet: \(what). A wide establishing view and a closer detail view side by side, consistent design. No text."
+            let what = p.looks.first.map { $0.look.isEmpty ? $0.name : $0.look } ?? p.scene      // a place's name becomes a sign
+            return "\(style). Reference painting of \(what). A wide establishing view and a closer detail view side by side, consistent design."
         case .face:
             return p.scene
         case .scene:
             var parts = ["\(style), richly detailed."]
             let pictured = p.referenceLooks.prefix(p.references.count).prefix(3)
-            let named = pictured.enumerated().map { i, l in "the \(l.name) from picture \(i + 1) (\(l.look))" }
+            // Described, not named: a name beside a figure gets painted on as a label.
+            let named = pictured.enumerated().map { i, l in "the one from picture \(i + 1) (\(l.look.isEmpty ? l.name : l.look))" }
             if !named.isEmpty {
                 let line = named.joined(separator: ", ")
                 parts.append(line.prefix(1).uppercased() + String(line.dropFirst()) + ".")
             }
             let others = p.looks.filter { l in !pictured.contains { $0.name == l.name } }
-            parts += others.map { "\($0.name): \($0.look)." }
+            parts += others.map { "Also in view: \($0.look.isEmpty ? $0.name : $0.look)." }
             parts.append(p.scene.hasSuffix(".") ? p.scene : p.scene + ".")
-            parts.append("No text.")
             return parts.joined(separator: " ")
         }
     }

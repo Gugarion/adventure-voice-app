@@ -150,7 +150,7 @@ extension GameSession {
     }
 
     func lorePrompt(_ l: LoreEntry) -> ImagePrompt {
-        var prompt = ImagePrompt(scene: "\(l.term): \(l.description) No text, letters or signs.", style: visualGuide.style,
+        var prompt = ImagePrompt(scene: l.description, style: visualGuide.style,
                                  looks: [], references: [], seed: Int.random(in: 1..<900_000_000))
         if let k = l.key, let e = visualGuide.entry(k) {
             prompt.looks = [(e.name, e.look)]

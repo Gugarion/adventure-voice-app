@@ -39,7 +39,7 @@ enum FaceTouchUp {
     /// sex and age when the cut-out alone is ambiguous.
     static func prompt(who: String? = nil) -> String {
         let person = who.map { "the same person (\($0))" } ?? "the same person"
-        return "Picture 1 redrawn in fine detail. Exactly \(person), with the same face, sex, age, hair, headwear, expression, lighting, colours, art style and background as picture 1; only sharper, with clear, well-formed eyes that match each other and look the same way. No new scenery, patterns or effects. No text."
+        return "Picture 1 redrawn in fine detail. Exactly \(person), with the same face, sex, age, hair, headwear, expression, lighting, colours, art style and background as picture 1; only sharper, with clear, well-formed eyes that match each other and look the same way. No new scenery, patterns or effects. \(PictureWords.noWriting)"
     }
 
     /// The face is painted again from the cut-out itself (not from noise), so only fine detail changes:

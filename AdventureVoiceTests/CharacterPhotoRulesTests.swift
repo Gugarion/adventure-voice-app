@@ -20,7 +20,8 @@ final class CharacterPhotoRulesTests: XCTestCase {
     func testSheetPromptKeepsTheLikeness() {
         let p = CharacterPhotoRules.sheetPrompt(name: "Mira", look: "tall smuggler in a long coat", style: "Oil painting")
         XCTAssertTrue(p.hasPrefix("Oil painting."))
-        XCTAssertTrue(p.contains("person in picture 1 into Mira, tall smuggler in a long coat"))
+        XCTAssertTrue(p.contains("person in picture 1 into tall smuggler in a long coat"))
+        XCTAssertFalse(p.contains("Mira"), "a name in the prompt gets painted as a label")
         XCTAssertTrue(p.contains("face shape, hair, skin tone and build"))
         XCTAssertTrue(p.hasSuffix(CharacterPhotoRules.sheetLayout))
         XCTAssertTrue(CharacterPhotoRules.sheetLayout.contains("about eight heads tall"))
