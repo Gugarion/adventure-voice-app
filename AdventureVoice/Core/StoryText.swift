@@ -9,19 +9,15 @@ enum StoryText {
         return s.replacing(#/\{[A-Za-z0-9_\- ]{1,40}(\|[^{}\n]{0,60})?\}/#, with: "")
     }
 
-    /// Removes markdown, brackets and tags, and reads "A) Run" as "A... Run".
+    /// Removes markdown, brackets and tags, and reads an option line ("**B)** Hide") as "B. Hide".
     static func speakable(_ s: String) -> String {
         var t = stripTags(s).trimmingCharacters(in: .whitespacesAndNewlines)
-        if let m = t.firstMatch(of: #/^\**([ABC])[\)\.:]\**\s*/#) {
-            t = "\(m.1)... " + String(t[m.range.upperBound...])
-        }
+        if let option = OptionLine.spoken(t) { t = option }
         for junk in ["**", "*", "__", "#", "`", "[", "]", "{", "}"] { t = t.replacingOccurrences(of: junk, with: "") }
         return t.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    static func isOptionLine(_ s: String) -> Bool {
-        stripTags(s).trimmingCharacters(in: .whitespaces).firstMatch(of: #/^\**[ABC][\)\.:]/#) != nil
-    }
+    static func isOptionLine(_ s: String) -> Bool { OptionLine.match(s) != nil }
 
     /// The bible with the DM Vault section cut out, for the player's Story guide.
     static func playerView(of bible: String) -> String {

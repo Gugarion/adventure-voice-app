@@ -41,8 +41,15 @@ final class GameSession: ObservableObject {
             if let e = error, e != oldValue, handsFreeActive { narrator.sayBrief(e) }
         }
     }
-    /// The error is a turn that didn't reach the DM, with the player's words back in the text box: "Try again" sends them.
+    /// The error is a turn that didn't reach the DM: "Try again" sends it again (the player's words, back in the
+    /// text box, or a closed vote, which stays closed with every vote in it).
     @Published var turnFailed = false
+    /// What "Try again" does for the turn that failed.
+    var retryFailed: (() -> Void)?
+    /// The turn failed while the app was away or on a lost connection: it's sent again by itself on return.
+    var retryOnReturn = false
+    /// A failed turn was already sent again by itself once; the next try is the player's.
+    var autoRetried = false
     @Published var draft = ""                                // typed reply box
     @Published var handsFreeActive: Bool {
         didSet {
@@ -148,7 +155,10 @@ final class GameSession: ObservableObject {
         // Coming back to the app: collect pictures the PC finished meanwhile.
         foregroundSink = NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)
             .receive(on: RunLoop.main)
-            .sink { [weak self] _ in self?.collectFinishedPictures() }
+            .sink { [weak self] _ in
+                self?.collectFinishedPictures()
+                self?.recoverOnReturn()
+            }
     }
 
     /// Who narrates this story: its own narrator if one was picked under Customize > Voices, else the default.
@@ -289,8 +299,24 @@ final class GameSession: ObservableObject {
 
     /// The error banner's "Try again": sends the words a failed turn gave back.
     func retryTurn() {
+        let retry = retryFailed ?? { [weak self] in self?.sendDraft() }
+        retryFailed = nil
+        retryOnReturn = false
         error = nil
-        sendDraft()
+        retry()
+    }
+
+    /// Back in the app: a turn the background cut off is sent again by itself (once; after that it's the
+    /// "Try again" button), and a vote everyone finished meanwhile goes to the DM.
+    func recoverOnReturn() {
+        guard !isBusy else { return }
+        if turnFailed && retryOnReturn {
+            notice = "The connection dropped while the app was in the background. Sending it again."
+            autoRetried = true
+            retryTurn()
+            return
+        }
+        settleChoice()
     }
 
     func sendDraft() {
@@ -386,7 +412,15 @@ final class GameSession: ObservableObject {
                 self.hostNotes = notesBefore + self.hostNotes
                 self.store.saveHostNotes(self.hostNotes, for: self.story)
             }
-            if let onFail { onFail() } else if !text.hasPrefix("Begin Chapter") && !text.hasPrefix("[[") { self.draft = text }
+            if let onFail {
+                onFail()
+            } else if !text.hasPrefix("Begin Chapter") && !text.hasPrefix("[[") {
+                self.draft = text
+                self.retryFailed = { [weak self] in self?.sendDraft() }
+            } else {
+                // A chapter start or a table message: sent again just as it was.
+                self.retryFailed = { [weak self] in self?.post(text, speaker: speaker, actors: actors) }
+            }
         }
         // The DM may answer a secret move with private beats only; every other turn needs narration.
         let secret = text.hasPrefix("[[secret from ")
@@ -395,7 +429,9 @@ final class GameSession: ObservableObject {
 
     private func runTurn(rollbackTo rollback: Int, requireNarration: Bool, onFail: @escaping @MainActor () -> Void) async {
         turnRunning = true
-        defer { turnRunning = false }
+        // A quick switch to another app shouldn't cut the DM off mid-turn: ask iOS for time to finish.
+        let background = BackgroundTime.begin("DM turn")
+        defer { turnRunning = false; background.end() }
         phase = .thinking
         liveText = ""
         narrator.beginTurn()
@@ -417,6 +453,8 @@ final class GameSession: ObservableObject {
                 onMessages: { messages = $0 },
                 onToolRound: { store.saveMessages(messages, for: story, chapter: story.chapter) })
             checkContextSize()
+            autoRetried = false
+            retryOnReturn = false
             store.saveMessages(messages, for: story, chapter: story.chapter)
             store.save(story)
             if party.isMultiplayer { party.roundStarted = Date(); saveParty() }
@@ -448,8 +486,15 @@ final class GameSession: ObservableObject {
             phase = .idle
             let cancelled = error is CancellationError || (error as? URLError)?.code == .cancelled
             if !cancelled { self.error = error.localizedDescription }
+            retryFailed = nil
             onFail()
-            turnFailed = !cancelled && !draft.isEmpty
+            turnFailed = !cancelled && retryFailed != nil
+            let away = UIApplication.shared.applicationState != .active
+            retryOnReturn = turnFailed && !autoRetried && (away || TurnRecovery.isConnectionLoss(error))
+            if retryOnReturn && !away {                       // dropped while on screen: sent again once, now
+                autoRetried = true
+                retryTurn()
+            }
         }
     }
 

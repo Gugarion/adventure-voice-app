@@ -87,6 +87,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         var waitForModel = false   // a preview: it may push other voices out of memory (story lines wait without doing so)
         var id = UUID()
         var anchor: VoiceProfile?  // a locked Qwen3 voice: the profile its anchor is made from
+        var option = false         // an A/B/C option, read whole and never dropped for sounding a little odd
     }
 
     /// A line whose audio is made (or that an Apple voice will read), waiting to be played. A neural line
@@ -113,7 +114,8 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     private func takeNext() -> Segment? {
         guard !queue.isEmpty else { return nil }
         var seg = queue.removeFirst()
-        while let next = queue.first, next.pause == 0, next.anchor == seg.anchor, next.waitForModel == seg.waitForModel {
+        while !seg.option, let next = queue.first, !next.option, next.pause == 0, next.anchor == seg.anchor,
+              next.waitForModel == seg.waitForModel {
             let tiny = min(seg.text.count, next.text.count) < NarrationRules.tinyLine
             var other = next.profile
             if tiny { other.speed = seg.profile.speed }
@@ -135,6 +137,8 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     /// the rest is narration), false when the DM didn't quote them, nil until the first text after the tag.
     private var quoteMode: Bool?
     private var inQuote = false
+    /// The buffer starts at the beginning of a line, where an option line can start.
+    private var atLineStart = true
     /// For each engine, whether this turn voices its lines or skips them. Decided once per turn, so an engine
     /// that fails isn't waited on again for every line.
     private var turnUsesNeural: [TTSEngine: Bool] = [:]
@@ -206,6 +210,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         turnSilent = []
         muted = false
         skippingOptions = false
+        atLineStart = true
         turnClosed = false
         announced = false
         previewing = false
@@ -238,6 +243,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
                 flush(all: true)
                 startOptions(for: key)
                 buffer = rest
+                atLineStart = true
                 continue
             }
             if let close = after.range(of: "]]"), isSilentMarker("[[" + String(after[..<close.lowerBound]) + "]]") {
@@ -365,12 +371,34 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
 
     private func flush(all: Bool) {
         while true {
+            if atLineStart {
+                // An option line is read whole, in the narrator's voice: never split at a full stop ("B. Hide")
+                // or a speaker tag inside it, so no part of it goes to another voice, or is skipped with one.
+                let end = buffer.firstIndex(of: "\n")
+                let line = String(buffer[..<(end ?? buffer.endIndex)])
+                if end == nil && !all && line.count < 600 && OptionLine.mayBeOption(line) { return }   // wait for the rest
+                if OptionLine.match(line) != nil {
+                    enqueueOption(line)
+                    buffer = end.map { String(buffer[buffer.index(after: $0)...]) } ?? ""
+                    speaker = nil; mood = nil; quoteMode = nil; inQuote = false
+                    if let id = lastAddedID { paragraphEnds.insert(id) }
+                    if end == nil { return }
+                    continue
+                }
+                if line.trimmingCharacters(in: .whitespaces).isEmpty, let end {     // a blank line
+                    buffer = String(buffer[buffer.index(after: end)...])
+                    speaker = nil; mood = nil; quoteMode = nil; inQuote = false
+                    continue
+                }
+                atLineStart = false
+            }
             let tagStart = buffer.firstIndex(of: "{")
             let before = buffer[..<(tagStart ?? buffer.endIndex)]
             if let (cut, newline) = Self.sentenceBoundary(in: before) {
                 enqueue(String(buffer[..<cut]))
                 buffer = String(buffer[cut...])
                 if newline {
+                    atLineStart = true
                     speaker = nil; mood = nil; quoteMode = nil; inQuote = false
                     if let id = lastAddedID { paragraphEnds.insert(id) }
                 }
@@ -459,7 +487,13 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
 
     private static let quoteMarks: Set<Character> = ["\"", "\u{201C}"]
 
-    private func add(_ raw: String, profile: VoiceProfile, mood: String?, narrator: Bool, pause: Double) {
+    /// A whole option line: "B. Hide in the crates.", in the narrator's voice, a short breath before it.
+    private func enqueueOption(_ line: String) {
+        guard readOptions, !skippingOptions, let spoken = OptionLine.spoken(line) else { return }   // still shown on screen
+        add(spoken, profile: narratorProfile, mood: nil, narrator: true, pause: 0.35, option: true)
+    }
+
+    private func add(_ raw: String, profile: VoiceProfile, mood: String?, narrator: Bool, pause: Double, option: Bool = false) {
         let text = NarrationRules.clean(Self.speakable(raw))
         guard text.contains(where: { $0.isLetter || $0.isNumber }) else { return }
         var p = profile, m = mood
@@ -469,7 +503,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
             m = nil
         }
         if text.count < 16 { m = nil }          // a mood on a word or two tends to garble it
-        let seg = locked(Segment(text: text, profile: p, mood: m, pause: pause))
+        let seg = locked(Segment(text: text, profile: p, mood: m, pause: pause, option: option))
         lastAddedID = seg.id
         queue.append(seg)
         pump()
@@ -556,7 +590,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     private func clipLooksRight(_ audio: TTSHost.Audio, _ seg: Segment) -> Bool {
         let stats = NarrationRules.stats(samples: audio.samples, sampleRate: audio.sampleRate)
         let speed = seg.profile.engine == .kokoro ? seg.profile.speed : 1     // Kokoro applies its speed itself
-        return NarrationRules.clipLooksRight(stats, characters: seg.text.count, speed: speed)
+        return NarrationRules.clipLooksRight(stats, characters: seg.text.count, speed: speed, lenient: seg.option)
     }
 
     private static func describe(_ p: VoiceProfile, anchor: VoiceProfile?) -> String {

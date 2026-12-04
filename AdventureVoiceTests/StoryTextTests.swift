@@ -63,7 +63,7 @@ final class StoryTextTests: XCTestCase {
     func testTagsAndSpeakable() {
         XCTAssertEqual(StoryText.stripTags("{guard|angry}Halt!"), "Halt!")
         XCTAssertEqual(StoryText.stripTags("No tags {here"), "No tags {here")
-        XCTAssertEqual(StoryText.speakable("**A)** Run fast"), "A... Run fast")
+        XCTAssertEqual(StoryText.speakable("**A)** Run fast"), "A. Run fast")
         XCTAssertEqual(StoryText.speakable("{mira} *Hello* there"), "Hello there")
         XCTAssertTrue(StoryText.isOptionLine("B: Hide"))
         XCTAssertTrue(StoryText.isOptionLine("{dm}C) Fight"))

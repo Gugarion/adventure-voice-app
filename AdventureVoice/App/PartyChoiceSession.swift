@@ -115,9 +115,14 @@ extension GameSession {
                          chapter: story.chapter, message: messages.count)
         let actors = Array(Set(c.votes.keys.compactMap(UUID.init(uuidString:)) + c.meanwhile.keys.compactMap(UUID.init(uuidString:))
                                + c.assists.keys.compactMap(UUID.init(uuidString:))))
-        if let d = c.decider { party.update(d) { $0.spotlights += 1 } }     // the spotlight ledger
-        // post() clears the round; if the turn fails, the party (and the round with it) is put back.
-        post(text, actors: actors, onFail: { [weak self] in self?.scheduleChoiceTimer() })
+        // post() clears the round; if the turn fails, the party (and the round with it, every vote in) is put
+        // back, and "Try again" (or coming back to the app) closes it again.
+        post(text, actors: actors, onFail: { [weak self] in
+            self?.scheduleChoiceTimer()
+            self?.retryFailed = { [weak self] in self?.settleChoice(force: true) }
+        })
+        // The spotlight ledger, once the round went (after post, so a failed turn doesn't count it twice).
+        if party.choice == nil, let d = c.decider { party.update(d) { $0.spotlights += 1 }; saveParty() }
     }
 
     func scheduleChoiceTimer() {

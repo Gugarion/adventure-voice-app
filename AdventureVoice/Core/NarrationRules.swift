@@ -133,13 +133,15 @@ enum NarrationRules {
     /// Whether a clip is believable for its text: about 0.04 to 0.25 seconds a character (allowing for the
     /// voice's speed when the model applied it, and a little silence at each end), mostly not silent,
     /// and not distorted.
-    static func clipLooksRight(_ s: ClipStats, characters: Int, speed: Double = 1) -> Bool {
+    /// `lenient` is for option lines, which must be heard: a quick or quiet read still plays; only a clip that
+    /// ran on, is nearly all silence or is distorted is made again or skipped.
+    static func clipLooksRight(_ s: ClipStats, characters: Int, speed: Double = 1, lenient: Bool = false) -> Bool {
         guard s.finite, characters > 0 else { return false }
         let pace = min(max(speed, 0.5), 2.0)
-        let shortest = Double(characters) * 0.035 / pace
+        let shortest = Double(characters) * (lenient ? 0.015 : 0.035) / pace
         let longest = Double(characters) * 0.25 / pace + 1.0
         guard s.seconds >= shortest, s.seconds <= longest else { return false }
-        if s.seconds > 1 && s.silentFraction > 0.7 { return false }
+        if s.seconds > 1 && s.silentFraction > (lenient ? 0.9 : 0.7) { return false }
         return s.clippedFraction <= 0.02
     }
 

@@ -69,8 +69,8 @@ enum TurnParser {
             }
             if let c = TogetherRules.clockMarker(line) { clock = c; continue }
             if let s = parseScene(line) { scene = s; continue }
-            if let m = line.firstMatch(of: #/^\**\(?([ABC])[\)\.:]\**\s*(.+)$/#) {
-                let letter = String(m.1), optionText = String(m.2).replacingOccurrences(of: "**", with: "")
+            if let m = OptionLine.match(line) {
+                let letter = m.letter, optionText = m.text
                 if call != nil {
                     call?.alternatives.append(TurnOption(letter: letter, text: optionText))
                 } else if blocks.isEmpty {
