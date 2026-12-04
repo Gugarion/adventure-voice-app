@@ -9,21 +9,48 @@ enum PictureWords {
     /// Last in every prompt.
     static let noWriting = "A purely visual image with no writing anywhere: no letters, words, names, numbers, labels, captions, titles, speech bubbles, signatures, logos or watermarks. Any signs, pages, maps or screens are blank or show only pictures."
 
-    /// Words that put the quoted phrase after them onto a surface ("a sign reading \"The Anchor\"").
+    /// Words that put the phrase after them onto a surface ("a sign reading \"The Anchor\"").
     private static let cue = #"(?:,?\s*(?:that\s+|which\s+)?\b(?:reads?|reading|says?|saying|labell?ed|marked|inscribed|engraved|stamped|printed|painted|titled|entitled|spelling(?:\s+out)?|emblazoned|written)(?:\s+(?:with|in|on))?(?:\s+the\s+words?)?\s*:?\s*)"#
+    /// The cues that only ever name what's written, so a name after them is the writing ("a map labelled Port
+    /// of Saints"); "painted" or "marked" can be followed by ordinary words ("painted with Roman murals").
+    private static let nameCue = #"(?:,?\s*(?:that\s+|which\s+)?\b(?:reads?|reading|labell?ed|inscribed|titled|entitled|named|spelling(?:\s+out)?)\s*:?\s*)"#
     private static let quoted = #"(?:"[^"]*"|“[^”]*”|„[^“”]*[“”]|«[^»]*»|'[^']{2,}'(?![a-z])|‘[^’]{2,}’)"#
+    /// A name: capitalised words, maybe joined by "of", "the" or "and" ("The Gilded Gull", "Port of Saints").
+    private static let name = #"(?:[A-Z][\w’'-]*(?:\s+(?:(?:of|the|and)\s+)?[A-Z][\w’'-]*)*)"#
+    /// Someone speaking, and what they say written out after it without quotes ("shouts: Look out!").
+    private static let speech = #"\b(shouts?|shouted|yells?|yelled|screams?|screamed|cries|cried|calls?(?:\s+out)?|called(?:\s+out)?|says?|said|whispers?|whispered|mutters?|muttered|asks?|asked|replies|replied|answers?|answered|exclaims?|exclaimed|roars?|roared|bellows?|bellowed|hisses|hissed|snaps?|snapped|growls?|growled)\b"#
+    private static let signs = "sign|signboard|banner|plaque|placard|poster|nameplate|label|flag|crest|board"
 
-    /// A scene, look or style made safe to hand to the picture model: quoted words on surfaces dropped,
-    /// remaining quote marks removed, and spaces tidied.
+    /// A scene, look or style made safe to hand to the picture model. A model paints any words it's handed,
+    /// quoted or not, so the words themselves go: whatever is quoted, what someone says ("Pip shouts Look out!"
+    /// becomes "Pip shouts"), what a sign reads, and a name on a sign ("the Gilded Gull's sign" becomes "the
+    /// sign"). What's happening stays.
     static func clean(_ text: String) -> String {
         var t = text
-        // "a banner reading \"Freedom\"" -> "a banner"
-        t = t.replacingOccurrences(of: cue + quoted, with: "", options: [.regularExpression, .caseInsensitive])
-        // Any other quoted words keep their meaning but lose the marks that say "paint these letters". Single
-        // quotes stay: they're mostly apostrophes ("the guards' post").
+        func swap(_ pattern: String, _ with: String, caseless: Bool = false) {
+            t = t.replacingOccurrences(of: pattern, with: with, options: caseless ? [.regularExpression, .caseInsensitive] : .regularExpression)
+        }
+        // "a banner reading \"Freedom\"", "a sign reading The Gilded Gull" -> "a banner", "a sign"
+        swap(cue + quoted, "", caseless: true)
+        swap(nameCue + name, "")
+        // "Pip shouts, \"Look out!\"" and "Pip shouts: Look out!" -> "Pip shouts"
+        // The spoken words may have ended a sentence: a mark stands in, and becomes a full stop unless the
+        // sentence carries on ("shouts Look out! from the dock" -> "shouts from the dock").
+        let end = "\u{2063}"
+        swap(speech + #"(\s*[:,]?\s*)"# + quoted + #"[.!?,]?"#, "$1" + end, caseless: true)
+        swap(speech + #"\s*[:,]\s*[A-Z][^.!?]*[.!?]"#, "$1" + end)
+        swap(speech + #"\s+[A-Z][^.!?]*[!?]"#, "$1" + end)     // "shouts Look out!", but not "asks Ben to hold the rope."
+        swap(end + #"(?=\s+[a-z]|\s*[,;])"#, "")
+        swap(end, ".")
+        // Anything else in quotes is words to be painted: it goes.
+        swap(quoted, "")
+        // "the Gilded Gull's sign" -> "the sign"; "a sign for the Gilded Gull" -> "a sign"
+        swap(#"\b(?:the\s+)?"# + name + #"['’]s\s+("# + signs + ")\\b", "the $1")
+        swap("\\b(" + signs + #")\s+(?:of|for|naming)\s+(?:the\s+)?"# + name, "$1")
         for mark in ["\"", "“", "”", "„", "«", "»"] { t = t.replacingOccurrences(of: mark, with: "") }
-        t = t.replacingOccurrences(of: #"\s+([,.;:!?])"#, with: "$1", options: .regularExpression)
-        t = t.replacingOccurrences(of: #"\s{2,}"#, with: " ", options: .regularExpression)
+        swap(#"\s+([,.;:!?])"#, "$1")
+        swap(#"([,;:])(?=[.!?])"#, "")
+        swap(#"\s{2,}"#, " ")
         return t.trimmingCharacters(in: .whitespaces)
     }
 

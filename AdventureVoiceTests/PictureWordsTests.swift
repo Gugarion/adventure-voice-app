@@ -12,8 +12,26 @@ final class PictureWordsTests: XCTestCase {
         XCTAssertEqual(PictureWords.clean("a book titled «Tides» on the desk"), "a book on the desk")
     }
 
-    func testOtherQuotesLoseOnlyTheirMarks() {
-        XCTAssertEqual(PictureWords.clean("the captain shouts \"Hold fast!\" at the crew"), "the captain shouts Hold fast! at the crew")
+    func testSpokenWordsGoQuotedOrNot() {
+        // The PC test: "as Pip shouts Look out!" was painted on a sign every time.
+        XCTAssertEqual(PictureWords.clean("a sign reading \"The Gilded Gull\" as Pip shouts \"Look out!\" from the dock"),
+                       "a sign as Pip shouts from the dock")
+        XCTAssertEqual(PictureWords.clean("as Pip shouts Look out! from the dock"), "as Pip shouts from the dock")
+        XCTAssertEqual(PictureWords.clean("Pip shouts: Look out, Captain! The rope snaps."), "Pip shouts. The rope snaps.")
+        XCTAssertEqual(PictureWords.clean("the captain says, \"We sail at dawn,\" and turns away"), "the captain says and turns away")
+        XCTAssertEqual(PictureWords.clean("Rook says, \"Go.\" Pip runs."), "Rook says. Pip runs.")
+    }
+
+    func testNamesOnSignsGo() {
+        XCTAssertEqual(PictureWords.clean("Rook squints at the Gilded Gull's sign"), "Rook squints at the sign")
+        XCTAssertEqual(PictureWords.clean("a banner for the Iron Fleet flaps"), "a banner flaps")
+        XCTAssertEqual(PictureWords.clean("a map labelled Port of Saints on the table"), "a map on the table")
+        XCTAssertEqual(PictureWords.clean("A sign reads The Rusty Anchor."), "A sign.")
+    }
+
+    func testOrdinaryWordsStay() {
+        XCTAssertEqual(PictureWords.clean("Mara asks Ben to hold the rope."), "Mara asks Ben to hold the rope.")
+        XCTAssertEqual(PictureWords.clean("a wall painted with Roman murals"), "a wall painted with Roman murals")
         XCTAssertEqual(PictureWords.clean("the guards' post by the old mill"), "the guards' post by the old mill")
     }
 

@@ -10,7 +10,7 @@ A) short option
 B) short option
 C) short option
 - After the last option line, add one final line in this exact form, which the app hides from the player and uses to draw an illustration of the scene:
-[[scene: what is happening in this moment, 15 to 30 words, no names, no quoted words, no text, signs or writing, nothing from the DM Vault | cast: key, key | place: key]]
+[[scene: what is happening in this moment, 15 to 30 words, no names (of people, places, ships or signs), no text, signs or writing, nothing from the DM Vault; show speech as an action (someone shouts a warning, two figures argue), never the words said, quoted or not | cast: key, key | place: key]]
   The cast and place values are keys from the visual guide (leave a part empty if nobody or nowhere in the guide is in view). Describe only the action and framing in the scene part; the app adds each key's fixed look and the story's art style itself.
 
 Voices:
