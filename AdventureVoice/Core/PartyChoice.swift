@@ -24,6 +24,7 @@ enum Stance: String, Codable, CaseIterable, Identifiable {
 /// Something a player does in a Party choice round, from any phone, by tap or by voice.
 enum ChoiceAction: Codable, Hashable {
     case vote(String)                       // an option's id, or PartyChoice.dmPicks
+    case unvote                             // takes their vote back (tapping the option they voted for again)
     case add(String)                        // their one added option (replaces their earlier one)
     case withdraw                           // takes their added option back
     case react(option: String, emoji: String)
@@ -131,6 +132,9 @@ struct PartyChoice: Codable, Hashable {
         case .vote(let id):
             guard id == Self.dmPicks || option(id) != nil, votes[key] != id else { return false }
             votes[key] = id
+        case .unvote:
+            guard votes[key] != nil else { return false }
+            votes[key] = nil
         case .add(let raw):
             let text = String(raw.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxOptionLength))
             writing.removeAll { $0 == player }
@@ -228,10 +232,17 @@ struct PartyChoice: Codable, Hashable {
         if let d = decider, let pick = votes[d.uuidString] { return pick }
         let lead = leaders()
         guard lead.count > 1 else { return lead.first }
-        if let c = current, let pick = votes[c.uuidString], lead.contains(pick) { return pick }
+        return tieBreaker(turns: turns, current: current).flatMap { votes[$0.uuidString] } ?? lead.first
+    }
+
+    /// Whose pick settles a tie: the player whose turn it is if they backed a tied option, else the quietest
+    /// backer of one (fewest turns). Nil without a tie.
+    func tieBreaker(turns: [UUID: Int], current: UUID? = nil) -> UUID? {
+        let lead = leaders()
+        guard lead.count > 1 else { return nil }
+        if let c = current, let pick = votes[c.uuidString], lead.contains(pick) { return c }
         let backers = lead.flatMap { id in votes.filter { $0.value == id }.compactMap { UUID(uuidString: $0.key) } }
-        let quietest = backers.min { (turns[$0] ?? 0, $0.uuidString) < (turns[$1] ?? 0, $1.uuidString) }
-        return quietest.flatMap { votes[$0.uuidString] } ?? lead.first
+        return backers.min { (turns[$0] ?? 0, $0.uuidString) < (turns[$1] ?? 0, $1.uuidString) }
     }
 
     /// Another option has more votes than this player's pick, so "if the party picks something else" matters.
@@ -315,7 +326,7 @@ struct PartyChoice: Codable, Hashable {
                     lines.append("The party lets you pick what they do.")
                 } else if lead.count > 1 {
                     lines.append("Tied between " + lead.map(label).joined(separator: " and ")
-                                 + ". Blend them if they fit together; if not, the party attempts \(label(w)), the quietest player's pick.")
+                                 + ". Blend them if they fit together; if not, the party attempts \(label(w)).")
                 } else {
                     lines.append("The party attempts \(label(w)).")
                 }

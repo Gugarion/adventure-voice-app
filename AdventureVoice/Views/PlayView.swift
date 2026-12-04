@@ -405,7 +405,8 @@ private struct EntryView: View {
     /// The option the next move picked, if it was one of these.
     private func pickedOption(_ options: [TurnOption]) -> TurnOption? {
         guard let i = session.entries.firstIndex(where: { $0.id == entry.id }),
-              let reply = session.entries[(i + 1)...].first(where: { $0.role == .player }) else { return nil }
+              let reply = session.entries[(i + 1)...].first(where: { $0.role == .player }),
+              reply.result == nil else { return nil }        // a vote's own card already shows what went ahead
         return TurnOption.picked(options, reply: reply.text)
     }
 
@@ -430,10 +431,14 @@ private struct EntryView: View {
     var body: some View {
         switch entry.role {
         case .player:
-            Text(entry.text)
-                .padding(10)
-                .background(Color.orange.opacity(0.18), in: RoundedRectangle(cornerRadius: 12))
-                .frame(maxWidth: .infinity, alignment: .trailing)
+            if let result = entry.result {
+                ChoiceResultCard(result: result)
+            } else {
+                Text(entry.text)
+                    .padding(10)
+                    .background(Color.orange.opacity(0.18), in: RoundedRectangle(cornerRadius: 12))
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
         case .dm:
             VStack(alignment: .leading, spacing: 10) {
                 if let turn = entry.dmTurn { IllustrationStrip(session: session, entry: entry, turn: turn) }

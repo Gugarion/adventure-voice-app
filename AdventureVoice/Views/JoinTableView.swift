@@ -335,6 +335,8 @@ private struct GuestPlayView: View {
                                 }
                                 .id(e.id)
                                 .accessibilityFocused($focusedTurn, equals: e.id)
+                            } else if let result = e.result {
+                                ChoiceResultCard(result: result).id(e.id)
                             } else {
                                 Text(e.text)
                                     .padding(10)
@@ -521,7 +523,8 @@ private struct GuestPlayView: View {
 
     /// The option the next move after an older turn picked, if it was one of its options.
     private func picked(after e: TableEntry) -> TurnOption? {
-        guard let reply = state.entries.first(where: { !$0.dm && $0.id > e.id }) else { return nil }
+        guard let reply = state.entries.first(where: { !$0.dm && $0.id > e.id }),
+              reply.result == nil else { return nil }        // a vote's own card already shows what went ahead
         return TurnOption.picked(e.options.map { TurnOption(letter: $0.letter, text: $0.text) }, reply: reply.text)
     }
 

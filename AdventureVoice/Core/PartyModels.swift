@@ -153,6 +153,17 @@ struct Party: Codable, Hashable {
     var removedPhones: [String] = []
     /// The iCloud invite link while the table is shared over iCloud.
     var cloudShareURL: String?
+    /// How each closed Party choice of this chapter shows in the story (ChoiceResult), by `resultKey`.
+    var choiceResults: [String: ChoiceResult] = [:]
+
+    /// A closed round's place in the story: its chapter, and the index of the message that sent it to the DM.
+    static func resultKey(chapter: Int, message: Int) -> String { "\(chapter):\(message)" }
+
+    /// Keeps a closed round's result, and only this chapter's.
+    mutating func keepResult(_ r: ChoiceResult, chapter: Int, message: Int) {
+        choiceResults = choiceResults.filter { $0.key.hasPrefix("\(chapter):") }
+        choiceResults[Self.resultKey(chapter: chapter, message: message)] = r
+    }
 
     /// Multiplayer features turn on once a second person joins.
     var isMultiplayer: Bool { players.count >= 2 }
@@ -318,5 +329,6 @@ extension Party {
         voicesLocked = try c.decodeIfPresent(Bool.self, forKey: .voicesLocked) ?? true
         removedPhones = try c.decodeIfPresent([String].self, forKey: .removedPhones) ?? []
         cloudShareURL = try c.decodeIfPresent(String.self, forKey: .cloudShareURL)
+        choiceResults = (try? c.decodeIfPresent([String: ChoiceResult].self, forKey: .choiceResults)) ?? [:]
     }
 }

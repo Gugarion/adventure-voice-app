@@ -110,6 +110,9 @@ extension GameSession {
         }
         let roster = party
         let text = c.message(name: { roster.player($0)?.label ?? "A player" }, turns: turns, current: current)
+        // How it shows in the story, on every phone: kept with the index the message will have.
+        party.keepResult(c.result(name: { roster.player($0)?.name ?? "A player" }, turns: turns, current: current),
+                         chapter: story.chapter, message: messages.count)
         let actors = Array(Set(c.votes.keys.compactMap(UUID.init(uuidString:)) + c.meanwhile.keys.compactMap(UUID.init(uuidString:))
                                + c.assists.keys.compactMap(UUID.init(uuidString:))))
         if let d = c.decider { party.update(d) { $0.spotlights += 1 } }     // the spotlight ledger
@@ -128,17 +131,5 @@ extension GameSession {
             self?.choiceTimer = nil
             self?.settleChoice()
         }
-    }
-
-    /// What the transcript shows for a closed round: the votes and what the party attempts. Meanwhile moves,
-    /// Help or Hinder lines and reactions stay between each player and the DM.
-    nonisolated static func choicePublicView(_ text: String) -> String {
-        let hidden = ["Meanwhile moves", "Table reactions", "Help or hinder"]
-        let shown = text.split(separator: "\n").map(String.init)
-            .filter { line in !hidden.contains(where: line.hasPrefix) && !line.contains("Write them as reluctant") }
-            .map { $0.replacingOccurrences(of: "[[party choice]] ", with: "")
-                     .replacingOccurrences(of: ", the quietest player's pick", with: "")
-                     .replacingOccurrences(of: ", with the table weighing in", with: "") }
-        return shown.joined(separator: " ")
     }
 }

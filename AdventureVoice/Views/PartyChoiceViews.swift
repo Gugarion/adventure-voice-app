@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// A Party choice round under the DM's turn, on the host's phone and on joined phones alike: tap an option to
-/// vote (and again to change it), react with an emoji, and add one option of your own. Behind More: a private
+/// vote (another option to change it, the same one again to take the vote back), react with an emoji, and add one option of your own. Behind More: a private
 /// Meanwhile move, letting the DM pick, and whose decision it is. How you go along if outvoted is asked only
 /// once another option is ahead of yours. The host can go on without the rest.
 /// In a Spotlight it's one player's call: the others' taps are leans, and they can commit a Help or Hinder line.
@@ -128,7 +128,7 @@ struct PartyChoiceCard: View {
 
     private func optionButton(_ o: ChoiceOption) -> some View {
         let picked = myVote == o.id
-        return Button { send(.vote(o.id)) } label: {
+        return Button { send(picked ? .unvote : .vote(o.id)) } label: {
             HStack(alignment: .top) {
                 Text(o.letter).bold().frame(width: 22)
                 VStack(alignment: .leading, spacing: 2) {
@@ -149,6 +149,7 @@ struct PartyChoiceCard: View {
         .buttonStyle(.plain)
         .disabled(me == nil || busy)
         .accessibilityValue(picked ? (choice.decider == nil || choice.decider == me ? "Your vote" : "Your lean") : "")
+        .accessibilityHint(picked ? "Tap again to take it back" : "")
     }
 
     private func reactMenu(_ o: ChoiceOption) -> some View {
@@ -180,7 +181,7 @@ struct PartyChoiceCard: View {
                 meanwhileText = choice.meanwhile[me.uuidString] ?? ""
                 editingMeanwhile = true
             }
-            Button(dmPicked ? "Letting the DM pick ✓" : "Let the DM pick", systemImage: "dice") { send(.vote(PartyChoice.dmPicks)) }
+            Button(dmPicked ? "Letting the DM pick ✓" : "Let the DM pick", systemImage: "dice") { send(dmPicked ? .unvote : .vote(PartyChoice.dmPicks)) }
                 .disabled(busy)
             Section("Whose decision is this?") {
                 if choice.decider != me { Button("This should be my call", systemImage: "person.fill.checkmark") { send(.claim) } }
@@ -309,5 +310,62 @@ struct TypingDots: View {
         let phase = (seconds / 1.2 - Double(i) * 0.2).truncatingRemainder(dividingBy: 1)
         let p = phase < 0 ? phase + 1 : phase
         return p < 0.4 ? sin(p / 0.4 * .pi) : 0
+    }
+}
+
+/// A closed Party choice or Spotlight in the story, the same on every phone: the options in the same style as
+/// while voting, each once, with who voted, the emoji, the vote count and the one that went ahead marked,
+/// then one line saying how it was decided.
+struct ChoiceResultCard: View {
+    let result: ChoiceResult
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(result.decider.map { "\($0)'s call" } ?? "The table voted").font(.callout).bold()
+            ForEach(result.rows) { row in rowView(row) }
+            if !result.dmPick.isEmpty {
+                Label("Let the DM pick: " + result.dmPick.joined(separator: ", "), systemImage: "dice")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Text(result.outcome).font(.callout).bold()
+        }
+        .padding(10)
+        .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+        .accessibilityElement(children: .combine)
+    }
+
+    private func rowView(_ row: ChoiceResult.Row) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .top) {
+                Text(row.letter).bold().frame(width: 22)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(row.text).multilineTextAlignment(.leading)
+                    if let a = row.author { Text("\(a)'s idea").font(.caption).foregroundStyle(.secondary) }
+                }
+                Spacer()
+                if !row.voters.isEmpty {
+                    Text("\(row.voters.count)")
+                        .font(.caption.bold().monospacedDigit())
+                        .padding(.horizontal, 7).padding(.vertical, 2)
+                        .background(Color.secondary.opacity(0.2), in: Capsule())
+                        .accessibilityLabel("\(row.voters.count) vote\(row.voters.count == 1 ? "" : "s")")
+                }
+                if row.won { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor) }
+            }
+            .padding(10)
+            .background(row.won ? Color.accentColor.opacity(0.22) : Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 10))
+            .opacity(row.won || !row.voters.isEmpty ? 1 : 0.6)
+            if !row.voters.isEmpty || !row.reactions.isEmpty {
+                HStack(spacing: 8) {
+                    if !row.voters.isEmpty {
+                        Text(row.voters.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    ForEach(row.reactions, id: \.emoji) { r in
+                        Text(r.count > 1 ? "\(r.emoji)\u{00D7}\(r.count)" : r.emoji).font(.caption)
+                    }
+                }
+                .padding(.horizontal, 4)
+            }
+        }
     }
 }

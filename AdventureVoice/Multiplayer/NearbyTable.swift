@@ -39,6 +39,7 @@ struct TableEntry: Codable, Identifiable, Hashable {
     var text: String
     var options: [TableOption] = []
     var spoken: String? = nil      // the latest DM turn with its speaker tags, for reading it aloud in each voice
+    var result: ChoiceResult? = nil  // a closed Party choice, shown as its options rather than as text
 }
 
 /// A place at the table, as other phones see it.
@@ -821,7 +822,7 @@ extension GameSession {
         let shown = entries.suffix(40).map { e in
             TableEntry(id: e.id, dm: e.role == .dm, text: e.role == .dm ? (e.parsed?.body ?? e.text) : e.text,
                        options: e.id == latest ? (e.parsed?.options(for: keys) ?? []).map { TableOption(letter: $0.letter, text: $0.text) } : [],
-                       spoken: e.id == latest ? e.text : nil)
+                       spoken: e.id == latest ? e.text : nil, result: e.result)
         }
         let seats = party.players.map { p in
             TableSeat(id: p.id, name: p.name, character: p.character, present: p.present || p.ownTime,

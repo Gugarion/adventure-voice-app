@@ -16,6 +16,7 @@ final class GameSession: ObservableObject {
         var text: String
         var parsed: ParsedTurn?
         var dmTurn: Int?               // 0-based index of this DM turn in the chapter
+        var result: ChoiceResult?      // a closed Party choice, shown as its options rather than as text
     }
 
     @Published var story: StoryMeta
@@ -550,7 +551,7 @@ final class GameSession: ObservableObject {
     func rebuildEntries() {
         var out: [Entry] = []
         var dmTurn = 0
-        for m in messages {
+        for (index, m) in messages.enumerated() {
             let role = m["role"]?.stringValue
             var text = ""
             if let s = m["content"]?.stringValue { text = s }
@@ -561,8 +562,10 @@ final class GameSession: ObservableObject {
                     .joined(separator: "\n")
             }
             if role == "user" {
+                let result = text.hasPrefix("[[party choice]]")
+                    ? party.choiceResults[Party.resultKey(chapter: story.chapter, message: index)] : nil
                 text = Self.publicView(of: text)
-                if !text.isEmpty { out.append(Entry(id: out.count, role: .player, text: text)) }
+                if !text.isEmpty { out.append(Entry(id: out.count, role: .player, text: text, result: result)) }
             } else if role == "assistant", !text.isEmpty {
                 if let last = out.last, last.role == .dm {       // same DM turn, split by a tool call
                     let merged = last.text + "\n" + text

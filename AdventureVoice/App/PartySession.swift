@@ -459,7 +459,7 @@ extension GameSession {
     /// What the transcript shows for a player message: secret moves and skips are masked.
     nonisolated static func publicView(of text: String) -> String {
         if text.hasPrefix("[[skip]]") { return "Someone asked to skip this moment." }
-        if text.hasPrefix("[[party choice]]") { return choicePublicView(text) }
+        if text.hasPrefix("[[party choice]]") { return PartyChoice.publicSummary(text) }
         if text.hasPrefix("[[your call]]") { return YourCallRules.publicView(text) }
         if text.hasPrefix("[[secret from "), let end = text.range(of: "]]") {
             let name = text[text.index(text.startIndex, offsetBy: 14)..<end.lowerBound]
