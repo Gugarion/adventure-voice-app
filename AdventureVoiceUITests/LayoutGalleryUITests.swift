@@ -1,0 +1,83 @@
+import XCTest
+
+/// Opens each sample screen of the app's layout gallery at three text sizes, from the default up to the
+/// accessibility sizes, and saves a picture of every page of it. A picture is kept in the test results
+/// (attachments), and also written as a PNG to LAYOUT_SHOTS_DIR when that's set (pass TEST_RUNNER_LAYOUT_SHOTS_DIR
+/// to xcodebuild). The test fails when a button runs off the side of the screen or two buttons overlap; labels
+/// wrapping onto two lines is ruled out in the source (ButtonLabelRulesTests), and the pictures show the rest.
+final class LayoutGalleryUITests: XCTestCase {
+    static let screens = ["pictures", "vote", "summary", "moments", "lobby", "settings"]
+    static let sizes = [
+        "UICTContentSizeCategoryL",                     // the default
+        "UICTContentSizeCategoryXXXL",                  // the largest before the accessibility sizes
+        "UICTContentSizeCategoryAccessibilityXXL",
+    ]
+
+    override func setUp() {
+        continueAfterFailure = true
+    }
+
+    func testPictures() throws { try check("pictures") }
+    func testVote() throws { try check("vote") }
+    func testSummary() throws { try check("summary") }
+    func testMoments() throws { try check("moments") }
+    func testLobby() throws { try check("lobby") }
+    func testSettings() throws { try check("settings") }
+
+    private func check(_ screen: String) throws {
+        for size in Self.sizes {
+            let app = XCUIApplication()
+            app.launchArguments = ["-layoutGallery", screen, "-UIPreferredContentSizeCategoryName", size]
+            app.launch()
+            XCTAssertTrue(app.descendants(matching: .any)["gallery.\(screen)"].firstMatch.waitForExistence(timeout: 20),
+                          "\(screen) didn't open at \(size)")
+            let short = size.replacingOccurrences(of: "UICTContentSizeCategory", with: "")
+            var last: Data?
+            for page in 1...6 {
+                let shot = XCUIScreen.main.screenshot()
+                let png = shot.pngRepresentation
+                if png == last { break }                        // scrolled to the end
+                last = png
+                save(shot, name: "\(screen)-\(short)-\(page)")
+                checkButtons(app, where: "\(screen) at \(short), page \(page)")
+                app.swipeUp()
+            }
+            app.terminate()
+        }
+    }
+
+    private func save(_ shot: XCUIScreenshot, name: String) {
+        let a = XCTAttachment(screenshot: shot)
+        a.name = name
+        a.lifetime = .keepAlways
+        add(a)
+        if let dir = ProcessInfo.processInfo.environment["LAYOUT_SHOTS_DIR"], !dir.isEmpty {
+            let folder = URL(fileURLWithPath: dir, isDirectory: true)
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try? shot.pngRepresentation.write(to: folder.appendingPathComponent(name + ".png"))
+        }
+    }
+
+    /// Every button on screen fits across it, and no two overlap.
+    private func checkButtons(_ app: XCUIApplication, where place: String) {
+        let screen = app.windows.firstMatch.frame
+        let shown = app.buttons.allElementsBoundByIndex.compactMap { b -> (String, CGRect)? in
+            guard b.exists else { return nil }
+            let f = b.frame
+            guard !f.isEmpty, f.maxY > screen.minY, f.minY < screen.maxY else { return nil }
+            return (b.label, f)
+        }
+        for (label, f) in shown where f.minX < screen.minX - 1 || f.maxX > screen.maxX + 1 {
+            XCTFail("\(place): \"\(label)\" runs off the screen (\(Int(f.minX))...\(Int(f.maxX)) of \(Int(screen.width)))")
+        }
+        for i in shown.indices {
+            for j in shown.indices where j > i {
+                let overlap = shown[i].1.intersection(shown[j].1)
+                if !overlap.isNull, overlap.width > 2, overlap.height > 2,
+                   !shown[i].1.contains(shown[j].1), !shown[j].1.contains(shown[i].1) {   // a button inside a row's own button is fine
+                    XCTFail("\(place): \"\(shown[i].0)\" and \"\(shown[j].0)\" overlap")
+                }
+            }
+        }
+    }
+}

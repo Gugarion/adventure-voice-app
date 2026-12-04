@@ -572,41 +572,54 @@ private struct IllustrationStrip: View {
                 StoredImage(url: session.imageURL(p), fit: true, viewable: true, description: p.scene).frame(height: 280)
             }
             if entry.parsed?.scene != nil {
-                // The buttons first; the swipe hint goes beside them when there's room, under them when not.
-                ViewThatFits(in: .horizontal) {
-                    HStack {
-                        paintButtons(pics: pics, turn: turn)
-                        if pics.count > 1 { Spacer(); swipeHint(pics.count) }
-                    }
-                    VStack(alignment: .leading, spacing: 4) {
-                        ButtonRow { paintButtons(pics: pics, turn: turn) }
-                        if pics.count > 1 { swipeHint(pics.count) }
-                    }
-                }
+                PictureButtons(painting: session.illustrating.contains(turn)
+                                   ? session.paintStatus(chapter: session.story.chapter, turn: turn) : nil,
+                               painted: !pics.isEmpty, fromPC: session.picturesFromPC, versions: pics.count,
+                               paint: { session.illustrate(entry) }, pickFromPC: { pickingFromPC = true })
                 .sheet(isPresented: $pickingFromPC) { PCPicturesView(session: session, entry: entry) }
             }
         }
     }
+}
 
-    @ViewBuilder
-    private func paintButtons(pics: [Illustration], turn: Int) -> some View {
-        if session.illustrating.contains(turn) {
+/// Under a scene's picture: Paint (again), From my PC, and how many versions there are to swipe through. The
+/// buttons come first; the swipe hint sits beside them when there's room, under them when not. Plain values in,
+/// so the layout gallery can show it too.
+struct PictureButtons: View {
+    let painting: String?               // what's being painted right now, instead of the buttons
+    let painted: Bool
+    let fromPC: Bool
+    let versions: Int
+    let paint: () -> Void
+    let pickFromPC: () -> Void
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
             HStack {
-                ProgressView().controlSize(.small)
-                Text(session.paintStatus(chapter: session.story.chapter, turn: turn)).font(.caption)
+                buttons
+                if versions > 1 { Spacer(); swipeHint }
             }
-        } else {
-            Button(pics.isEmpty ? "Paint" : "Paint again", systemImage: "paintbrush") { session.illustrate(entry) }
-                .pill()
-            if session.picturesFromPC {
-                Button("From my PC", systemImage: "desktopcomputer") { pickingFromPC = true }
-                    .pill()
+            VStack(alignment: .leading, spacing: 4) {
+                ButtonRow { buttons }
+                if versions > 1 { swipeHint }
             }
         }
     }
 
-    private func swipeHint(_ count: Int) -> some View {
-        Text("Swipe to pick · \(count) versions").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+    @ViewBuilder private var buttons: some View {
+        if let painting {
+            HStack {
+                ProgressView().controlSize(.small)
+                Text(painting).font(.caption)
+            }
+        } else {
+            Button(painted ? "Paint again" : "Paint", systemImage: "paintbrush", action: paint).pill()
+            if fromPC { Button("From my PC", systemImage: "desktopcomputer", action: pickFromPC).pill() }
+        }
+    }
+
+    private var swipeHint: some View {
+        Text("Swipe to pick · \(versions) versions").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
     }
 }
 

@@ -396,13 +396,20 @@ struct TableVotes: View {
 
     var body: some View {
         let party = session.party
-        if let v = party.skipVote { SkipVoteCard(session: session, vote: v) }
+        if let v = party.skipVote {
+            let here = party.players.filter { p in v.voters.contains(p.id) && !session.table.hasPhone(p.id) && p.deviceID == nil }
+            SkipVoteCard(vote: v, here: here.map { (id: $0.id, name: $0.name) },
+                         cast: { session.voteSkip($0, $1) }, goOn: { session.settleSkipVote(timeUp: true) })
+        }
         if let v = party.styleVote, let s = party.proposedStyle {
             StyleVoteCard(style: s, vote: v, me: session.choiceVoter, canDecide: true,
                           send: { yes in if let id = session.choiceVoter { session.voteStyle(id, yes) } },
                           decide: { session.settleStyleVote(now: true) })
         }
-        if let r = party.reaction { ReactionCard(session: session, beat: r) }
+        if let r = party.reaction {
+            let asked = r.players.compactMap { party.player($0) }.filter(\.present)
+            ReactionCard(beat: r, players: asked.map { (id: $0.id, name: $0.name) }, answer: { session.react($0, $1) })
+        }
     }
 }
 
@@ -481,14 +488,14 @@ struct PartyBar: View {
 }
 
 /// "Someone wants to skip this moment." Each player on this phone votes; players on their own phones vote there.
-private struct SkipVoteCard: View {
-    @ObservedObject var session: GameSession
+/// Plain values in, so the layout gallery can show it too.
+struct SkipVoteCard: View {
     let vote: SkipVote
+    let here: [(id: UUID, name: String)]       // the voters who play on this phone
+    let cast: (UUID, Bool) -> Void             // a player's vote: true to skip
+    let goOn: () -> Void
 
     var body: some View {
-        let here = session.party.players.filter { p in
-            vote.voters.contains(p.id) && !session.table.hasPhone(p.id) && p.deviceID == nil
-        }
         // At large text sizes the name and buttons stack instead of squeezing into one row.
         VStack(alignment: .leading, spacing: 6) {
             HStack {
@@ -498,19 +505,19 @@ private struct SkipVoteCard: View {
             }
             Text("\(vote.yes) to skip, \(vote.no) to keep going, \(vote.voters.count - vote.votes.count) still to vote")
                 .font(.caption).foregroundStyle(.secondary)
-            ForEach(here) { p in
+            ForEach(here, id: \.id) { p in
                 let mine = vote.votes[p.id.uuidString]
                 ButtonRow {
                     Text(p.name)
                     Spacer()
-                    Button(mine == true ? "Skip ✓" : "Skip") { session.voteSkip(p.id, true) }
+                    Button(mine == true ? "Skip ✓" : "Skip") { cast(p.id, true) }
                         .tint(mine == true ? Color.accentColor : Color.secondary)
-                    Button(mine == false ? "Keep going ✓" : "Keep going") { session.voteSkip(p.id, false) }
+                    Button(mine == false ? "Keep going ✓" : "Keep going") { cast(p.id, false) }
                         .tint(mine == false ? Color.accentColor : Color.secondary)
                 }
                 .pill()
             }
-            Button("Go on without them", systemImage: "forward.end") { session.settleSkipVote(timeUp: true) }
+            Button("Go on without them", systemImage: "forward.end") { goOn() }
                 .pill()
         }
         .padding(8)
@@ -519,25 +526,25 @@ private struct SkipVoteCard: View {
 }
 
 /// "Ben wants to sell the map. Go along, object, or do something else?" for each player asked.
-private struct ReactionCard: View {
-    @ObservedObject var session: GameSession
+/// Plain values in, so the layout gallery can show it too.
+struct ReactionCard: View {
     let beat: ReactionBeat
+    let players: [(id: UUID, name: String)]    // those asked who are here
+    let answer: (UUID, String) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("The plan: \(beat.proposal)").font(.callout).bold()
-            ForEach(beat.players, id: \.self) { id in
-                if let p = session.party.player(id), p.present {
-                    ButtonRow(spacing: 6) {
-                        Text(p.name)
-                        ForEach(0..<3, id: \.self) { i in
-                            let answer = GameSession.reactionAnswers[i]
-                            let picked = beat.answers[id.uuidString] == answer
-                            // The pick shows by a tick as well as by colour.
-                            Button(["Go along", "Object", "Something else"][i] + (picked ? " ✓" : "")) { session.react(id, answer) }
-                                .pill()
-                                .tint(picked ? Color.accentColor : Color.secondary)
-                        }
+            ForEach(players, id: \.id) { p in
+                ButtonRow(spacing: 6) {
+                    Text(p.name)
+                    ForEach(0..<3, id: \.self) { i in
+                        let reply = GameSession.reactionAnswers[i]
+                        let picked = beat.answers[p.id.uuidString] == reply
+                        // The pick shows by a tick as well as by colour.
+                        Button(["Go along", "Object", "Something else"][i] + (picked ? " ✓" : "")) { answer(p.id, reply) }
+                            .pill()
+                            .tint(picked ? Color.accentColor : Color.secondary)
                     }
                 }
             }

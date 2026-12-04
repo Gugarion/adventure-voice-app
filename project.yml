@@ -38,6 +38,17 @@ schemes:
         AdventureVoiceTests: [test]
     test:
       targets: [AdventureVoiceTests]
+  # Layout checks: opens sample screens (Views/LayoutGallery.swift, test builds only) on an iPhone simulator at
+  # the default, largest and an accessibility text size, saves a picture of each, and fails when buttons run off
+  # the screen or overlap. Runs free on GitHub-hosted runners; build it with CODE_SIGNING_ALLOWED=NO.
+  AdventureVoiceLayout:
+    build:
+      targets:
+        AdventureVoice: [test]
+        AdventureVoiceUITests: [test]
+    test:
+      config: Debug
+      targets: [AdventureVoiceUITests]
 targets:
   AdventureVoiceTests:
     type: bundle.unit-test
@@ -50,6 +61,21 @@ targets:
       base:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: com.adventurevoice.tests
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "-"
+        DEVELOPMENT_TEAM: ""
+  AdventureVoiceUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: AdventureVoiceUITests
+    dependencies:
+      - target: AdventureVoice
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.adventurevoice.uitests
+        TARGETED_DEVICE_FAMILY: "1"
         CODE_SIGN_STYLE: Manual
         CODE_SIGN_IDENTITY: "-"
         DEVELOPMENT_TEAM: ""

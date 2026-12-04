@@ -54,3 +54,43 @@ jobs:
           echo "---- failing tests ----"
           grep -E "error: |' failed \(" "$RUNNER_TEMP/test.log" | sort -u | head -n 40 || true
           exit $status
+
+  # Layout check: the sample screens on an iPhone simulator at large text sizes. Pictures of every screen are
+  # uploaded as the "layout-shots" artifact, pass or fail. Free on a public repository.
+  layout:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use the newest Xcode on the runner
+        run: |
+          XC=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          sudo xcode-select -s "$XC"
+      - run: brew install xcodegen
+      - name: Generate the Xcode project
+        env:
+          BUNDLE_ID: com.adventurevoice.ci
+          TEAM_ID: ""
+        run: xcodegen generate
+      - name: Open the sample screens at large text sizes
+        run: |
+          # The newest iPhone Pro Max simulator on the runner (the biggest phone, like the one it's played on).
+          DEVICE=$(xcrun simctl list devices available | grep -E "iPhone [0-9]+ Pro Max" | tail -1 \
+                   | sed -E 's/^ *(iPhone [^(]*[^ (]) *\(.*/\1/')
+          if [ -z "$DEVICE" ]; then DEVICE=$(xcrun simctl list devices available | grep -E "iPhone" | tail -1 | sed -E 's/^ *(iPhone [^(]*[^ (]) *\(.*/\1/'); fi
+          echo "Simulator: $DEVICE"
+          mkdir -p "$RUNNER_TEMP/layout-shots"
+          TEST_RUNNER_LAYOUT_SHOTS_DIR="$RUNNER_TEMP/layout-shots" \
+          xcodebuild -project AdventureVoice.xcodeproj -scheme AdventureVoiceLayout \
+            -destination "platform=iOS Simulator,name=$DEVICE" \
+            CODE_SIGNING_ALLOWED=NO test 2>&1 | tee "$RUNNER_TEMP/layout.log" | tail -n 60
+          status=${PIPESTATUS[0]}
+          echo "---- layout problems ----"
+          grep -E "error: |' failed \(" "$RUNNER_TEMP/layout.log" | sort -u | head -n 40 || true
+          exit $status
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: layout-shots
+          path: ${{ runner.temp }}/layout-shots
+          if-no-files-found: warn

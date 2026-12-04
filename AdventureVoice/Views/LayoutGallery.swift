@@ -1,0 +1,111 @@
+#if DEBUG
+import SwiftUI
+
+/// Test builds only: the screens most likely to break at large text, filled with made-up sample state, so the
+/// layout UI tests (AdventureVoiceUITests) can open each one at several text sizes and save a picture of it.
+/// Opened with the launch argument `-layoutGallery <screen>`; release builds don't have it.
+struct LayoutGallery: View {
+    enum Screen: String, CaseIterable {
+        case pictures, vote, summary, moments, lobby, settings
+    }
+
+    let screen: Screen
+
+    /// The screen asked for at launch, if any.
+    static var requested: Screen? {
+        UserDefaults.standard.string(forKey: "layoutGallery").flatMap(Screen.init(rawValue:))
+    }
+
+    // Made-up players.
+    private static let ana = UUID(), ben = UUID(), cleo = UUID()
+    private static let names = [ana: "Anastasia", ben: "Ben", cleo: "Cleo"]
+    private static let options = [
+        TurnOption(letter: "A", text: "Slip through the maintenance shaft before the patrol comes back around."),
+        TurnOption(letter: "B", text: "Bluff your way past the guards with the stolen badge."),
+        TurnOption(letter: "C", text: "Wait in the dark and listen."),
+    ]
+
+    var body: some View {
+        Group {
+            if screen == .settings {
+                SettingsView()
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 20) { content }
+                        .padding()
+                }
+            }
+        }
+        .accessibilityIdentifier("gallery.\(screen.rawValue)")
+    }
+
+    @ViewBuilder private var content: some View {
+        switch screen {
+        case .pictures:
+            PictureButtons(painting: nil, painted: true, fromPC: true, versions: 2, paint: {}, pickFromPC: {})
+            PictureButtons(painting: nil, painted: false, fromPC: true, versions: 0, paint: {}, pickFromPC: {})
+            PictureButtons(painting: "Painting on your PC, about 40 seconds", painted: true, fromPC: true, versions: 3,
+                           paint: {}, pickFromPC: {})
+        case .vote:
+            PartyChoiceCard(choice: Self.openChoice, me: Self.ana, names: Self.names, canGoOn: true, send: { _ in })
+            PartyChoiceCard(choice: Self.spotlight, me: Self.ben, names: Self.names, send: { _ in })
+        case .summary:
+            ChoiceResultCard(result: Self.closedChoice.result(name: Self.name, turns: [:], current: Self.ana))
+            ChoiceResultCard(result: Self.spotlightDecided.result(name: Self.name, turns: [:]))
+        case .moments:
+            SkipVoteCard(vote: SkipVote(voters: [Self.ana, Self.ben, Self.cleo], votes: [Self.ben.uuidString: true]),
+                         here: [(id: Self.ana, name: "Anastasia"), (id: Self.ben, name: "Ben")], cast: { _, _ in }, goOn: {})
+            ReactionCard(beat: ReactionBeat(proposal: "Ben wants to sell the star map to the smuggler.",
+                                            players: [Self.ana, Self.cleo],
+                                            answers: [Self.cleo.uuidString: GameSession.reactionAnswers[1]]),
+                         players: [(id: Self.ana, name: "Anastasia"), (id: Self.cleo, name: "Cleo")], answer: { _, _ in })
+            StyleVoteCard(style: .storybook, vote: SkipVote(voters: [Self.ana, Self.ben]), me: Self.ana, canDecide: true,
+                          send: { _ in })
+        case .lobby:
+            LobbyCard(players: [(name: "Anastasia", here: true, ownPhone: false), (name: "Ben", here: true, ownPhone: true),
+                                (name: "Cleo", here: false, ownPhone: true)],
+                      invite: {}, start: {})
+        case .settings:
+            EmptyView()
+        }
+    }
+
+    private static func name(_ id: UUID) -> String { names[id] ?? "A player" }
+
+    /// A table vote under way: one added option, one vote in, someone writing another option.
+    private static var openChoice: PartyChoice {
+        var c = PartyChoice.start(turn: 3, options: options, voters: [ana, ben, cleo], limitMinutes: nil, hidden: false)
+        c.apply(.add("Cut the lights and go in loud"), by: cleo)
+        c.apply(.vote("B"), by: ben)
+        c.apply(.react(option: "B", emoji: "😂"), by: cleo)
+        c.apply(.writing(true), by: ben)
+        return c
+    }
+
+    /// The same round closed on a tie that the player whose turn it is broke.
+    private static var closedChoice: PartyChoice {
+        var c = PartyChoice.start(turn: 3, options: options, voters: [ana, ben, cleo], limitMinutes: nil, hidden: false)
+        c.apply(.add("Cut the lights and go in loud"), by: cleo)
+        c.apply(.vote("A"), by: ana)
+        if let d = c.added(by: cleo) { c.apply(.vote(d.id), by: cleo) }
+        c.apply(.vote(PartyChoice.dmPicks), by: ben)
+        c.apply(.react(option: "A", emoji: "🔥"), by: ben)
+        c.apply(.react(option: "A", emoji: "🔥"), by: cleo)
+        return c
+    }
+
+    /// Cleo's Spotlight, with Ben leaning.
+    private static var spotlight: PartyChoice {
+        var c = PartyChoice.start(turn: 3, options: options, voters: [ana, ben, cleo], limitMinutes: nil, hidden: false,
+                                  decider: cleo)
+        c.apply(.vote("C"), by: ben)
+        return c
+    }
+
+    private static var spotlightDecided: PartyChoice {
+        var c = spotlight
+        c.apply(.vote("A"), by: cleo)
+        return c
+    }
+}
+#endif
