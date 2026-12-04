@@ -18,8 +18,29 @@ final class KindRulesTests: XCTestCase {
     func testMemberSheetCopiesTheKindFromPictureOne() {
         let p = KindRules.memberSheetPrompt(name: "Ithren", look: "One of the Ashkin: tall. young", kindName: "Ashkin", style: "Ink")
         XCTAssertTrue(p.hasPrefix("Ink. Character sheet: Ithren"))
-        XCTAssertTrue(p.contains("same kind of being as in picture 1"))
+        XCTAssertTrue(p.contains("Ithren is one of the Ashkin, the same species as the being in picture 1"))
+        XCTAssertTrue(p.contains("keep only the species traits"))
+        XCTAssertTrue(p.contains("Everything else follows this description, not picture 1"))
         XCTAssertTrue(p.hasSuffix(CharacterPhotoRules.sheetLayout))
+    }
+
+    func testHeadCropWithoutAFaceIsTheTopOfTheFrontView() {
+        let r = KindRules.headCrop(width: 1248, height: 832, faces: [])
+        XCTAssertEqual(r.width, r.height)
+        XCTAssertEqual(r.minY, 0)
+        XCTAssertLessThanOrEqual(r.maxX, 416)
+        XCTAssertEqual(r.width, (832 * 0.32).rounded())
+    }
+
+    func testHeadCropUsesTheFrontViewsFace() {
+        // A face 60 px high, centred at (200, 120) from the top-left; another in the middle view is ignored.
+        let front = CGRect(x: 185.0 / 1248, y: 1 - (120.0 + 30) / 832, width: 30.0 / 1248, height: 60.0 / 832)
+        let middle = CGRect(x: 0.5, y: 0.8, width: 0.03, height: 0.09)
+        let r = KindRules.headCrop(width: 1248, height: 832, faces: [middle, front])
+        XCTAssertEqual(r.width, 156)
+        XCTAssertEqual(r.midX, 200, accuracy: 2)
+        XCTAssertGreaterThan(r.midY, 120)
+        XCTAssertGreaterThanOrEqual(r.minY, 0)
     }
 
     func testAKindKeyNeverClashesWithACharacter() {

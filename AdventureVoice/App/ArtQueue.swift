@@ -71,11 +71,13 @@ extension GameSession {
         return (name: e.name, era: era, look: visualGuide.pictureLook(e, era.look))
     }
 
-    /// A member's kind and its reference sheet, to paint the member's own sheet from.
+    /// A member's kind and the head of its reference picture, to paint the member's own sheet from.
     func kindSheet(_ e: VisualEntry) -> (name: String, image: CGImage)? {
         guard let k = visualGuide.kind(of: e), let file = k.referenceImage,
               let image = ImageFiles.cgImage(at: store.imageURL(file, story: story)) else { return nil }
-        return (k.name, image)
+        // A picture the player gave is used whole; a painted sheet only by the front view's head.
+        guard k.sheet == true else { return (k.name, image) }
+        return (k.name, Self.kindHead(image) ?? image)
     }
 
     // MARK: Painting queue

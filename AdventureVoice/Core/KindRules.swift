@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// Made-up peoples, species and creatures ("kinds") stay the same in every picture. Each kind is one entry in
@@ -28,10 +29,31 @@ enum KindRules {
         "The look of \(names.joined(separator: ", ")) is locked and wasn't changed, so every member keeps matching. Describe only what's individual in each member's own look. If the story truly changes how the whole kind looks, tell the player; only they can change it, in Looks."
     }
 
-    /// A member's reference sheet painted from their kind's sheet (picture 1), so they share its features.
+    /// A member's reference sheet, painted from a head-and-shoulders crop of their kind's sheet (picture 1).
+    /// Tested in ComfyUI: with the whole kind sheet as picture 1, every member came out a near-copy of it (a
+    /// small one not small, an elder losing their staff and robes); the head alone, with this wording, keeps
+    /// the species and lets the description set the rest.
     static func memberSheetPrompt(name: String, look: String, kindName: String, style: String) -> String {
         let who = look.isEmpty ? name : "\(name), \(look)"
-        return "\(style). Character sheet: \(who). The same kind of being as in picture 1, one of the \(kindName): the same skin, face structure, eyes, build and distinctive features as picture 1, but a different individual as described. \(CharacterPhotoRules.sheetLayout)"
+        return "\(style). Character sheet: \(who). \(name) is one of the \(kindName), the same species as the being in picture 1: keep only the species traits from picture 1 (the head and face shape, skin, eyes and hands). Everything else follows this description, not picture 1: height, build, posture, age, clothing, colours and anything carried. \(CharacterPhotoRules.sheetLayout)"
+    }
+
+    /// The side the head crop is scaled to before it's used as picture 1.
+    static let headSide = 512
+
+    /// The head and shoulders of the front view (the left third of a kind's sheet), in pixels from the top-left,
+    /// as a square. `faces` are found faces, normalised with the origin bottom-left (as Vision reports them);
+    /// a masked or strange face often isn't found, and then the top of the left third is used.
+    static func headCrop(width: Int, height: Int, faces: [CGRect]) -> CGRect {
+        let w = CGFloat(width), h = CGFloat(height)
+        if let f = faces.filter({ $0.midX < 1.0 / 3 }).max(by: { $0.height < $1.height }) {
+            let side = min(min(w, h), max(f.width * w, f.height * h) * 2.6).rounded()
+            let cx = f.midX * w, cy = (1 - f.midY) * h + side * 0.15          // a little below: the shoulders
+            let x = min(max(0, cx - side / 2), w - side), y = min(max(0, cy - side / 2), h - side)
+            return CGRect(x: x.rounded(), y: y.rounded(), width: side, height: side)
+        }
+        let side = min(w / 3, h * 0.32).rounded()
+        return CGRect(x: ((w / 3 - side) / 2).rounded(), y: 0, width: side, height: side)
     }
 
     /// A key for a kind the player names: lowercase words joined by dashes, plus "-people" so no character has it.
