@@ -74,7 +74,7 @@ extension GameSession {
         let own = owner.hasPrefix(ReactionFaceRules.ownPrefix)
         let entry = own ? nil : visualGuide.entry(owner)
         let name = entry?.name ?? ""
-        let look = entry?.look ?? ""
+        let look = entry.map { visualGuide.pictureLook($0, $0.look) } ?? ""
         let style = visualGuide.style.isEmpty ? ImagePrompt.defaultStyle : visualGuide.style
         let text = ReactionFaceRules.prompt(name: name, look: look, style: style, expression: e, fromPhoto: own)
         return ImagePrompt(scene: text, style: style, looks: [(name, look)], references: [image], seed: 0, kind: .face)

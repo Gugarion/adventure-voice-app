@@ -50,19 +50,32 @@ extension GameSession {
     /// Each entry uses the look it had in `chapter` (looks can change over a story).
     func scenePrompt(_ scene: SceneLine, turn: Int, chapter: Int? = nil) -> ImagePrompt {
         let chapter = chapter ?? story.chapter
-        let inView = sceneEntries(scene).map { e in (name: e.name, era: e.appearance(in: chapter)) }
+        let inView = sceneEntries(scene).map { e in inViewLook(e, chapter: chapter) }
         // A stable seed per story keeps the web generator's look steady; each re-illustrate nudges it.
         let storySeed = story.id.uuidString.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) % 900_000_000 }
         let attempt = pictures(chapter: chapter, turn: turn).count
         var prompt = ImagePrompt(scene: scene.scene, style: visualGuide.style,
-                                 looks: inView.map { ($0.name, $0.era.look) },
+                                 looks: inView.map { ($0.name, $0.look) },
                                  references: [], seed: storySeed + attempt + 1)
         for e in inView where prompt.references.count < 3 {
             guard let file = e.era.referenceImage, let image = ImageFiles.cgImage(at: store.imageURL(file, story: story)) else { continue }
             prompt.references.append(image)
-            prompt.referenceLooks.append((e.name, e.era.look))
+            prompt.referenceLooks.append((e.name, e.look))
         }
         return prompt
+    }
+
+    /// An entry as it looks in `chapter`, with its kind's shared look in front.
+    private func inViewLook(_ e: VisualEntry, chapter: Int) -> (name: String, era: (look: String, referenceImage: String?), look: String) {
+        let era = e.appearance(in: chapter)
+        return (name: e.name, era: era, look: visualGuide.pictureLook(e, era.look))
+    }
+
+    /// A member's kind and its reference sheet, to paint the member's own sheet from.
+    func kindSheet(_ e: VisualEntry) -> (name: String, image: CGImage)? {
+        guard let k = visualGuide.kind(of: e), let file = k.referenceImage,
+              let image = ImageFiles.cgImage(at: store.imageURL(file, story: story)) else { return nil }
+        return (k.name, image)
     }
 
     // MARK: Painting queue
@@ -171,12 +184,16 @@ extension GameSession {
             } else if let key = job.key {
                 guard canMakeSheets, let e = visualGuide.entry(key) else { finishArt(job.id); return }
                 // From the player's photo if there is one, else from the sheet of the look before a change.
+                // Or, for a member of a made-up kind, from the kind's sheet.
                 let photo = e.kind == "character" ? characterPhoto(e) : nil
                 let before = photo == nil ? earlierSheet(e) : nil
-                prompt = ImagePrompt(scene: e.name, style: visualGuide.style, looks: [(e.name, e.look)],
-                                     references: (photo ?? before).map { [$0] } ?? [], seed: 0,
-                                     kind: e.kind == "character" ? .characterSheet : .placeSheet)
+                let kind = photo == nil && before == nil ? kindSheet(e) : nil
+                let figure = e.kind == "character" || e.kind == KindRules.kind
+                prompt = ImagePrompt(scene: e.name, style: visualGuide.style, looks: [(e.name, visualGuide.pictureLook(e, e.look))],
+                                     references: (photo ?? before ?? kind?.image).map { [$0] } ?? [], seed: 0,
+                                     kind: figure ? .characterSheet : .placeSheet)
                 prompt.fromEarlierSheet = before != nil
+                prompt.kindName = kind?.name
             } else {
                 prompt = scenePrompt(SceneLine(scene: job.scene ?? "", cast: job.cast ?? [], place: job.place),
                                      turn: job.turn ?? 0, chapter: job.chapter)
@@ -355,10 +372,11 @@ extension GameSession {
         adoptPlayerPhotos()
         defer { makeMissingFaces() }
         guard canMakeSheets, settings.autoSheets else { return }
-        for e in visualGuide.entries where e.kind == "character" && (e.referenceImage == nil || staleSheets.contains(e.key))
-            && !sheetsTried.contains(e.key) {
-            sheetsTried.insert(e.key)
-            makeSheet(for: e.key)
+        let figures = visualGuide.entries.filter { $0.kind == "character" || $0.kind == KindRules.kind }
+        for key in KindRules.sheetOrder(figures.map { (key: $0.key, kind: $0.kind) }) {
+            guard let e = visualGuide.entry(key), e.referenceImage == nil || staleSheets.contains(key), !sheetsTried.contains(key) else { continue }
+            sheetsTried.insert(key)
+            makeSheet(for: key)
         }
     }
 
@@ -367,6 +385,7 @@ extension GameSession {
         let file = "sheet-\(UUID().uuidString).png"
         try png.write(to: store.imageURL(file, story: story))
         guard let i = visualGuide.entries.firstIndex(where: { $0.key == key }) else { return }
+        deleteKindPicture(visualGuide.entries[i].referenceImage)
         if let old = visualGuide.entries[i].referenceImage, old.hasPrefix("sheet-") {
             try? FileManager.default.removeItem(at: store.imageURL(old, story: story))
         }
@@ -414,11 +433,13 @@ extension GameSession {
     /// Makes a picture the reference for a character, place or vehicle, so later scenes match it.
     func useAsReference(_ picture: Illustration, for key: String) {
         guard let i = visualGuide.entries.firstIndex(where: { $0.key == key }) else { return }
+        deleteKindPicture(visualGuide.entries[i].referenceImage)
         visualGuide.entries[i].referenceImage = picture.file
         visualGuide.entries[i].sheet = false
         staleSheets.remove(key)
         store.saveVisualGuide(visualGuide, for: story)
         facesFromChanged(key)
+        repaintMembers(of: key)
     }
 
     func updateLook(key: String, look: String) {

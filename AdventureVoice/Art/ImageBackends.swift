@@ -16,6 +16,8 @@ struct ImagePrompt {
     var referenceLooks: [(name: String, look: String)] = []
     /// A sheet drawn from the sheet of the look before a change (picture 1), rather than from a photo.
     var fromEarlierSheet = false
+    /// A member's sheet drawn from their kind's sheet (picture 1): the kind's name (KindRules).
+    var kindName: String? = nil
     /// Called with ComfyUI's job id once the PC has taken the job, so the app can collect it later
     /// even if it stops waiting (closed, or in the background).
     var onQueued: ((String) -> Void)? = nil
@@ -207,6 +209,7 @@ struct QwenEditBackend: ImageBackend {
         case .characterSheet:
             // Drawn from the look before a change, or from the player's photo (the person in picture 1).
             if !p.references.isEmpty, let l = p.looks.first {
+                if let kind = p.kindName { return KindRules.memberSheetPrompt(name: l.name, look: l.look, kindName: kind, style: style) }
                 return p.fromEarlierSheet ? LookRules.changedSheetPrompt(name: l.name, look: l.look, style: style, character: true)
                     : CharacterPhotoRules.sheetPrompt(name: l.name, look: l.look, style: style)
             }

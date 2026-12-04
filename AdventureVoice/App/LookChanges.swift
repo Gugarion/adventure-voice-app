@@ -44,6 +44,7 @@ extension GameSession {
         store.saveVisualGuide(visualGuide, for: story)
         addHostNote("\(e.name)'s look changed in the story from chapter \(story.chapter)\(why.isEmpty ? "" : " (\(why))"). Their fixed look is now: \(look). Use exactly this look for \(e.name) whenever you save the visual guide.")
         if canMakeSheets { queueSheet(key) }
+        repaintMembers(of: key)
     }
 
     /// The host corrected a look for the whole story (not a change in the story): tell the DM, and offer to
@@ -54,6 +55,8 @@ extension GameSession {
         updateLook(key: key, look: look)
         if e.sheet == true { sheetsTried.remove(key); staleSheets.insert(key) }
         addHostNote("The host reimagined \(e.name). Their fixed look is now: \(look). Use exactly this look for \(e.name) whenever you save the visual guide.")
+        if e.kind == KindRules.kind, canMakeSheets, e.sheet == true { queueSheet(key) }
+        repaintMembers(of: key)
         offerRedraw(key: key)
     }
 

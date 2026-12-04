@@ -34,6 +34,7 @@ extension GameSession {
             }
             var guide = VisualGuide(style: style)
             var changedSheets: [String] = []
+            var lockedKinds: [String] = []
             for e in raw {
                 guard let key = e["key"]?.stringValue?.lowercased(), let look = e["look"]?.stringValue else { continue }
                 let voice = e["voice"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 } ?? visualGuide.entry(key)?.voice
@@ -41,17 +42,29 @@ extension GameSession {
                 var entry = VisualEntry(
                     key: key, kind: e["kind"]?.stringValue ?? "object", name: e["name"]?.stringValue ?? key, look: look,
                     referenceImage: old?.referenceImage, voice: voice, sheet: old?.sheet, photo: old?.photo,
-                    since: old?.since, earlier: old?.earlier)
-                // A change in the story: the old look is kept for pictures of earlier chapters.
-                if let old, old.look != look, let why = e["changed"]?.stringValue, !why.isEmpty {
+                    since: old?.since, earlier: old?.earlier,
+                    species: e["species"]?.stringValue.flatMap { $0.isEmpty ? nil : $0.lowercased() } ?? old?.species)
+                if let old, old.kind == KindRules.kind, KindRules.isLockedChange(old: old.look, new: look) {
+                    // A kind's look is locked: only the player changes it (in Looks), so its members keep matching.
+                    entry.look = old.look
+                    entry.kind = KindRules.kind
+                    lockedKinds.append(old.name)
+                } else if let old, old.look != look, let why = e["changed"]?.stringValue, !why.isEmpty {
+                    // A change in the story: the old look is kept for pictures of earlier chapters.
                     entry.look = old.look
                     entry.change(to: look, why: why, in: story.chapter)
                 }
                 guide.entries.append(entry)
+                // A member newly tied to a kind is painted again, now with the kind's look and picture.
+                if let old, old.species == nil, entry.species != nil, old.sheet == true { changedSheets.append(key) }
                 // A drawn sheet of an old look would pull scenes back to it, so draw a new one.
-                if old?.look != look, old?.sheet == true || (old?.referenceImage != nil && entry.referenceImage == nil) {
+                else if old?.look != look, old?.sheet == true || (old?.referenceImage != nil && entry.referenceImage == nil) {
                     changedSheets.append(key)
                 }
+            }
+            // Kinds belong to the player once written: one the DM left out stays.
+            for old in visualGuide.entries where old.kind == KindRules.kind && guide.entry(old.key) == nil {
+                guide.entries.append(old)
             }
             let fixed = guide.entries.filter { e in reimagining.contains(e.key) && e.look != visualGuide.entry(e.key)?.look }.map(\.key)
             let newStyle = style
@@ -59,7 +72,8 @@ extension GameSession {
             replaceVisualGuide(guide, changedSheets: changedSheets)
             changeStyle(newStyle, byHost: false)
             for key in fixed { reimagining.remove(key); offerRedraw(key: key) }
-            return result("Saved \(guide.entries.count) entries.")
+            let saved = "Saved \(guide.entries.count) entries."
+            return result(lockedKinds.isEmpty ? saved : saved + " " + KindRules.lockedNote(lockedKinds))
 
         case "save_universe_bible":
             guard let u = store.universe(story.universeID) else {

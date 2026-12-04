@@ -56,10 +56,10 @@ struct VisualGuideView: View {
                     .buttonStyle(.plain)
                     .disabled(session.visualGuide.style.isEmpty)
                 }
-                ForEach(["character", "place", "vehicle", "object"], id: \.self) { kind in
+                ForEach(["character", KindRules.kind, "place", "vehicle", "object"], id: \.self) { kind in
                     let items = session.visualGuide.entries.filter { $0.kind == kind }
                     if !items.isEmpty {
-                        Section(kind.capitalized + "s") {
+                        Section(Self.sectionTitle(kind)) {
                             ForEach(items) { e in
                                 Button { editing = e } label: {
                                     HStack(alignment: .top) {
@@ -69,6 +69,9 @@ struct VisualGuideView: View {
                                         }
                                         VStack(alignment: .leading) {
                                             Text(e.name).font(.headline)
+                                            if let k = session.visualGuide.kind(of: e) {
+                                                Text("One of the \(k.name)").font(.caption2.bold()).foregroundStyle(.secondary)
+                                            }
                                             Text(e.look).font(.caption).foregroundStyle(.secondary)
                                             if let since = e.since {
                                                 Text("Since chapter \(since)").font(.caption2).foregroundStyle(.secondary)
@@ -92,6 +95,10 @@ struct VisualGuideView: View {
             .sheet(isPresented: $editingStyle) { StyleEditor(session: session) }
         }
     }
+
+    static func sectionTitle(_ kind: String) -> String {
+        kind == KindRules.kind ? "Peoples and creatures" : kind.capitalized + "s"
+    }
 }
 
 private struct LookEditor: View {
@@ -100,6 +107,8 @@ private struct LookEditor: View {
     @State private var look = ""
     @State private var askKind = false
     @State private var why = ""
+    @State var namingKind = false
+    @State var newKindName = ""
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -109,9 +118,9 @@ private struct LookEditor: View {
                 Section {
                     TextField("Look", text: $look, axis: .vertical).lineLimit(3...8)
                 } header: {
-                    Text("Fixed look")
+                    Text(entry.kind == KindRules.kind ? "What every \(entry.name) looks like" : "Fixed look")
                 } footer: {
-                    if let since = current?.since { Text("Since chapter \(since). Pictures of earlier chapters use the looks below.") }
+                    lookFooter(current)
                 }
                 if let earlier = current?.earlier, !earlier.isEmpty {
                     Section {
@@ -157,6 +166,8 @@ private struct LookEditor: View {
                              : "Painting from a photo needs On this iPhone pictures or your PC (ComfyUI with Qwen Edit). Until then the look above is rewritten to match the photo, and pictures follow it. \(PhotoConsent.footer)")
                     }
                 }
+                if entry.kind == KindRules.kind { kindPictureSection(current) }
+                if entry.kind == "character" { kindSection(current) }
                 if session.canMakeSheets || current?.referenceImage != nil {
                     Section {
                         if let ref = current?.referenceImage {
@@ -233,6 +244,55 @@ private struct LookEditor: View {
             } message: {
                 Text("A change in the story (older, injured, refitted) keeps the old look for earlier pictures. A fix replaces it everywhere, and you can paint again the old pictures.")
             }
+        }
+    }
+}
+
+extension LookEditor {
+    /// Which made-up people or species this character is one of, if any.
+    @ViewBuilder func kindSection(_ current: VisualEntry?) -> some View {
+        let kinds = session.visualGuide.entries.filter { $0.kind == KindRules.kind }
+        let mine = current.flatMap { session.visualGuide.kind(of: $0) }
+        Section {
+            Menu {
+                Button("None (human)") { session.setKind(nil, for: entry.key) }
+                ForEach(kinds) { k in
+                    Button(k.name) { session.setKind(k.key, for: entry.key) }
+                }
+                Button("New people or species...", systemImage: "plus") { newKindName = ""; namingKind = true }
+            } label: {
+                LabeledContent("Kind", value: mine?.name ?? "None")
+            }
+        } footer: {
+            Text("For a made-up people or creature: every one of them is painted with the same shared look, which you can change under Peoples and creatures.")
+        }
+        .alert("Name the people or species", isPresented: $namingKind) {
+            TextField("Name", text: $newKindName)
+            Button("Add") { session.newKind(named: newKindName, for: entry.key) }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+
+    /// A kind's own picture from the player: every member's sheet is painted from it.
+    @ViewBuilder func kindPictureSection(_ current: VisualEntry?) -> some View {
+        Section {
+            CharacterPhotoButtons(hasPhoto: current?.referenceImage != nil, describedByAI: false) { jpeg in
+                session.setKindPicture(jpeg, for: entry.key)
+            }
+        } header: {
+            Text("Your picture of the \(entry.name)")
+        } footer: {
+            Text("Any picture that shows how the \(entry.name) look. It becomes their reference below, and each \(entry.name)'s own sheet is painted again from it. It stays with this story and goes only to the painter, never to Anthropic.")
+        }
+    }
+
+    @ViewBuilder func lookFooter(_ current: VisualEntry?) -> some View {
+        if entry.kind == KindRules.kind {
+            Text("Locked: every character of this kind is painted with it, ahead of their own look. The DM can't change it; only you can, here.")
+        } else if let k = current.flatMap({ session.visualGuide.kind(of: $0) }) {
+            Text("One of the \(k.name): their shared look comes first in every picture, so describe only what's \(entry.name)'s own here.")
+        } else if let since = current?.since {
+            Text("Since chapter \(since). Pictures of earlier chapters use the looks below.")
         }
     }
 }

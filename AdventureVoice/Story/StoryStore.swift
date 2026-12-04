@@ -40,6 +40,8 @@ struct VisualEntry: Codable, Identifiable, Hashable {
     /// The chapter the current look started (nil: from the start), and the looks before it, oldest first.
     var since: Int? = nil
     var earlier: [LookEra]? = nil
+    /// The key of this character's kind (a made-up people or species), whose shared look goes in front of theirs.
+    var species: String? = nil
     var id: String { key }
 
     /// The look, and its reference picture, in effect in a chapter.
@@ -104,6 +106,18 @@ struct VisualGuide: Codable, Hashable {
     var style = ""
     var entries: [VisualEntry] = []
     func entry(_ key: String) -> VisualEntry? { entries.first { $0.key == key } }
+
+    /// The kind (people or species) an entry belongs to, if it has one in the guide.
+    func kind(of e: VisualEntry) -> VisualEntry? {
+        guard let key = e.species, key != e.key, let k = entry(key), k.kind == KindRules.kind else { return nil }
+        return k
+    }
+
+    /// An entry's look for pictures: its kind's shared look in front of its own `look` (KindRules).
+    func pictureLook(_ e: VisualEntry, _ look: String) -> String {
+        guard let k = kind(of: e) else { return look }
+        return KindRules.look(look, kindName: k.name, kindLook: k.look)
+    }
 }
 
 struct Illustration: Codable, Identifiable, Hashable {

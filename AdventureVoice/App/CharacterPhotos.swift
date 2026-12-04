@@ -21,7 +21,7 @@ extension GameSession {
         let e = visualGuide.entries[i]
         Task { [weak self] in
             guard let self else { return }
-            if let look = await self.lookFromPhoto(jpeg, name: e.name, currentLook: e.look) {
+            if let look = await self.lookFromPhoto(jpeg, name: e.name, currentLook: e.look, kind: self.visualGuide.kind(of: e)?.name) {
                 self.updateLook(key: key, look: look)
                 self.addHostNote("\(e.name) is now drawn from a player's photo. Their fixed look is now: \(look). Use exactly this look for \(e.name) whenever you save the visual guide.")
             }
@@ -101,11 +101,11 @@ extension GameSession {
 
     /// Claude's description of the person in the photo, as the character's look. Nil without an API key
     /// or when it couldn't say.
-    func lookFromPhoto(_ jpeg: Data, name: String, currentLook: String) async -> String? {
+    func lookFromPhoto(_ jpeg: Data, name: String, currentLook: String, kind: String? = nil) async -> String? {
         guard !settings.apiKey.isEmpty else { return nil }
         let content: JSON = [
             ["type": "image", "source": ["type": "base64", "media_type": "image/jpeg", "data": .string(jpeg.base64EncodedString())]],
-            ["type": "text", "text": .string(CharacterPhotoRules.describePrompt(name: name, currentLook: currentLook))],
+            ["type": "text", "text": .string(CharacterPhotoRules.describePrompt(name: name, currentLook: currentLook, kind: kind))],
         ]
         let system: JSON = [["type": "text", "text": "You describe people in photos so an illustrator can draw them as story characters."]]
         let messages: [JSON] = [["role": "user", "content": content]]

@@ -41,10 +41,13 @@ enum CharacterPhotoRules {
     }
 
     /// What Claude is asked when it looks at the photo, to write the character's fixed look to match.
-    static func describePrompt(name: String, currentLook: String) -> String {
+    static func describePrompt(name: String, currentLook: String, kind: String? = nil) -> String {
         var text = "This photo is the basis for \(name), a character in an illustrated story. Write \(name)'s fixed look for the picture model, as one line of comma-separated description: build, face shape, skin tone, hair (colour, length, style), eye colour if you can see it, and any distinctive features. Say only roughly how old they look (child, teenager, young adult, middle-aged, older). Never name or guess who the person is."
         if !currentLook.isEmpty {
             text += " Keep what the current look says about clothing, gear and role, and replace what it says about the body, face and hair with what the photo shows. Current look: \(currentLook)"
+        }
+        if let kind {
+            text += " \(name) is one of the \(kind), a made-up people whose shared features (skin, eyes, anything not human) are described elsewhere. Take only individual things from the photo, such as face shape, hair and build, and never call them human."
         }
         return text + " Reply with only the look, at most 60 words."
     }
