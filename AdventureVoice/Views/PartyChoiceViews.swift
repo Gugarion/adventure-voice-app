@@ -83,48 +83,59 @@ struct PartyChoiceCard: View {
         choice.votes.filter { $0.value == id }.compactMap { UUID(uuidString: $0.key) }
     }
 
+    /// The option, with its react button to the right on the same row. Who backs it and the reactions it got
+    /// go on a short line underneath, only once there are some.
     private func optionRow(_ o: ChoiceOption) -> some View {
-        let picked = myVote == o.id
         let voters = backers(o.id)
         let reactions = Array(choice.reactionsBy(o.id).prefix(8).enumerated())
         return VStack(alignment: .leading, spacing: 4) {
-            Button { send(.vote(o.id)) } label: {
-                HStack(alignment: .top) {
-                    Text(o.letter).bold().frame(width: 22)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(o.text).multilineTextAlignment(.leading)
-                        if let a = o.author { Text("\(name(a))'s idea").font(.caption).foregroundStyle(.secondary) }
-                    }
-                    Spacer()
-                    if picked { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor) }
-                }
-                .padding(10)
-                .background(picked ? Color.accentColor.opacity(0.22) : Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 10))
+            HStack(alignment: .center, spacing: 4) {
+                optionButton(o)
+                if me != nil { reactMenu(o) }
             }
-            .buttonStyle(.plain)
-            .disabled(me == nil || busy)
-            .accessibilityValue(picked ? (choice.decider == nil || choice.decider == me ? "Your vote" : "Your lean") : "")
-            HStack(spacing: 8) {
-                if !voters.isEmpty {
-                    Text(voters.map(name).joined(separator: ", ")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            if !voters.isEmpty || !reactions.isEmpty {
+                HStack(spacing: 8) {
+                    if !voters.isEmpty {
+                        Text(voters.map(name).joined(separator: ", ")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    ForEach(reactions, id: \.offset) { item in
+                        ReactionFace(emoji: item.element.emoji, url: face(item.element.player, item.element.emoji), size: 22)
+                    }
                 }
-                ForEach(reactions, id: \.offset) { item in
-                    ReactionFace(emoji: item.element.emoji, url: face(item.element.player, item.element.emoji), size: 22)
+                .padding(.horizontal, 4)
+            }
+        }
+    }
+
+    private func optionButton(_ o: ChoiceOption) -> some View {
+        let picked = myVote == o.id
+        return Button { send(.vote(o.id)) } label: {
+            HStack(alignment: .top) {
+                Text(o.letter).bold().frame(width: 22)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(o.text).multilineTextAlignment(.leading)
+                    if let a = o.author { Text("\(name(a))'s idea").font(.caption).foregroundStyle(.secondary) }
                 }
                 Spacer()
-                if me != nil {
-                    Menu {
-                        ForEach(PartyChoice.quickReactions, id: \.self) { e in
-                            Button(ReactionFaceRules.menuTitle(e)) { send(.react(option: o.id, emoji: e)) }
-                        }
-                    } label: {
-                        Image(systemName: "face.smiling").frame(minWidth: 44, minHeight: 44)
-                    }
-                    .accessibilityLabel("React to \(o.letter)")
-                }
+                if picked { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor) }
             }
-            .padding(.horizontal, 4)
+            .padding(10)
+            .background(picked ? Color.accentColor.opacity(0.22) : Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 10))
         }
+        .buttonStyle(.plain)
+        .disabled(me == nil || busy)
+        .accessibilityValue(picked ? (choice.decider == nil || choice.decider == me ? "Your vote" : "Your lean") : "")
+    }
+
+    private func reactMenu(_ o: ChoiceOption) -> some View {
+        Menu {
+            ForEach(PartyChoice.quickReactions, id: \.self) { e in
+                Button(ReactionFaceRules.menuTitle(e)) { send(.react(option: o.id, emoji: e)) }
+            }
+        } label: {
+            Image(systemName: "face.smiling").foregroundStyle(.secondary).frame(width: 44, height: 44)
+        }
+        .accessibilityLabel("React to \(o.letter)")
     }
 
     /// Who let the DM pick, once anyone has (the choice itself is under More).
