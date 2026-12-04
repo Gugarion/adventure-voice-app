@@ -206,12 +206,14 @@ struct PartyChoice: Codable, Hashable {
         return t.filter { $0.voters.count == top }.map(\.id)
     }
 
-    /// What the party does: the leading option; on a tie, the pick of the quietest player who voted for one of
-    /// the tied options (fewest turns), so nobody has to be asked again. Nil when nobody voted.
-    func winner(turns: [UUID: Int]) -> String? {
+    /// What the party does: the leading option. On a tie, the pick of the player whose turn it is (`current`) if
+    /// they voted for one of the tied options; otherwise the pick of the quietest player who did (fewest turns),
+    /// so nobody has to be asked again. Nil when nobody voted.
+    func winner(turns: [UUID: Int], current: UUID? = nil) -> String? {
         if let d = decider, let pick = votes[d.uuidString] { return pick }
         let lead = leaders()
         guard lead.count > 1 else { return lead.first }
+        if let c = current, let pick = votes[c.uuidString], lead.contains(pick) { return pick }
         let backers = lead.flatMap { id in votes.filter { $0.value == id }.compactMap { UUID(uuidString: $0.key) } }
         let quietest = backers.min { (turns[$0] ?? 0, $0.uuidString) < (turns[$1] ?? 0, $1.uuidString) }
         return quietest.flatMap { votes[$0.uuidString] } ?? lead.first
@@ -261,7 +263,7 @@ struct PartyChoice: Codable, Hashable {
 
     /// The round's result for the DM: what the party attempts, how everyone who wanted something else goes
     /// along, every Meanwhile move to weave in, and the table's reactions as mood only.
-    func message(name: (UUID) -> String, turns: [UUID: Int]) -> String {
+    func message(name: (UUID) -> String, turns: [UUID: Int], current: UUID? = nil) -> String {
         func label(_ id: String) -> String {
             guard let o = option(id) else { return "letting you pick" }
             return "\(o.letter)) \(o.text)" + (o.author.map { " (\(name($0))'s idea)" } ?? "")
@@ -271,7 +273,7 @@ struct PartyChoice: Codable, Hashable {
         if let d = decider {
             if let pick = votes[d.uuidString] {
                 lines.append(pick == Self.dmPicks ? "\(name(d)) lets you pick." : "\(name(d)) chose \(label(pick)).")
-            } else if let w = winner(turns: turns) {
+            } else if let w = winner(turns: turns, current: current) {
                 lines.append("\(name(d)) didn't decide in time, so go with the table's leaning: \(label(w)).")
             } else {
                 lines.append("\(name(d)) didn't decide in time: choose what fits \(name(d))'s character best.")
@@ -293,7 +295,7 @@ struct PartyChoice: Codable, Hashable {
         } else {
             lines.append("Votes: " + t.map { "\(label($0.id)): \($0.voters.map(name).joined(separator: ", "))" }.joined(separator: "; ") + ".")
             let lead = leaders()
-            if let w = winner(turns: turns) {
+            if let w = winner(turns: turns, current: current) {
                 if w == Self.dmPicks {
                     lines.append("The party lets you pick what they do.")
                 } else if lead.count > 1 {

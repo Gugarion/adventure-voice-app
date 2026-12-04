@@ -98,12 +98,13 @@ extension GameSession {
         choiceTimer?.cancel()
         choiceTimer = nil
         let turns = Dictionary(party.players.map { ($0.id, $0.turns) }, uniquingKeysWith: { a, _ in a })
-        if let w = c.winner(turns: turns) {
+        let current = party.activeID                       // the player whose turn it is breaks a tie
+        if let w = c.winner(turns: turns, current: current) {
             let o = c.option(w)
             logEvent(.decided, player: o?.author, o?.text ?? "the DM's pick", detail: o?.letter ?? PartyChoice.dmPicks)
         }
         let roster = party
-        let text = c.message(name: { roster.player($0)?.label ?? "A player" }, turns: turns)
+        let text = c.message(name: { roster.player($0)?.label ?? "A player" }, turns: turns, current: current)
         let actors = Array(Set(c.votes.keys.compactMap(UUID.init(uuidString:)) + c.meanwhile.keys.compactMap(UUID.init(uuidString:))
                                + c.assists.keys.compactMap(UUID.init(uuidString:))))
         if let d = c.decider { party.update(d) { $0.spotlights += 1 } }     // the spotlight ledger

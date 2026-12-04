@@ -84,6 +84,27 @@ final class PartyChoiceTests: XCTestCase {
         XCTAssertNil(round().winner(turns: [:]), "nobody voted")
     }
 
+    func testTheCurrentPlayerBreaksATie() {
+        var c = round()
+        c.apply(.vote("A"), by: kit)
+        c.apply(.vote("B"), by: sam)
+        XCTAssertEqual(c.winner(turns: [kit: 5, sam: 2], current: kit), "A", "their pick wins, however many turns they've had")
+        XCTAssertEqual(c.winner(turns: [kit: 1, sam: 2], current: sam), "B")
+        c.apply(.vote("C"), by: ana)
+        XCTAssertEqual(Set(c.leaders()), ["A", "B", "C"])
+        var off = round()
+        off.apply(.vote("A"), by: kit)
+        off.apply(.vote("A"), by: sam)
+        off.apply(.vote("B"), by: ana)
+        XCTAssertEqual(off.winner(turns: [:], current: ana), "A", "no tie: the most votes win")
+        var away = round()
+        away.apply(.vote("A"), by: kit)
+        away.apply(.vote("B"), by: sam)
+        XCTAssertEqual(away.winner(turns: [kit: 5, sam: 2], current: ana), "B",
+                       "the current player didn't vote: the quietest backer decides")
+        XCTAssertTrue(c.message(name: name, turns: [:], current: ana).contains("The party attempts C) Fight."))
+    }
+
     func testReactionsCountAndAreCapped() {
         var c = round()
         XCTAssertTrue(c.apply(.react(option: "A", emoji: "🔥"), by: kit))
