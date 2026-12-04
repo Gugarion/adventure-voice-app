@@ -154,3 +154,31 @@ enum ReactionFaceRules {
         return "\(style). A reaction portrait: the head and shoulders of \(who). Expression: \(e.look). A big, clear, exaggerated expression that reads at a glance at a small size, like an emoji. Centred, the whole head in frame, facing the viewer. One plain, flat background in a single soft colour. No text."
     }
 }
+
+extension ReactionFaceRules {
+    /// The story-guide entry a player's character is, when the player has a character's name but no link to
+    /// its entry (a character made in an interview, or named by the DM without a key). Faces are painted from
+    /// that entry's reference picture, so without the link none were. Matches the whole name first, then a
+    /// unique first name ("Mara" for "Mara Voss"); nil when it's unclear.
+    static func characterKey(for character: String, entries: [(key: String, name: String)]) -> String? {
+        let name = character.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !name.isEmpty else { return nil }
+        if let e = entries.first(where: { $0.name.lowercased() == name || $0.key == name }) { return e.key }
+        let first = name.split(separator: " ").first.map(String.init) ?? name
+        let byFirst = entries.filter { ($0.name.lowercased().split(separator: " ").first.map(String.init) ?? "") == first }
+        return byFirst.count == 1 ? byFirst[0].key : nil
+    }
+
+    /// Why a player's character has no faces yet, or how many are painted, in plain words.
+    static func waitingReason(on: Bool, table: Bool, canPaint: Bool, character: String, linked: Bool,
+                              hasReference: Bool, painted: Int, total: Int) -> String {
+        if !on { return "Reaction faces are off (Settings > Pictures)." }
+        if !table { return "Faces are painted at tables with two or more players." }
+        if !canPaint { return "Your picture setup can't paint faces. Choose On this iPhone, or Your PC with Consistent characters (Qwen Image Edit), in Settings > Pictures." }
+        if character.isEmpty { return "No character yet." }
+        if !linked { return "\(character) isn't in the story's character list yet, so there's no picture to paint faces from." }
+        if !hasReference { return "Waiting for \(character)'s reference picture; the faces are painted from it." }
+        if painted >= total { return "All \(total) faces are painted." }
+        return "\(painted) of \(total) faces painted. The rest are on the picture list."
+    }
+}

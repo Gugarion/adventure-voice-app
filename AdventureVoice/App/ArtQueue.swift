@@ -1,4 +1,5 @@
 import CoreGraphics
+import UIKit
 import Foundation
 
 // Pictures for the story: scene illustrations, reference sheets, the queue of pictures painting on the PC
@@ -134,6 +135,19 @@ extension GameSession {
         pumpArt()
     }
 
+    /// Pictures the PC has but the phone lost touch with are collected again after a short wait, while the app
+    /// is open: before, they waited for the app to be reopened, so finished pictures (faces too) never arrived.
+    func retryStalledSoon() {
+        guard stalledRetry == nil else { return }
+        stalledRetry = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 45_000_000_000)
+            guard let self, !Task.isCancelled else { return }
+            self.stalledRetry = nil
+            guard !self.stalled.isEmpty else { return }
+            if UIApplication.shared.applicationState == .active { self.stalled = []; self.pumpArt() } else { self.retryStalledSoon() }
+        }
+    }
+
     /// Loads pictures still owed from earlier and checks on them (story opened, or back in the app).
     func collectFinishedPictures() {
         if artJobs.isEmpty, let d = try? Data(contentsOf: pendingURL),
@@ -211,7 +225,8 @@ extension GameSession {
         } catch {
             let sent = artJobs.first { $0.id == job.id }?.promptID != nil
             if sent && Self.isConnectionError(error) {
-                stalled.insert(job.id)             // the PC has it: collect it when the app comes back
+                stalled.insert(job.id)             // the PC has it: collect it shortly, or when the app comes back
+                retryStalledSoon()
             } else {
                 finishArt(job.id)
                 var what = job.key == nil ? "that scene" : "a reference sheet"

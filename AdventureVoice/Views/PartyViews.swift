@@ -294,6 +294,9 @@ struct PlayerEditor: View {
             }
             if !isNew { photoSection }
             if !isNew, session.party.isMultiplayer {
+                Section("Character reaction faces") {
+                    Text(session.faceStatus(player.id)).font(.callout)
+                }
                 OwnFaceSection(painted: session.ownFaceCount(player.id), total: session.faceSetSize, keptOn: "this phone",
                                pick: { session.setOwnFace($0, forPlayer: player.id) },
                                delete: { session.removeOwnFaces(forPlayer: player.id) })

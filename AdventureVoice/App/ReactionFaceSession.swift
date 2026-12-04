@@ -44,6 +44,7 @@ extension GameSession {
 
     /// Paints the faces still missing for every player (story opened, or the visual guide changed).
     func makeMissingFaces() {
+        linkCharacters()
         pruneFaces()
         guard ReactionFaceArt.on, party.isMultiplayer else { return }
         guard canMakeSheets else {
@@ -54,6 +55,30 @@ extension GameSession {
             if !p.characterKey.isEmpty { queueFaces(p.characterKey) }
             queueFaces(ReactionFaceRules.ownKey(p.id))
         }
+    }
+
+    /// Players whose character has a name but no link to its story-guide entry get linked by name, so its
+    /// reference picture (and the faces painted from it) are found.
+    func linkCharacters() {
+        let entries = visualGuide.entries.filter { $0.kind == "character" }.map { (key: $0.key, name: $0.name) }
+        var changed = false
+        for p in party.players where !p.character.isEmpty && visualGuide.entry(p.characterKey) == nil {
+            if let key = ReactionFaceRules.characterKey(for: p.character, entries: entries) {
+                party.update(p.id) { $0.characterKey = key }
+                changed = true
+            }
+        }
+        if changed { saveParty() }
+    }
+
+    /// The faces line on a player's page: how many are painted, or why none are yet.
+    func faceStatus(_ id: UUID) -> String {
+        guard let p = party.player(id) else { return "" }
+        let entry = visualGuide.entry(p.characterKey)
+        return ReactionFaceRules.waitingReason(on: ReactionFaceArt.on, table: party.isMultiplayer, canPaint: canMakeSheets,
+                                               character: p.character, linked: entry != nil,
+                                               hasReference: entry?.referenceImage != nil,
+                                               painted: faceSets[p.characterKey]?.files.count ?? 0, total: faceSetSize)
     }
 
     /// Queues one owner's missing faces, after anything already waiting.

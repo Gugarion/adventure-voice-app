@@ -360,10 +360,19 @@ struct ComfyClient {
 
     func wait(for id: String) async throws -> CGImage {
         let started = Date()
-        var unknown = 0
+        var unknown = 0, dropped = 0
         while Date().timeIntervalSince(started) < 1800 {
             try await Task.sleep(nanoseconds: 2_000_000_000)
-            switch try await check(id) {
+            let state: JobState
+            do {
+                state = try await check(id)
+                dropped = 0
+            } catch let e as URLError where dropped < 15 && e.code != .cancelled {
+                // A blip on the Wi-Fi or Tailscale isn't the end of the picture: keep asking for a while.
+                dropped += 1
+                continue
+            }
+            switch state {
             case .done(let image): return image
             case .waiting: unknown = 0
             case .gone:

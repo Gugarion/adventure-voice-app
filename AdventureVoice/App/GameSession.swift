@@ -181,7 +181,8 @@ final class GameSession: ObservableObject {
     @Published var appleSheet: AppleSheetRequest?
     @Published var artJobs: [PendingArt] = []     // requested and not in yet, in order
     var artTasks: [UUID: Task<Void, Never>] = [:]      // jobs being sent to the PC or waited on
-    var stalled: Set<UUID> = []                       // lost touch with the PC; tried again on return
+    var stalled: Set<UUID> = []                       // lost touch with the PC; tried again shortly, and on return
+    var stalledRetry: Task<Void, Never>?
     var sheetsTried: Set<String> = []          // drawn automatically once per session at most
     var staleSheets: Set<String> = []          // sheets of a look that has since changed
     @Published var paintingSheets: Set<String> = []
