@@ -102,7 +102,7 @@ final class PartyChoiceTests: XCTestCase {
         away.apply(.vote("B"), by: sam)
         XCTAssertEqual(away.winner(turns: [kit: 5, sam: 2], current: ana), "B",
                        "the current player didn't vote: the quietest backer decides")
-        XCTAssertTrue(c.message(name: name, turns: [:], current: ana).contains("The party attempts C) Fight."))
+        XCTAssertTrue(c.message(name: name, turns: [:], current: ana).contains("if not, the party attempts C) Fight."))
     }
 
     func testReactionsCountAndAreCapped() {
