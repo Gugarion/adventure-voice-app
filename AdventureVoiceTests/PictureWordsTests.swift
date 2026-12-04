@@ -31,6 +31,10 @@ final class PictureWordsTests: XCTestCase {
     /// The PC test: with every word gone, a sign still got lettered with nearby words ("WEATHER PLAHLE"). A blank
     /// sign, or one showing only a picture, came out clean.
     func testSignsAreBlankOrShowOnlyAPicture() {
+        // With an emblem, wear-and-tear words before the sign go too ("weathered" was lettered on it once in 3).
+        XCTAssertEqual(PictureWords.clean("Rook points at a weathered tavern sign reading \"The Gilded Gull\""),
+                       "Rook points at a tavern sign that shows only a painted gull")
+        XCTAssertEqual(PictureWords.clean("an old, faded sign reading \"The Rusty Anchor\""), "an old sign that shows only a painted anchor")
         XCTAssertEqual(PictureWords.clean("Rook points at a weathered tavern sign as Pip shouts from the dock"),
                        "Rook points at a blank, weathered tavern sign as Pip shouts from the dock")
         XCTAssertEqual(PictureWords.clean("an old map and the open pages of a book"), "a blank, old map and the blank, open pages of a book")

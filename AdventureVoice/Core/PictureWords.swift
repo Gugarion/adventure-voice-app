@@ -78,6 +78,9 @@ enum PictureWords {
         let shows = #"(?!\s+that\s+shows?\s+only)"#
         if let picture, let r = t.range(of: "\\b" + emblemSurfaces + "\\b" + shows, options: [.regularExpression, .caseInsensitive]) {
             t.insert(contentsOf: " that shows only a painted \(picture)", at: r.upperBound)
+            // Wear-and-tear words right before it still get lettered onto it ("WEATHER…R"): they go.
+            swap(#"\b(?:weathered|faded|worn|carved|painted|hand-painted|peeling|battered|cracked|rusted|rusty|chipped|scratched|scrawled|gilded|lettered|old-fashioned),?\s+(?=(?:[\w’'-]+\s+){0,2}"# + emblemSurfaces + #"\s+that\s+shows\s+only)"#, "", caseless: true)
+            swap(#",\s+(?="# + emblemSurfaces + #"\s+that\s+shows\s+only)"#, " ", caseless: true)
         }
         let modifier = #"(?:(?!blank\b)(?![\w’'-]*['’]s\b)[\w’'-]+,?\s+)"#
         swap(#"\b(a|an|the)\s+("# + modifier + "{1,3}?)(" + surfaces + ")\\b" + shows, "$1 blank, $2$3", caseless: true)
