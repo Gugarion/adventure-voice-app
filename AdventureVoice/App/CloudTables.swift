@@ -39,12 +39,25 @@ final class CloudTables {
     }
 
     /// A push from iCloud: something changed at a table or in the synced stories.
+    /// Only the work the push is for, and finished within iOS's time for it: a joined phone used to sync every
+    /// story too on each push from the table, which could run past the limit, and iOS then sends that phone
+    /// fewer pushes.
     func handlePush(_ userInfo: [AnyHashable: Any]) async -> UIBackgroundFetchResult {
-        guard CKNotification(fromRemoteNotificationDictionary: userInfo) != nil else { return .noData }
+        guard let note = CKNotification(fromRemoteNotificationDictionary: userInfo) else { return .noData }
+        let work = CloudRules.pushWork(note.subscriptionID)
         host?.checkNow()
-        if let guest, guest.usesCloud { await guest.refreshFromCloud() }
-        await StorySync.shared.sync()
+        if work.table, let guest, guest.usesCloud { await guest.refreshFromCloud() }
+        if work.stories { await Self.wait(Task { await StorySync.shared.sync() }, upTo: 20) }   // the owner's own stories
         return .newData
+    }
+
+    /// Waits for a task, but no longer than `seconds` (it carries on after that if the app keeps running).
+    private static func wait(_ task: Task<Void, Never>, upTo seconds: Double) async {
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+            let once = OnceContinuation(c)
+            Task { await task.value; once.resume() }
+            Task { try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)); once.resume() }
+        }
     }
 
     /// A shared table ended (sharing stopped, or the story was deleted): its zone, invite and nudges leave iCloud.

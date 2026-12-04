@@ -51,4 +51,10 @@ final class CloudRulesTests: XCTestCase {
         // An upload that failed isn't remembered, so it's tried again rather than taken for a deletion.
         XCTAssertEqual(SyncPlan.base(local: ["a", "b"], remote: ["a"]), ["a"])
     }
+
+    func testAPushDoesOnlyTheWorkItIsFor() {
+        XCTAssertTrue(CloudRules.pushWork("shared-changes") == (table: true, stories: false), "a joined table: no story sync")
+        XCTAssertTrue(CloudRules.pushWork("private-changes") == (table: false, stories: true))
+        XCTAssertTrue(CloudRules.pushWork(nil) == (table: true, stories: true))
+    }
 }

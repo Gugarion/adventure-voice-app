@@ -41,12 +41,17 @@ final class AudioCoordinator {
 
     /// Speaking and listening share one session. `mixing` plays alongside other apps without lowering them
     /// (used in the background at a table).
+    /// In the background it always mixes: a new turn arriving there (narration, the table chime) used to set the
+    /// session to interrupt other apps, which iOS refuses from the background while music or a video plays. The
+    /// session then went inactive, the keep-alive stopped, and the phone stopped getting the table's updates.
     func configure(mixing: Bool = false) {
-        self.mixing = mixing
+        let background = UIApplication.shared.applicationState == .background
+        self.mixing = mixing || background
         let s = AVAudioSession.sharedInstance()
-        let shared: AVAudioSession.CategoryOptions = mixing ? .mixWithOthers : .duckOthers
+        let shared: AVAudioSession.CategoryOptions = self.mixing ? .mixWithOthers : .duckOthers
         try? s.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothA2DP, shared])
         try? s.setActive(true)
+        if background { StayActive.shared.restart() }          // keep the keep-alive playing through the change
     }
 
     private func interruption(began: Bool) {

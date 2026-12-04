@@ -36,6 +36,13 @@ enum CloudRules {
         return Double(digits).map { $0 / 1000 }
     }
 
+    /// What a push from iCloud is for, by the subscription that sent it: a table shared with this phone
+    /// ("shared-changes"), or this phone's own zones, its hosted tables' moves and its synced stories
+    /// ("private-changes"). An unknown one does both.
+    static func pushWork(_ subscriptionID: String?) -> (table: Bool, stories: Bool) {
+        (table: subscriptionID != "private-changes", stories: subscriptionID != "shared-changes")
+    }
+
     /// Each shared table is its own zone, shared as a whole: "table-<story id>".
     static func zoneName(_ story: UUID) -> String { "table-" + story.uuidString }
 
