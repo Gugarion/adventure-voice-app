@@ -37,10 +37,24 @@ final class FaceTouchUpTests: XCTestCase {
         XCTAssertEqual(FaceTouchUp.regions(faces: faces, width: 1024, height: 576, limit: FaceTouchUp.maxSheetFaces).count, 3)
     }
 
-    func testPromptKeepsTheFace() {
-        let p = FaceTouchUp.prompt(style: "Oil painting")
-        XCTAssertTrue(p.hasPrefix("Oil painting."))
-        XCTAssertTrue(p.contains("same face"))
-        XCTAssertTrue(p.contains("eyes"))
+    func testPromptKeepsTheFaceAndAddsNoScenery() {
+        let p = FaceTouchUp.prompt()
+        XCTAssertTrue(p.hasPrefix("Picture 1 redrawn"))
+        XCTAssertTrue(p.contains("same face, sex, age"))
+        XCTAssertTrue(p.contains("background as picture 1"))
+        XCTAssertTrue(p.contains("No new scenery"))
+        XCTAssertTrue(FaceTouchUp.prompt(who: "Mira, tall smuggler").contains("(Mira, tall smuggler)"))
+    }
+
+    func testStartsPartWayThroughTheSchedule() {
+        let sigmas: [Float] = [1, 0.95, 0.88, 0.78, 0.62, 0.44, 0.3, 0.15, 0]
+        XCTAssertEqual(FaceTouchUp.startStep(sigmas: sigmas, denoise: 0.45), 5)
+        XCTAssertEqual(FaceTouchUp.startStep(sigmas: sigmas, denoise: 0.01), 7)      // always one step left
+        XCTAssertEqual(FaceTouchUp.startStep(sigmas: [1, 0], denoise: 0.45), 0)
+    }
+
+    func testMaskChangesOnlyTheFace() {
+        XCTAssertLessThan(FaceTouchUp.solid, FaceTouchUp.gone)
+        XCTAssertLessThanOrEqual(FaceTouchUp.gone, 0.55)
     }
 }

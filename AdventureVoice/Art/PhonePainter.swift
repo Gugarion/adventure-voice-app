@@ -148,7 +148,7 @@ struct PhonePainter: ImageBackend {
         d.set(true, forKey: Self.paintingKey)
         defer { d.removeObject(forKey: Self.paintingKey) }
         let touchUp = !small && Self.touchesUpFaces && p.kind != .face     // a face fills the whole picture already
-        let style = p.style.isEmpty ? ImagePrompt.defaultStyle : p.style
+        let who = p.kind == .characterSheet ? p.looks.first.map { $0.look.isEmpty ? $0.name : "\($0.name), \($0.look)" } : nil
         let prompt = QwenEditBackend.prompt(for: p)     // the same wording as the PC: "the Captain from picture 1"
         let size = Self.size(for: p.kind, small: small)
         let steps = p.kind == .characterSheet || p.kind == .placeSheet ? Self.sheetSteps : Self.steps
@@ -156,7 +156,7 @@ struct PhonePainter: ImageBackend {
         let job = Task.detached(priority: .userInitiated) { () throws -> CGImage in
             defer { Memory.clearCache() }
             let image = try Self.paint(prompt: prompt, folder: folder, width: size.width, height: size.height, references: refs, seed: seed, steps: steps)
-            return touchUp ? try Self.touchUpFaces(image, style: style, folder: folder, seed: seed, limit: faceLimit) : image
+            return touchUp ? try Self.touchUpFaces(image, who: who, folder: folder, seed: seed, limit: faceLimit) : image
         }
         let image = try await withTaskCancellationHandler { try await job.value } onCancel: { job.cancel() }
         d.removeObject(forKey: Self.interruptedKey)
@@ -178,10 +178,10 @@ struct PhonePainter: ImageBackend {
     static let touchUpKey = "picture.faceTouchUp"
     static var touchesUpFaces: Bool { UserDefaults.standard.object(forKey: touchUpKey) as? Bool ?? true }
 
-    /// Finds the faces in a finished picture and paints each small one again at 512 x 512 from its own cut-out,
-    /// then blends it back with a soft edge (see FaceTouchUp). If the touch-up can't finish (a voice needs the
+    /// Finds the faces in a finished picture and paints each small one again at 512 x 512, starting from its own
+    /// cut-out (which is also the reference), then blends the face back with a soft edge (see FaceTouchUp). If the touch-up can't finish (a voice needs the
     /// memory, or something goes wrong), the picture is kept as it was painted.
-    private static func touchUpFaces(_ image: CGImage, style: String, folder: URL, seed: UInt64, limit: Int) throws -> CGImage {
+    private static func touchUpFaces(_ image: CGImage, who: String?, folder: URL, seed: UInt64, limit: Int) throws -> CGImage {
         let request = VNDetectFaceRectanglesRequest()
         try? VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
         let faces = (request.results ?? []).map(\.boundingBox)
@@ -192,9 +192,10 @@ struct PhonePainter: ImageBackend {
                   let big = resized(crop, side: FaceTouchUp.patchSize),
                   let reference = pixels(big, maxPixels: FaceTouchUp.patchSize * FaceTouchUp.patchSize) else { continue }
             do {
-                let patch = try paint(prompt: FaceTouchUp.prompt(style: style), folder: folder,
+                let patch = try paint(prompt: FaceTouchUp.prompt(who: who), folder: folder,
                                       width: FaceTouchUp.patchSize, height: FaceTouchUp.patchSize,
-                                      references: [reference], seed: seed &+ UInt64(i + 1))
+                                      references: [reference], seed: seed &+ UInt64(i + 1),
+                                      steps: FaceTouchUp.steps, start: reference)
                 result = blend(patch, into: result, at: square) ?? result
             } catch is CancellationError {
                 throw CancellationError()
@@ -225,7 +226,7 @@ struct PhonePainter: ImageBackend {
               let maskCtx = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
                                       space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue),
               let gradient = CGGradient(colorSpace: CGColorSpaceCreateDeviceGray(),
-                                        colorComponents: [1, 1, 1, 1, 0, 1], locations: [0, 0.55, 1], count: 3)
+                                        colorComponents: [1, 1, 1, 1, 0, 1], locations: [0, CGFloat(FaceTouchUp.solid), CGFloat(FaceTouchUp.gone)], count: 3)
         else { return nil }
         // White in the middle (the new face), fading to black (the old picture) at the square's edge.
         maskCtx.setFillColor(gray: 0, alpha: 1)
@@ -254,7 +255,8 @@ struct PhonePainter: ImageBackend {
     /// The whole picture, one model part in memory at a time.
     private static func paint(prompt: String, folder: URL, width: Int, height: Int,
                               references: [(pixels: [Float], width: Int, height: Int)], seed: UInt64,
-                              steps: Int = PhonePainter.steps) throws -> CGImage {
+                              steps: Int = PhonePainter.steps,
+                              start: (pixels: [Float], width: Int, height: Int)? = nil) throws -> CGImage {
         let previous = Memory.cacheLimit
         Memory.cacheLimit = 64 * 1_048_576
         defer { Memory.cacheLimit = previous }
@@ -286,19 +288,33 @@ struct PhonePainter: ImageBackend {
             try checkpoint()
         }
 
-        // 3. Denoise from seeded noise, looking at the references.
+        // 3. Denoise from seeded noise, looking at the references. With a start picture (the face touch-up),
+        // its latents are mixed with the noise and only the last steps run, so only fine detail changes.
         let (gh, gw) = (height / 16, width / 16)
         let noise = MLXRandom.normal([1, 128, gh, gw], key: MLXRandom.key(seed)).asType(.bfloat16)
         var latents = KleinLatents.pack(noise)
         let outputCount = gh * gw
+        let schedule = KleinSchedule(steps: steps, imageTokens: outputCount)
+        var first = 0
+        if let start, start.width == width, start.height == height {
+            first = FaceTouchUp.startStep(sigmas: schedule.sigmas)
+            let image = MLXArray(start.pixels).reshaped(1, height, width, 3).transposed(0, 3, 1, 2)
+            latents = try withError { () -> MLXArray in
+                let x0 = vae.encodeReference(image * 2 - 1).asType(.bfloat16)
+                let sigma = schedule.sigmas[first]
+                let mixed = x0 * MLXArray(1 - sigma).asType(.bfloat16) + latents * MLXArray(sigma).asType(.bfloat16)
+                eval(mixed)
+                return mixed
+            }
+            Memory.clearCache()
+        }
         let ids = concatenated([KleinLatents.positions(height: gh, width: gw, t: 0)] + refIDs, axis: 0)
         let textIDs = KleinLatents.textPositions(embeds.dim(1))
         let refs = refTokens.isEmpty ? nil : concatenated(refTokens, axis: 1).asType(.bfloat16)
-        let schedule = KleinSchedule(steps: steps, imageTokens: outputCount)
         do {
             let transformer = try withError { () throws -> KleinTransformer in try KleinTransformer.load(folder.appendingPathComponent("transformer")) }
             try checkpoint()
-            for step in 0..<steps {
+            for step in first..<steps {
                 latents = try withError { () -> MLXArray in
                     let input = refs.map { concatenated([latents, $0], axis: 1) } ?? latents
                     let predicted = transformer.predict(latents: input, ids: ids, prompt: embeds, textIDs: textIDs,

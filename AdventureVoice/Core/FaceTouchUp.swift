@@ -3,8 +3,8 @@ import Foundation
 
 /// Eyes come out wrong when a face is small in a picture: FLUX.2 klein paints the whole scene in four steps, and
 /// a face a few dozen pixels high doesn't get enough detail. After a scene or character sheet is painted on the iPhone, each
-/// face found in it is cut out, painted again larger (the cut-out as the reference picture, so it stays the
-/// same face), and blended back in with a soft edge. Plain geometry and wording here, so it's under test.
+/// face found in it is cut out, painted again larger (starting from the cut-out, which is also the reference
+/// picture, so it stays the same face), and only the face is blended back in. Plain geometry and wording here, so it's under test.
 enum FaceTouchUp {
     /// The size each face is painted again at.
     static let patchSize = 512
@@ -34,8 +34,28 @@ enum FaceTouchUp {
         return chosen
     }
 
-    /// The prompt for painting one face again.
-    static func prompt(style: String) -> String {
-        "\(style). The same picture as picture 1, with the same face, pose, expression, lighting and colours, redrawn in fine detail: clear, well-formed eyes that match each other and look the same way. No text."
+    /// The prompt for painting one face again. No story style: with it the model painted scenery around the
+    /// head, which showed as a round halo once blended back. `who` (on a character sheet) keeps the person's
+    /// sex and age when the cut-out alone is ambiguous.
+    static func prompt(who: String? = nil) -> String {
+        let person = who.map { "the same person (\($0))" } ?? "the same person"
+        return "Picture 1 redrawn in fine detail. Exactly \(person), with the same face, sex, age, hair, headwear, expression, lighting, colours, art style and background as picture 1; only sharper, with clear, well-formed eyes that match each other and look the same way. No new scenery, patterns or effects. No text."
     }
+
+    /// The face is painted again from the cut-out itself (not from noise), so only fine detail changes:
+    /// a schedule of `steps`, started where the noise level first drops to `denoise` or below.
+    static let steps = 8
+    static let denoise: Float = 0.45
+
+    /// The first step to run, for a schedule of noise levels (falling, ending in 0). Always leaves one step.
+    static func startStep(sigmas: [Float], denoise: Float = denoise) -> Int {
+        let last = max(sigmas.count - 2, 0)
+        return min(sigmas.firstIndex { $0 <= denoise } ?? last, last)
+    }
+
+    /// The blend mask, from the middle of the square out to its edge: fully the new face to `solid`, then fading
+    /// to the old picture by `gone`. A face is about 0.45 of the way out, so only the face itself changes and
+    /// the background around the head stays as it was.
+    static let solid = 0.3
+    static let gone = 0.5
 }
