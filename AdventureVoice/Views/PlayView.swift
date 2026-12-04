@@ -269,7 +269,7 @@ struct PlayView: View {
                            send: { session.interviewAnswer($0, by: p.id) })
                 .padding(.horizontal).padding(.top, 4)
             if session.party.interviewsStart && session.interviewsRunning {
-                Button("Go on without them", systemImage: "forward.end") { session.finishInterviews(force: true) }
+                Button { session.finishInterviews(force: true) } label: { FitLabel.goOn() }
                     .pill().padding(.horizontal)
             }
         }
@@ -499,7 +499,7 @@ private struct EntryView: View {
                         ForEach(options, id: \.letter) { o in
                             Button { session.choose(o) } label: {
                                 HStack(alignment: .top) {
-                                    Text(o.letter).bold().frame(width: 22)
+                                    OptionLetter(o.letter)
                                     Text(o.text).multilineTextAlignment(.leading)
                                     Spacer()
                                 }

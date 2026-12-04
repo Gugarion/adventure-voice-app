@@ -130,7 +130,7 @@ struct StyleVoteCard: View {
                     Button(mine == true ? "Yes ✓" : "Yes") { send(true) }
                     Button(mine == false ? "No ✓" : "No") { send(false) }
                 }
-                if canDecide { Button("Go on without them", action: decide) }
+                if canDecide { Button(action: decide) { FitLabel.goOn(icon: false) } }
             }
             .pill()
         }

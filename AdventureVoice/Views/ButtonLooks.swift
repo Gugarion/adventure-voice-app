@@ -35,3 +35,41 @@ struct ButtonRow<Content: View>: View {
         }
     }
 }
+
+/// A button label that drops to a shorter wording when the long one won't fit across at the player's text
+/// size ("Go on without them" becomes "Go on"), instead of being cut off with "…".
+struct FitLabel: View {
+    let long: String
+    let short: String
+    var systemImage: String?
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            label(long)
+            label(short)
+        }
+    }
+
+    @ViewBuilder private func label(_ text: String) -> some View {
+        if let systemImage { Label(text, systemImage: systemImage).lineLimit(1) } else { Text(text).lineLimit(1) }
+    }
+}
+
+extension FitLabel {
+    /// The host's way past players who haven't answered.
+    static func goOn(icon: Bool = true) -> FitLabel {
+        FitLabel(long: "Go on without them", short: "Go on", systemImage: icon ? "forward.end" : nil)
+    }
+}
+
+/// An option's letter (A, B, C…) in its column, growing with the text size so it's never clipped.
+struct OptionLetter: View {
+    let letter: String
+    @ScaledMetric(relativeTo: .body) private var width: CGFloat = 22
+
+    init(_ letter: String) { self.letter = letter }
+
+    var body: some View {
+        Text(letter).bold().lineLimit(1).fixedSize().frame(minWidth: width, alignment: .leading)
+    }
+}

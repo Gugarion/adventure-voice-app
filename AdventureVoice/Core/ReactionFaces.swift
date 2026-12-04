@@ -109,10 +109,21 @@ enum ReactionFaceRules {
     /// They're painted larger and scaled down, since the picture model draws faces poorly at 256.
     static let paintSide = 512
     static let filePrefix = "face-"
+    /// A face cut round and transparent (FaceCutout). Older square faces lack it and are cut again once.
+    static let cutPrefix = "face-cut-"
     /// The owner key of a player's own set (a character's set uses its visual guide key).
     static let ownPrefix = "player:"
 
     static func isFaceFile(_ name: String) -> Bool { name.hasPrefix(filePrefix) }
+    static func isCutFace(_ name: String) -> Bool { name.hasPrefix(cutPrefix) }
+
+    /// The faces still square from before they were cut round: (owner, expression, file).
+    static func uncut(_ sets: [String: FaceSet]) -> [(owner: String, expression: String, file: String)] {
+        sets.sorted { $0.key < $1.key }.flatMap { owner, set in
+            set.files.sorted { $0.key < $1.key }.filter { !isCutFace($0.value) }
+                .map { (owner: owner, expression: $0.key, file: $0.value) }
+        }
+    }
     static func ownKey(_ player: UUID) -> String { ownPrefix + player.uuidString }
 
     /// The faces to paint, in order.

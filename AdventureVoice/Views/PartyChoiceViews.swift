@@ -37,7 +37,7 @@ struct PartyChoiceCard: View {
             dmPicksLine
             if let me, choice.voters.contains(me) || choice.decider == me { myControls(me) }
             if canGoOn {
-                Button("Go on without them", systemImage: "forward.end") { goOn() }
+                Button { goOn() } label: { FitLabel.goOn() }
                     .pill()
                     .disabled(busy)
             }
@@ -48,6 +48,13 @@ struct PartyChoiceCard: View {
         .animation(.easeInOut(duration: 0.2), value: choice.writing)
         // Leaving with an option half written: the others' dots stop too.
         .onDisappear { if writing { send(.writing(false)) } }
+        // Still writing: say so again every minute, so the others' dots aren't let go as stale (TypingRules).
+        .task(id: writing) {
+            while writing && !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: UInt64(TypingRules.renewEvery * 1_000_000_000))
+                if writing && !Task.isCancelled { send(.writing(true)) }
+            }
+        }
     }
 
     private var header: some View {
@@ -113,7 +120,7 @@ struct PartyChoiceCard: View {
     /// An option still being written: dimmed, with a dashed outline, in the spot it will take.
     private func ghostRow(letter: String, writer: UUID) -> some View {
         HStack(alignment: .center) {
-            Text(letter).bold().frame(width: 22).foregroundStyle(.secondary)
+            OptionLetter(letter).foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 4) {
                 TypingDots()
                 Text("\(name(writer)) is writing an option").font(.caption).foregroundStyle(.secondary)
@@ -132,7 +139,7 @@ struct PartyChoiceCard: View {
         let picked = myVote == o.id
         return Button { send(picked ? .unvote : .vote(o.id)) } label: {
             HStack(alignment: .top) {
-                Text(o.letter).bold().frame(width: 22)
+                OptionLetter(o.letter)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(expanded.contains(o.id) ? o.text : o.shown).multilineTextAlignment(.leading)
                     if let a = o.author {
@@ -323,6 +330,7 @@ struct TypingDots: View {
 struct ChoiceResultCard: View {
     let result: ChoiceResult
     @State private var expanded: Set<String> = []
+    @Environment(\.dynamicTypeSize) private var dynamicType
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -342,21 +350,15 @@ struct ChoiceResultCard: View {
     private func rowView(_ row: ChoiceResult.Row) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .top) {
-                Text(row.letter).bold().frame(width: 22)
+                OptionLetter(row.letter)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(expanded.contains(row.id) ? (row.full ?? row.text) : row.text).multilineTextAlignment(.leading)
                     if let a = row.author { Text("\(a)'s idea").font(.caption).foregroundStyle(.secondary) }
+                    // At the largest text sizes the count and tick go under the text, so it keeps the width.
+                    if dynamicType.isAccessibilitySize { marks(row) }
                 }
-                Spacer()
-                if !row.voters.isEmpty {
-                    Text("\(row.voters.count)")
-                        .font(.caption.bold().monospacedDigit())
-                        .oneLine()
-                        .padding(.horizontal, 7).padding(.vertical, 2)
-                        .background(Color.secondary.opacity(0.2), in: Capsule())
-                        .accessibilityLabel("\(row.voters.count) vote\(row.voters.count == 1 ? "" : "s")")
-                }
-                if row.won { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor) }
+                Spacer(minLength: 0)
+                if !dynamicType.isAccessibilitySize { marks(row) }
             }
             .padding(10)
             .background(row.won ? Color.accentColor.opacity(0.22) : Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 10))
@@ -377,10 +379,28 @@ struct ChoiceResultCard: View {
     }
 }
 
+extension ChoiceResultCard {
+    /// The vote count and, on the one that went ahead, a tick.
+    @ViewBuilder func marks(_ row: ChoiceResult.Row) -> some View {
+        HStack(spacing: 6) {
+            if !row.voters.isEmpty {
+                Text("\(row.voters.count)")
+                    .font(.caption.bold().monospacedDigit())
+                    .oneLine()
+                    .padding(.horizontal, 7).padding(.vertical, 2)
+                    .background(Color.secondary.opacity(0.2), in: Capsule())
+                    .accessibilityLabel("\(row.voters.count) vote\(row.voters.count == 1 ? "" : "s")")
+            }
+            if row.won { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor) }
+        }
+    }
+}
+
 /// Under a long option, which shows as its summary: "Show the whole option" / "Show less".
 struct WholeTextToggle: View {
     @Binding var expanded: Set<String>
     let id: String
+    @ScaledMetric(relativeTo: .body) private var indent: CGFloat = 32
 
     var body: some View {
         let open = expanded.contains(id)
@@ -392,6 +412,6 @@ struct WholeTextToggle: View {
         .font(.caption)
         .buttonStyle(.borderless)
         .oneLine()
-        .padding(.leading, 32)                          // under the option's text, past its letter
+        .padding(.leading, indent)                      // under the option's text, past its letter
     }
 }

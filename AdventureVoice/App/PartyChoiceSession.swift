@@ -42,8 +42,26 @@ extension GameSession {
         settleChoice()
     }
 
+    /// Writers not heard from for a while are let go, so the dots and ghost row don't stay up when a phone went
+    /// quiet (its app closed, or its "done" got lost on the way).
+    func clearStaleWriting() {
+        guard var c = party.choice, !c.writing.isEmpty else { return }
+        let stale = TypingRules.stale(writing: c.writing, lastHeard: writingHeard, since: sessionOpened, now: Date())
+        guard !stale.isEmpty else { return }
+        c.writing.removeAll { stale.contains($0) }
+        for id in stale { writingHeard[id] = nil }
+        updateParty { $0.choice = c }
+    }
+
     /// One player's vote, reaction, added option, stance or Meanwhile move, from any phone.
     func choose(_ action: ChoiceAction, by id: UUID) {
+        // Heard from while writing: the dots stay up (TypingRules); any other option move ends the writing.
+        switch action {
+        case .writing(true): writingHeard[id] = Date()
+        case .writing(false), .add, .withdraw: writingHeard[id] = nil
+        default: break
+        }
+        clearStaleWriting()
         guard var c = party.choice, let p = party.player(id) else { return }
         // A player who came back after it opened gets a vote too.
         if p.present || c.decider == id, !c.voters.contains(id) { c.voters.append(id) }

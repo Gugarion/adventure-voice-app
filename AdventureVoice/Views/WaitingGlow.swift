@@ -32,7 +32,8 @@ struct WaitingGlow: ViewModifier {
                         .padding(.horizontal, 8).padding(.vertical, 3)
                         .background(Color.orange, in: Capsule())
                         .foregroundStyle(.white)
-                        .offset(y: -10)
+                        .dynamicTypeSize(...DynamicTypeSize.xLarge)   // a tag, kept small so it never covers the title
+                        .alignmentGuide(.top) { $0[.bottom] - 9 }     // sits on the outline, inside the card's padding
                         .padding(.trailing, 10)
                         .allowsHitTesting(false)
                 }

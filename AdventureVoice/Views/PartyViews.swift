@@ -520,7 +520,7 @@ struct SkipVoteCard: View {
                 }
                 .pill()
             }
-            Button("Go on without them", systemImage: "forward.end") { goOn() }
+            Button { goOn() } label: { FitLabel.goOn() }
                 .pill()
         }
         .padding(8)

@@ -118,6 +118,7 @@ final class CloudHost: ObservableObject {
         checking = true
         defer { checking = false }
         await pickUpMoves()
+        session?.clearStaleWriting()
         await publish()
         session?.runOwnTimeRoundIfReady()
         lastChecked = Date()
@@ -297,6 +298,56 @@ extension GameSession {
 
 // MARK: Joining from another phone
 
+/// A joined phone's moves wait in its outbox until iCloud has them (Core/CloudOutbox.swift).
+extension TableGuest {
+    private static func outboxKey(_ story: String) -> String { "cloud.outbox.\(story)" }
+
+    static func savedOutbox(_ story: String) -> CloudOutbox {
+        UserDefaults.standard.data(forKey: outboxKey(story)).flatMap { try? JSONDecoder().decode(CloudOutbox.self, from: $0) }
+            ?? CloudOutbox()
+    }
+
+    func saveOutbox(_ story: String) {
+        if outbox.items.isEmpty { UserDefaults.standard.removeObject(forKey: Self.outboxKey(story)); return }
+        if let d = try? JSONEncoder().encode(outbox) { UserDefaults.standard.set(d, forKey: Self.outboxKey(story)) }
+    }
+
+    /// Writes the waiting moves in order. One that iCloud won't take stops the rest (so they arrive in order)
+    /// and is tried again shortly, then about once a minute, and whenever the app comes back.
+    func flushOutbox() {
+        guard !flushingOutbox, let iCloud, let story = cloudStory, !outbox.unwritten.isEmpty else { return }
+        flushingOutbox = true
+        outboxRetry?.cancel()
+        outboxRetry = nil
+        Task { @MainActor in
+            var failed = false
+            for item in outbox.unwritten {
+                guard cloudStory == story else { break }
+                if await iCloud.write(item.path, item.data) {
+                    outbox.markWritten(item.path, at: Date())
+                } else {
+                    failed = true
+                    break
+                }
+            }
+            if cloudStory == story { saveOutbox(story) }
+            flushingOutbox = false
+            guard failed, cloudStory == story else {
+                outboxAttempt = 0
+                flushOutbox()                       // anything sent meanwhile
+                return
+            }
+            let wait = CloudOutbox.retryDelay(attempt: outboxAttempt)
+            outboxAttempt += 1
+            outboxRetry = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+                guard !Task.isCancelled else { return }
+                self?.flushOutbox()
+            }
+        }
+    }
+}
+
 extension TableGuest {
     /// Goes to a story's table shared over iCloud.
     func open(_ d: CloudDrop, live: Bool, story: String) {
@@ -318,6 +369,9 @@ extension TableGuest {
 
     func join(_ f: CloudTableFound) {
         cloudStory = f.story
+        outbox = Self.savedOutbox(f.story)
+        outbox.dropOldChoices(now: Date())
+        flushOutbox()
         status = .connected
         Self.activeStory = f.story
         CloudTables.shared.guest = self
@@ -351,6 +405,9 @@ extension TableGuest {
             s.you = seat.player
             s.yourMove = seat.move ?? (state?.you?.id == mine ? state?.yourMove : nil)
             if let c = seat.choice, c.turn == s.choice?.turn { s.choice = c }
+            // This phone's own choice moves still on their way stay shown on top of the host's copy.
+            if outbox.forget(hostUpdated: table.updated) { saveOutbox(story) }
+            if let c = s.choice { s.choice = outbox.overlay(c, by: mine) }
             waitingToBeAdded = false
         } else if state?.you != nil {
             s.you = state?.you                 // keep showing them until the host's file catches up
@@ -376,10 +433,14 @@ extension TableGuest {
         move.ownTime = !cloudLive
         let file = "\(TableCodec.phoneID)-\(Int(Date().timeIntervalSince1970 * 1000)).json"
         guard let body = TableCodec.encode(move), let data = TableIdentity.sign(body) else { return }
-        Task { await iCloud.write("\(story)/moves/\(file)", data) }
+        var choice: ChoiceAction?
+        if case .choice(let a) = m { choice = a }
+        outbox.add(path: "\(story)/moves/\(file)", data: data, choice: choice)
+        saveOutbox(story)
+        flushOutbox()
         switch m {
         case .choice(let a):
-            // Shown at once; the host's copy replaces it a few seconds later.
+            // Shown at once, and kept on top of the host's copy until the host has it (CloudOutbox.overlay).
             if var c = state?.choice, let me = state?.you?.id, c.apply(a, by: me) { state?.choice = c }
         case .claim, .newPlayer:
             waitingToBeAdded = true

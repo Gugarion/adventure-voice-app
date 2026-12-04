@@ -25,7 +25,7 @@ struct YourCallCard: View {
                 ForEach(alternatives, id: \.letter) { o in
                     Button { answer("\(o.letter)) \(o.text)") } label: {
                         HStack(alignment: .top) {
-                            Text(o.letter).bold().frame(width: 22)
+                            OptionLetter(o.letter)
                             Text(o.text).multilineTextAlignment(.leading)
                             Spacer()
                         }
@@ -45,7 +45,7 @@ struct YourCallCard: View {
             } else {
                 Text("The story waits for \(player) to decide.").font(.caption).foregroundStyle(.secondary)
                 if canGoOn {
-                    Button("Go on without them", systemImage: "forward.end") { goOn() }
+                    Button { goOn() } label: { FitLabel.goOn() }
                         .pill().disabled(busy)
                 }
             }

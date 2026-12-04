@@ -317,7 +317,7 @@ private struct GuestPlayView: View {
                                         ForEach(e.options, id: \.letter) { o in
                                             Button { guest.say("\(o.letter)) \(o.text)") } label: {
                                                 HStack(alignment: .top) {
-                                                    Text(o.letter).bold().frame(width: 22)
+                                                    OptionLetter(o.letter)
                                                     Text(o.text).multilineTextAlignment(.leading)
                                                     Spacer()
                                                 }

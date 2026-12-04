@@ -61,10 +61,18 @@ final class LayoutGalleryUITests: XCTestCase {
     /// Every button on screen fits across it, and no two overlap.
     private func checkButtons(_ app: XCUIApplication, where place: String) {
         let screen = app.windows.firstMatch.frame
+        // A list scrolls on under the navigation bar, out of sight, so only the part of a button below the bar
+        // counts (the bar's own buttons, such as Done, are checked whole).
+        let bar = app.navigationBars.firstMatch
+        let barBottom = bar.exists ? bar.frame.maxY : screen.minY
+        let barButtons = Set(bar.exists ? bar.buttons.allElementsBoundByIndex.map { "\($0.frame)" } : [])
         let shown = app.buttons.allElementsBoundByIndex.compactMap { b -> (String, CGRect)? in
             guard b.exists else { return nil }
-            let f = b.frame
-            guard !f.isEmpty, f.maxY > screen.minY, f.minY < screen.maxY else { return nil }
+            var f = b.frame
+            if !barButtons.contains("\(f)"), f.minY < barBottom {
+                f = CGRect(x: f.minX, y: barBottom, width: f.width, height: f.maxY - barBottom)
+            }
+            guard f.height > 2, !f.isEmpty, f.maxY > screen.minY, f.minY < screen.maxY else { return nil }
             return (b.label, f)
         }
         for (label, f) in shown where f.minX < screen.minX - 1 || f.maxX > screen.maxX + 1 {

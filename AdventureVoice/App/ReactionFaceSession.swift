@@ -17,16 +17,6 @@ enum ReactionFaceArt {
         UserDefaults.standard.set(true, forKey: toldKey)
         return true
     }
-
-    /// A painted face scaled down to the kept size.
-    static func small(_ image: CGImage) -> CGImage? {
-        let side = ReactionFaceRules.side
-        guard let ctx = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
-                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
-        ctx.interpolationQuality = .high
-        ctx.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
-        return ctx.makeImage()
-    }
 }
 
 // MARK: Reaction faces
@@ -46,6 +36,7 @@ extension GameSession {
     func makeMissingFaces() {
         linkCharacters()
         pruneFaces()
+        cutOldFaces()
         guard ReactionFaceArt.on, party.isMultiplayer else { return }
         guard canMakeSheets else {
             if ReactionFaceArt.tellOnce() { notice = ReactionFaceArt.needsSetup }
@@ -122,16 +113,53 @@ extension GameSession {
     func keepFace(_ image: CGImage, job: PendingArt) throws {
         guard let owner = job.faceOwner, let raw = job.face, let e = FaceExpression(rawValue: raw),
               let from = job.faceFrom, faceSourceFile(owner) == from else { return }
-        guard let small = ReactionFaceArt.small(image), let png = ImageFiles.png(small) else {
+        guard let round = FaceCutout.make(image), let png = ImageFiles.png(round) else {
             throw DMError(message: "Couldn't encode the picture.")
         }
-        let file = ReactionFaceRules.filePrefix + UUID().uuidString + ".png"
+        let file = ReactionFaceRules.cutPrefix + UUID().uuidString + ".png"
         try png.write(to: store.imageURL(file, story: story))
         var set = faceSets[owner] ?? FaceSet(from: from)
         if let old = set.file(e) { deleteFaceFile(old) }
         set.files[e.rawValue] = file
         faceSets[owner] = set
         store.saveFaces(faceSets, for: story)
+    }
+
+    /// Faces kept square before they were cut round are cut now, once, off the main thread; the square files go.
+    func cutOldFaces() {
+        let old = ReactionFaceRules.uncut(faceSets)
+        guard !old.isEmpty, !cuttingFaces else { return }
+        cuttingFaces = true
+        let storyID = story.id
+        let dir = store.imageURL("", story: story)
+        Task {
+            // The new file's name for each old face, or nil when it couldn't be cut (that face is painted again).
+            let cut: [String?] = await Task.detached {
+                old.map { o in
+                    guard let image = ImageFiles.cgImage(at: dir.appendingPathComponent(o.file)),
+                          let round = FaceCutout.make(image), let png = ImageFiles.png(round) else { return nil }
+                    let name = ReactionFaceRules.cutPrefix + UUID().uuidString + ".png"
+                    return (try? png.write(to: dir.appendingPathComponent(name))) != nil ? name : nil
+                }
+            }.value
+            cuttingFaces = false
+            guard story.id == storyID else {
+                for n in cut.compactMap({ $0 }) { try? FileManager.default.removeItem(at: dir.appendingPathComponent(n)) }
+                return
+            }
+            for (o, new) in zip(old, cut) {
+                // The set may have changed while cutting: only a face still pointing at the old file is swapped.
+                guard var set = faceSets[o.owner], set.files[o.expression] == o.file else {
+                    if let new { deleteFaceFile(new) }
+                    continue
+                }
+                if let new { set.files[o.expression] = new } else { set.files.removeValue(forKey: o.expression) }
+                faceSets[o.owner] = set
+                deleteFaceFile(o.file)
+            }
+            store.saveFaces(faceSets, for: story)
+            makeMissingFaces()
+        }
     }
 
     /// Deletes a set, its files and any of its faces still waiting to be painted.

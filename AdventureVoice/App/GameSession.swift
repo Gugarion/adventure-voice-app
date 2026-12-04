@@ -158,6 +158,8 @@ final class GameSession: ObservableObject {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
                 self?.collectFinishedPictures()
+                self?.cloud.checkNow()                  // moves made while the app was away, at once
+                self?.clearStaleWriting()
                 self?.recoverOnReturn()
             }
     }
@@ -193,6 +195,9 @@ final class GameSession: ObservableObject {
     var jpegCache: [String: Data] = [:] { didSet { if jpegCache.count > 40 { jpegCache = [:] } } }
     /// Reaction faces by owner (ReactionFaceSession.swift).
     @Published var faceSets: [String: FaceSet] = [:]
+    var writingHeard: [UUID: Date] = [:]                // when each player writing an option was last heard from
+    let sessionOpened = Date()
+    var cuttingFaces = false                            // square faces from before being cut round (cutOldFaces)
 
     // MARK: Chapter lifecycle
 

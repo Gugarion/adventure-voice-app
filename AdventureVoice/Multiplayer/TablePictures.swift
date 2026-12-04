@@ -108,13 +108,15 @@ extension GameSession {
 
     nonisolated static func pictureID(_ file: String) -> String { (file as NSString).deletingPathExtension }
 
-    /// The JPEG to send for a picture id, or nil when it isn't one of this table's pictures.
+    /// The JPEG to send for a picture id, or nil when it isn't one of this table's pictures. A round face goes
+    /// as its small PNG instead, so it stays transparent on the other phones (they read either kind).
     func tablePictureData(_ id: String) -> Data? {
         var files = illustrations.map(\.file) + visualGuide.entries.compactMap(\.referenceImage)
         files += lore.compactMap(\.picture) + faceFiles
         guard let file = files.first(where: { Self.pictureID($0) == id }) else { return nil }
         if let cached = jpegCache[id] { return cached }
-        let data = TablePictures.jpeg(from: imageURL(file: file))
+        let data = ReactionFaceRules.isCutFace(file) ? try? Data(contentsOf: imageURL(file: file))
+            : TablePictures.jpeg(from: imageURL(file: file))
         if let data { jpegCache[id] = data }
         return data
     }

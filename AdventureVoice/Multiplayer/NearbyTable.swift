@@ -477,6 +477,10 @@ final class TableGuest: NSObject, ObservableObject {
     var cloudStory: String?
     var cloudLive = false
     var cloudTask: Task<Void, Never>?
+    var outbox = CloudOutbox()                                  // moves not yet in iCloud (GuestOutbox in CloudHost.swift)
+    var outboxRetry: Task<Void, Never>?
+    var outboxAttempt = 0
+    var flushingOutbox = false
     @Published var waitingToBeAdded = false
     // Coming back from a turn alert, and the joins and leaves the host tells every phone (GuestRejoin.swift)
     @Published var tableNotice: String?
@@ -538,6 +542,7 @@ final class TableGuest: NSObject, ObservableObject {
 
     /// Back from another app: if the host's phone dropped meanwhile, find it again.
     private func cameBack() {
+        if usesCloud { flushOutbox(); Task { await refreshFromCloud() } }
         guard status == .connected, !usesCloud, let mc else { return }
         if mc.connectedPeers.isEmpty { reconnect() }
     }
@@ -705,6 +710,8 @@ final class TableGuest: NSObject, ObservableObject {
     func stop() {
         cloudTask?.cancel()
         cloudTask = nil
+        outboxRetry?.cancel()
+        outboxRetry = nil
         iCloud = nil
         cloudStory = nil
         cloudLive = false

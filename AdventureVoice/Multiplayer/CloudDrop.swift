@@ -54,15 +54,18 @@ actor CloudDrop {
         return CloudItem.data(r)
     }
 
-    func write(_ path: String, _ data: Data) async {
+    /// Puts a file in iCloud. False when iCloud didn't take it (no signal, busy), so the caller can try again.
+    @discardableResult
+    func write(_ path: String, _ data: Data) async -> Bool {
         let digest = SHA256.hash(data: data)
-        if written[path] == digest { return }
+        if written[path] == digest { return true }
         let (record, temp) = CloudItem.record(path, data, updated: Date(), zone: zone)
         defer { if let temp { try? FileManager.default.removeItem(at: temp) } }
         guard let result = try? await db.modifyRecords(saving: [record], deleting: [], savePolicy: .allKeys),
-              case .success = result.saveResults[record.recordID] else { return }
+              case .success = result.saveResults[record.recordID] else { return false }
         written[path] = digest
         paths[record.recordID.recordName] = path
+        return true
     }
 
     func remove(_ path: String) async {
