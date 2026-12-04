@@ -17,6 +17,9 @@ extension TableGuest {
             guard let self, let s = self.state, s.you != nil else { return false }
             return !self.narrator.isSpeaking && (!s.busy || s.mode.collectsMoves || self.usesCloud)
         }
+        // "Downloading the Kokoro voice", "waits for Wi-Fi": without these, a joined phone whose voice wasn't
+        // ready just stayed silent, with no word why.
+        narrator.onNotice = { [weak self] text in self?.notice = text }
         narrator.onFinished = { [weak self] in
             guard let self, self.talk.handsFree, self.state?.you != nil else { return }
             self.talk.listenAutomatically()

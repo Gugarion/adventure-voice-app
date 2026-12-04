@@ -16,7 +16,7 @@ final class Listener: ObservableObject {
     var onGaveUp: (() -> Void)?
 
     private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
-    private let engine = AVAudioEngine()
+    private var engine = AVAudioEngine()
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
     private var silenceTimer: Task<Void, Never>?
@@ -56,13 +56,31 @@ final class Listener: ObservableObject {
         req.contextualStrings = ["A", "B", "C", "option A", "option B", "option C", "repeat", "status", "recap", "end chapter", "framework note"]
         request = req
 
+        // The session must allow recording before the mic is asked for its format. Right after the story's voice
+        // stops, it can report no format at all (0 Hz), and putting a tap on that ends the app (MicRules).
+        AudioSessionSetup.configure()
+        // A fresh engine each time: one kept from an earlier listen still has the mic's format from then, and
+        // after the story's voice played (or the route changed) that no longer matches, which also ends the app.
+        if engine.isRunning { engine.stop() }
+        if tapInstalled { engine.inputNode.removeTap(onBus: 0); tapInstalled = false }
+        engine = AVAudioEngine()
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
-        input.removeTap(onBus: 0)
+        guard MicRules.isUsable(sampleRate: format.sampleRate, channels: format.channelCount) else {
+            request = nil
+            throw NSError(domain: "Listener", code: 2, userInfo: [NSLocalizedDescriptionKey: MicRules.notReady])
+        }
         input.installTap(onBus: 0, bufferSize: 1024, format: format, block: Self.tapBlock(for: req))
         tapInstalled = true
         engine.prepare()
-        try engine.start()
+        do {
+            try engine.start()
+        } catch {
+            input.removeTap(onBus: 0)
+            tapInstalled = false
+            request = nil
+            throw error
+        }
         isListening = true
 
         task = recognizer.recognitionTask(with: req, resultHandler: Self.resultHandler { [weak self] text, isFinal, failed in
