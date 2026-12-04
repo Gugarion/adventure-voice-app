@@ -111,9 +111,12 @@ final class FaceCutoutTests: XCTestCase {
             XCTAssertEqual(out.height, FaceCutout.side)
             let px = try XCTUnwrap(Self.pixels(out))
             XCTAssertEqual(px.alpha(1, 1), 0, "\(f.lastPathComponent): corner not transparent")
-            // Found again in the result, the face is no bigger than the rules allow and stays in the middle.
+            // Found again in the result, the face is no bigger than the rules allow (smaller when big ears or a
+            // hat need the room), never tiny, and stays in the middle.
             if FaceCutout.largestFace(in: src) != nil, let again = FaceCutout.largestFace(in: out) {
-                XCTAssertLessThan((again.width + again.height) / 2, FaceCutout.faceShare + 0.1, f.lastPathComponent)
+                let share = (again.width + again.height) / 2
+                XCTAssertLessThan(share, FaceCutout.faceShare + 0.08, f.lastPathComponent)
+                XCTAssertGreaterThan(share, 0.2, f.lastPathComponent)
                 XCTAssertEqual(again.midX, 0.5, accuracy: 0.1, f.lastPathComponent)
             }
             try Self.write(out, to: outDir.appendingPathComponent(f.deletingPathExtension().lastPathComponent + "-round.png"))

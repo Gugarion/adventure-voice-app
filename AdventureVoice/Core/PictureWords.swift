@@ -20,13 +20,39 @@ enum PictureWords {
     /// Someone speaking, and what they say written out after it without quotes ("shouts: Look out!").
     private static let speech = #"\b(shouts?|shouted|yells?|yelled|screams?|screamed|cries|cried|calls?(?:\s+out)?|called(?:\s+out)?|says?|said|whispers?|whispered|mutters?|muttered|asks?|asked|replies|replied|answers?|answered|exclaims?|exclaimed|roars?|roared|bellows?|bellowed|hisses|hissed|snaps?|snapped|growls?|growled)\b"#
     private static let signs = "sign|signboard|banner|plaque|placard|poster|nameplate|label|flag|crest|board"
+    /// Things that carry writing. Even with every word gone the model letters them with nearby words
+    /// ("WEATHER PLAHLE" on a weathered sign), so they're said to be blank, or to show only a picture.
+    private static let surfaces = #"(?:sign(?:board|post)?|banner|plaque|placard|poster|nameplate|label|board|page|map|screen|scroll)s?"#
+    /// Of those, the ones that can carry an emblem instead ("a tavern sign that shows only a painted gull").
+    private static let emblemSurfaces = #"(?:sign(?:board)?|banner|plaque|placard|poster|board)"#
+    /// Words in a place's name that aren't a picture ("the Drowned Man Inn": a man, not an inn).
+    private static let notEmblems: Set<String> = ["inn", "tavern", "house", "hall", "company", "guild", "shop", "store",
+                                                  "bank", "bar", "pub", "arms", "rest", "lodge", "the", "and", "of"]
+
+    /// A picture for a sign, from the name it carried: its last word that's a thing ("The Gilded Gull": a gull).
+    static func emblem(_ text: String) -> String? {
+        let patterns = [cue + "(" + quoted + ")", nameCue + "(" + name + ")",
+                        "(" + name + #")['’]s\s+(?:"# + signs + ")\\b", "\\b(?:" + signs + #")\s+(?:of|for|naming)\s+(?:the\s+)?("# + name + ")"]
+        for (i, p) in patterns.enumerated() {
+            // Names must be capitalised; only the quoted kind can be any case.
+            guard let re = try? NSRegularExpression(pattern: p, options: i == 0 ? .caseInsensitive : []),
+                  let m = re.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+                  let r = Range(m.range(at: 1), in: text) else { continue }
+            let words = text[r].split { !$0.isLetter }.map { $0.lowercased() }
+            if i == 0 && words.count < 2 { continue }     // a quoted slogan ("Freedom") isn't a name to picture
+            if let w = words.last(where: { $0.count >= 3 && !notEmblems.contains($0) }) { return w }
+        }
+        return nil
+    }
 
     /// A scene, look or style made safe to hand to the picture model. A model paints any words it's handed,
     /// quoted or not, so the words themselves go: whatever is quoted, what someone says ("Pip shouts Look out!"
     /// becomes "Pip shouts"), what a sign reads, and a name on a sign ("the Gilded Gull's sign" becomes "the
-    /// sign"). What's happening stays.
+    /// sign"). Then signs, maps, pages and screens are said to be blank, or a sign shows the picture its name
+    /// suggested. What's happening stays.
     static func clean(_ text: String) -> String {
         var t = text
+        let picture = emblem(text)
         func swap(_ pattern: String, _ with: String, caseless: Bool = false) {
             t = t.replacingOccurrences(of: pattern, with: with, options: caseless ? [.regularExpression, .caseInsensitive] : .regularExpression)
         }
@@ -48,6 +74,16 @@ enum PictureWords {
         swap(#"\b(?:the\s+)?"# + name + #"['’]s\s+("# + signs + ")\\b", "the $1")
         swap("\\b(" + signs + #")\s+(?:of|for|naming)\s+(?:the\s+)?"# + name, "$1")
         for mark in ["\"", "“", "”", "„", "«", "»"] { t = t.replacingOccurrences(of: mark, with: "") }
+        // The first sign shows the picture its name suggests; every other surface is blank.
+        let shows = #"(?!\s+that\s+shows?\s+only)"#
+        if let picture, let r = t.range(of: "\\b" + emblemSurfaces + "\\b" + shows, options: [.regularExpression, .caseInsensitive]) {
+            t.insert(contentsOf: " that shows only a painted \(picture)", at: r.upperBound)
+        }
+        let modifier = #"(?:(?!blank\b)(?![\w’'-]*['’]s\b)[\w’'-]+,?\s+)"#
+        swap(#"\b(a|an|the)\s+("# + modifier + "{1,3}?)(" + surfaces + ")\\b" + shows, "$1 blank, $2$3", caseless: true)
+        swap(#"\b(a|an|the)\s+("# + surfaces + ")\\b" + shows, "$1 blank $2", caseless: true)
+        swap(#"(['’]s)\s+("# + surfaces + ")\\b" + shows, "$1 blank $2", caseless: true)   // "the tavern's blank sign"
+        swap(#"\b([Aa])n blank\b"#, "$1 blank")
         swap(#"\s+([,.;:!?])"#, "$1")
         swap(#"([,;:])(?=[.!?])"#, "")
         swap(#"\s{2,}"#, " ")

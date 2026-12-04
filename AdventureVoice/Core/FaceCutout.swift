@@ -15,9 +15,9 @@ enum FaceCutout {
     /// ...and the whole head (hair, ears, hat, goggles, from the cut-out) fits inside it with room to spare:
     /// at most this share of the width, and of the height...
     static let headWidthShare = 0.84
-    static let headHeightShare = 0.78
+    static let headHeightShare = 0.74
     /// ...with the head's centre this far down from the top, leaving the chin and a little neck below.
-    static let headCentreY = 0.45
+    static let headCentreY = 0.47
 
     /// The square to cut, in the painted picture's pixels (top-left origin), from where the face and the whole
     /// head are. It's as small as both allow, so faces are as big as they can be while nothing is chopped. It
@@ -43,9 +43,9 @@ enum FaceCutout {
         func kept(_ x: Int, _ y: Int) -> Bool { mask[y * width + x] > 127 }
         let clampX = { (v: Double) in min(max(Int(v), 0), width - 1) }
         let clampY = { (v: Double) in min(max(Int(v), 0), height - 1) }
-        // The top: the first kept row above the face, over it or up to half a face-width either side (pointed
-        // ears and hat brims stick up there).
-        let midL = clampX(face.minX - face.width * 0.5), midR = clampX(face.maxX + face.width * 0.5)
+        // The top: the first kept row above the face, over it or up to a face-width either side (pointed ears
+        // and hat brims stick up there).
+        let midL = clampX(face.minX - face.width), midR = clampX(face.maxX + face.width)
         let chin = clampY(face.maxY)
         var top = clampY(face.minY)
         for y in 0..<clampY(face.midY) where (midL...midR).contains(where: { kept($0, y) }) { top = y; break }

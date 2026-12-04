@@ -5,9 +5,9 @@ import XCTest
 final class PictureWordsTests: XCTestCase {
     func testWordsMeantForASurfaceAreDropped() {
         XCTAssertEqual(PictureWords.clean("A tavern sign reading \"The Rusty Anchor\" swings in the wind."),
-                       "A tavern sign swings in the wind.")
+                       "A tavern sign that shows only a painted anchor swings in the wind.")
         XCTAssertEqual(PictureWords.clean("a crate stamped “PROPERTY OF THE CROWN”, half open"), "a crate, half open")
-        XCTAssertEqual(PictureWords.clean("a banner that says 'Freedom' over the gate"), "a banner over the gate")
+        XCTAssertEqual(PictureWords.clean("a banner that says 'Freedom' over the gate"), "a blank banner over the gate")
         XCTAssertEqual(PictureWords.clean("a door marked with the words \"Keep out\""), "a door")
         XCTAssertEqual(PictureWords.clean("a book titled «Tides» on the desk"), "a book on the desk")
     }
@@ -15,7 +15,7 @@ final class PictureWordsTests: XCTestCase {
     func testSpokenWordsGoQuotedOrNot() {
         // The PC test: "as Pip shouts Look out!" was painted on a sign every time.
         XCTAssertEqual(PictureWords.clean("a sign reading \"The Gilded Gull\" as Pip shouts \"Look out!\" from the dock"),
-                       "a sign as Pip shouts from the dock")
+                       "a sign that shows only a painted gull as Pip shouts from the dock")
         XCTAssertEqual(PictureWords.clean("as Pip shouts Look out! from the dock"), "as Pip shouts from the dock")
         XCTAssertEqual(PictureWords.clean("Pip shouts: Look out, Captain! The rope snaps."), "Pip shouts. The rope snaps.")
         XCTAssertEqual(PictureWords.clean("the captain says, \"We sail at dawn,\" and turns away"), "the captain says and turns away")
@@ -23,10 +23,22 @@ final class PictureWordsTests: XCTestCase {
     }
 
     func testNamesOnSignsGo() {
-        XCTAssertEqual(PictureWords.clean("Rook squints at the Gilded Gull's sign"), "Rook squints at the sign")
-        XCTAssertEqual(PictureWords.clean("a banner for the Iron Fleet flaps"), "a banner flaps")
-        XCTAssertEqual(PictureWords.clean("a map labelled Port of Saints on the table"), "a map on the table")
-        XCTAssertEqual(PictureWords.clean("A sign reads The Rusty Anchor."), "A sign.")
+        XCTAssertEqual(PictureWords.clean("Rook squints at the Gilded Gull's sign"), "Rook squints at the sign that shows only a painted gull")
+        XCTAssertEqual(PictureWords.clean("a map labelled Port of Saints on the table"), "a blank map on the table")
+        XCTAssertEqual(PictureWords.clean("A sign reads The Rusty Anchor."), "A sign that shows only a painted anchor.")
+    }
+
+    /// The PC test: with every word gone, a sign still got lettered with nearby words ("WEATHER PLAHLE"). A blank
+    /// sign, or one showing only a picture, came out clean.
+    func testSignsAreBlankOrShowOnlyAPicture() {
+        XCTAssertEqual(PictureWords.clean("Rook points at a weathered tavern sign as Pip shouts from the dock"),
+                       "Rook points at a blank, weathered tavern sign as Pip shouts from the dock")
+        XCTAssertEqual(PictureWords.clean("an old map and the open pages of a book"), "a blank, old map and the blank, open pages of a book")
+        XCTAssertEqual(PictureWords.clean("the tavern's sign creaks"), "the tavern's blank sign creaks")
+        XCTAssertEqual(PictureWords.clean("a blank sign"), "a blank sign")
+        XCTAssertEqual(PictureWords.clean("they board the ship at dawn"), "they board the ship at dawn")
+        XCTAssertEqual(PictureWords.emblem("the Drowned Man Inn's sign"), "man")
+        XCTAssertNil(PictureWords.emblem("the tavern's sign"))
     }
 
     func testOrdinaryWordsStay() {
