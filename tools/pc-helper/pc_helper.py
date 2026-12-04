@@ -6,8 +6,7 @@ the heavy programs (ComfyUI holds the graphics card) only run while you're playi
     python pc_helper.py --comfy-dir "D:/ComfyUI_Windows_portable" --token <secret>
 
 With a token (from --token or the ADVENTURE_HELPER_TOKEN environment variable), every request must carry it in
-the X-Adventure-Token header (or, for /picture only, a token= query parameter, so the app can show the picture
-directly). Type the same token in the app's Settings. Without one, the helper answers anyone who can reach it.
+the X-Adventure-Token header. Type the same token in the app's Settings. Without one, the helper answers anyone who can reach it.
 
 Endpoints (listens on 127.0.0.1; put it behind `tailscale serve` so only your tailnet reaches it):
     GET  /status            -> {"comfy": "stopped|starting|running", "idle_minutes": N}
@@ -132,13 +131,11 @@ def main():
             what = parse_qs(urlsplit(self.path).query).get("what", ["all"])[0]
             return list(services.values()) if what == "all" else [services[what]] if what in services else None
 
-        def allowed(self, path):
+        def allowed(self):
             """True when no token is set, or the request carries the right one."""
             if not token:
                 return True
             sent = self.headers.get("X-Adventure-Token", "")
-            if not sent and path == "/picture":
-                sent = parse_qs(urlsplit(self.path).query).get("token", [""])[0]
             if hmac.compare_digest(sent.encode(), token.encode()):
                 return True
             self.reply(401, {"error": "missing or wrong X-Adventure-Token"})
@@ -146,7 +143,7 @@ def main():
 
         def do_GET(self):
             path = urlsplit(self.path).path
-            if not self.allowed(path):
+            if not self.allowed():
                 return
             if path == "/status":
                 return self.reply(200, self.status())
@@ -172,7 +169,7 @@ def main():
 
         def do_POST(self):
             path = urlsplit(self.path).path
-            if not self.allowed(path):
+            if not self.allowed():
                 return
             ts = self.targets()
             if ts is None or path not in ("/start", "/stop", "/touch"):

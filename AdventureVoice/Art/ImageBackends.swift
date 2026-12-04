@@ -439,6 +439,15 @@ enum ImageFiles {
         return CGImageSourceCreateImageAtIndex(src, 0, nil)
     }
 
+    /// A copy no bigger than `side` on its longer edge, decoded straight from the file's bytes.
+    static func thumbnail(from data: Data, side: Int) -> CGImage? {
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                        kCGImageSourceThumbnailMaxPixelSize: side,
+                                        kCGImageSourceCreateThumbnailWithTransform: true]
+        return CGImageSourceCreateThumbnailAtIndex(src, 0, options as CFDictionary)
+    }
+
     static func cgImage(at url: URL) -> CGImage? {
         guard let data = try? Data(contentsOf: url) else { return nil }
         return cgImage(from: data)

@@ -613,7 +613,13 @@ struct StoredImage: View {
                 picture
             }
         } else {
-            Color.secondary.opacity(0.2).clipShape(RoundedRectangle(cornerRadius: 12))
+            // Said plainly, so a missing file never looks like a picture still loading.
+            ZStack {
+                Color.secondary.opacity(0.2)
+                Image(systemName: "photo.badge.exclamationmark").font(.title3).foregroundStyle(.secondary)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .accessibilityLabel("Picture missing")
         }
     }
 }
@@ -723,11 +729,9 @@ private struct PCPicturesView: View {
                                         }
                                     } label: {
                                         VStack(spacing: 4) {
-                                            AsyncImage(url: session.pcPictureURL(p.name)) { img in
-                                                img.resizable().scaledToFill()
-                                            } placeholder: { Color.secondary.opacity(0.2) }
-                                            .frame(height: 110).clipShape(RoundedRectangle(cornerRadius: 8))
-                                            .overlay { if attaching == p.name { ProgressView() } }
+                                            PCThumbnail(session: session, name: p.name)
+                                                .frame(height: 110).clipShape(RoundedRectangle(cornerRadius: 8))
+                                                .overlay { if attaching == p.name { ProgressView() } }
                                             Text(p.modified, style: .relative).font(.caption2).foregroundStyle(.secondary)
                                         }
                                     }
@@ -750,7 +754,32 @@ private struct PCPicturesView: View {
     }
 }
 
-/// The pictures on their way, in the order the PC paints them, each with Cancel.
+/// One picture on the PC, small, loaded through the helper and tried again if it fails. (AsyncImage in the
+/// grid gave up on most of them while the grid laid out, and left them gray for good.)
+private struct PCThumbnail: View {
+    @ObservedObject var session: GameSession
+    let name: String
+    @State private var image: UIImage?
+    @State private var failed = false
+
+    var body: some View {
+        // The tile's size comes from the frame it's given; the picture fills it.
+        Color.secondary.opacity(0.2).overlay {
+            if let image {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else if failed {
+                Label("No preview", systemImage: "photo").font(.caption2).foregroundStyle(.secondary)
+            } else {
+                ProgressView()
+            }
+        }
+        .clipped()
+        .task(id: name) {
+            guard image == nil else { return }
+            if let cg = await session.pcThumbnail(name) { image = UIImage(cgImage: cg) } else if !Task.isCancelled { failed = true }
+        }
+    }
+}
 
 /// The DM's turn while it streams. Only this redraws as words arrive.
 private struct LiveTurnText: View {

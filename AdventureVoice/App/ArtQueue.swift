@@ -350,7 +350,10 @@ extension GameSession {
 
     func pcPictures() async -> [PCHelper.PCPicture] { await PCHelper.pictures(near: settings.comfyBaseURL) }
 
-    func pcPictureURL(_ name: String) -> URL? { PCHelper.pictureURL(name, near: settings.comfyBaseURL) }
+    /// A small copy for the list of pictures on the PC (its tiles are about 150 points wide).
+    func pcThumbnail(_ name: String) async -> CGImage? {
+        await PCHelper.thumbnail(name, near: settings.comfyBaseURL, side: 400)
+    }
 
     /// Puts a picture from the PC's output folder on a scene.
     func attachPCPicture(_ name: String, to entry: Entry) async {

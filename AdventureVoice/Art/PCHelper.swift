@@ -84,22 +84,37 @@ enum PCHelper {
         .sorted { $0.modified > $1.modified }
     }
 
-    static func pictureURL(_ name: String, near service: URL?) -> URL? {
+    private static func pictureURL(_ name: String, near service: URL?) -> URL? {
         guard let helper = base(near: service),
               var c = URLComponents(url: helper.appendingPathComponent("picture"), resolvingAgainstBaseURL: false) else { return nil }
         c.queryItems = [URLQueryItem(name: "name", value: name)]
-        // For showing it straight from the URL (no headers there), the helper also takes the token here.
-        if !token.isEmpty { c.queryItems?.append(URLQueryItem(name: "token", value: token)) }
         return c.url
     }
 
-    static func picture(_ name: String, near service: URL?) async -> CGImage? {
+    private static func pictureData(_ name: String, near service: URL?) async -> Data? {
         guard let url = pictureURL(name, near: service) else { return nil }
         var req = request(url)
         req.timeoutInterval = 30
         guard let reply = try? await URLSession.shared.data(for: req),
               (reply.1 as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-        return ImageFiles.cgImage(from: reply.0)
+        return reply.0
+    }
+
+    static func picture(_ name: String, near service: URL?) async -> CGImage? {
+        await pictureData(name, near: service).flatMap(ImageFiles.cgImage(from:))
+    }
+
+    /// A small copy of a picture on the PC, for the list of them. Tried up to three times, since a dozen
+    /// load at once over the tailnet. nil if it still couldn't be loaded.
+    static func thumbnail(_ name: String, near service: URL?, side: Int) async -> CGImage? {
+        for attempt in 0..<3 {
+            if Task.isCancelled { return nil }
+            if attempt > 0 { try? await Task.sleep(nanoseconds: UInt64(attempt) * 1_500_000_000) }
+            if let data = await pictureData(name, near: service), let image = ImageFiles.thumbnail(from: data, side: side) {
+                return image
+            }
+        }
+        return nil
     }
 
     /// A picture the app asked for, found by the tag in its file name.
