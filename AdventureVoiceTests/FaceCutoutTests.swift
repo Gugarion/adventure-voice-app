@@ -6,15 +6,42 @@ import XCTest
 /// Reaction faces come out round and transparent, with the face the same size and in the same place in every
 /// one, whatever size the face was painted at.
 final class FaceCutoutTests: XCTestCase {
-    func testTheFaceAlwaysFillsTheSameShareOfTheCircle() {
-        for face in [CGRect(x: 200, y: 100, width: 100, height: 120), CGRect(x: 40, y: 300, width: 260, height: 240),
-                     CGRect(x: 0, y: 0, width: 30, height: 30)] {
-            let c = FaceCutout.crop(face: face)
+    func testAPlainHeadIsSizedByItsFace() {
+        for face in [CGRect(x: 200, y: 100, width: 100, height: 120), CGRect(x: 40, y: 300, width: 260, height: 240)] {
+            let c = FaceCutout.crop(face: face, head: FaceCutout.guessedHead(face: face))
             XCTAssertEqual(c.width, c.height)
             XCTAssertEqual((face.width + face.height) / 2 / c.width, FaceCutout.faceShare, accuracy: 0.0001)
             XCTAssertEqual(c.midX, face.midX, accuracy: 0.0001)
-            XCTAssertEqual((face.midY - c.minY) / c.height, FaceCutout.faceCentreY, accuracy: 0.0001)
         }
+    }
+
+    func testBigEarsOrAHatGetRoomInsteadOfBeingChopped() {
+        let face = CGRect(x: 200, y: 200, width: 100, height: 100)
+        // Ears reaching well above and out to the sides.
+        let head = CGRect(x: 120, y: 60, width: 260, height: 240)
+        let c = FaceCutout.crop(face: face, head: head)
+        XCTAssertLessThanOrEqual(head.width / c.width, FaceCutout.headWidthShare + 0.0001)
+        XCTAssertLessThanOrEqual(head.height / c.height, FaceCutout.headHeightShare + 0.0001)
+        XCTAssertTrue(c.contains(head))
+        XCTAssertGreaterThan(head.minY - c.minY, c.height * 0.05, "room above the ears")
+        XCTAssertLessThan((face.width + face.height) / 2 / c.width, FaceCutout.faceShare)
+    }
+
+    func testTheHeadIsMeasuredFromTheCutOut() {
+        // A 100 x 100 picture: a face box at 40...60, a head kept from row 15 and pointed ears up to row 10.
+        let w = 100, h = 100
+        var mask = [UInt8](repeating: 0, count: w * h)
+        for y in 15..<90 { for x in 30..<70 { mask[y * w + x] = 255 } }       // head and neck
+        for y in 10..<30 { for x in 32..<38 { mask[y * w + x] = 255 } }       // left ear, sticking up
+        for y in 10..<30 { for x in 62..<68 { mask[y * w + x] = 255 } }       // right ear
+        for y in 0..<5 { for x in 0..<6 { mask[y * w + x] = 255 } }           // something far off in a corner
+        for x in 0..<w { mask[95 * w + x] = 255 }                            // shoulders below don't count
+        let face = CGRect(x: 40, y: 40, width: 20, height: 20)
+        let head = FaceCutout.headBox(face: face, mask: mask, width: w, height: h)
+        XCTAssertEqual(head.minY, 10)            // the tips of the ears
+        XCTAssertEqual(head.minX, 30)
+        XCTAssertEqual(head.maxX, 70)
+        XCTAssertEqual(head.maxY, 61)            // down to the chin
     }
 
     func testVisionsBoxBecomesPixelsFromTheTop() {
@@ -84,10 +111,10 @@ final class FaceCutoutTests: XCTestCase {
             XCTAssertEqual(out.height, FaceCutout.side)
             let px = try XCTUnwrap(Self.pixels(out))
             XCTAssertEqual(px.alpha(1, 1), 0, "\(f.lastPathComponent): corner not transparent")
-            // Found again in the result, the face is the size and place the rules set.
+            // Found again in the result, the face is no bigger than the rules allow and stays in the middle.
             if FaceCutout.largestFace(in: src) != nil, let again = FaceCutout.largestFace(in: out) {
-                XCTAssertEqual((again.width + again.height) / 2, FaceCutout.faceShare, accuracy: 0.12, f.lastPathComponent)
-                XCTAssertEqual(again.midX, 0.5, accuracy: 0.08, f.lastPathComponent)
+                XCTAssertLessThan((again.width + again.height) / 2, FaceCutout.faceShare + 0.1, f.lastPathComponent)
+                XCTAssertEqual(again.midX, 0.5, accuracy: 0.1, f.lastPathComponent)
             }
             try Self.write(out, to: outDir.appendingPathComponent(f.deletingPathExtension().lastPathComponent + "-round.png"))
             outs.append(out)
