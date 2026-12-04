@@ -387,10 +387,12 @@ final class GameSession: ObservableObject {
             }
             if let onFail { onFail() } else if !text.hasPrefix("Begin Chapter") && !text.hasPrefix("[[") { self.draft = text }
         }
-        turnTask = Task { await runTurn(rollbackTo: rollbackPoint, onFail: failed) }
+        // The DM may answer a secret move with private beats only; every other turn needs narration.
+        let secret = text.hasPrefix("[[secret from ")
+        turnTask = Task { await runTurn(rollbackTo: rollbackPoint, requireNarration: !secret, onFail: failed) }
     }
 
-    private func runTurn(rollbackTo rollback: Int, onFail: @escaping @MainActor () -> Void) async {
+    private func runTurn(rollbackTo rollback: Int, requireNarration: Bool, onFail: @escaping @MainActor () -> Void) async {
         turnRunning = true
         defer { turnRunning = false }
         phase = .thinking
@@ -402,7 +404,7 @@ final class GameSession: ObservableObject {
         do {
             messages = try await engine.run(
                 system: system, messages: messages,
-                tools: { DMTools.tools(multiplayer: party.isMultiplayer) },
+                tools: { DMTools.tools(multiplayer: party.isMultiplayer) }, requireNarration: requireNarration,
                 onText: { [weak self] delta in
                     guard let self else { return }
                     self.liveText += delta

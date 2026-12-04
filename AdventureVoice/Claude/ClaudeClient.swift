@@ -45,7 +45,7 @@ struct ClaudeClient {
         return .array(blocks)
     }
 
-    func body(system: JSON, messages: [JSON], tools: JSON, maxTokens: Int = 32000) -> JSON {
+    func body(system: JSON, messages: [JSON], tools: JSON, toolsAllowed: Bool = true, maxTokens: Int = 32000) -> JSON {
         var b: [String: JSON] = [
             "model": .string(model),
             "max_tokens": .number(Double(maxTokens)),
@@ -56,7 +56,10 @@ struct ClaudeClient {
             // Automatic caching of the growing conversation (5 minute TTL, after the 1h system breakpoint).
             "cache_control": ["type": "ephemeral"],
         ]
-        if case .array(let list) = tools, list.isEmpty {} else { b["tools"] = tools }   // no tools: a plain answer
+        if case .array(let list) = tools, list.isEmpty {} else {
+            b["tools"] = tools                       // no tools: a plain answer
+            if !toolsAllowed { b["tool_choice"] = ["type": "none"] }      // the turn's last request: write it now
+        }
         // If a safety classifier declines a turn, retry it on a suitable fallback model (not offered for Haiku).
         if model != "claude-haiku-5-5" { b["fallbacks"] = "default" }
         if fastMode && model == "claude-opus-5-5" {
@@ -87,7 +90,7 @@ struct ClaudeClient {
     }
 
     /// Sends one request and streams the reply. `onText` gets each narration text delta as it arrives.
-    func stream(system: JSON, messages: [JSON], tools: JSON, maxTokens: Int = 32000,
+    func stream(system: JSON, messages: [JSON], tools: JSON, toolsAllowed: Bool = true, maxTokens: Int = 32000,
                 onText: @escaping @MainActor (String) -> Void) async throws -> Reply {
         var request = URLRequest(url: Self.endpoint)
         request.httpMethod = "POST"
@@ -98,7 +101,7 @@ struct ClaudeClient {
         if model != "claude-haiku-5-5" {
             request.setValue("server-side-fallback-2026-07-01", forHTTPHeaderField: "anthropic-beta")
         }
-        request.httpBody = try JSON.encoder.encode(body(system: system, messages: messages, tools: tools, maxTokens: maxTokens))
+        request.httpBody = try JSON.encoder.encode(body(system: system, messages: messages, tools: tools, toolsAllowed: toolsAllowed, maxTokens: maxTokens))
 
         // Retry overloads/rate limits a couple of times, but only before any output has arrived.
         var attempt = 0
@@ -199,9 +202,9 @@ struct ClaudeClient {
 }
 
 extension ClaudeClient: ClaudeStreaming {
-    func streamTurn(system: JSON, messages: [JSON], tools: JSON,
+    func streamTurn(system: JSON, messages: [JSON], tools: JSON, toolsAllowed: Bool,
                     onText: @escaping @MainActor (String) -> Void) async throws -> TurnReply {
-        let r = try await stream(system: system, messages: messages, tools: tools, onText: onText)
+        let r = try await stream(system: system, messages: messages, tools: tools, toolsAllowed: toolsAllowed, onText: onText)
         return TurnReply(content: r.content, stopReason: r.stopReason, invalidToolInputs: r.invalidToolInputs, inputTokens: r.inputTokens)
     }
 }

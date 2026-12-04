@@ -10,7 +10,8 @@ extension GameSession {
     func startPartyChoice() {
         guard party.isMultiplayer, party.reaction == nil, !story.chapterComplete,
               let turn = latestDMTurn, let parsed = turn.parsed, !parsed.options.isEmpty, parsed.playerOptions.isEmpty,
-              parsed.yourCall == nil, !parsed.snap, parsed.reconcile == nil else { return }
+              parsed.yourCall == nil, !parsed.snap, parsed.reconcile == nil,
+              !PartyChoice.answered(since: messages) else { return }
         let decider: UUID?
         switch party.mode {
         case .narrative: decider = nil
@@ -31,7 +32,11 @@ extension GameSession {
     /// one left from an earlier turn is dropped.
     func resumePartyChoice() {
         guard let c = party.choice else { return }
-        guard c.turn == latestDMTurn?.id, party.mode.hasRounds else { updateParty { $0.choice = nil }; return }
+        // A round opened again on a turn whose vote was already sent (a story stuck that way before) goes too.
+        guard c.turn == latestDMTurn?.id, party.mode.hasRounds, !PartyChoice.answered(since: messages) else {
+            updateParty { $0.choice = nil }
+            return
+        }
         scheduleChoiceTimer()
         settleChoice()
     }

@@ -7,9 +7,11 @@ final class ScriptedClient: ClaudeStreaming {
     private(set) var requests = 0
     init(_ steps: [Step]) { self.steps = steps }
 
-    func streamTurn(system: JSON, messages: [JSON], tools: JSON,
+    private(set) var toolsAllowed: [Bool] = []
+    func streamTurn(system: JSON, messages: [JSON], tools: JSON, toolsAllowed: Bool,
                     onText: @escaping @MainActor (String) -> Void) async throws -> TurnReply {
         requests += 1
+        self.toolsAllowed.append(toolsAllowed)
         switch steps.removeFirst() {
         case .reply(let r, let text):
             if !text.isEmpty { await onText(text) }
@@ -89,11 +91,35 @@ final class TurnEngineTests: XCTestCase {
         }
     }
 
-    func testStopsAfterFourRounds() async throws {
-        let client = ScriptedClient((1...6).map { ScriptedClient.Step.reply(tool("t\($0)")) })
-        let out = try await TurnEngine(client: client).run(system: .null, messages: start, tools: { [] }, onText: { _ in }, runTool: ok)
-        XCTAssertEqual(client.requests, 4)
-        XCTAssertEqual(out.count, 1 + 4 * 2)
+    func testTheLastRequestAllowsNoToolsSoTheDMWritesTheTurn() async throws {
+        let client = ScriptedClient((1...4).map { ScriptedClient.Step.reply(tool("t\($0)")) } + [.reply(text("At last, the story."))])
+        let out = try await TurnEngine(client: client).run(system: .null, messages: start, tools: { [] }, requireNarration: true,
+                                                           onText: { _ in }, runTool: ok)
+        XCTAssertEqual(client.requests, 5)
+        XCTAssertEqual(client.toolsAllowed, [true, true, true, true, false])
+        XCTAssertEqual(out.count, 1 + 4 * 2 + 1)
+        XCTAssertEqual(out.last?["role"]?.stringValue, "assistant")
+    }
+
+    func testATurnWithNoNarrationFailsSoItRollsBack() async {
+        // Tools in every round and never a word: before, this counted as a turn, and a Party choice opened again
+        // on the turn before it, with the story stuck.
+        let client = ScriptedClient((1...5).map { ScriptedClient.Step.reply(tool("t\($0)")) })
+        do {
+            _ = try await TurnEngine(client: client).run(system: .null, messages: start, tools: { [] }, requireNarration: true,
+                                                         onText: { _ in }, runTool: ok)
+            XCTFail("A turn without narration should throw")
+        } catch {
+            XCTAssertEqual(error.localizedDescription, TurnEngine.noNarration)
+        }
+        XCTAssertEqual(client.requests, 5, "it stops after the last round")
+    }
+
+    func testAnAnswerToASecretMayBePrivateBeatsOnly() async throws {
+        let client = ScriptedClient([.reply(tool("beat")), .reply(TurnReply(content: [], stopReason: "end_turn"))])
+        let out = try await TurnEngine(client: client).run(system: .null, messages: start, tools: { [] }, requireNarration: false,
+                                                           onText: { _ in }, runTool: ok)
+        XCTAssertEqual(out.count, 4)
     }
 
     func testTruncatedRepliesAreFlagged() async throws {
