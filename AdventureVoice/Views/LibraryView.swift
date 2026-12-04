@@ -51,50 +51,55 @@ struct LibraryView: View {
         }
     }
 
-    var body: some View {
-        NavigationStack(path: $path) {
-            List {
-                if settings.apiKey.isEmpty {
-                    Section {
-                        Button("Add your Anthropic API key") { showSettings = true }
-                    } footer: { Text("To run your own stories the app needs your API key once. Joining a friend's game doesn't.") }
+    /// The stories and universes, split out of `body` so the compiler checks it in time.
+    private var libraryList: some View {
+        List {
+            if settings.apiKey.isEmpty {
+                Section {
+                    Button("Add your Anthropic API key") { showSettings = true }
+                } footer: { Text("To run your own stories the app needs your API key once. Joining a friend's game doesn't.") }
+            }
+    
+            ForEach(universes) { u in universeSection(u) }
+    
+            let standalone = stories.filter { s in s.universeID == nil || !universes.contains { $0.id == s.universeID } }
+            if !standalone.isEmpty {
+                Section(universes.isEmpty ? "Stories" : "Standalone stories") {
+                    ForEach(standalone) { storyRow($0) }
                 }
-
-                ForEach(universes) { u in universeSection(u) }
-
-                let standalone = stories.filter { s in s.universeID == nil || !universes.contains { $0.id == s.universeID } }
-                if !standalone.isEmpty {
-                    Section(universes.isEmpty ? "Stories" : "Standalone stories") {
-                        ForEach(standalone) { storyRow($0) }
-                    }
-                }
-
-                let bundled = StoryStore.bundledBibles().filter { b in !stories.contains(where: { $0.title == b.title }) }
-                if !bundled.isEmpty {
-                    Section("Ready to play") {
-                        ForEach(bundled, id: \.title) { b in
-                            Button("Install \u{201C}\(b.title)\u{201D}", systemImage: "book.closed") {
-                                StoryStore.shared.createStory(title: b.title, bible: b.text)
-                                refresh()
-                            }
+            }
+    
+            let bundled = StoryStore.bundledBibles().filter { b in !stories.contains(where: { $0.title == b.title }) }
+            if !bundled.isEmpty {
+                Section("Ready to play") {
+                    ForEach(bundled, id: \.title) { b in
+                        Button("Install \u{201C}\(b.title)\u{201D}", systemImage: "book.closed") {
+                            StoryStore.shared.createStory(title: b.title, bible: b.text)
+                            refresh()
                         }
                     }
                 }
-                if let m = backupMessage {
-                    Text(m).font(.footnote).foregroundStyle(.secondary)
+            }
+            if let m = backupMessage {
+                Text(m).font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+        .overlay {
+            if stories.isEmpty && universes.isEmpty {
+                ContentUnavailableView {
+                    Label("No stories yet", systemImage: "book")
+                } description: {
+                    Text("Start one with the + button, or join a friend's game.")
+                } actions: {
+                    Button("New story") { newStoryIn = NewStoryTarget(universe: nil) }.buttonStyle(.borderedProminent)
                 }
             }
-            .overlay {
-                if stories.isEmpty && universes.isEmpty {
-                    ContentUnavailableView {
-                        Label("No stories yet", systemImage: "book")
-                    } description: {
-                        Text("Start one with the + button, or join a friend's game.")
-                    } actions: {
-                        Button("New story") { newStoryIn = NewStoryTarget(universe: nil) }.buttonStyle(.borderedProminent)
-                    }
-                }
-            }
+        }
+    }
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            libraryList
             // Joining is one tap away, pinned under the list.
             .safeAreaInset(edge: .bottom) {
                 Button { invite = nil; joiningTable = true } label: {
