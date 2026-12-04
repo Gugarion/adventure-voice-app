@@ -32,6 +32,25 @@ struct LibraryView: View {
         var universe: UniverseMeta?
     }
 
+    /// One universe's stories, split out of `body` so the compiler checks it in time.
+    @ViewBuilder private func universeSection(_ u: UniverseMeta) -> some View {
+        Section {
+            ForEach(stories.filter { $0.universeID == u.id }) { storyRow($0) }
+            Button("New story in \(u.name)", systemImage: "plus") { newStoryIn = NewStoryTarget(universe: u) }
+        } header: {
+            HStack {
+                Label(u.name, systemImage: "globe")
+                Spacer()
+                Menu {
+                    Button("Rename", systemImage: "pencil") { renameText = u.name; renamingUniverse = u }
+                    Button("Universe notes (no spoilers)", systemImage: "book") { notesFor = u }
+                    Button("Delete universe", systemImage: "trash", role: .destructive) { pendingUniverseDelete = u }
+                } label: { Image(systemName: "ellipsis.circle").frame(minWidth: 44, minHeight: 44) }
+                .accessibilityLabel("Actions for \(u.name)")
+            }
+        }
+    }
+
     var body: some View {
         NavigationStack(path: $path) {
             List {
@@ -41,23 +60,7 @@ struct LibraryView: View {
                     } footer: { Text("To run your own stories the app needs your API key once. Joining a friend's game doesn't.") }
                 }
 
-                ForEach(universes) { u in
-                    Section {
-                        ForEach(stories.filter { $0.universeID == u.id }) { storyRow($0) }
-                        Button("New story in \(u.name)", systemImage: "plus") { newStoryIn = NewStoryTarget(universe: u) }
-                    } header: {
-                        HStack {
-                            Label(u.name, systemImage: "globe")
-                            Spacer()
-                            Menu {
-                                Button("Rename", systemImage: "pencil") { renameText = u.name; renamingUniverse = u }
-                                Button("Universe notes (no spoilers)", systemImage: "book") { notesFor = u }
-                                Button("Delete universe", systemImage: "trash", role: .destructive) { pendingUniverseDelete = u }
-                            } label: { Image(systemName: "ellipsis.circle").frame(minWidth: 44, minHeight: 44) }
-                            .accessibilityLabel("Actions for \(u.name)")
-                        }
-                    }
-                }
+                ForEach(universes) { u in universeSection(u) }
 
                 let standalone = stories.filter { s in s.universeID == nil || !universes.contains { $0.id == s.universeID } }
                 if !standalone.isEmpty {
