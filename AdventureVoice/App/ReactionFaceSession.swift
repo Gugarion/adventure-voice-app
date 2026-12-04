@@ -8,6 +8,15 @@ enum ReactionFaceArt {
     static let extrasKey = "picture.moreReactionFaces"
     static var on: Bool { UserDefaults.standard.object(forKey: onKey) as? Bool ?? true }
     static var extras: Bool { UserDefaults.standard.bool(forKey: extrasKey) }
+    /// Why no faces are painted with the current picture setup, and what to change.
+    static let needsSetup = "Faces need a painter that keeps characters consistent: choose On this iPhone (with its picture model downloaded), or Your PC with \"Consistent characters (Qwen Image Edit)\", in Settings > Pictures. Until then reactions show as plain emoji."
+    private static let toldKey = "picture.reactionFaces.toldSetup"
+    /// Says it once at a table, not every time a story opens.
+    static func tellOnce() -> Bool {
+        guard !UserDefaults.standard.bool(forKey: toldKey) else { return false }
+        UserDefaults.standard.set(true, forKey: toldKey)
+        return true
+    }
 
     /// A painted face scaled down to the kept size.
     static func small(_ image: CGImage) -> CGImage? {
@@ -36,7 +45,11 @@ extension GameSession {
     /// Paints the faces still missing for every player (story opened, or the visual guide changed).
     func makeMissingFaces() {
         pruneFaces()
-        guard ReactionFaceArt.on, canMakeSheets, party.isMultiplayer else { return }
+        guard ReactionFaceArt.on, party.isMultiplayer else { return }
+        guard canMakeSheets else {
+            if ReactionFaceArt.tellOnce() { notice = ReactionFaceArt.needsSetup }
+            return
+        }
         for p in party.players {
             if !p.characterKey.isEmpty { queueFaces(p.characterKey) }
             queueFaces(ReactionFaceRules.ownKey(p.id))

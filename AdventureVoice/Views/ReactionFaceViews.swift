@@ -48,6 +48,7 @@ struct OwnFaceSection: View {
 
 /// Settings > Pictures: reaction faces on or off, and the six extra ones.
 struct ReactionFaceToggles: View {
+    @EnvironmentObject private var s: AppSettings
     @AppStorage(ReactionFaceArt.onKey) private var on = true
     @AppStorage(ReactionFaceArt.extrasKey) private var extras = false
 
@@ -58,6 +59,10 @@ struct ReactionFaceToggles: View {
             Text(on ? "Paints \(extras ? 18 : 12) small faces for each player's character, from its reference sheet, after the story's other pictures. A new sheet replaces them. Starts the next time a story opens."
                     : "Reactions show as plain emoji.")
                 .font(.caption).foregroundStyle(.secondary)
+            if on && !s.usesReferenceSheets {
+                // Said plainly, so it's never a mystery why reactions stay plain emoji.
+                Text(ReactionFaceArt.needsSetup).font(.caption).foregroundStyle(.orange)
+            }
         }
     }
 }
