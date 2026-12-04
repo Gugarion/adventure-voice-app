@@ -298,6 +298,16 @@ extension GameSession {
 
 // MARK: Joining from another phone
 
+extension TableGuest {
+    /// A player's painted face for a reaction, once it has reached this phone.
+    func faceURL(player: String, emoji: String) -> URL? {
+        guard let state, let story = state.storyID, let id = UUID(uuidString: player), let e = FaceExpression.from(emoji: emoji) else { return nil }
+        let key = ReactionFaceRules.pictureKey(player: id, e)
+        guard let p = state.pictures.first(where: { $0.key == key }), TablePictures.has(p.id, story: story) else { return nil }
+        return TablePictures.url(p.id, story: story)
+    }
+}
+
 /// A joined phone's moves wait in its outbox until iCloud has them (Core/CloudOutbox.swift).
 extension TableGuest {
     private static func outboxKey(_ story: String) -> String { "cloud.outbox.\(story)" }

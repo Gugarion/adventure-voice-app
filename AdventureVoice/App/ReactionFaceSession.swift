@@ -206,6 +206,38 @@ extension GameSession {
 
     func removeOwnFaces(forPlayer id: UUID) { removeFaces(ReactionFaceRules.ownKey(id)) }
 
+    // MARK: Painting one face again
+
+    /// The set a player's face for a reaction comes from: their character's, else their own.
+    func faceOwner(player id: UUID, _ e: FaceExpression) -> String? {
+        guard let p = party.player(id) else { return nil }
+        if !p.characterKey.isEmpty, faceSets[p.characterKey]?.file(e) != nil { return p.characterKey }
+        let own = ReactionFaceRules.ownKey(id)
+        return faceSets[own]?.file(e) != nil ? own : nil
+    }
+
+    /// Whether faces can be painted again here now.
+    var canRedoFaces: Bool { ReactionFaceArt.on && canMakeSheets && party.isMultiplayer }
+
+    /// One face that came out badly is painted again: its picture is deleted at once (nothing left behind)
+    /// and a new one is queued. Any player can ask for their own, from their own phone.
+    func redoFace(_ e: FaceExpression, player id: UUID) {
+        guard canRedoFaces, let owner = faceOwner(player: id, e), var set = faceSets[owner], let old = set.file(e) else { return }
+        set.files[e.rawValue] = nil
+        faceSets[owner] = set
+        deleteFaceFile(old)
+        store.saveFaces(faceSets, for: story)
+        queueFaces(owner)
+    }
+
+    /// A player's faces waiting to be painted (again), as emoji.
+    func redoingFaces(_ id: UUID) -> [String] {
+        guard let p = party.player(id) else { return [] }
+        let owners = [p.characterKey, ReactionFaceRules.ownKey(id)].filter { !$0.isEmpty }
+        let waiting = artJobs.compactMap { j in j.faceOwner.flatMap { owners.contains($0) ? j.face : nil } }
+        return FaceExpression.allCases.filter { waiting.contains($0.rawValue) && faceFile(player: id, emoji: $0.emoji) == nil }.map(\.emoji)
+    }
+
     /// From a player's own phone: a photo for their faces (checked and made small again here), or nil to delete them.
     func receiveOwnFace(_ data: Data?, from id: UUID) {
         guard let data else { removeOwnFaces(forPlayer: id); return }

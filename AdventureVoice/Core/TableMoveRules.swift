@@ -27,6 +27,7 @@ enum TableMove: Equatable {
     case takeBack                               // take back their last move (the undo consent flow asks the others)
     case wantPicture(Int)                       // ask the host's phone to paint this turn (TableEntry id)
     case pronounce(String)                      // how their character's name is said
+    case redoFace(String)                       // paint their face for this reaction (emoji) again
 }
 
 /// What the host's phone does with a move.
@@ -62,6 +63,7 @@ enum TableAction: Equatable {
     case takeBack(UUID)
     case wantPicture(UUID, Int)
     case pronounce(UUID, String)
+    case redoFace(UUID, FaceExpression)
 
     /// The player the action came from.
     var player: UUID? {
@@ -72,7 +74,8 @@ enum TableAction: Equatable {
              .setOwnTime(let id, _), .limits(let id, _, _, _), .characterPhoto(let id, _),
              .characterLook(let id, _, _), .choice(let id, _), .retouch(let id, _, _, _), .arc(let id, _),
              .confess(let id, _), .interview(let id, _), .mood(let id, _),
-             .proposeStyle(let id, _), .styleVote(let id, _), .ownFace(let id, _), .wantPicture(let id, _), .pronounce(let id, _):
+             .proposeStyle(let id, _), .styleVote(let id, _), .ownFace(let id, _), .wantPicture(let id, _), .pronounce(let id, _),
+             .redoFace(let id, _):
             return id
         case .requestSkip(let id), .ownTimeSkip(let id), .markRead(let id), .objectUndo(let id), .agreeUndo(let id), .takeBack(let id):
             return id
@@ -131,6 +134,8 @@ enum TableMoveRules {
         case .pronounce(let raw):
             let t = String(raw.trimmingCharacters(in: .whitespacesAndNewlines).prefix(TableMoveRules.maxPronunciationLength))
             return t.isEmpty ? .none : .pronounce(id, t)
+        case .redoFace(let emoji):
+            return FaceExpression.from(emoji: emoji).map { TableAction.redoFace(id, $0) } ?? TableAction.none
         case .ownFace(let data):
             guard let data else { return .ownFace(id, nil) }
             return CharacterPhotoRules.acceptable(byteCount: data.count) ? .ownFace(id, data) : .none

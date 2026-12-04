@@ -658,13 +658,7 @@ private struct GuestPlayView: View {
     }
 
     /// A player's painted face for a reaction, once it has arrived from the host's phone.
-    private func faceURL(_ player: String, _ emoji: String) -> URL? {
-        _ = guest.pictureTick
-        guard let story = state.storyID, let id = UUID(uuidString: player), let e = FaceExpression.from(emoji: emoji) else { return nil }
-        let key = ReactionFaceRules.pictureKey(player: id, e)
-        guard let p = state.pictures.first(where: { $0.key == key }), TablePictures.has(p.id, story: story) else { return nil }
-        return TablePictures.url(p.id, story: story)
-    }
+    private func faceURL(_ player: String, _ emoji: String) -> URL? { guest.faceURL(player: player, emoji: emoji) }
 
     private func sendDraft() {
         let t = guest.draft.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -838,6 +832,13 @@ struct GuestLookView: View {
                     Text("Painted from a photo")
                 } footer: {
                     Text("\(who) is painted to look like the person in the photo. It goes to the host's phone, which sends it once to Anthropic to be described and keeps it for painting. It's never shown to the other players.")
+                }
+                if let me = guest.state?.you?.id {
+                    FaceRedoSection(faces: FaceExpression.allCases.compactMap { e in
+                                        guest.faceURL(player: me.uuidString, emoji: e.emoji).map { (emoji: e.emoji, url: $0) }
+                                    },
+                                    waiting: guest.state?.redoingFaces ?? [], canRedo: true,
+                                    redo: { guest.send(.redoFace($0)) })
                 }
                 OwnFaceSection(painted: guest.state?.ownFaces, total: guest.state?.faceSetSize ?? 12, keptOn: "the host's phone",
                                pick: { guest.send(.ownFace($0)) }, delete: { guest.send(.ownFace(nil)) })

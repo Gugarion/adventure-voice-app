@@ -47,6 +47,52 @@ struct ReactionMenuButton: View {
     }
 }
 
+/// A player's painted faces. Tapping one that came out badly paints just that one again (its old picture is
+/// deleted). Faces waiting to be painted show as their emoji with a spinner.
+struct FaceRedoSection: View {
+    let faces: [(emoji: String, url: URL)]
+    let waiting: [String]
+    let canRedo: Bool
+    let redo: (String) -> Void
+    @State private var asking: String?
+    @ScaledMetric(relativeTo: .body) private var size: CGFloat = 56
+
+    var body: some View {
+        if !faces.isEmpty || !waiting.isEmpty {
+            Section {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: size + 8))], spacing: 12) {
+                    ForEach(faces, id: \.emoji) { f in
+                        Button { asking = f.emoji } label: { ReactionFace(emoji: f.emoji, url: f.url, size: size) }
+                            .buttonStyle(.plain)
+                            .disabled(!canRedo)
+                            .accessibilityHint(canRedo ? "Paints this face again" : "")
+                    }
+                    ForEach(waiting, id: \.self) { e in
+                        ZStack {
+                            Text(e).font(.system(size: size * 0.6)).opacity(0.4)
+                            ProgressView()
+                        }
+                        .frame(width: size, height: size)
+                        .accessibilityLabel("\(FaceExpression.from(emoji: e)?.label ?? e), being painted")
+                    }
+                }
+                .padding(.vertical, 4)
+            } header: {
+                Text("Your faces")
+            } footer: {
+                Text(canRedo ? "Tap a face that came out badly to paint just that one again." : "Faces can be painted again once pictures are set up (Settings > Pictures).")
+            }
+            .confirmationDialog("Paint this face again?", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
+                                titleVisibility: .visible, presenting: asking) { e in
+                Button("Paint \(FaceExpression.from(emoji: e)?.label.lowercased() ?? e) again") { redo(e) }
+                Button("Cancel", role: .cancel) {}
+            } message: { _ in
+                Text("The old picture is deleted and a new one is painted.")
+            }
+        }
+    }
+}
+
 /// A player's own reaction faces, painted from a photo of their face: they agree first, then pick the photo,
 /// and can delete the photo and the faces at any time.
 struct OwnFaceSection: View {

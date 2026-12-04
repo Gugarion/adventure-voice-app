@@ -29,6 +29,7 @@ extension TableMove {
         case .takeBack: self = .takeBack
         case .wantPicture(let e): self = .wantPicture(e)
         case .pronounce(let t): self = .pronounce(t)
+        case .redoFace(let e): self = .redoFace(e)
         case .state, .notice, .picture, .voiceClip, .claim, .newPlayer, .wantPictures, .wantVoices, .leave: return nil
         }
     }
@@ -119,6 +120,8 @@ extension GameSession {
             paintForTable(entry)
         case .pronounce(let id, let sounds):
             pronounceFromPlayer(id, sounds)
+        case .redoFace(let id, let e):
+            redoFace(e, player: id)
         }
         return true
     }

@@ -104,6 +104,7 @@ struct TableState: Codable {
     var proposedStyle: TableStyle? = nil
     var ownFaces: Int? = nil                     // this player's own reaction faces painted so far (nil: no photo given)
     var faceSetSize: Int? = nil                  // how many faces a full set has
+    var redoingFaces: [String]? = nil            // this player's faces being painted again (emoji)
     var voteLimit: Int? = nil                    // the host's time limit for votes, in minutes (nil: wait for everyone)
     var hiddenVotes: Bool? = nil                 // votes stay hidden until everyone has voted
     var ceiling: [String: Int]? = nil            // the host's content limits for the whole table
@@ -147,6 +148,7 @@ enum TableMessage: Codable {
     case takeBack                                // take back my last move
     case wantPicture(Int)                        // please paint this turn
     case pronounce(String)                       // how my character's name is said
+    case redoFace(String)                        // paint my face for this reaction (emoji) again
     case leave
 }
 
@@ -874,6 +876,7 @@ extension GameSession {
         state.ceiling = party.ceiling.isEmpty ? nil : party.ceiling
         state.canPaint = settings.backendKind.isAutomatic && settings.backend != nil
         state.takeBack = playerID.map { canUndo && lastMove(by: $0) != nil }
+        state.redoingFaces = playerID.map(redoingFaces)
         state.faceSetSize = faceSetSize
         state.mood = party.tableMood && !party.mood.isEmpty ? party.mood : nil
         if story.chapterComplete, phase != .thinking { state.crawl = crawlAwards }

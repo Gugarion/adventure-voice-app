@@ -297,6 +297,11 @@ struct PlayerEditor: View {
                 Section("Character reaction faces") {
                     Text(session.faceStatus(player.id)).font(.callout)
                 }
+                FaceRedoSection(faces: FaceExpression.allCases.compactMap { e in
+                                    session.faceURL(player: player.id.uuidString, emoji: e.emoji).map { (emoji: e.emoji, url: $0) }
+                                },
+                                waiting: session.redoingFaces(player.id), canRedo: session.canRedoFaces,
+                                redo: { e in FaceExpression.from(emoji: e).map { session.redoFace($0, player: player.id) } })
                 OwnFaceSection(painted: session.ownFaceCount(player.id), total: session.faceSetSize, keptOn: "this phone",
                                pick: { session.setOwnFace($0, forPlayer: player.id) },
                                delete: { session.removeOwnFaces(forPlayer: player.id) })
