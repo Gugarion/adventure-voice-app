@@ -17,7 +17,8 @@ final class CloudTables {
 
     /// This iPhone is signed in to iCloud.
     func isAvailable() async -> Bool {
-        (try? await container.accountStatus()) == .available
+        guard !TestLaunch.layoutGallery else { return false }       // the container would stop an unsigned test build
+        return (try? await container.accountStatus()) == .available
     }
 
     /// Asks iCloud to wake this phone when anything changes: the host's own zones (players' moves, and stories

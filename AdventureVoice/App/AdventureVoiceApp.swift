@@ -26,6 +26,7 @@ struct AdventureVoiceApp: App {
         }
         // Stories in iCloud: catch up when the app comes forward, send changes when it goes away.
         .onChange(of: scenePhase) { _, phase in
+            guard !TestLaunch.layoutGallery else { return }
             if phase == .active || phase == .background { Task { await StorySync.shared.sync() } }
         }
     }
@@ -52,4 +53,16 @@ struct AdventureVoiceApp: App {
                 Text(problem ?? "")
             }
     }
+}
+
+/// The layout UI tests launch an unsigned test build on a simulator, where iCloud and push aren't there and
+/// CloudKit stops the app outright. In that launch none of them are touched. Always false in release builds.
+enum TestLaunch {
+    static let layoutGallery: Bool = {
+        #if DEBUG
+        return LayoutGallery.requested != nil
+        #else
+        return false
+        #endif
+    }()
 }

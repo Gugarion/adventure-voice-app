@@ -14,6 +14,7 @@ final class DeepLinks: ObservableObject {
 final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        guard !TestLaunch.layoutGallery else { return true }       // no push or iCloud in the layout tests
         JoinAlerts.shared.start()          // set before a tapped notification that launched the app is delivered
         application.registerForRemoteNotifications()
         return true
@@ -43,6 +44,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 
 final class SceneDelegate: NSObject, UIWindowSceneDelegate {
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
+        guard !TestLaunch.layoutGallery else { return }
         if let metadata = connectionOptions.cloudKitShareMetadata { Task { await CloudTables.shared.accept(metadata) } }
         if let url = connectionOptions.urlContexts.first?.url { DeepLinks.shared.url = url }
     }

@@ -88,6 +88,13 @@ jobs:
           echo "---- layout problems ----"
           grep -E "error: |' failed \(" "$RUNNER_TEMP/layout.log" | sort -u | head -n 40 || true
           exit $status
+      - name: Keep crash reports with the pictures
+        if: failure()
+        run: |
+          mkdir -p "$RUNNER_TEMP/layout-shots/crashes"
+          cp ~/Library/Logs/DiagnosticReports/*AdventureVoice*.ips "$RUNNER_TEMP/layout-shots/crashes/" 2>/dev/null || true
+          cp ~/Library/Logs/DiagnosticReports/*AdventureVoice*.crash "$RUNNER_TEMP/layout-shots/crashes/" 2>/dev/null || true
+          ls -la "$RUNNER_TEMP/layout-shots/crashes"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
