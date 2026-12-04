@@ -44,6 +44,7 @@ struct StatusStrip: View {
                     Button(more) { withAnimation { expanded.toggle() } }
                         .font(.caption)
                         .buttonStyle(.borderless)
+                        .oneLine()
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -89,9 +90,9 @@ private struct StatusLineView: View {
 
     @ViewBuilder private func actionButton(_ a: StatusLine.Action) -> some View {
         if a.prominent {
-            Button(a.title, action: a.run).buttonStyle(.borderedProminent)
+            Button(a.title, action: a.run).pill(prominent: true)
         } else {
-            Button(a.title, action: a.run).buttonStyle(.bordered)
+            Button(a.title, action: a.run).pill()
         }
     }
 }

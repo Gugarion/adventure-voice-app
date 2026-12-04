@@ -47,7 +47,7 @@ struct MyVoicesView: View {
                                 }))
                                 .font(.callout)
                             }
-                            HStack(spacing: 16) {
+                            ButtonRow(spacing: 16) {
                                 Button("Sample", systemImage: "play.circle") { playSample(v) }
                                 Button("Read a line", systemImage: "text.bubble") {
                                     narrator.repos = AppSettings.savedRepos
@@ -56,7 +56,7 @@ struct MyVoicesView: View {
                                                      profile: VoiceProfile(engine: .custom, voice: v.id.uuidString))
                                 }
                             }
-                            .buttonStyle(.borderless).font(.callout)
+                            .buttonStyle(.borderless).font(.callout).oneLine()
                         }
                         .swipeActions {
                             Button("Delete", systemImage: "trash", role: .destructive) { pendingDelete = v }

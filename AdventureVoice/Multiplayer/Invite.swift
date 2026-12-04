@@ -54,7 +54,7 @@ struct InviteView: View {
                 ShareLink(item: Invite.message) {
                     Label("Send how to join", systemImage: "square.and.arrow.up")
                 }
-                .buttonStyle(.borderedProminent)
+                .pill(prominent: true)
             }
             .padding(24)
             .navigationTitle("Invite")

@@ -41,11 +41,11 @@ struct WelcomeView: View {
             Button { step = .ownStory } label: {
                 Label("Start my own story", systemImage: "sparkles").frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent).controlSize(.large)
+            .pill(prominent: true).controlSize(.large)
             Button { step = .join } label: {
                 Label("Join a friend's game", systemImage: "person.3").frame(maxWidth: .infinity)
             }
-            .buttonStyle(.bordered).controlSize(.large)
+            .pill().controlSize(.large)
             Text("Joining a friend needs no API key: their phone runs the story.")
                 .font(.caption).foregroundStyle(.secondary)
         }
@@ -76,7 +76,7 @@ private struct OwnStorySetup: View {
                         if let text = UIPasteboard.general.string { s.apiKey = text.trimmingCharacters(in: .whitespacesAndNewlines) }
                         testKey()
                     }
-                    .buttonStyle(.bordered)
+                    .pill()
                 }
                 if checking {
                     HStack { ProgressView(); Text("Checking the key...").foregroundStyle(.secondary) }

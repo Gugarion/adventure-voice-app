@@ -124,15 +124,15 @@ struct StyleVoteCard: View {
             Text("Switch the table style to \(style.label)?").font(.caption).bold()
             Text(style.explanation).font(.caption).foregroundStyle(.secondary)
             Text("\(vote.yes) yes, \(vote.no) no, \(vote.voters.count - vote.votes.count) still to vote").font(.caption).foregroundStyle(.secondary)
-            HStack {
+            ButtonRow {
                 if let me, vote.voters.contains(me) {
                     let mine = vote.votes[me.uuidString]
                     Button(mine == true ? "Yes ✓" : "Yes") { send(true) }
                     Button(mine == false ? "No ✓" : "No") { send(false) }
                 }
-                if canDecide { Spacer(); Button("Go on without them", action: decide) }
+                if canDecide { Button("Go on without them", action: decide) }
             }
-            .buttonStyle(.bordered)
+            .pill()
         }
         .padding(8)
         .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))

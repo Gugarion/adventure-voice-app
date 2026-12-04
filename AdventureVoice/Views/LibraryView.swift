@@ -91,7 +91,7 @@ struct LibraryView: View {
                 } description: {
                     Text("Start one with the + button, or join a friend's game.")
                 } actions: {
-                    Button("New story") { newStoryIn = NewStoryTarget(universe: nil) }.buttonStyle(.borderedProminent)
+                    Button("New story") { newStoryIn = NewStoryTarget(universe: nil) }.pill(prominent: true)
                 }
             }
         }
@@ -105,7 +105,7 @@ struct LibraryView: View {
                 Button { invite = nil; joiningTable = true } label: {
                     Label("Join a friend's game", systemImage: "person.3").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.bordered)
+                .pill()
                 .controlSize(.large)
                 .padding(.horizontal)
                 .padding(.bottom, 8)

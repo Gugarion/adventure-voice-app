@@ -43,7 +43,7 @@ struct PictureModelRow: View {
                     HStack {
                         Text("Downloading the picture model")
                         Spacer()
-                        Button("Stop") { model.cancelDownload() }.buttonStyle(.bordered)
+                        Button("Stop") { model.cancelDownload() }.pill()
                     }
                     ProgressView(value: p)
                     Text("\(Int(p * 100))% of \(PictureModel.downloadLabel). The story carries on meanwhile.")

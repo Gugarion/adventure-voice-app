@@ -28,6 +28,7 @@ struct WaitingGlow: ViewModifier {
                 if active {
                     Text(WaitingCue.badge)
                         .font(.caption2.bold())
+                        .oneLine()
                         .padding(.horizontal, 8).padding(.vertical, 3)
                         .background(Color.orange, in: Capsule())
                         .foregroundStyle(.white)

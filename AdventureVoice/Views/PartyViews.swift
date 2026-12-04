@@ -416,7 +416,7 @@ struct PartyBar: View {
         VStack(alignment: .leading, spacing: 6) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
-                    Text("Playing now:").font(.caption).foregroundStyle(.secondary)
+                    Text("Playing now:").font(.caption).foregroundStyle(.secondary).oneLine()
                     ForEach(party.players) { p in chip(p, active: p.id == party.active?.id) }
                 }
             }
@@ -429,7 +429,7 @@ struct PartyBar: View {
                     Spacer()
                     if let a = party.active, session.declarations[a.id] != nil {
                         Button("Change my move", systemImage: "arrow.uturn.backward") { session.undeclare(a.id) }
-                            .buttonStyle(.bordered).font(.callout)
+                            .pill().font(.callout)
                     }
                 }
             }
@@ -451,6 +451,7 @@ struct PartyBar: View {
                 Text(p.name).bold(active)
             }
             .font(.callout)
+            .oneLine()
             .padding(.horizontal, 12).padding(.vertical, 8)
             .foregroundStyle(active ? Color.white : Color.primary)
             .background(active ? Color.accentColor : Color.secondary.opacity(0.12), in: Capsule())
@@ -483,14 +484,12 @@ struct PartyBar: View {
 private struct SkipVoteCard: View {
     @ObservedObject var session: GameSession
     let vote: SkipVote
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let here = session.party.players.filter { p in
             vote.voters.contains(p.id) && !session.table.hasPhone(p.id) && p.deviceID == nil
         }
         // At large text sizes the name and buttons stack instead of squeezing into one row.
-        let row = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("Someone wants to skip this moment").font(.callout).bold()
@@ -501,7 +500,7 @@ private struct SkipVoteCard: View {
                 .font(.caption).foregroundStyle(.secondary)
             ForEach(here) { p in
                 let mine = vote.votes[p.id.uuidString]
-                row {
+                ButtonRow {
                     Text(p.name)
                     Spacer()
                     Button(mine == true ? "Skip ✓" : "Skip") { session.voteSkip(p.id, true) }
@@ -509,10 +508,10 @@ private struct SkipVoteCard: View {
                     Button(mine == false ? "Keep going ✓" : "Keep going") { session.voteSkip(p.id, false) }
                         .tint(mine == false ? Color.accentColor : Color.secondary)
                 }
-                .buttonStyle(.bordered)
+                .pill()
             }
             Button("Go on without them", systemImage: "forward.end") { session.settleSkipVote(timeUp: true) }
-                .buttonStyle(.bordered)
+                .pill()
         }
         .padding(8)
         .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
@@ -523,22 +522,20 @@ private struct SkipVoteCard: View {
 private struct ReactionCard: View {
     @ObservedObject var session: GameSession
     let beat: ReactionBeat
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("The plan: \(beat.proposal)").font(.callout).bold()
-            let row = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(spacing: 6))
             ForEach(beat.players, id: \.self) { id in
                 if let p = session.party.player(id), p.present {
-                    row {
+                    ButtonRow(spacing: 6) {
                         Text(p.name)
                         ForEach(0..<3, id: \.self) { i in
                             let answer = GameSession.reactionAnswers[i]
                             let picked = beat.answers[id.uuidString] == answer
                             // The pick shows by a tick as well as by colour.
                             Button(["Go along", "Object", "Something else"][i] + (picked ? " ✓" : "")) { session.react(id, answer) }
-                                .buttonStyle(.bordered)
+                                .pill()
                                 .tint(picked ? Color.accentColor : Color.secondary)
                         }
                     }
@@ -570,7 +567,7 @@ struct PrivateScreenView: View {
                         Text("Pass the phone to \(name)").font(.title2).bold()
                         Text(screen.composing ? "Only \(name) should see what they're about to do." : "This is for \(name) alone.")
                             .foregroundStyle(.secondary)
-                        Button("I'm \(name)") { revealed = true }.buttonStyle(.borderedProminent)
+                        Button("I'm \(name)") { revealed = true }.pill(prominent: true)
                         Spacer()
                     }
                     .padding()
@@ -634,8 +631,8 @@ private struct NearbyPhonesSection: View {
                 HStack {
                     Text("\(r.peer.displayName) wants to join")
                     Spacer()
-                    Button("Allow") { table.answer(r, allow: true) }.buttonStyle(.borderedProminent)
-                    Button("Not now") { table.answer(r, allow: false) }.buttonStyle(.bordered)
+                    Button("Allow") { table.answer(r, allow: true) }.pill(prominent: true)
+                    Button("Not now") { table.answer(r, allow: false) }.pill()
                 }
             }
             if let problem = table.problem { Text(problem).font(.caption).foregroundStyle(.red) }

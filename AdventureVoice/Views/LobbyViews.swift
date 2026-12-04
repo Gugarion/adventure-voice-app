@@ -25,14 +25,13 @@ struct LobbyCard: View {
                 }
             }
             if let invite, let start {
-                HStack {
-                    Button("Invite friends", systemImage: "person.badge.plus", action: invite).buttonStyle(.bordered)
-                    Spacer()
+                ButtonRow {
+                    Button("Invite friends", systemImage: "person.badge.plus", action: invite).pill()
                     Button("Start the story", systemImage: "play.fill") {
                         // Starting before anyone joined sets the story up alone, so check first.
                         if players.contains(where: \.ownPhone) { start() } else { confirmAlone = true }
                     }
-                    .buttonStyle(.borderedProminent)
+                    .pill(prominent: true)
                 }
                 .confirmationDialog("Nobody has joined yet. Start anyway?", isPresented: $confirmAlone, titleVisibility: .visible) {
                     Button("Start anyway", action: start)
@@ -87,7 +86,7 @@ struct InterviewPanel: View {
             if !done {
                 ForEach(suggestions, id: \.letter) { o in
                     Button("\(o.letter)) \(o.text)") { send("\(o.letter)) \(o.text)") }
-                        .buttonStyle(.bordered).disabled(thinking)
+                        .pill(wraps: true).disabled(thinking)       // a story option: read as text, so it may wrap
                 }
                 Label("Answer in the text box below, or with the mic.", systemImage: "arrow.down")
                     .font(.caption).foregroundStyle(.secondary)

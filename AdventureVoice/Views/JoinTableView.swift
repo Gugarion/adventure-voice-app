@@ -44,10 +44,10 @@ struct JoinTableView: View {
                     VStack(spacing: 12) {
                         Text(why).multilineTextAlignment(.center)
                         if let again = guest.lastRejoin {
-                            Button("Try again") { guest.rejoinTable(again) }.buttonStyle(.borderedProminent)
+                            Button("Try again") { guest.rejoinTable(again) }.pill(prominent: true)
                             Button("Look for other tables") { guest.stop() }
                         } else {
-                            Button("Look again") { guest.stop() }.buttonStyle(.borderedProminent)
+                            Button("Look again") { guest.stop() }.pill(prominent: true)
                         }
                     }
                     .padding()
@@ -558,7 +558,7 @@ private struct GuestPlayView: View {
                     .font(.caption).foregroundStyle(.secondary)
                 if let me, v.voters.contains(me.id) {
                     let mine = v.votes[me.id.uuidString]
-                    HStack {
+                    ButtonRow {
                         // The vote shows by a tick as well as by colour.
                         Button(mine == true ? "Skip ✓" : "Skip") { guest.send(.skipVote(true)) }
                             .tint(mine == true ? Color.accentColor : Color.secondary)
@@ -567,7 +567,7 @@ private struct GuestPlayView: View {
                             .tint(mine == false ? Color.accentColor : Color.secondary)
                             .accessibilityValue(mine == false ? "Your vote" : "")
                     }
-                    .buttonStyle(.bordered)
+                    .pill()
                 }
             }
             .padding(10)
@@ -577,11 +577,11 @@ private struct GuestPlayView: View {
         if let r = state.reaction, let me, r.players.contains(me.id) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("The plan: \(r.proposal)").font(.callout).bold()
-                HStack {
+                ButtonRow {
                     ForEach(0..<3, id: \.self) { i in
                         let answer = GameSession.reactionAnswers[i]
                         Button(["Go along", "Object", "Something else"][i]) { guest.send(.react(answer)) }
-                            .buttonStyle(.bordered)
+                            .pill()
                             .tint(r.answers[me.id.uuidString] == answer ? Color.accentColor : Color.secondary)
                     }
                 }
@@ -717,10 +717,10 @@ struct TalkStatus: View {
                     .font(.callout).foregroundStyle(.secondary).lineLimit(3)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Button("Cancel", role: .cancel) { talk.stop() }
-                    .buttonStyle(.bordered)
+                    .pill()
                 if !talk.transcript.isEmpty {
                     Button("Send") { talk.finish() }
-                        .buttonStyle(.borderedProminent)
+                        .pill(prominent: true)
                 }
             }
             .font(.footnote)
@@ -732,9 +732,9 @@ struct TalkStatus: View {
                     Button("Cancel", role: .destructive) { talk.cancelPendingSend() }
                     Button("Edit") { if let t = talk.editPendingSend() { edit(t) } }
                     Spacer()
-                    Button("Send now") { talk.sendPendingNow() }.buttonStyle(.borderedProminent)
+                    Button("Send now") { talk.sendPendingNow() }.pill(prominent: true)
                 }
-                .buttonStyle(.bordered)
+                .pill()
                 .font(.footnote)
             }
             .padding(10)
@@ -743,7 +743,7 @@ struct TalkStatus: View {
             HStack {
                 Text("Listening in a moment...").font(.callout).foregroundStyle(.secondary)
                 Spacer()
-                Button("Not now") { talk.cancelAutoListen() }.buttonStyle(.bordered)
+                Button("Not now") { talk.cancelAutoListen() }.pill()
             }
             .font(.footnote)
         }
@@ -969,7 +969,7 @@ struct TableDownloadsBar: View {
                     }
                 }
                 Button("Play now, finish in the background") { hidden = true }
-                    .buttonStyle(.bordered)
+                    .pill()
             }
             .padding(.horizontal).padding(.vertical, 8)
             .background(.bar)

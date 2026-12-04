@@ -67,7 +67,7 @@ struct PlayView: View {
                         }
                         if session.awaitingNextChapter && session.phase == .idle {
                             Button("Begin Chapter \(session.story.chapter + 1)") { session.beginNextChapter() }
-                                .buttonStyle(.borderedProminent)
+                                .pill(prominent: true)
                                 .frame(maxWidth: .infinity)
                         }
                         Color.clear.frame(height: 1).id("bottom")
@@ -270,7 +270,7 @@ struct PlayView: View {
                 .padding(.horizontal).padding(.top, 4)
             if session.party.interviewsStart && session.interviewsRunning {
                 Button("Go on without them", systemImage: "forward.end") { session.finishInterviews(force: true) }
-                    .buttonStyle(.bordered).padding(.horizontal)
+                    .pill().padding(.horizontal)
             }
         }
     }
@@ -279,7 +279,7 @@ struct PlayView: View {
     private func interviewSwitch(_ local: [PartyPlayer], shown: UUID) -> AnyView? {
         if shown != session.party.active?.id {
             return AnyView(Button("Answer as \(session.party.player(shown)?.name ?? "them")") { session.setActive(shown) }
-                .buttonStyle(.bordered))
+                .pill())
         }
         guard local.count > 1 else { return nil }
         return AnyView(Menu("Switch") {
@@ -298,10 +298,10 @@ struct PlayView: View {
                         .font(.callout).foregroundStyle(.secondary).lineLimit(3)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Button("Cancel", role: .cancel) { session.stopListening() }
-                        .buttonStyle(.bordered)
+                        .pill()
                     if !session.listener.transcript.isEmpty {
                         Button("Send") { session.listener.finish() }
-                            .buttonStyle(.borderedProminent)
+                            .pill(prominent: true)
                     }
                 }
                 .font(.footnote)
@@ -313,9 +313,9 @@ struct PlayView: View {
                         Button("Cancel", role: .destructive) { session.cancelPendingSend() }
                         Button("Edit") { session.editPendingSend(); typing = true }
                         Spacer()
-                        Button("Send now") { session.sendPendingNow() }.buttonStyle(.borderedProminent)
+                        Button("Send now") { session.sendPendingNow() }.pill(prominent: true)
                     }
-                    .buttonStyle(.bordered)
+                    .pill()
                     .font(.footnote)
                 }
                 .padding(10)
@@ -324,7 +324,7 @@ struct PlayView: View {
                 HStack {
                     Text("Listening in a moment...").font(.callout).foregroundStyle(.secondary)
                     Spacer()
-                    Button("Not now") { session.cancelAutoListen() }.buttonStyle(.bordered)
+                    Button("Not now") { session.cancelAutoListen() }.pill()
                 }
                 .font(.footnote)
             }
@@ -572,25 +572,41 @@ private struct IllustrationStrip: View {
                 StoredImage(url: session.imageURL(p), fit: true, viewable: true, description: p.scene).frame(height: 280)
             }
             if entry.parsed?.scene != nil {
-                HStack {
-                    if session.illustrating.contains(turn) {
-                        ProgressView().controlSize(.small)
-                        Text(session.paintStatus(chapter: session.story.chapter, turn: turn)).font(.caption)
-                    } else {
-                        Button(pics.isEmpty ? "Paint" : "Paint again", systemImage: "paintbrush") {
-                            session.illustrate(entry)
-                        }
-                        .buttonStyle(.bordered)
-                        if session.picturesFromPC {
-                            Button("From my PC", systemImage: "desktopcomputer") { pickingFromPC = true }
-                                .buttonStyle(.bordered)
-                        }
+                // The buttons first; the swipe hint goes beside them when there's room, under them when not.
+                ViewThatFits(in: .horizontal) {
+                    HStack {
+                        paintButtons(pics: pics, turn: turn)
+                        if pics.count > 1 { Spacer(); swipeHint(pics.count) }
                     }
-                    if pics.count > 1 { Spacer(); Text("Swipe to pick · \(pics.count) versions").font(.caption2).foregroundStyle(.secondary) }
+                    VStack(alignment: .leading, spacing: 4) {
+                        ButtonRow { paintButtons(pics: pics, turn: turn) }
+                        if pics.count > 1 { swipeHint(pics.count) }
+                    }
                 }
                 .sheet(isPresented: $pickingFromPC) { PCPicturesView(session: session, entry: entry) }
             }
         }
+    }
+
+    @ViewBuilder
+    private func paintButtons(pics: [Illustration], turn: Int) -> some View {
+        if session.illustrating.contains(turn) {
+            HStack {
+                ProgressView().controlSize(.small)
+                Text(session.paintStatus(chapter: session.story.chapter, turn: turn)).font(.caption)
+            }
+        } else {
+            Button(pics.isEmpty ? "Paint" : "Paint again", systemImage: "paintbrush") { session.illustrate(entry) }
+                .pill()
+            if session.picturesFromPC {
+                Button("From my PC", systemImage: "desktopcomputer") { pickingFromPC = true }
+                    .pill()
+            }
+        }
+    }
+
+    private func swipeHint(_ count: Int) -> some View {
+        Text("Swipe to pick · \(count) versions").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
     }
 }
 
@@ -701,6 +717,7 @@ struct JumpToLatestButton: View {
                 Text(newCount > 0 ? "\(newCount) new" : "Latest")
             }
             .font(.footnote.bold())
+            .oneLine()
             .padding(.horizontal, 12).padding(.vertical, 8)
             .background(.thinMaterial, in: Capsule())
         }
@@ -818,8 +835,8 @@ private struct JoinRequestBanner: View {
                 Label("\(r.peer.displayName) wants to join", systemImage: "person.badge.plus")
                     .font(.callout).lineLimit(2)
                 Spacer()
-                Button("Allow") { table.answer(r, allow: true) }.buttonStyle(.borderedProminent)
-                Button("Not now") { table.answer(r, allow: false) }.buttonStyle(.bordered)
+                Button("Allow") { table.answer(r, allow: true) }.pill(prominent: true)
+                Button("Not now") { table.answer(r, allow: false) }.pill()
             }
             .padding(.horizontal).padding(.vertical, 8)
             .background(.bar)
@@ -840,13 +857,13 @@ private struct RedrawCard: View {
                     .font(.callout)
                 Text("Paint them again? That takes \(session.painter) \(session.redrawEstimate(offer.all)) for all of them. The old pictures stay a swipe away.")
                     .font(.caption).foregroundStyle(.secondary)
-                HStack {
-                    Button("All \(offer.all)") { session.redraw(offer, from: nil) }.buttonStyle(.borderedProminent)
+                ButtonRow {
+                    Button("All \(offer.all)") { session.redraw(offer, from: nil) }.pill(prominent: true)
                     if offer.fromCount > 0, offer.fromCount < offer.all {
                         Button("From ch. \(offer.from) (\(offer.fromCount))") { session.redraw(offer, from: offer.from) }
-                            .buttonStyle(.bordered)
+                            .pill()
                     }
-                    Button("Not now") { session.redrawOffer = nil }.buttonStyle(.bordered)
+                    Button("Not now") { session.redrawOffer = nil }.pill()
                 }
                 .font(.callout)
             }
@@ -859,7 +876,7 @@ private struct RedrawCard: View {
                 Text("Painting again: \(session.redrawsLeft) picture\(session.redrawsLeft == 1 ? "" : "s") (\(session.redrawEstimate(session.redrawsLeft)))")
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Button("Stop") { session.cancelRedraws() }.buttonStyle(.bordered)
+                Button("Stop") { session.cancelRedraws() }.pill()
             }
             .padding(.horizontal).padding(.vertical, 6)
             .background(.bar)

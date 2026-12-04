@@ -55,7 +55,7 @@ struct VoiceEditor: View {
                 Text("This engine is switched off because the app ran out of memory loading it. Its lines are skipped (the text still shows).")
                     .font(.caption).foregroundStyle(.orange)
                 Button("Turn it back on") { TTSHost.reenable(profile.engine); voicesChanged += 1 }
-                    .buttonStyle(.bordered)
+                    .pill()
             }
         }
     }
@@ -121,7 +121,7 @@ struct CastVoicesView: View {
                         Button("Stop") { designTask?.cancel() }
                     } else if session.speakers.contains(where: needsDesign) {
                         Button("Design a voice for every character", systemImage: "wand.and.stars") { designAll() }
-                            .buttonStyle(.borderedProminent)
+                            .pill(prominent: true)
                         Text("Uses the DM's description of each character. You can re-roll any of them after.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
@@ -386,7 +386,7 @@ struct DownloadedModelsSection: View {
                         Text(ModelStorage.label(item.bytes)).font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button("Delete", role: .destructive) { pending = item }.buttonStyle(.borderless)
+                    Button("Delete", role: .destructive) { pending = item }.buttonStyle(.borderless).oneLine()
                 }
             }
             if loaded && !items.isEmpty {

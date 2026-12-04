@@ -183,7 +183,7 @@ struct LoreCardView: View {
                         HStack { ProgressView().controlSize(.small); Text("Painting...").font(.caption) }
                     } else if session.canPaintLore {
                         Button(l.picture == nil ? "Paint it" : "Paint again", systemImage: "paintbrush") { session.paintLore(l.id) }
-                            .buttonStyle(.bordered)
+                            .pill()
                     }
                     NavigationLink {
                         AskDMView(session: session, request: AskRequest(question: "Tell me more about \(l.term)."))

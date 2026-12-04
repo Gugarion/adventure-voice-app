@@ -20,7 +20,7 @@ struct YourCallCard: View {
             Text(text).font(.callout)
             if mine {
                 Button("OK", systemImage: "checkmark") { answer("OK") }
-                    .buttonStyle(.borderedProminent)
+                    .pill(prominent: true)
                     .disabled(busy)
                 ForEach(alternatives, id: \.letter) { o in
                     Button { answer("\(o.letter)) \(o.text)") } label: {
@@ -46,7 +46,7 @@ struct YourCallCard: View {
                 Text("The story waits for \(player) to decide.").font(.caption).foregroundStyle(.secondary)
                 if canGoOn {
                     Button("Go on without them", systemImage: "forward.end") { goOn() }
-                        .buttonStyle(.bordered).disabled(busy)
+                        .pill().disabled(busy)
                 }
             }
         }

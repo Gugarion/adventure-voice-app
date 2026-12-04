@@ -37,7 +37,7 @@ struct PartyChoiceCard: View {
             if let me, choice.voters.contains(me) || choice.decider == me { myControls(me) }
             if canGoOn {
                 Button("Go on without them", systemImage: "forward.end") { goOn() }
-                    .buttonStyle(.bordered)
+                    .pill()
                     .disabled(busy)
             }
         }
@@ -190,7 +190,7 @@ struct PartyChoiceCard: View {
         } label: {
             Label("More", systemImage: "ellipsis.circle")
         }
-        .buttonStyle(.bordered)
+        .pill()
     }
 
     @ViewBuilder
@@ -199,24 +199,25 @@ struct PartyChoiceCard: View {
             HStack {
                 TextField(help ? "How you help \(name(decider))" : "How you get in \(name(decider))'s way", text: $assistText, axis: .vertical)
                     .textFieldStyle(.roundedBorder)
+                // Styled one by one: a one-line limit on the row would squash the text field too.
                 Button("Commit") { send(.assist(help: help, text: assistText)); assistHelp = nil }
+                    .pill()
                     .disabled(assistText.trimmingCharacters(in: .whitespaces).isEmpty)
-                Button("Cancel", role: .cancel) { assistHelp = nil }
+                Button("Cancel", role: .cancel) { assistHelp = nil }.pill()
             }
-            .buttonStyle(.bordered)
         } else if let a = choice.assists[me.uuidString] {
             HStack {
                 Label((a.help ? "You help: " : "You hinder: ") + a.text, systemImage: a.help ? "hand.raised" : "hand.thumbsdown")
                     .font(.caption)
                 Spacer()
-                Button("Take back") { send(.assist(help: a.help, text: "")) }.buttonStyle(.bordered)
+                Button("Take back") { send(.assist(help: a.help, text: "")) }.pill()
             }
         } else {
-            HStack {
+            ButtonRow {
                 Button("Help", systemImage: "hand.raised") { assistText = ""; assistHelp = true }
                 Button("Hinder", systemImage: "hand.thumbsdown") { assistText = ""; assistHelp = false }
             }
-            .buttonStyle(.bordered)
+            .pill()
         }
     }
 
@@ -235,29 +236,30 @@ struct PartyChoiceCard: View {
             HStack {
                 TextField("Your option", text: $optionText, axis: .vertical)
                     .textFieldStyle(.roundedBorder)
+                // Styled one by one: a one-line limit on the row would squash the text field too.
                 Button("Add") {
                     send(.add(optionText))
                     writing = false
                 }
+                .pill()
                 .disabled(optionText.trimmingCharacters(in: .whitespaces).isEmpty)
                 Button("Cancel", role: .cancel) {
                     writing = false
                     send(.writing(false))
                 }
+                .pill()
             }
-            .buttonStyle(.bordered)
         } else {
-            HStack {
+            ButtonRow {
                 Button(mine == nil ? "Add an option" : "Edit my option", systemImage: "plus.bubble") {
                     optionText = mine?.text ?? ""
                     writing = true
                     send(.writing(true))
                 }
                 if mine != nil { Button("Take it back", role: .destructive) { send(.withdraw) } }
-                Spacer()
                 moreMenu(me)
             }
-            .buttonStyle(.bordered)
+            .pill()
         }
         if editingMeanwhile {
             VStack(alignment: .leading, spacing: 4) {
@@ -268,7 +270,7 @@ struct PartyChoiceCard: View {
                         send(.meanwhile(meanwhileText))
                         editingMeanwhile = false
                     }
-                    .buttonStyle(.bordered)
+                    .pill()
                 }
                 Text("Only the DM sees it, and works it into the same scene.").font(.caption).foregroundStyle(.secondary)
             }
@@ -346,6 +348,7 @@ struct ChoiceResultCard: View {
                 if !row.voters.isEmpty {
                     Text("\(row.voters.count)")
                         .font(.caption.bold().monospacedDigit())
+                        .oneLine()
                         .padding(.horizontal, 7).padding(.vertical, 2)
                         .background(Color.secondary.opacity(0.2), in: Capsule())
                         .accessibilityLabel("\(row.voters.count) vote\(row.voters.count == 1 ? "" : "s")")

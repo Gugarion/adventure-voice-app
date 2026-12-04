@@ -44,7 +44,7 @@ struct PaintQueueView: View {
                         }
                         Spacer()
                         Button("Cancel", role: .destructive) { session.cancelArt(job) }
-                            .buttonStyle(.bordered)
+                            .pill()
                     }
                 }
             }
