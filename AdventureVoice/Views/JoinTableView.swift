@@ -309,7 +309,8 @@ private struct GuestPlayView: View {
                                                      text: call.text, alternatives: call.alternatives.map { TurnOption(letter: $0.letter, text: $0.text) },
                                                      mine: call.player == me?.id, busy: state.busy, answer: { guest.say($0) })
                                     } else if let c = state.choice, c.turn == e.id {
-                                        PartyChoiceCard(choice: c, me: me?.id,
+                                        // On their own time a player answers with their move for the round, not a vote.
+                                        PartyChoiceCard(choice: c, me: guest.votesLive ? me?.id : nil,
                                                         names: Dictionary(state.seats.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }),
                                                         busy: state.busy, face: { faceURL($0, $1) }, send: { guest.send(.choice($0)) })
                                     } else if e.id == lastDM {

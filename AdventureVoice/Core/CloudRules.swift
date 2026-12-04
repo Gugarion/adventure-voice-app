@@ -27,6 +27,15 @@ enum CloudRules {
         path.lastIndex(of: "/").map { String(path[path.index(after: $0)...]) } ?? path
     }
 
+    /// When a player's move file was written, in seconds, from its name ("<phone>-<milliseconds>.json"). The
+    /// move's own date is only to the second, so two moves in the same second (a vote and the "still here"
+    /// signal sent every few seconds) looked like one, and the second was dropped as a copy.
+    static func moveTime(_ name: String) -> Double? {
+        guard name.hasSuffix(".json"), let dash = name.lastIndex(of: "-") else { return nil }
+        let digits = name[name.index(after: dash)...].dropLast(5)
+        return Double(digits).map { $0 / 1000 }
+    }
+
     /// Each shared table is its own zone, shared as a whole: "table-<story id>".
     static func zoneName(_ story: UUID) -> String { "table-" + story.uuidString }
 

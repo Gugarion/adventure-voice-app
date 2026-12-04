@@ -486,6 +486,8 @@ final class TableGuest: NSObject, ObservableObject {
     var pendingVoiceTakeBack = false                           // "undo that" said aloud: waits for a yes
 
     var usesCloud: Bool { cloudStory != nil }
+    /// Party choice is for the players here live: nearby, or live over iCloud (not on their own time).
+    var votesLive: Bool { cloudStory == nil || cloudLive }
 
     static var savedName: String {
         get { UserDefaults.standard.string(forKey: "table.myName") ?? "" }

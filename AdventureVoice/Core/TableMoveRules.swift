@@ -143,6 +143,16 @@ enum TableMoveRules {
         }
     }
 
+    /// Moves that go to the DM and wait while it's busy (or while a check-in, a clash or a Snap waits on
+    /// someone else). Only these keep their place in line: a vote, a reaction or anything else from the same
+    /// phone never waits behind them. One waiting move used to hold up every move after it, from every phone.
+    static func waitsForDM(_ move: TableMove) -> Bool {
+        switch move {
+        case .say, .secret: return true
+        default: return false
+        }
+    }
+
     /// Whether a phone may take a player's seat: the player exists, isn't the host, and no other phone has it.
     static func canClaim(_ id: UUID, party: Party, heldByAnotherPhone: Bool) -> Bool {
         party.player(id) != nil && id != party.hostID && !heldByAnotherPhone

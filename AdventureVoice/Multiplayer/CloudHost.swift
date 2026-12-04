@@ -20,6 +20,9 @@ struct SharedTable: Codable {
 struct SharedSeat: Codable {
     var player: PartyPlayer
     var move: String?
+    /// The open Party choice as this player may see it: their own Meanwhile move, help or hinder, and their own
+    /// vote when votes are hidden. The table's copy, which everyone can read, has none of those.
+    var choice: PartyChoice? = nil
 }
 
 struct SharedMove: Codable {
@@ -143,7 +146,8 @@ final class CloudHost: ObservableObject {
         await CloudTables.shared.sendPrivateNudges(Self.unread(s.party.players), phones: Set(claims.keys), story: story)
         for p in s.party.players {
             guard let phone = p.deviceID else { continue }
-            if let seat = TableCodec.encode(SharedSeat(player: p, move: s.declarations[p.id] ?? s.party.ownTimeMoves[p.id.uuidString])),
+            let move = s.declarations[p.id] ?? s.party.ownTimeMoves[p.id.uuidString]
+            if let seat = TableCodec.encode(SharedSeat(player: p, move: move, choice: s.party.choice?.visible(to: p.id))),
                let sealed = TableIdentity.seal(seat, for: phone) {
                 await iCloud.write("\(story)/players/\(p.id.uuidString).json", sealed)
             }
@@ -199,6 +203,7 @@ final class CloudHost: ObservableObject {
         let seenKey = "drop.lastMove.\(story)"
         var seen = UserDefaults.standard.dictionary(forKey: seenKey) as? [String: Double] ?? [:]
         defer { UserDefaults.standard.set(seen, forKey: seenKey) }
+        var held = Set<String>()                   // phones whose move to the DM waits: their later ones wait too
         for name in await iCloud.list("\(story)/moves") {
             let path = "\(story)/moves/\(name)"
             let data = await iCloud.read(path)
@@ -213,15 +218,20 @@ final class CloudHost: ObservableObject {
                 }
                 continue
             }
-            // A copy of an earlier move put back in iCloud is ignored.
-            let at = move.created.timeIntervalSince1970
-            // A copy of a move already taken (iCloud can still list a file for a while after it was removed) is
-            // dropped too, not taken again.
-            if let last = seen[move.phone], at <= last { await iCloud.remove(path); continue }
+            // Moves to the DM and everything else are two lines, so a waiting move never holds up a vote.
+            let toDM = TableMove(move.message).map(TableMoveRules.waitsForDM) ?? false
+            if toDM && held.contains(move.phone) { continue }
+            let line = toDM ? move.phone : move.phone + "|table"
+            // A copy of a move already taken (iCloud can still list a file for a while after it was removed, or an
+            // earlier move is put back) is dropped, not taken again. Times are to the millisecond, from the name.
+            let at = CloudRules.moveTime(name) ?? move.created.timeIntervalSince1970
+            if let last = seen[line] ?? seen[move.phone], at <= last { await iCloud.remove(path); continue }
             if s.applyRemoteMove(move, live: !(move.ownTime ?? false)) {
-                seen[move.phone] = at
+                seen[line] = at
                 await iCloud.remove(path)
-            } else { break }                       // the DM is busy: keep this and later moves, in order, for next time
+            } else {
+                held.insert(move.phone)            // the DM is busy: keep it, and this phone's later moves to the DM
+            }
         }
     }
 }
@@ -340,6 +350,7 @@ extension TableGuest {
         if let mine, let seat = TableCodec.decode(SharedSeat.self, seatData) {
             s.you = seat.player
             s.yourMove = seat.move ?? (state?.you?.id == mine ? state?.yourMove : nil)
+            if let c = seat.choice, c.turn == s.choice?.turn { s.choice = c }
             waitingToBeAdded = false
         } else if state?.you != nil {
             s.you = state?.you                 // keep showing them until the host's file catches up
@@ -367,6 +378,9 @@ extension TableGuest {
         guard let body = TableCodec.encode(move), let data = TableIdentity.sign(body) else { return }
         Task { await iCloud.write("\(story)/moves/\(file)", data) }
         switch m {
+        case .choice(let a):
+            // Shown at once; the host's copy replaces it a few seconds later.
+            if var c = state?.choice, let me = state?.you?.id, c.apply(a, by: me) { state?.choice = c }
         case .claim, .newPlayer:
             waitingToBeAdded = true
             if !cloudLive {
