@@ -39,9 +39,9 @@ enum FaceCutout {
     /// same size, with the painted background inside the circle.
     static func make(_ image: CGImage) -> CGImage? {
         let face = largestFace(in: image)
-        let crop = face.map { crop(face: pixelBox($0, width: image.width, height: image.height)) }
+        let square = face.map { Self.crop(face: pixelBox($0, width: image.width, height: image.height)) }
             ?? fallbackCrop(width: image.width, height: image.height)
-        return compose(image, mask: foregroundMask(image), crop: crop)
+        return compose(image, mask: foregroundMask(image), crop: square)
     }
 
     /// The biggest face in the picture, normalised.
