@@ -23,11 +23,16 @@ enum CharacterPhotoRules {
 
     static func isPhotoFile(_ name: String) -> Bool { name.hasPrefix(filePrefix) }
 
-    /// How every character sheet is laid out (on a wide canvas): three full-body views at the same scale on one
-    /// plain background. A large portrait beside them made the model mix scales and draw the bodies oversized,
-    /// and on a square canvas the figures came out squeezed and cropped. This is the PC's one-picture sheet; the
-    /// iPhone paints each view on its own, front first (SheetViewRules). The story's style still sets how it's painted, never the backdrop.
-    static let sheetLayout = "Three full-body views side by side at the same scale and height: front, three-quarter and profile, each with natural, realistic body proportions, the whole figure in frame from the top of the head to the feet with space around it, the face clearly drawn with well-formed eyes. One plain, flat neutral grey background behind all three, with no scenery, weather or effects. \(SheetViewRules.lighting) Consistent design. No text."
+    /// How every character sheet is laid out: one picture, a turnaround of three views side by side. Tested
+    /// with FLUX.2 klein 4B: this wording on a 1248 x 832 canvas at six steps gives figures about 7.5 to 8 heads
+    /// tall, the same face in every view and a real turn. A shorter canvas made the figures squat, and painting
+    /// each view on its own (front first) gave unreliable turns at three times the time and memory.
+    static let sheetLayout = "Character turnaround of the same character shown three times, identical face, hair and outfit in every view: front view, three-quarter view and side profile, standing side by side. Realistic adult proportions, about eight heads tall, long legs, small feet and hands in proportion. Each full figure fits inside the frame with empty space above the head and below the boots. Plain flat grey studio background. No text."
+
+    /// The iPhone's character sheet canvas (multiples of 16), and the one used only when the player chose
+    /// smaller pictures in Settings > Pictures, after a warning.
+    static let sheetSize = (width: 1248, height: 832)
+    static let smallerSheetSize = (width: 1152, height: 768)
 
     /// The reference sheet prompt when the character has a photo: the person in picture 1 becomes the character.
     static func sheetPrompt(name: String, look: String, style: String) -> String {

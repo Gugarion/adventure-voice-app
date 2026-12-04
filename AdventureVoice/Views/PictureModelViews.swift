@@ -53,7 +53,7 @@ struct PictureModelRow: View {
                 LabeledContent("Picture model", value: "Downloaded")
                 VStack(alignment: .leading, spacing: 4) {
                     Toggle("Touch up faces", isOn: $touchUpFaces)
-                    Text("Paints each small face in a picture or character sheet again, larger, so eyes come out right. Adds about half a minute per face (two at most).")
+                    Text("Paints each small face in a picture or character sheet again, larger, so eyes come out right. Adds about half a minute per face (two in a scene, three on a character sheet).")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 smallerToggle

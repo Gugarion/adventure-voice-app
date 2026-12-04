@@ -23,7 +23,8 @@ final class CharacterPhotoRulesTests: XCTestCase {
         XCTAssertTrue(p.contains("person in picture 1 into Mira, tall smuggler in a long coat"))
         XCTAssertTrue(p.contains("face shape, hair, skin tone and build"))
         XCTAssertTrue(p.hasSuffix(CharacterPhotoRules.sheetLayout))
-        XCTAssertTrue(CharacterPhotoRules.sheetLayout.contains("natural, realistic body proportions"))
+        XCTAssertTrue(CharacterPhotoRules.sheetLayout.contains("about eight heads tall"))
+        XCTAssertTrue(CharacterPhotoRules.sheetLayout.contains("identical face"))
     }
 
     func testDescriptionKeepsCostumeAndNeverIdentifies() {
@@ -51,5 +52,14 @@ final class CharacterPhotoRulesTests: XCTestCase {
         let ana = party.players[1].id, photo = Data(repeating: 1, count: 300_000)
         XCTAssertEqual(TableMoveRules.action(for: .characterPhoto(photo), player: ana, live: true, party: party), .characterPhoto(ana, photo))
         XCTAssertEqual(TableMoveRules.action(for: .characterPhoto(Data(count: 5_000_000)), player: ana, live: true, party: party), .none)
+    }
+
+    func testSheetCanvasIsWideAndTallEnough() {
+        for size in [CharacterPhotoRules.sheetSize, CharacterPhotoRules.smallerSheetSize] {
+            XCTAssertEqual(size.width % 16, 0)
+            XCTAssertEqual(size.height % 16, 0)
+            XCTAssertEqual(Double(size.width) / Double(size.height), 1.5, accuracy: 0.01)
+        }
+        XCTAssertGreaterThanOrEqual(CharacterPhotoRules.sheetSize.height, 832)
     }
 }
