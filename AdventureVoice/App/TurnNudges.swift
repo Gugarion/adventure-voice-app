@@ -2,7 +2,7 @@ import CloudKit
 import UIKit
 import UserNotifications
 
-/// "Your turn" notifications for iCloud tables that reach a phone even when the app was swiped away. A silent
+/// "Your turn" (and private message) notifications for iCloud tables that reach a phone even when the app was swiped away. A silent
 /// push can't do that, and a shared database only allows whole-database subscriptions, which can't be aimed at
 /// one player. So the host's phone leaves each player who is up a small `Nudge` record in the app's public
 /// database (one per player per table, overwritten each turn), and each phone subscribes to the nudges
@@ -78,10 +78,46 @@ extension CloudTables {
         UserDefaults.standard.set(sent, forKey: sentKey)
     }
 
+    /// After the host publishes: a nudge for each player with a new private message or answer they haven't
+    /// read, once per item. Players who left lose theirs.
+    func sendPrivateNudges(_ unread: [NudgeRules.Unread], phones: Set<String>, story: String) async {
+        let db = container.publicCloudDatabase
+        let sentKey = "nudge.inbox.\(story)"
+        var sent = UserDefaults.standard.dictionary(forKey: sentKey) as? [String: String] ?? [:]
+        let gone = sent.keys.filter { !phones.contains($0) }
+        if !gone.isEmpty {
+            let ids = gone.map { CKRecord.ID(recordName: NudgeRules.privateRecordName(story: story, phone: $0)) }
+            if (try? await db.modifyRecords(saving: [], deleting: ids)) != nil {
+                for phone in gone { sent[phone] = nil }
+                UserDefaults.standard.set(sent, forKey: sentKey)
+            }
+        }
+        let due = NudgeRules.privateDue(unread, sent: sent, host: TableCodec.phoneID)
+        guard !due.isEmpty else { return }
+        let records = due.map { n -> CKRecord in
+            let r = CKRecord(recordType: Self.nudgeType,
+                             recordID: CKRecord.ID(recordName: NudgeRules.privateRecordName(story: story, phone: n.phone)))
+            r["to"] = n.phone as CKRecordValue
+            r["story"] = story as CKRecordValue
+            r["title"] = "Adventure Together" as CKRecordValue        // generic: the public database is readable
+            r["body"] = n.body as CKRecordValue
+            return r
+        }
+        guard let result = try? await db.modifyRecords(saving: records, deleting: [], savePolicy: .allKeys) else { return }
+        for n in due where (try? result.saveResults[CKRecord.ID(recordName: NudgeRules.privateRecordName(story: story, phone: n.phone))]?.get()) != nil {
+            sent[n.phone] = n.key
+        }
+        UserDefaults.standard.set(sent, forKey: sentKey)
+    }
+
     /// The table ended: its nudges go too.
     func clearNudges(story: String, phones: [String]) async {
         UserDefaults.standard.removeObject(forKey: "nudge.sent.\(story)")
-        let ids = phones.map { CKRecord.ID(recordName: NudgeRules.recordName(story: story, phone: $0)) }
+        UserDefaults.standard.removeObject(forKey: "nudge.inbox.\(story)")
+        let ids = phones.flatMap { phone in
+            [NudgeRules.recordName(story: story, phone: phone), NudgeRules.privateRecordName(story: story, phone: phone)]
+                .map { CKRecord.ID(recordName: $0) }
+        }
         guard !ids.isEmpty else { return }
         _ = try? await container.publicCloudDatabase.modifyRecords(saving: [], deleting: ids)
     }

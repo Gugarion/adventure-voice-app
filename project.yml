@@ -12,10 +12,11 @@ settings:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "1.0"
     CURRENT_PROJECT_VERSION: "1"
-    # Settings > About links and the support address. Set by the build (for example from repository variables), never written here.
-    PRIVACY_POLICY_URL: ""
-    SUPPORT_URL: ""
-    SUPPORT_EMAIL: ""
+    # Settings > About links and the support address. Placeholders until the real pages exist: replace them
+    # before App Store review (the build can override them, for example from repository variables).
+    PRIVACY_POLICY_URL: "https://example.com/adventure-together/privacy"
+    SUPPORT_URL: "https://example.com/adventure-together/support"
+    SUPPORT_EMAIL: "support@example.com"
 packages:
   # On-device neural voices (Kokoro, Qwen3-TTS). Models download inside the app; none are bundled.
   MLXAudio:

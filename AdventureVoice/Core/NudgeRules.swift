@@ -50,6 +50,34 @@ enum NudgeRules {
         return asks + due.filter { n in !asked.contains(n.phone) }
     }
 
+    /// The newest unread private thing on a player's phone: a message from the DM, or the DM's answer to
+    /// their question.
+    struct Unread: Equatable {
+        var phone: String
+        var newest: UUID
+        var answer: Bool
+    }
+
+    /// The newest unread item of an inbox, or nil when everything is read.
+    static func unread(phone: String, inbox: [(id: UUID, created: Date, answer: Bool, read: Bool)]) -> Unread? {
+        guard let newest = inbox.filter({ !$0.read }).max(by: { $0.created < $1.created }) else { return nil }
+        return Unread(phone: phone, newest: newest.id, answer: newest.answer)
+    }
+
+    /// Private nudges: each phone hears once about its newest unread message or answer. They have their own
+    /// record, so they never replace a "Your turn". Generic words only: the public database is readable.
+    static func privateDue(_ unread: [Unread], sent: [String: String], host: String) -> [Nudge] {
+        unread.sorted { $0.phone < $1.phone }.compactMap { u in
+            guard u.phone != host else { return nil }
+            let k = "inbox:\(u.newest.uuidString)"
+            guard sent[u.phone] != k else { return nil }
+            return Nudge(phone: u.phone, key: k, body: u.answer ? "The DM answered your question" : "A private message for you")
+        }
+    }
+
+    /// The private nudge's record name: one per player per table, beside the turn nudge.
+    static func privateRecordName(story: String, phone: String) -> String { recordName(story: story, phone: phone) + "-inbox" }
+
     /// The nudge record's name in the public database: one per player per table, overwritten each turn, so
     /// nothing piles up.
     static func recordName(story: String, phone: String) -> String { "nudge-\(story)-\(phone)" }

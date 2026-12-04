@@ -55,4 +55,28 @@ final class NudgeRulesTests: XCTestCase {
     func testOneRecordPerPlayerPerTable() {
         XCTAssertEqual(NudgeRules.recordName(story: "S", phone: "P"), "nudge-S-P")
     }
+
+    func testPrivateNudgeTellsOnceAboutTheNewestUnread() {
+        let old = UUID(), new = UUID(), seen = UUID()
+        let now = Date()
+        let inbox = [(id: old, created: now.addingTimeInterval(-60), answer: false, read: false),
+                     (id: seen, created: now.addingTimeInterval(30), answer: false, read: true),
+                     (id: new, created: now, answer: true, read: false)]
+        let u = NudgeRules.unread(phone: "ana", inbox: inbox)
+        XCTAssertEqual(u, NudgeRules.Unread(phone: "ana", newest: new, answer: true))
+        XCTAssertNil(NudgeRules.unread(phone: "ana", inbox: [(id: seen, created: now, answer: false, read: true)]))
+
+        let due = NudgeRules.privateDue([u!], sent: [:], host: "host")
+        XCTAssertEqual(due.map(\.body), ["The DM answered your question"])
+        XCTAssertEqual(NudgeRules.privateDue([u!], sent: ["ana": due[0].key], host: "host"), [])
+        let message = NudgeRules.Unread(phone: "ben", newest: old, answer: false)
+        XCTAssertEqual(NudgeRules.privateDue([message], sent: [:], host: "host").first?.body, "A private message for you")
+        XCTAssertEqual(NudgeRules.privateDue([NudgeRules.Unread(phone: "host", newest: old, answer: false)], sent: [:], host: "host"), [])
+    }
+
+    func testPrivateNudgesHaveTheirOwnRecordAndNoStoryText() {
+        XCTAssertNotEqual(NudgeRules.privateRecordName(story: "s", phone: "p"), NudgeRules.recordName(story: "s", phone: "p"))
+        let due = NudgeRules.privateDue([NudgeRules.Unread(phone: "ana", newest: UUID(), answer: false)], sent: [:], host: "h")
+        XCTAssertFalse(due[0].body.contains("ana"))
+    }
 }

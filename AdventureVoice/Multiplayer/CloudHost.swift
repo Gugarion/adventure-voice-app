@@ -120,6 +120,15 @@ final class CloudHost: ObservableObject {
         lastChecked = Date()
     }
 
+    /// Each joined player's newest unread private message or answer.
+    private static func unread(_ players: [PartyPlayer]) -> [NudgeRules.Unread] {
+        players.compactMap { p in
+            guard let phone = p.deviceID else { return nil }
+            let inbox = p.inbox.map { (id: $0.id, created: $0.created, answer: $0.question != nil, read: $0.read) }
+            return NudgeRules.unread(phone: phone, inbox: inbox)
+        }
+    }
+
     private func publish() async {
         guard let s = session, let iCloud, let story, !s.party.players.isEmpty else { return }      // a host alone can be joined
         var claims: [String: UUID] = [:]
@@ -131,6 +140,7 @@ final class CloudHost: ObservableObject {
         guard let data = TableCodec.encode(table) else { return }
         await iCloud.write("\(story)/table.json", data)
         await CloudTables.shared.sendNudges(table, story: story)
+        await CloudTables.shared.sendPrivateNudges(Self.unread(s.party.players), phones: Set(claims.keys), story: story)
         for p in s.party.players {
             guard let phone = p.deviceID else { continue }
             if let seat = TableCodec.encode(SharedSeat(player: p, move: s.declarations[p.id] ?? s.party.ownTimeMoves[p.id.uuidString])),
