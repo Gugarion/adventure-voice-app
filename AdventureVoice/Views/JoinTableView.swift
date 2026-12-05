@@ -290,7 +290,7 @@ private struct GuestPlayView: View {
                                         Label("Revised", systemImage: "pencil.line").font(.caption2).foregroundStyle(.secondary)
                                     }
                                     if state.tableMood == true, e.id == state.entries.last?.id, state.live.isEmpty {
-                                        MoodRow(mood: state.mood ?? [:], me: me?.id, face: { faceURL($0, $1) }) { guest.send(.mood($0)) }
+                                        MoodRow(mood: state.mood ?? [:], me: me?.id, face: { guest.faceRecipe(player: $0) }) { guest.send(.mood($0)) }
                                     }
                                     if let clock = state.clock, e.id == state.entries.last?.id {
                                         Label(clock, systemImage: "hourglass").font(.caption).foregroundStyle(.orange)
@@ -312,7 +312,7 @@ private struct GuestPlayView: View {
                                         // On their own time a player answers with their move for the round, not a vote.
                                         PartyChoiceCard(choice: c, me: guest.votesLive ? me?.id : nil,
                                                         names: Dictionary(state.seats.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }),
-                                                        busy: state.busy, face: { faceURL($0, $1) }, send: { guest.send(.choice($0)) })
+                                                        busy: state.busy, face: { guest.faceRecipe(player: $0) }, send: { guest.send(.choice($0)) })
                                     } else if e.id == lastDM {
                                         ForEach(e.options, id: \.letter) { o in
                                             Button { guest.say("\(o.letter)) \(o.text)") } label: {
@@ -657,9 +657,6 @@ private struct GuestPlayView: View {
         return TablePictures.url(p.id, story: story)
     }
 
-    /// A player's painted face for a reaction, once it has arrived from the host's phone.
-    private func faceURL(_ player: String, _ emoji: String) -> URL? { guest.faceURL(player: player, emoji: emoji) }
-
     private func sendDraft() {
         let t = guest.draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
@@ -833,15 +830,8 @@ struct GuestLookView: View {
                 } footer: {
                     Text("\(who) is painted to look like the person in the photo. It goes to the host's phone, which sends it once to Anthropic to be described and keeps it for painting. It's never shown to the other players.")
                 }
-                if let me = guest.state?.you?.id {
-                    FaceRedoSection(faces: FaceExpression.allCases.compactMap { e in
-                                        guest.faceURL(player: me.uuidString, emoji: e.emoji).map { (emoji: e.emoji, url: $0) }
-                                    },
-                                    waiting: guest.state?.redoingFaces ?? [], canRedo: true,
-                                    redo: { guest.send(.redoFace($0)) })
-                }
-                OwnFaceSection(painted: guest.state?.ownFaces, total: guest.state?.faceSetSize ?? 12, keptOn: "the host's phone",
-                               pick: { guest.send(.ownFace($0)) }, delete: { guest.send(.ownFace(nil)) })
+                FaceEditorSection(face: (guest.state?.you?.id).flatMap { guest.faceRecipe(player: $0.uuidString) },
+                                  isOwn: guest.state?.you?.face != nil, save: { guest.send(.face($0)) })
                 Section {
                     TextField("e.g. cut her hair short, lost his left arm, five years older", text: $change, axis: .vertical)
                         .lineLimit(2...4)
@@ -912,7 +902,7 @@ private struct GuestPicturesView: View {
 
     var body: some View {
         let all = TablePictures.saved(story)
-        let sheets = all.filter { $0.key != nil && !ReactionFaceRules.isPictureKey($0.key) }
+        let sheets = all.filter { $0.key != nil }
         let scenes = all.filter { $0.key == nil }.sorted { $0.saved > $1.saved }
         NavigationStack {
             ScrollView {

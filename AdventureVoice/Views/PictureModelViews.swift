@@ -57,7 +57,6 @@ struct PictureModelRow: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 smallerToggle
-                ReactionFaceToggles()
             } else {
                 Button("Download picture model (\(PictureModel.downloadLabel))", systemImage: "arrow.down.circle") {
                     if DataSaver.mayDownloadBig { model.download() } else { askMobile = true }

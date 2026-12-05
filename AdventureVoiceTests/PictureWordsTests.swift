@@ -58,10 +58,9 @@ final class PictureWordsTests: XCTestCase {
         XCTAssertFalse(PictureWords.noWriting.contains("\""))
     }
 
-    func testSheetsAndFacesCarryNoNamesOrHeadings() {
+    func testSheetsCarryNoNamesOrHeadings() {
         let sheet = CharacterPhotoRules.sheetPrompt(name: "Mira", look: "tall smuggler", style: "Ink")
-        let face = ReactionFaceRules.prompt(name: "Mira", look: "tall smuggler", style: "Ink", expression: .smirking, fromPhoto: false)
-        for p in [sheet, face, CharacterPhotoRules.sheetLayout] {
+        for p in [sheet, CharacterPhotoRules.sheetLayout] {
             XCTAssertFalse(p.contains("Mira"), p)
             XCTAssertFalse(p.localizedCaseInsensitiveContains("character sheet"), p)
             XCTAssertFalse(p.localizedCaseInsensitiveContains("turnaround"), p)

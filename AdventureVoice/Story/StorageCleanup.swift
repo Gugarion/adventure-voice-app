@@ -15,7 +15,7 @@ extension StoryStore {
         for f in files.dropLast(keep) { try? fm.removeItem(at: f) }
     }
 
-    /// Picture files in a story's art folder that no picture, look, lore entry, photo or reaction face uses, and that are more than a
+    /// Picture files in a story's art folder that no picture, look, lore entry or photo uses, and that are more than a
     /// day old (so a picture on its way in is never touched).
     func unusedPictures(in s: StoryMeta) -> [URL] {
         let fm = FileManager.default
@@ -23,7 +23,6 @@ extension StoryStore {
         var used = Set(illustrations(for: s).map(\.file) + guide.compactMap(\.referenceImage) + lore(for: s).compactMap(\.picture))
         used.formUnion(guide.compactMap(\.photo))                                   // players' photos
         used.formUnion(party(for: s).players.compactMap(\.photo))
-        used.formUnion(faces(for: s).values.flatMap(\.allFiles))                    // reaction faces and their photos
         let dayAgo = Date().addingTimeInterval(-86_400)
         let files = (try? fm.contentsOfDirectory(at: artDir(s), includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
         return files.filter { url in

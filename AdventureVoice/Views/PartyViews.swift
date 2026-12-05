@@ -294,17 +294,9 @@ struct PlayerEditor: View {
             }
             if !isNew { photoSection }
             if !isNew, session.party.isMultiplayer {
-                Section("Character reaction faces") {
-                    Text(session.faceStatus(player.id)).font(.callout)
-                }
-                FaceRedoSection(faces: FaceExpression.allCases.compactMap { e in
-                                    session.faceURL(player: player.id.uuidString, emoji: e.emoji).map { (emoji: e.emoji, url: $0) }
-                                },
-                                waiting: session.redoingFaces(player.id), canRedo: session.canRedoFaces,
-                                redo: { e in FaceExpression.from(emoji: e).map { session.redoFace($0, player: player.id) } })
-                OwnFaceSection(painted: session.ownFaceCount(player.id), total: session.faceSetSize, keptOn: "this phone",
-                               pick: { session.setOwnFace($0, forPlayer: player.id) },
-                               delete: { session.removeOwnFaces(forPlayer: player.id) })
+                // Part of this page's draft: kept when the page is saved, like the fields above.
+                FaceEditorSection(face: player.face ?? session.automaticFace(player: player.id), isOwn: player.face != nil,
+                                  save: { player.face = $0 })
             }
             if !isNew, !player.character.isEmpty { arcSection }
             Section {

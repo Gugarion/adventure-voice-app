@@ -6,7 +6,7 @@ import SwiftUI
 /// Opened with the launch argument `-layoutGallery <screen>`; release builds don't have it.
 struct LayoutGallery: View {
     enum Screen: String, CaseIterable {
-        case pictures, vote, summary, moments, lobby, settings
+        case pictures, vote, summary, moments, lobby, settings, faces, faceEditor
     }
 
     let screen: Screen
@@ -29,6 +29,8 @@ struct LayoutGallery: View {
         Group {
             if screen == .settings {
                 SettingsView()
+            } else if screen == .faceEditor {
+                FaceEditor(start: Self.faces[Self.ben] ?? FaceRecipe(), done: { _ in })
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) { content }
@@ -65,12 +67,45 @@ struct LayoutGallery: View {
             LobbyCard(players: [(name: "Anastasia", here: true, ownPhone: false), (name: "Ben", here: true, ownPhone: true),
                                 (name: "Cleo", here: false, ownPhone: true)],
                       invite: {}, start: {})
-        case .settings:
+        case .faces:
+            // Reactions as each player's own drawn face: under an option, on the table-mood line, and a
+            // player's whole set as their page shows it.
+            PartyChoiceCard(choice: Self.reactedChoice, me: Self.ana, names: Self.names, face: { Self.face($0) }, send: { _ in })
+            MoodRow(mood: [Self.ana.uuidString: ["😂", "🤔"], Self.ben.uuidString: ["🙄"], Self.cleo.uuidString: ["😍", "😱"]],
+                    me: Self.ana, face: { Self.face($0) }, react: { _ in })
+            ForEach([Self.ana, Self.ben, Self.cleo], id: \.self) { id in
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 46))], spacing: 10) {
+                    ForEach(FaceExpression.allCases, id: \.self) { e in
+                        DrawnFace(recipe: Self.faces[id] ?? FaceRecipe(), expression: e, size: 40)
+                    }
+                }
+            }
+        case .settings, .faceEditor:
             EmptyView()
         }
     }
 
     private static func name(_ id: UUID) -> String { names[id] ?? "A player" }
+
+    // Made-up characters' reaction faces.
+    private static let faces: [UUID: FaceRecipe] = [
+        ana: FaceRecipe.read(look: "A tall woman with short spiky teal hair, freckles and a scar through her left eyebrow."),
+        ben: FaceRecipe.read(look: "A wiry old gnome, bald, with a long white beard and brass goggles on his forehead."),
+        cleo: FaceRecipe.read(look: "A red fox with a cream muzzle and a blue plaid scarf."),
+    ]
+    private static func face(_ player: String) -> FaceRecipe? { UUID(uuidString: player).flatMap { faces[$0] } }
+
+    /// A vote with several players' reactions on its options.
+    private static var reactedChoice: PartyChoice {
+        var c = PartyChoice.start(turn: 3, options: options, voters: [ana, ben, cleo], limitMinutes: nil, hidden: false)
+        c.apply(.vote("A"), by: ben)
+        c.apply(.react(option: "A", emoji: "😂"), by: cleo)
+        c.apply(.react(option: "A", emoji: "🤨"), by: ana)
+        c.apply(.react(option: "B", emoji: "😠"), by: ben)
+        c.apply(.react(option: "B", emoji: "😭"), by: cleo)
+        c.apply(.react(option: "C", emoji: "😏"), by: ana)
+        return c
+    }
 
     /// A table vote under way: one added option, one vote in, someone writing another option.
     private static var openChoice: PartyChoice {

@@ -43,7 +43,8 @@ extension GameSession {
                     key: key, kind: e["kind"]?.stringValue ?? "object", name: e["name"]?.stringValue ?? key, look: look,
                     referenceImage: old?.referenceImage, voice: voice, sheet: old?.sheet, photo: old?.photo,
                     since: old?.since, earlier: old?.earlier,
-                    species: e["species"]?.stringValue.flatMap { $0.isEmpty ? nil : $0.lowercased() } ?? old?.species)
+                    species: e["species"]?.stringValue.flatMap { $0.isEmpty ? nil : $0.lowercased() } ?? old?.species,
+                    face: FaceRecipe(json: e["face"]) ?? old?.face)
                 if let old, old.kind == KindRules.kind, KindRules.isLockedChange(old: old.look, new: look) {
                     // A kind's look is locked: only the player changes it (in Looks), so its members keep matching.
                     entry.look = old.look

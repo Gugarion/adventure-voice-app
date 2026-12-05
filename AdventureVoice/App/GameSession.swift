@@ -124,7 +124,6 @@ final class GameSession: ObservableObject {
         self.voices = StoryStore.shared.voices(for: story)
         self.party = StoryStore.shared.party(for: story)
         self.lore = StoryStore.shared.lore(for: story)
-        self.faceSets = StoryStore.shared.faces(for: story)
         self.hostNotes = StoryStore.shared.hostNotes(for: story)
         StoryStore.shared.moveOldPronunciations(for: story)
         self.pronunciations = StoryStore.shared.pronunciations(for: story)
@@ -193,11 +192,8 @@ final class GameSession: ObservableObject {
     @Published var wakingPC = false           // the PC helper is starting ComfyUI
     /// Pictures already turned into JPEGs for other phones at the table, by picture id.
     var jpegCache: [String: Data] = [:] { didSet { if jpegCache.count > 40 { jpegCache = [:] } } }
-    /// Reaction faces by owner (ReactionFaceSession.swift).
-    @Published var faceSets: [String: FaceSet] = [:]
     var writingHeard: [UUID: Date] = [:]                // when each player writing an option was last heard from
     let sessionOpened = Date()
-    var cuttingFaces = false                            // square faces from before being cut round (cutOldFaces)
 
     // MARK: Chapter lifecycle
 

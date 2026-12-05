@@ -147,7 +147,7 @@ struct PhonePainter: ImageBackend {
 
         d.set(true, forKey: Self.paintingKey)
         defer { d.removeObject(forKey: Self.paintingKey) }
-        let touchUp = !small && Self.touchesUpFaces && p.kind != .face     // a face fills the whole picture already
+        let touchUp = !small && Self.touchesUpFaces
         let who = p.kind == .characterSheet ? p.looks.first.map { $0.look.isEmpty ? $0.name : "\($0.name), \($0.look)" } : nil
         let prompt = QwenEditBackend.prompt(for: p)     // the same wording as the PC: "the Captain from picture 1"
         let size = Self.size(for: p.kind, small: small)
@@ -165,7 +165,6 @@ struct PhonePainter: ImageBackend {
 
     private static func size(for kind: ImagePrompt.Kind, small: Bool) -> (width: Int, height: Int) {
         switch kind {
-        case .face: return (ReactionFaceRules.paintSide, ReactionFaceRules.paintSide)
         case .scene: return small ? (768, 432) : sceneSize
         case .characterSheet: return small ? CharacterPhotoRules.smallerSheetSize : CharacterPhotoRules.sheetSize
         case .placeSheet: return small ? (768, 512) : placeSheetSize

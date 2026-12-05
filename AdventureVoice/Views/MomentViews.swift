@@ -48,12 +48,12 @@ struct SnapBadge: View {
     }
 }
 
-/// Reactions to the DM's latest turn, when the host has the table-mood line on: each player's painted face for
-/// the emoji when there is one. A few per player count.
+/// Reactions to the DM's latest turn, when the host has the table-mood line on: each player's own drawn face for
+/// the emoji at a table. A few per player count.
 struct MoodRow: View {
     let mood: [String: [String]]
     let me: UUID?
-    var face: (String, String) -> URL? = { _, _ in nil }
+    var face: (String) -> FaceRecipe? = { _ in nil }     // a player's reaction face recipe, by player id
     let react: (String) -> Void
 
     private var shown: [(player: String, emoji: String)] {
@@ -69,11 +69,11 @@ struct MoodRow: View {
         let items = Array(shown.enumerated())
         HStack(spacing: 6) {
             ForEach(items, id: \.offset) { item in
-                ReactionFace(emoji: item.element.emoji, url: face(item.element.player, item.element.emoji), size: 26)
+                ReactionFace(emoji: item.element.emoji, recipe: face(item.element.player), size: 26)
             }
             Menu {
                 ForEach(PartyChoice.quickReactions, id: \.self) { e in
-                    ReactionMenuButton(emoji: e, url: me.flatMap { face($0.uuidString, e) }) { react(e) }
+                    ReactionMenuButton(emoji: e, recipe: me.flatMap { face($0.uuidString) }) { react(e) }
                 }
             } label: {
                 Image(systemName: "face.smiling").font(.callout)

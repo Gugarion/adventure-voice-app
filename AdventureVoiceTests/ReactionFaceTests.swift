@@ -2,75 +2,43 @@ import XCTest
 
 final class ReactionFaceTests: XCTestCase {
     func testExpressions() {
-        XCTAssertEqual(FaceExpression.core.count, 12)
-        XCTAssertEqual(FaceExpression.extras.count, 6)
         XCTAssertEqual(Set(FaceExpression.allCases.map(\.emoji)).count, 18, "every face has its own emoji")
         XCTAssertTrue(FaceExpression.allCases.allSatisfy { $0.emoji.count == 1 }, "a reaction is one character")
         XCTAssertEqual(FaceExpression.from(emoji: "😂"), .tearsOfJoy)
         XCTAssertEqual(FaceExpression.from(emoji: "🤡"), .clown)
         XCTAssertNil(FaceExpression.from(emoji: "🔥"))
-        XCTAssertTrue(FaceExpression.skull.isExtra)
-        XCTAssertFalse(FaceExpression.smirking.isExtra)
         XCTAssertEqual(PartyChoice.quickReactions.count, 18)
         XCTAssertEqual(ReactionFaceRules.menuTitle("🙄"), "🙄 Rolling eyes")
     }
 
-    func testMissingFaces() {
-        XCTAssertEqual(ReactionFaceRules.missing(nil, extras: false).count, 12)
-        XCTAssertEqual(ReactionFaceRules.missing(nil, extras: true).count, 18)
-        var set = FaceSet(from: "sheet-1.png")
-        set.files[FaceExpression.smiling.rawValue] = "face-1.png"
-        let missing = ReactionFaceRules.missing(set, extras: false)
-        XCTAssertEqual(missing.count, 11)
-        XCTAssertFalse(missing.contains(.smiling))
-        XCTAssertEqual(ReactionFaceRules.reactions(extras: false).first, "😂")
+    func testWhoseRecipe() {
+        var own = FaceRecipe(), fromDM = FaceRecipe()
+        own.hair = "mohawk"
+        fromDM.hair = "braid"
+        let look = "A broad orc with green skin and a black topknot."
+        XCTAssertNil(ReactionFaceRules.recipe(own: own, character: fromDM, look: look, table: false), "no faces in a story played alone")
+        XCTAssertEqual(ReactionFaceRules.recipe(own: own, character: fromDM, look: look, table: true)?.hair, "mohawk", "the player's own wins")
+        XCTAssertEqual(ReactionFaceRules.recipe(own: nil, character: fromDM, look: look, table: true)?.hair, "braid", "then the DM's")
+        XCTAssertEqual(ReactionFaceRules.recipe(own: nil, character: nil, look: look, table: true)?.hair, "topknot", "then the written look")
+        XCTAssertEqual(ReactionFaceRules.recipe(own: nil, character: nil, look: "", table: true), FaceRecipe(), "a player with no character still has a face")
     }
 
-    func testWhoseFace() {
-        let ana = UUID()
-        var sets: [String: FaceSet] = [:]
-        XCTAssertNil(ReactionFaceRules.face(.smirking, player: ana, characterKey: "mara", sets: sets))
-        sets[ReactionFaceRules.ownKey(ana)] = FaceSet(from: "photo-1.jpg", files: ["smirking": "face-own.png", "clown": "face-own2.png"], photo: "photo-1.jpg")
-        XCTAssertEqual(ReactionFaceRules.face(.smirking, player: ana, characterKey: "mara", sets: sets), "face-own.png",
-                       "their own face until the character has one")
-        sets["mara"] = FaceSet(from: "sheet-1.png", files: ["smirking": "face-mara.png"])
-        XCTAssertEqual(ReactionFaceRules.face(.smirking, player: ana, characterKey: "mara", sets: sets), "face-mara.png")
-        XCTAssertEqual(ReactionFaceRules.face(.clown, player: ana, characterKey: "mara", sets: sets), "face-own2.png")
-        XCTAssertEqual(ReactionFaceRules.face(.smirking, player: ana, characterKey: "", sets: sets), "face-own.png")
+    func testPaintedFacesAreCleanedUp() {
+        let files = ["face-cut-1.png", "face-2.png", "sheet-1.png", "photo-a.jpg", "photo-b.jpg", "faces.json", "index.json"]
+        let list = Data(#"{"player:X":{"from":"photo-a.jpg","files":{"smiling":"face-2.png"},"photo":"photo-a.jpg"},"mara":{"from":"sheet-1.png","files":{}}}"#.utf8)
+        XCTAssertEqual(ReactionFaceRules.paintedLeftovers(files: files, facesJSON: list),
+                       ["face-2.png", "face-cut-1.png", "faces.json", "photo-a.jpg"],
+                       "the faces, their list and the photo given for them; a character's photo and sheet stay")
+        XCTAssertEqual(ReactionFaceRules.paintedLeftovers(files: ["sheet-1.png", "photo-b.jpg"], facesJSON: nil), [])
     }
 
-    func testUnusedSetsGo() {
-        let ana = UUID(), bo = UUID(), gone = UUID()
-        let sets: [String: FaceSet] = [
-            "mara": FaceSet(from: "a"), "theo": FaceSet(from: "b"),
-            ReactionFaceRules.ownKey(ana): FaceSet(from: "c"), ReactionFaceRules.ownKey(gone): FaceSet(from: "d"),
-        ]
-        let unused = ReactionFaceRules.unused(sets, players: [(id: ana, characterKey: "mara"), (id: bo, characterKey: "")])
-        XCTAssertEqual(unused, [ReactionFaceRules.ownKey(gone), "theo"].sorted())
-    }
-
-    func testFilesAndKeys() {
-        let set = FaceSet(from: "photo-1.jpg", files: ["smiling": "face-1.png"], photo: "photo-1.jpg")
-        XCTAssertEqual(Set(set.allFiles), ["face-1.png", "photo-1.jpg"])
-        XCTAssertTrue(ReactionFaceRules.isFaceFile("face-1.png"))
-        XCTAssertFalse(ReactionFaceRules.isFaceFile("sheet-1.png"))
-        let id = UUID()
-        let key = ReactionFaceRules.pictureKey(player: id, .melting)
-        XCTAssertTrue(ReactionFaceRules.isPictureKey(key))
-        XCTAssertFalse(ReactionFaceRules.isPictureKey("lore:x"))
-        XCTAssertFalse(ReactionFaceRules.isPictureKey(nil))
-        XCTAssertTrue(CloudRules.syncs("Stories/abc/art/face-1234.png"), "faces sync with the story")
-        XCTAssertFalse(CloudRules.syncs("Stories/abc/art/photo-1234.jpg"), "the photo they're painted from never does")
-    }
-
-    func testPrompt() {
-        let sheet = ReactionFaceRules.prompt(name: "Mara", look: "red braid", style: "Oil painting", expression: .smirking, fromPhoto: false)
-        XCTAssertTrue(sheet.hasPrefix("Oil painting."))
-        XCTAssertTrue(sheet.contains("the character from picture 1 (red braid)"))
-        XCTAssertFalse(sheet.contains("Mara"), "a name in the prompt gets painted as a label")
-        XCTAssertTrue(sheet.contains(FaceExpression.smirking.look))
-        let photo = ReactionFaceRules.prompt(name: "", look: "", style: "Oil painting", expression: .clown, fromPhoto: true)
-        XCTAssertTrue(photo.contains("the person in picture 1"))
+    func testFacesStillWaitingToBePaintedAreDropped() {
+        let pending = Data(#"[{"faceOwner":"mara","face":"smiling","faceFrom":"sheet-1.png"},{"scene":"A storm at sea","turn":3}]"#.utf8)
+        let kept = JSON.parse(ReactionFaceRules.withoutFaceJobs(pending))?.arrayValue
+        XCTAssertEqual(kept?.count, 1)
+        XCTAssertEqual(kept?.first?["scene"]?.stringValue, "A storm at sea")
+        let none = Data(#"[{"scene":"A storm at sea"}]"#.utf8)
+        XCTAssertEqual(ReactionFaceRules.withoutFaceJobs(none), none, "untouched when there are none")
     }
 
     func testWhoReacted() {
@@ -86,14 +54,18 @@ final class ReactionFaceTests: XCTestCase {
         XCTAssertEqual(by[1].emoji, "🙄")
     }
 
-    func testOwnFaceFromAnotherPhone() {
+    func testAFaceFromAnotherPhone() {
         var party = Party()
         party.players = [PartyPlayer(name: "Host"), PartyPlayer(name: "Ana")]
-        let ana = party.players[1].id, photo = Data(repeating: 1, count: 300_000)
-        XCTAssertEqual(TableMoveRules.action(for: .ownFace(photo), player: ana, live: true, party: party), .ownFace(ana, photo))
-        XCTAssertEqual(TableMoveRules.action(for: .ownFace(nil), player: ana, live: false, party: party), .ownFace(ana, nil))
-        XCTAssertEqual(TableMoveRules.action(for: .ownFace(Data(count: 5_000_000)), player: ana, live: true, party: party), .none)
-        XCTAssertEqual(TableMoveRules.action(for: .ownFace(photo), player: nil, live: true, party: party), .none)
+        let ana = party.players[1].id
+        var face = FaceRecipe()
+        face.hair = "wings"                 // not a part this build draws
+        face.item = "crown"
+        var clean = face
+        clean.hair = FaceRecipe().hair
+        XCTAssertEqual(TableMoveRules.action(for: .face(face), player: ana, live: true, party: party), .face(ana, clean))
+        XCTAssertEqual(TableMoveRules.action(for: .face(nil), player: ana, live: false, party: party), .face(ana, nil))
+        XCTAssertEqual(TableMoveRules.action(for: .face(face), player: nil, live: true, party: party), .none)
     }
 }
 

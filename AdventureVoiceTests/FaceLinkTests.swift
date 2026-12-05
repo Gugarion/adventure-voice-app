@@ -1,7 +1,7 @@
 import XCTest
 
-/// A player's character is found in the story's character list by name, so faces get painted from its picture,
-/// and the Players page says plainly why faces haven't appeared.
+/// A player's character is found in the story's character list by name, so their reaction faces are drawn
+/// from its look.
 final class FaceLinkTests: XCTestCase {
     let entries = [(key: "mara", name: "Mara Voss"), (key: "oren", name: "Oren"), (key: "kel1", name: "Kel Danner"),
                    (key: "kel2", name: "Kel Arno")]
@@ -14,20 +14,5 @@ final class FaceLinkTests: XCTestCase {
         XCTAssertNil(ReactionFaceRules.characterKey(for: "Kel", entries: entries), "two Kels: unclear")
         XCTAssertNil(ReactionFaceRules.characterKey(for: "Nobody", entries: entries))
         XCTAssertNil(ReactionFaceRules.characterKey(for: " ", entries: entries))
-    }
-
-    func testWhyNoFacesYet() {
-        func why(on: Bool = true, table: Bool = true, canPaint: Bool = true, character: String = "Mara", linked: Bool = true,
-                 hasReference: Bool = true, painted: Int = 0) -> String {
-            ReactionFaceRules.waitingReason(on: on, table: table, canPaint: canPaint, character: character, linked: linked,
-                                            hasReference: hasReference, painted: painted, total: 12)
-        }
-        XCTAssertTrue(why(on: false).contains("off"))
-        XCTAssertTrue(why(table: false).contains("two or more"))
-        XCTAssertTrue(why(canPaint: false).contains("Qwen Image Edit"))
-        XCTAssertTrue(why(linked: false).contains("isn't in the story's character list"))
-        XCTAssertTrue(why(hasReference: false).contains("reference picture"))
-        XCTAssertEqual(why(painted: 5), "5 of 12 faces painted. The rest are on the picture list.")
-        XCTAssertEqual(why(painted: 12), "All 12 faces are painted.")
     }
 }

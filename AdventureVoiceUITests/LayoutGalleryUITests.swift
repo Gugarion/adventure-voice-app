@@ -6,7 +6,7 @@ import XCTest
 /// to xcodebuild). The test fails when a button runs off the side of the screen or two buttons overlap; labels
 /// wrapping onto two lines is ruled out in the source (ButtonLabelRulesTests), and the pictures show the rest.
 final class LayoutGalleryUITests: XCTestCase {
-    static let screens = ["pictures", "vote", "summary", "moments", "lobby", "settings"]
+    static let screens = ["pictures", "vote", "summary", "moments", "lobby", "settings", "faces", "faceEditor"]
     static let sizes = [
         "UICTContentSizeCategoryL",                     // the default
         "UICTContentSizeCategoryXXXL",                  // the largest before the accessibility sizes
@@ -23,6 +23,8 @@ final class LayoutGalleryUITests: XCTestCase {
     func testMoments() throws { try check("moments") }
     func testLobby() throws { try check("lobby") }
     func testSettings() throws { try check("settings") }
+    func testFaces() throws { try check("faces") }
+    func testFaceEditor() throws { try check("faceEditor") }
 
     private func check(_ screen: String) throws {
         for size in Self.sizes {

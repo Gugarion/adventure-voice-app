@@ -25,11 +25,10 @@ extension TableMove {
         case .mood(let e): self = .mood(e)
         case .proposeStyle(let s): self = .proposeStyle(s)
         case .styleVote(let y): self = .styleVote(y)
-        case .ownFace(let d): self = .ownFace(d)
+        case .face(let r): self = .face(r)
         case .takeBack: self = .takeBack
         case .wantPicture(let e): self = .wantPicture(e)
         case .pronounce(let t): self = .pronounce(t)
-        case .redoFace(let e): self = .redoFace(e)
         case .state, .notice, .picture, .voiceClip, .claim, .newPlayer, .wantPictures, .wantVoices, .leave: return nil
         }
     }
@@ -112,16 +111,14 @@ extension GameSession {
             proposeStyle(style, by: id)
         case .styleVote(let id, let yes):
             voteStyle(id, yes)
-        case .ownFace(let id, let data):
-            receiveOwnFace(data, from: id)
+        case .face(let id, let recipe):
+            setFace(recipe, forPlayer: id)
         case .takeBack(let id):
             takeBack(by: id)
         case .wantPicture(_, let entry):
             paintForTable(entry)
         case .pronounce(let id, let sounds):
             pronounceFromPlayer(id, sounds)
-        case .redoFace(let id, let e):
-            redoFace(e, player: id)
         }
         return true
     }

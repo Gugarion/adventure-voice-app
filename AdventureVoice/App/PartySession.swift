@@ -109,7 +109,7 @@ extension GameSession {
             if interviewsRunning { party.interviews[p.id.uuidString] = Interview(); saveParty(); interviewTurn(p.id) }
             else { startLateInterview(p.id) }
         }
-        makeMissingFaces()                          // a second player makes it a table: faces for everyone
+        linkCharacters()                            // their character's story-guide entry, for their reaction faces
     }
 
     /// The story's player character: their name from the bible and, if they have one, their visual guide key.
@@ -175,7 +175,7 @@ extension GameSession {
         if p.id == party.hostID, !p.name.isEmpty { Self.hostName = p.name }
         party.update(p.id) { $0 = p }
         saveParty()
-        makeMissingFaces()                          // a new character: the old one's faces go, the new one's are painted
+        linkCharacters()                            // a new character: their reaction faces follow it
     }
 
     func removePlayer(_ id: UUID) {
@@ -190,7 +190,6 @@ extension GameSession {
         if let file = p.photo, CharacterPhotoRules.isPhotoFile(file) {     // a photo still waiting for their character
             try? FileManager.default.removeItem(at: store.imageURL(file, story: story))
         }
-        pruneFaces()                                // their own faces, and their character's
         settleChoice()
     }
 

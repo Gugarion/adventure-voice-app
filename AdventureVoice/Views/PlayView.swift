@@ -459,7 +459,7 @@ private struct EntryView: View {
                     Label("Revised", systemImage: "pencil.line").font(.caption2).foregroundStyle(.secondary)
                 }
                 if isLatest, session.party.isMultiplayer, session.party.tableMood, !session.streaming {
-                    MoodRow(mood: session.party.mood, me: session.choiceVoter, face: { session.faceURL(player: $0, emoji: $1) }) { e in
+                    MoodRow(mood: session.party.mood, me: session.choiceVoter, face: { session.faceRecipe(player: $0) }) { e in
                         if let id = session.choiceVoter { session.moodReact(e, by: id) }
                     }
                 }
@@ -487,7 +487,7 @@ private struct EntryView: View {
                 if let c = session.party.choice, c.turn == entry.id {
                     PartyChoiceCard(choice: c, me: session.choiceVoter,
                                     names: Dictionary(session.party.players.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }),
-                                    busy: session.phase == .thinking, canGoOn: true, face: { session.faceURL(player: $0, emoji: $1) },
+                                    busy: session.phase == .thinking, canGoOn: true, face: { session.faceRecipe(player: $0) },
                                     send: { a in if let id = session.choiceVoter { session.choose(a, by: id) } },
                                     goOn: { session.goOnWithoutThem() })
                 } else if !options.isEmpty {

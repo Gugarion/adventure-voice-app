@@ -1,142 +1,201 @@
 import SwiftUI
 import UIKit
 
-/// A reaction: the player's painted face for it when there is one, else the emoji.
-struct ReactionFace: View {
-    let emoji: String
-    let url: URL?
+extension FaceRGB {
+    var color: Color { Color(red: r, green: g, blue: b) }
+}
+
+extension FaceShape {
+    /// The outline at a size (the art is drawn in a 100 by 100 square).
+    func path(side: CGFloat) -> Path {
+        let k = Double(side) / 100
+        var p = Path()
+        for s in segs {
+            switch s {
+            case .move(let x, let y): p.move(to: CGPoint(x: x * k, y: y * k))
+            case .line(let x, let y): p.addLine(to: CGPoint(x: x * k, y: y * k))
+            case .quad(let cx, let cy, let x, let y):
+                p.addQuadCurve(to: CGPoint(x: x * k, y: y * k), control: CGPoint(x: cx * k, y: cy * k))
+            case .cubic(let ax, let ay, let bx, let by, let x, let y):
+                p.addCurve(to: CGPoint(x: x * k, y: y * k), control1: CGPoint(x: ax * k, y: ay * k),
+                           control2: CGPoint(x: bx * k, y: by * k))
+            case .close: p.closeSubpath()
+            }
+        }
+        return p
+    }
+}
+
+/// One reaction face, drawn from a player's recipe: flat colours and a bold outline, so the expression reads
+/// at emoji size. Nothing is painted or loaded; the shapes come from FaceArt.
+struct DrawnFace: View {
+    let recipe: FaceRecipe
+    let expression: FaceExpression
     var size: CGFloat = 26
 
     var body: some View {
-        if let url, let image = UIImage(contentsOfFile: url.path) {
-            Image(uiImage: image).resizable().scaledToFill()
-                .frame(width: size, height: size)
-                .clipShape(Circle())
-                .accessibilityLabel(FaceExpression.from(emoji: emoji)?.label ?? emoji)
+        let shapes = Array(FaceArt.shapes(recipe, expression).enumerated())
+        ZStack {
+            ForEach(shapes, id: \.offset) { item in
+                let path = item.element.path(side: size)
+                if let fill = item.element.fill { path.fill(fill.color) }
+                if let stroke = item.element.stroke, item.element.width > 0 {
+                    path.stroke(stroke.color, style: StrokeStyle(lineWidth: CGFloat(item.element.width) * size / 100,
+                                                                 lineCap: .round, lineJoin: .round))
+                }
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityElement()
+        .accessibilityLabel(expression.label)
+    }
+}
+
+/// A reaction: the player's own drawn face for it at a table, else the emoji.
+struct ReactionFace: View {
+    let emoji: String
+    let recipe: FaceRecipe?
+    var size: CGFloat = 26
+
+    var body: some View {
+        if let recipe, let e = FaceExpression.from(emoji: emoji) {
+            DrawnFace(recipe: recipe, expression: e, size: size)
         } else {
             Text(emoji).font(.system(size: size * 0.8))
         }
     }
 }
 
-/// One reaction in a react menu. Once the player's face for it is painted, the face is its icon (each face as
-/// soon as it's done, not only once the whole set is); until then it's the emoji.
+/// One reaction in a react menu: the player's drawn face as its icon at a table, else the emoji.
 struct ReactionMenuButton: View {
     let emoji: String
-    let url: URL?
+    let recipe: FaceRecipe?
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            if let icon = url.flatMap(Self.icon) {
-                Label { Text(FaceExpression.from(emoji: emoji)?.label ?? emoji) } icon: { Image(uiImage: icon) }
+            if let recipe, let e = FaceExpression.from(emoji: emoji), let icon = Self.icon(recipe, e) {
+                Label { Text(e.label) } icon: { Image(uiImage: icon) }
             } else {
                 Text(ReactionFaceRules.menuTitle(emoji))
             }
         }
     }
 
-    /// The face at menu-icon size, in its own colours (menus draw icons as one-colour templates otherwise).
-    static func icon(_ url: URL) -> UIImage? {
-        guard let face = UIImage(contentsOfFile: url.path) else { return nil }
-        let side: CGFloat = 30
-        let small = UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { _ in
-            face.draw(in: CGRect(x: 0, y: 0, width: side, height: side))
-        }
-        return small.withRenderingMode(.alwaysOriginal)
+    /// The face as a menu icon, in its own colours (menus draw icons as one-colour templates otherwise).
+    @MainActor static func icon(_ recipe: FaceRecipe, _ e: FaceExpression) -> UIImage? {
+        let renderer = ImageRenderer(content: DrawnFace(recipe: recipe, expression: e, size: 30))
+        renderer.scale = UIScreen.main.scale
+        return renderer.uiImage?.withRenderingMode(.alwaysOriginal)
     }
 }
 
-/// A player's painted faces. Tapping one that came out badly paints just that one again (its old picture is
-/// deleted). Faces waiting to be painted show as their emoji with a spinner.
-struct FaceRedoSection: View {
-    let faces: [(emoji: String, url: URL)]
-    let waiting: [String]
-    let canRedo: Bool
-    let redo: (String) -> Void
-    @State private var asking: String?
-    @ScaledMetric(relativeTo: .body) private var size: CGFloat = 56
+/// A player's reaction faces on their page: all of them as the table sees them, and the way to change them.
+struct FaceEditorSection: View {
+    let face: FaceRecipe?               // what the table sees now (nil: a story played alone has no faces)
+    let isOwn: Bool                     // the player made it themselves
+    let save: (FaceRecipe?) -> Void     // nil: back to the face made from their character
+    @State private var editing = false
+    @ScaledMetric(relativeTo: .body) private var size: CGFloat = 40
 
     var body: some View {
-        if !faces.isEmpty || !waiting.isEmpty {
+        if let face {
             Section {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: size + 8))], spacing: 12) {
-                    ForEach(faces, id: \.emoji) { f in
-                        Button { asking = f.emoji } label: { ReactionFace(emoji: f.emoji, url: f.url, size: size) }
-                            .buttonStyle(.plain)
-                            .disabled(!canRedo)
-                            .accessibilityHint(canRedo ? "Paints this face again" : "")
-                    }
-                    ForEach(waiting, id: \.self) { e in
-                        ZStack {
-                            Text(e).font(.system(size: size * 0.6)).opacity(0.4)
-                            ProgressView()
-                        }
-                        .frame(width: size, height: size)
-                        .accessibilityLabel("\(FaceExpression.from(emoji: e)?.label ?? e), being painted")
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: size + 6))], spacing: 10) {
+                    ForEach(FaceExpression.allCases, id: \.self) { e in
+                        DrawnFace(recipe: face, expression: e, size: size)
                     }
                 }
                 .padding(.vertical, 4)
+                Button("Change this face", systemImage: "paintbrush") { editing = true }
+                if isOwn {
+                    Button("Use the character's face", systemImage: "arrow.uturn.backward") { save(nil) }
+                }
             } header: {
-                Text("Your faces")
+                Text("Reaction faces")
             } footer: {
-                Text(canRedo ? "Tap a face that came out badly to paint just that one again." : "Faces can be painted again once pictures are set up (Settings > Pictures).")
+                Text(isOwn ? "Reactions at the table show as this face, which was made by hand."
+                           : "Reactions at the table show as this face. It's made from the character's look; change anything that's off.")
             }
-            .confirmationDialog("Paint this face again?", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
-                                titleVisibility: .visible, presenting: asking) { e in
-                Button("Paint \(FaceExpression.from(emoji: e)?.label.lowercased() ?? e) again") { redo(e) }
-                Button("Cancel", role: .cancel) {}
-            } message: { _ in
-                Text("The old picture is deleted and a new one is painted.")
+            .sheet(isPresented: $editing) {
+                FaceEditor(start: face) { save($0) }
             }
         }
     }
 }
 
-/// A player's own reaction faces, painted from a photo of their face: they agree first, then pick the photo,
-/// and can delete the photo and the faces at any time.
-struct OwnFaceSection: View {
-    let painted: Int?                   // nil: no photo given; else how many faces are painted so far
-    let total: Int
-    let keptOn: String                  // "this phone" or "the host's phone"
-    let pick: (Data) -> Void
-    let delete: () -> Void
-    @State private var consent = false
+/// Builds a reaction face from parts: colours, hair, ears, beard, horns, one item and one mark, with the
+/// result shown live.
+struct FaceEditor: View {
+    @State private var draft: FaceRecipe
+    let done: (FaceRecipe) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @ScaledMetric(relativeTo: .body) private var size: CGFloat = 44
+
+    init(start: FaceRecipe, done: @escaping (FaceRecipe) -> Void) {
+        _draft = State(initialValue: start.normalized())
+        self.done = done
+    }
+
+    private static let preview: [FaceExpression] = [.smiling, .tearsOfJoy, .loudlyCrying, .thinking, .angry, .heartEyes]
 
     var body: some View {
-        Section {
-            if let n = painted {
-                Text(n >= total ? "Your faces are ready." : "\(n) of \(total) faces painted so far.").font(.callout)
-                Button("Delete my photo and faces", systemImage: "trash", role: .destructive, action: delete)
-            } else {
-                Toggle("Paint my reaction faces from a photo of me", isOn: $consent)
-                if consent { CharacterPhotoButtons(hasPhoto: false, describedByAI: false, onPick: pick) }
+        NavigationStack {
+            Form {
+                Section {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: size + 6))], spacing: 10) {
+                        ForEach(Self.preview, id: \.self) { e in DrawnFace(recipe: draft, expression: e, size: size) }
+                    }
+                    .padding(.vertical, 4)
+                }
+                Section("Head") {
+                    ColorPicker("Skin, fur or scales", selection: colour(\.skin), supportsOpacity: false)
+                    picker("Ears", FaceParts.ears, \.ears)
+                    Toggle("Animal muzzle", isOn: $draft.muzzle)
+                    picker("Horns", FaceParts.horns, \.horns)
+                }
+                Section("Hair") {
+                    picker("Hair", FaceParts.hair, \.hair)
+                    if draft.hair != "bald" { ColorPicker("Hair colour", selection: colour(\.hairColor), supportsOpacity: false) }
+                    picker("Beard", FaceParts.beard, \.beard)
+                    if draft.beard != "none" { ColorPicker("Beard colour", selection: beardColour, supportsOpacity: false) }
+                }
+                Section("Extras") {
+                    picker("Wears", FaceParts.item, \.item)
+                    if draft.item != "none" { ColorPicker("Its colour", selection: colour(\.itemColor), supportsOpacity: false) }
+                    picker("Mark", FaceParts.mark, \.mark)
+                }
             }
-        } header: {
-            Text("Your reaction faces")
-        } footer: {
-            Text("Reactions show as little portraits of your character, painted from their reference sheet. Until your character has them, they can show your own face instead, painted in the story's style. The photo stays on \(keptOn), is never put in iCloud or shown to anyone, and is used only to paint the faces.")
+            .navigationTitle("Reaction face")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { done(draft.normalized()); dismiss() } }
+            }
         }
     }
-}
 
-/// Settings > Pictures: reaction faces on or off, and the six extra ones.
-struct ReactionFaceToggles: View {
-    @EnvironmentObject private var s: AppSettings
-    @AppStorage(ReactionFaceArt.onKey) private var on = true
-    @AppStorage(ReactionFaceArt.extrasKey) private var extras = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Toggle("Reaction faces", isOn: $on)
-            if on { Toggle("More reaction faces", isOn: $extras) }
-            Text(on ? "Paints \(extras ? 18 : 12) small faces for each player's character, from its reference sheet, after the story's other pictures. A new sheet replaces them. Starts the next time a story opens."
-                    : "Reactions show as plain emoji.")
-                .font(.caption).foregroundStyle(.secondary)
-            if on && !s.usesReferenceSheets {
-                // Said plainly, so it's never a mystery why reactions stay plain emoji.
-                Text(ReactionFaceArt.needsSetup).font(.caption).foregroundStyle(.orange)
-            }
+    private func picker(_ title: String, _ parts: [String], _ key: WritableKeyPath<FaceRecipe, String>) -> some View {
+        Picker(title, selection: Binding(get: { draft[keyPath: key] }, set: { draft[keyPath: key] = $0 })) {
+            ForEach(parts, id: \.self) { Text(FaceParts.label($0)).tag($0) }
         }
+    }
+
+    private func colour(_ key: WritableKeyPath<FaceRecipe, String>) -> Binding<Color> {
+        Binding(get: { Self.color(draft[keyPath: key]) }, set: { draft[keyPath: key] = Self.hex($0) })
+    }
+
+    private var beardColour: Binding<Color> {
+        Binding(get: { Self.color(draft.beardColor ?? draft.hairColor) }, set: { draft.beardColor = Self.hex($0) })
+    }
+
+    static func color(_ hex: String) -> Color {
+        FaceColor.rgb(hex).map { Color(red: $0.r, green: $0.g, blue: $0.b) } ?? .gray
+    }
+
+    static func hex(_ color: Color) -> String {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        UIColor(color).getRed(&r, green: &g, blue: &b, alpha: &a)
+        return FaceColor.hex(Double(r), Double(g), Double(b))
     }
 }

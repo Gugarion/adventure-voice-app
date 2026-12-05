@@ -11,7 +11,7 @@ struct PartyChoiceCard: View {
     let names: [UUID: String]
     var busy = false
     var canGoOn = false                 // the host's "Go on without them"
-    var face: (String, String) -> URL? = { _, _ in nil }   // a player's painted face for an emoji
+    var face: (String) -> FaceRecipe? = { _ in nil }       // a player's reaction face recipe, by player id
     let send: (ChoiceAction) -> Void
     var goOn: () -> Void = {}
 
@@ -109,7 +109,7 @@ struct PartyChoiceCard: View {
                         Text(voters.map(name).joined(separator: ", ")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
                     ForEach(reactions, id: \.offset) { item in
-                        ReactionFace(emoji: item.element.emoji, url: face(item.element.player, item.element.emoji), size: 22)
+                        ReactionFace(emoji: item.element.emoji, recipe: face(item.element.player), size: 22)
                     }
                 }
                 .padding(.horizontal, 4)
@@ -164,7 +164,7 @@ struct PartyChoiceCard: View {
     private func reactMenu(_ o: ChoiceOption) -> some View {
         Menu {
             ForEach(PartyChoice.quickReactions, id: \.self) { e in
-                ReactionMenuButton(emoji: e, url: myKey.flatMap { face($0, e) }) { send(.react(option: o.id, emoji: e)) }
+                ReactionMenuButton(emoji: e, recipe: myKey.flatMap { face($0) }) { send(.react(option: o.id, emoji: e)) }
             }
         } label: {
             Image(systemName: "face.smiling").foregroundStyle(.secondary).frame(width: 44, height: 44)

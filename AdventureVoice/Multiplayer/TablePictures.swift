@@ -67,6 +67,13 @@ enum TablePictures {
 
     static func has(_ id: String, story: UUID) -> Bool { FileManager.default.fileExists(atPath: url(id, story: story).path) }
 
+    /// Deletes pictures this phone kept for a table, and their lines in its list.
+    static func remove(_ ids: [String], story: UUID) {
+        for id in ids { try? FileManager.default.removeItem(at: url(id, story: story)) }
+        let list = saved(story).filter { !ids.contains($0.id) }
+        if let d = try? JSONEncoder().encode(list) { try? d.write(to: dir(story).appendingPathComponent("index.json")) }
+    }
+
     static func saved(_ story: UUID) -> [Saved] {
         guard let d = try? Data(contentsOf: dir(story).appendingPathComponent("index.json")) else { return [] }
         return (try? JSONDecoder().decode([Saved].self, from: d)) ?? []
@@ -75,11 +82,6 @@ enum TablePictures {
     static func save(_ jpeg: Data, for p: TablePicture, caption: String?, story: UUID) {
         guard (try? jpeg.write(to: url(p.id, story: story))) != nil else { return }
         var list = saved(story).filter { $0.id != p.id }
-        // A player's new face for a reaction replaces the old one, which isn't kept.
-        if ReactionFaceRules.isPictureKey(p.key) {
-            for old in list where old.key == p.key { try? FileManager.default.removeItem(at: url(old.id, story: story)) }
-            list.removeAll { $0.key == p.key }
-        }
         list.append(Saved(id: p.id, key: p.key, name: p.name, caption: caption))
         if let d = try? JSONEncoder().encode(list) { try? d.write(to: dir(story).appendingPathComponent("index.json")) }
     }
@@ -87,7 +89,7 @@ enum TablePictures {
 
 extension GameSession {
     /// The pictures other phones should have: each shown scene's chosen picture, every reference picture
-    /// in the visual guide, lore pictures and the players' reaction faces.
+    /// in the visual guide and lore pictures.
     func tablePictures(for entries: [Entry]) -> [TablePicture] {
         var out: [TablePicture] = []
         for e in entries where e.role == .dm {
@@ -103,20 +105,18 @@ extension GameSession {
         for l in lore {
             if let file = l.picture { out.append(TablePicture(id: Self.pictureID(file), key: "lore:" + l.id.uuidString, name: l.term)) }
         }
-        return out + facePictures()
+        return out
     }
 
     nonisolated static func pictureID(_ file: String) -> String { (file as NSString).deletingPathExtension }
 
-    /// The JPEG to send for a picture id, or nil when it isn't one of this table's pictures. A round face goes
-    /// as its small PNG instead, so it stays transparent on the other phones (they read either kind).
+    /// The JPEG to send for a picture id, or nil when it isn't one of this table's pictures.
     func tablePictureData(_ id: String) -> Data? {
         var files = illustrations.map(\.file) + visualGuide.entries.compactMap(\.referenceImage)
-        files += lore.compactMap(\.picture) + faceFiles
+        files += lore.compactMap(\.picture)
         guard let file = files.first(where: { Self.pictureID($0) == id }) else { return nil }
         if let cached = jpegCache[id] { return cached }
-        let data = ReactionFaceRules.isCutFace(file) ? try? Data(contentsOf: imageURL(file: file))
-            : TablePictures.jpeg(from: imageURL(file: file))
+        let data = TablePictures.jpeg(from: imageURL(file: file))
         if let data { jpegCache[id] = data }
         return data
     }

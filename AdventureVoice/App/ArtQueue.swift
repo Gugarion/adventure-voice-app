@@ -150,8 +150,9 @@ extension GameSession {
 
     /// Loads pictures still owed from earlier and checks on them (story opened, or back in the app).
     func collectFinishedPictures() {
+        removePaintedFaces()
         if artJobs.isEmpty, let d = try? Data(contentsOf: pendingURL),
-           let saved = try? JSONDecoder().decode([PendingArt].self, from: d) {
+           let saved = try? JSONDecoder().decode([PendingArt].self, from: ReactionFaceRules.withoutFaceJobs(d)) {
             artJobs = saved.filter { Date().timeIntervalSince($0.created) < 86_400 }
         }
         stalled = []
@@ -166,8 +167,6 @@ extension GameSession {
             // A scene that hasn't gone yet waits for the sheets of anyone in it.
             if job.key == nil, job.promptID == nil,
                !sheetKeys.isDisjoint(with: (job.cast ?? []) + [job.place].compactMap { $0 }) { continue }
-            // A reaction face waits for its character's sheet too.
-            if let owner = job.faceOwner, sheetKeys.contains(owner) { continue }
             let id = job.id
             artTasks[id] = Task { [weak self] in
                 await self?.runArt(job)
@@ -191,10 +190,7 @@ extension GameSession {
                 return
             }
             var prompt: ImagePrompt
-            if job.faceOwner != nil {
-                guard let face = facePrompt(job) else { finishArt(job.id); return }
-                prompt = face
-            } else if let loreID = job.lore {
+            if let loreID = job.lore {
                 guard let l = lore.first(where: { $0.id == loreID }) else { finishArt(job.id); return }
                 prompt = lorePrompt(l)
             } else if let key = job.key {
@@ -219,7 +215,7 @@ extension GameSession {
             prompt.onQueued = { [weak self] promptID in
                 Task { @MainActor in self?.sentToPC(jobID, promptID: promptID) }
             }
-            let fallback = job.key == nil && job.faceOwner == nil       // the web generator can't draw from a picture
+            let fallback = job.key == nil       // the web generator can't draw from a picture
             let (image, by) = try await draw(prompt, with: backend, fallback: fallback)
             attach(image, to: job, by: by)
         } catch {
@@ -231,7 +227,6 @@ extension GameSession {
                 finishArt(job.id)
                 var what = job.key == nil ? "that scene" : "a reference sheet"
                 if job.lore != nil { what = "that lore picture" }
-                if job.faceOwner != nil { what = "a reaction face" }
                 report(error, what: what)
             }
         }
@@ -263,10 +258,7 @@ extension GameSession {
 
     func attach(_ image: CGImage, to job: PendingArt, by: String) {
         defer { finishArt(job.id) }
-        if job.faceOwner != nil {
-            do { try keepFace(image, job: job) }
-            catch { self.error = "Couldn't save that reaction face: \(error.localizedDescription)" }
-        } else if let loreID = job.lore {
+        if let loreID = job.lore {
             do { try keepLorePicture(image, for: loreID) }
             catch { self.error = "Couldn't save that picture: \(error.localizedDescription)" }
         } else if let key = job.key {
@@ -390,7 +382,7 @@ extension GameSession {
     /// Characters without a reference picture get a sheet, once, when the PC draws the pictures.
     func makeMissingSheets() {
         adoptPlayerPhotos()
-        defer { makeMissingFaces() }
+        linkCharacters()
         guard canMakeSheets, settings.autoSheets else { return }
         let figures = visualGuide.entries.filter { $0.kind == "character" || $0.kind == KindRules.kind }
         for key in KindRules.sheetOrder(figures.map { (key: $0.key, kind: $0.kind) }) {
@@ -413,7 +405,6 @@ extension GameSession {
         visualGuide.entries[i].sheet = true
         if visualGuide.entries[i].look == look { staleSheets.remove(key) }
         store.saveVisualGuide(visualGuide, for: story)
-        facesFromChanged(key)
     }
 
     /// Called when Apple's Image Playground sheet hands back a picture.
@@ -458,7 +449,6 @@ extension GameSession {
         visualGuide.entries[i].sheet = false
         staleSheets.remove(key)
         store.saveVisualGuide(visualGuide, for: story)
-        facesFromChanged(key)
         repaintMembers(of: key)
     }
 

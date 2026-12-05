@@ -4,7 +4,7 @@ import UIKit
 
 /// "Take a photo" and "Choose from library" buttons. Hands back the kept copy: upright, about one megapixel, JPEG.
 /// A character photo is sent to Anthropic once so Claude can describe the person, so before the first one this
-/// phone asks for a clear yes (`describedByAI`). Reaction faces from a photo are painted without it.
+/// phone asks for a clear yes (`describedByAI`). A photo used only as a reference picture is never sent, so it skips the question.
 struct CharacterPhotoButtons: View {
     var hasPhoto: Bool
     var describedByAI = true

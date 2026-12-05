@@ -8,7 +8,7 @@ import UIKit
 enum TableWire {
     static let service = "adv-table"           // also listed under NSBonjourServices in project.yml
     /// Raise when phones on different builds could misunderstand each other. Builds before this had none (1).
-    static let version = 9                     // 3: planning rounds; 4: undo with objections; 6: character photos; 7: iCloud only; 8: undo asks the players it affects; 9: Party choice, Your call, arc cards
+    static let version = 10                    // 3: planning rounds; 4: undo with objections; 6: character photos; 7: iCloud only; 8: undo asks the players it affects; 9: Party choice, Your call, arc cards; 10: reaction faces drawn from recipes
     static let mismatch = "The phones at this table have different versions of Adventure Together. Update every phone to the latest build so nothing goes missing."
 
     static func encode(_ m: TableMessage) -> Data? {
@@ -102,9 +102,7 @@ struct TableState: Codable {
     var style: TableStyle? = nil                 // the table style
     var styleVote: SkipVote? = nil               // an open vote on switching to `proposedStyle`
     var proposedStyle: TableStyle? = nil
-    var ownFaces: Int? = nil                     // this player's own reaction faces painted so far (nil: no photo given)
-    var faceSetSize: Int? = nil                  // how many faces a full set has
-    var redoingFaces: [String]? = nil            // this player's faces being painted again (emoji)
+    var faces: [String: FaceRecipe]? = nil       // how each player's reaction faces are drawn, by player
     var voteLimit: Int? = nil                    // the host's time limit for votes, in minutes (nil: wait for everyone)
     var hiddenVotes: Bool? = nil                 // votes stay hidden until everyone has voted
     var ceiling: [String: Int]? = nil            // the host's content limits for the whole table
@@ -144,11 +142,10 @@ enum TableMessage: Codable {
     case mood(String)                            // an emoji on the DM's latest turn (table mood)
     case proposeStyle(String)                    // a table style to vote on
     case styleVote(Bool)                         // a vote on the proposed table style
-    case ownFace(Data?)                          // a photo (JPEG, about 1 MP) for this player's own reaction faces; nil deletes them
+    case face(FaceRecipe?)                       // how my reaction faces are drawn; nil goes back to the one made from my character
     case takeBack                                // take back my last move
     case wantPicture(Int)                        // please paint this turn
     case pronounce(String)                       // how my character's name is said
-    case redoFace(String)                        // paint my face for this reaction (emoji) again
     case leave
 }
 
@@ -599,6 +596,7 @@ final class TableGuest: NSObject, ObservableObject {
         }
         lastAlerted = s.entries.last?.id ?? lastAlerted
         if s.storyID != state?.storyID { notes = "" }       // another table's notes never stay
+        if let story = s.storyID, story != state?.storyID { removePaintedFaces(story: story) }
         if let n = s.notes, n != notes { notes = n }
         state = s
         showNotices(s)
@@ -870,14 +868,12 @@ extension GameSession {
         state.style = party.style
         state.styleVote = party.styleVote
         state.proposedStyle = party.proposedStyle
-        state.ownFaces = playerID.flatMap(ownFaceCount)
+        state.faces = party.isMultiplayer ? faceRecipes : nil
         state.voteLimit = party.voteLimit
         state.hiddenVotes = party.hiddenVotes
         state.ceiling = party.ceiling.isEmpty ? nil : party.ceiling
         state.canPaint = settings.backendKind.isAutomatic && settings.backend != nil
         state.takeBack = playerID.map { canUndo && lastMove(by: $0) != nil }
-        state.redoingFaces = playerID.map(redoingFaces)
-        state.faceSetSize = faceSetSize
         state.mood = party.tableMood && !party.mood.isEmpty ? party.mood : nil
         if story.chapterComplete, phase != .thinking { state.crawl = crawlAwards }
         state.reconciling = pendingReconcile?.players.map(\.id)

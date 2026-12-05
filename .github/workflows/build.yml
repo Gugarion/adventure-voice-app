@@ -56,9 +56,9 @@ jobs:
           echo "---- failing tests ----"
           grep -E "error: |' failed \(" "$RUNNER_TEMP/test.log" | sort -u | head -n 40 || true
           exit $status
-      # The round reaction faces cut from the sample paintings in AdventureVoiceTests/Fixtures/faces, and a
-      # contact sheet of them, to look at by eye (FaceCutoutTests).
-      - name: Upload the round faces
+      # A contact sheet of the app-drawn reaction faces (sample characters, every reaction, light and dark,
+      # at emoji size and larger), to look at by eye (FaceArtTests).
+      - name: Upload the reaction faces
         if: always()
         uses: actions/upload-artifact@v4
         with:

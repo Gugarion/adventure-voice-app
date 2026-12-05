@@ -57,7 +57,6 @@ targets:
     sources:
       - path: AdventureVoice/Core
       - path: AdventureVoiceTests
-        excludes: ["Fixtures/**"]          # sample pictures, read from the source folder (FaceCutoutTests)
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES

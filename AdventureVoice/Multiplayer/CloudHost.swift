@@ -299,12 +299,14 @@ extension GameSession {
 // MARK: Joining from another phone
 
 extension TableGuest {
-    /// A player's painted face for a reaction, once it has reached this phone.
-    func faceURL(player: String, emoji: String) -> URL? {
-        guard let state, let story = state.storyID, let id = UUID(uuidString: player), let e = FaceExpression.from(emoji: emoji) else { return nil }
-        let key = ReactionFaceRules.pictureKey(player: id, e)
-        guard let p = state.pictures.first(where: { $0.key == key }), TablePictures.has(p.id, story: story) else { return nil }
-        return TablePictures.url(p.id, story: story)
+    /// The recipe a player's reaction faces are drawn from, as the host sent it.
+    func faceRecipe(player: String) -> FaceRecipe? { state?.faces?[player] }
+
+    /// Reaction faces painted by older builds, still in this phone's copy of the table's pictures, are deleted.
+    func removePaintedFaces(story: UUID) {
+        let old = TablePictures.saved(story).filter { $0.key?.hasPrefix("face:") == true }
+        guard !old.isEmpty else { return }
+        TablePictures.remove(old.map(\.id), story: story)
     }
 }
 

@@ -104,7 +104,7 @@ struct ChoiceOption: Codable, Hashable, Identifiable {
 /// they can commit one Help or Hinder line, and it closes as soon as the spotlight player picks.
 struct PartyChoice: Codable, Hashable {
     static let dmPicks = "dm"
-    static let quickReactions = FaceExpression.allCases.map(\.emoji)     // each shows as the player's painted face when there is one
+    static let quickReactions = FaceExpression.allCases.map(\.emoji)     // each shows as the player's own drawn face at a table
     static let maxOptionLength = 4000           // long ones show as a summary, with the whole text a tap away
     static let maxMeanwhileLength = 300
 
