@@ -109,7 +109,7 @@ struct PartyChoiceCard: View {
                         Text(voters.map(name).joined(separator: ", ")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
                     ForEach(reactions, id: \.offset) { item in
-                        ReactionFace(emoji: item.element.emoji, recipe: face(item.element.player), size: 22,
+                        ReactionFace(emoji: item.element.emoji, recipe: face(item.element.player), size: 26,
                                      who: UUID(uuidString: item.element.player).map(name))
                     }
                 }
