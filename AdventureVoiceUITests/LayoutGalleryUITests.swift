@@ -63,6 +63,10 @@ final class LayoutGalleryUITests: XCTestCase {
     /// Where a button is, for a failure message: "x 20...180, y 400...444".
     private func box(_ f: CGRect) -> String { "(x \(Int(f.minX))...\(Int(f.maxX)), y \(Int(f.minY))...\(Int(f.maxY)))" }
 
+    /// One button sits inside the other, give or take a point and a half: a menu's button holds an unnamed inner
+    /// button of its own, whose frame can be rounded a point off the outer one.
+    private func holds(_ outer: CGRect, _ inner: CGRect) -> Bool { outer.insetBy(dx: -1.5, dy: -1.5).contains(inner) }
+
     /// Every button on screen fits across it, and no two overlap.
     private func checkButtons(_ app: XCUIApplication, where place: String) {
         let screen = app.windows.firstMatch.frame
@@ -91,7 +95,7 @@ final class LayoutGalleryUITests: XCTestCase {
             for j in shown.indices where j > i {
                 let overlap = shown[i].1.intersection(shown[j].1)
                 if !overlap.isNull, overlap.width > 2, overlap.height > 2,
-                   !shown[i].1.contains(shown[j].1), !shown[j].1.contains(shown[i].1) {   // a button inside a row's own button is fine
+                   !holds(shown[i].1, shown[j].1), !holds(shown[j].1, shown[i].1) {   // a button inside a row's own button is fine
                     XCTFail("\(place): \"\(shown[i].0)\" \(box(shown[i].1)) and \"\(shown[j].0)\" \(box(shown[j].1)) overlap")
                 }
             }
