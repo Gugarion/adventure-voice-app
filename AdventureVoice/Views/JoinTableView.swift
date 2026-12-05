@@ -290,7 +290,9 @@ private struct GuestPlayView: View {
                                         Label("Revised", systemImage: "pencil.line").font(.caption2).foregroundStyle(.secondary)
                                     }
                                     if state.tableMood == true, e.id == state.entries.last?.id, state.live.isEmpty {
-                                        MoodRow(mood: state.mood ?? [:], me: me?.id, face: { guest.faceRecipe(player: $0) }) { guest.send(.mood($0)) }
+                                        MoodRow(mood: state.mood ?? [:], me: me?.id,
+                                                names: Dictionary(state.seats.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }),
+                                                face: { guest.faceRecipe(player: $0) }) { guest.send(.mood($0)) }
                                     }
                                     if let clock = state.clock, e.id == state.entries.last?.id {
                                         Label(clock, systemImage: "hourglass").font(.caption).foregroundStyle(.orange)

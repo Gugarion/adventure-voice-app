@@ -60,12 +60,16 @@ final class LayoutGalleryUITests: XCTestCase {
         }
     }
 
+    /// Where a button is, for a failure message: "x 20...180, y 400...444".
+    private func box(_ f: CGRect) -> String { "(x \(Int(f.minX))...\(Int(f.maxX)), y \(Int(f.minY))...\(Int(f.maxY)))" }
+
     /// Every button on screen fits across it, and no two overlap.
     private func checkButtons(_ app: XCUIApplication, where place: String) {
         let screen = app.windows.firstMatch.frame
         // A list scrolls on under the navigation bar (faded out by the system), so only the part of a button below
         // the bar counts. The bar's own buttons, such as Done, are checked whole, and the bar ends below the
-        // lowest of them: a glass Done button can reach a little below the bar's own frame.
+        // lowest of them: a glass Done button can reach a little below the bar's own frame. A button wholly under
+        // the bar is out of sight and isn't checked at all.
         let bar = app.navigationBars.firstMatch
         let barFrames = bar.exists ? bar.buttons.allElementsBoundByIndex.filter(\.exists).map(\.frame) : []
         let barBottom = ([bar.exists ? bar.frame.maxY : screen.minY] + barFrames.map(\.maxY)).max() ?? screen.minY
@@ -74,6 +78,7 @@ final class LayoutGalleryUITests: XCTestCase {
             guard b.exists else { return nil }
             var f = b.frame
             if !barButtons.contains("\(f)"), f.minY < barBottom {
+                guard f.maxY > barBottom else { return nil }
                 f = CGRect(x: f.minX, y: barBottom, width: f.width, height: f.maxY - barBottom)
             }
             guard f.height > 2, !f.isEmpty, f.maxY > screen.minY, f.minY < screen.maxY else { return nil }
@@ -87,7 +92,7 @@ final class LayoutGalleryUITests: XCTestCase {
                 let overlap = shown[i].1.intersection(shown[j].1)
                 if !overlap.isNull, overlap.width > 2, overlap.height > 2,
                    !shown[i].1.contains(shown[j].1), !shown[j].1.contains(shown[i].1) {   // a button inside a row's own button is fine
-                    XCTFail("\(place): \"\(shown[i].0)\" and \"\(shown[j].0)\" overlap")
+                    XCTFail("\(place): \"\(shown[i].0)\" \(box(shown[i].1)) and \"\(shown[j].0)\" \(box(shown[j].1)) overlap")
                 }
             }
         }

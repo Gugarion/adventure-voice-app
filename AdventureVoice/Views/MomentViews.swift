@@ -53,6 +53,7 @@ struct SnapBadge: View {
 struct MoodRow: View {
     let mood: [String: [String]]
     let me: UUID?
+    var names: [UUID: String] = [:]                      // for VoiceOver: whose reaction each one is
     var face: (String) -> FaceRecipe? = { _ in nil }     // a player's reaction face recipe, by player id
     let react: (String) -> Void
 
@@ -69,7 +70,8 @@ struct MoodRow: View {
         let items = Array(shown.enumerated())
         HStack(spacing: 6) {
             ForEach(items, id: \.offset) { item in
-                ReactionFace(emoji: item.element.emoji, recipe: face(item.element.player), size: 26)
+                ReactionFace(emoji: item.element.emoji, recipe: face(item.element.player), size: 26,
+                             who: UUID(uuidString: item.element.player).flatMap { names[$0] })
             }
             Menu {
                 ForEach(PartyChoice.quickReactions, id: \.self) { e in

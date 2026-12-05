@@ -32,6 +32,7 @@ struct DrawnFace: View {
     let recipe: FaceRecipe
     let expression: FaceExpression
     var size: CGFloat = 26
+    var who: String?                    // whose reaction it is, for VoiceOver ("Ben, rolling eyes")
 
     var body: some View {
         let shapes = Array(FaceArt.shapes(recipe, expression).enumerated())
@@ -46,8 +47,9 @@ struct DrawnFace: View {
             }
         }
         .frame(width: size, height: size)
-        .accessibilityElement()
-        .accessibilityLabel(expression.label)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(who.map { "\($0), \(expression.label.lowercased())" } ?? expression.label)
+        .accessibilityAddTraits(.isImage)
     }
 }
 
@@ -56,10 +58,14 @@ struct ReactionFace: View {
     let emoji: String
     let recipe: FaceRecipe?
     var size: CGFloat = 26
+    var who: String?                    // whose reaction it is, for VoiceOver
 
     var body: some View {
         if let recipe, let e = FaceExpression.from(emoji: emoji) {
-            DrawnFace(recipe: recipe, expression: e, size: size)
+            DrawnFace(recipe: recipe, expression: e, size: size, who: who)
+        } else if let who {
+            Text(emoji).font(.system(size: size * 0.8))
+                .accessibilityLabel("\(who), \(FaceExpression.from(emoji: emoji)?.label.lowercased() ?? emoji)")
         } else {
             Text(emoji).font(.system(size: size * 0.8))
         }

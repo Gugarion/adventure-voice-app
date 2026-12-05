@@ -72,7 +72,7 @@ struct LayoutGallery: View {
             // player's whole set as their page shows it.
             PartyChoiceCard(choice: Self.reactedChoice, me: Self.ana, names: Self.names, face: { Self.face($0) }, send: { _ in })
             MoodRow(mood: [Self.ana.uuidString: ["😂", "🤔"], Self.ben.uuidString: ["🙄"], Self.cleo.uuidString: ["😍", "😱"]],
-                    me: Self.ana, face: { Self.face($0) }, react: { _ in })
+                    me: Self.ana, names: Self.names, face: { Self.face($0) }, react: { _ in })
             ForEach([Self.ana, Self.ben, Self.cleo], id: \.self) { id in
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 46))], spacing: 10) {
                     ForEach(FaceExpression.allCases, id: \.self) { e in

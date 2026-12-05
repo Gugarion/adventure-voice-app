@@ -459,7 +459,9 @@ private struct EntryView: View {
                     Label("Revised", systemImage: "pencil.line").font(.caption2).foregroundStyle(.secondary)
                 }
                 if isLatest, session.party.isMultiplayer, session.party.tableMood, !session.streaming {
-                    MoodRow(mood: session.party.mood, me: session.choiceVoter, face: { session.faceRecipe(player: $0) }) { e in
+                    MoodRow(mood: session.party.mood, me: session.choiceVoter,
+                            names: Dictionary(session.party.players.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }),
+                            face: { session.faceRecipe(player: $0) }) { e in
                         if let id = session.choiceVoter { session.moodReact(e, by: id) }
                     }
                 }
