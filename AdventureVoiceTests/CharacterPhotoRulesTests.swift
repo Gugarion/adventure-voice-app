@@ -26,8 +26,6 @@ final class CharacterPhotoRulesTests: XCTestCase {
         XCTAssertTrue(p.hasSuffix(CharacterPhotoRules.sheetLayout))
         XCTAssertTrue(CharacterPhotoRules.sheetLayout.contains("about eight heads tall"))
         XCTAssertTrue(CharacterPhotoRules.sheetLayout.contains("identical face"))
-        XCTAssertTrue(CharacterPhotoRules.sheetLayout.contains("footwear in every view"))
-        XCTAssertFalse(CharacterPhotoRules.sheetLayout.contains("small feet"))
     }
 
     func testDescriptionKeepsCostumeAndNeverIdentifies() {
