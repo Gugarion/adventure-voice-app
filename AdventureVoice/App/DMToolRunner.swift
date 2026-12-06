@@ -35,37 +35,57 @@ extension GameSession {
             var guide = VisualGuide(style: style)
             var changedSheets: [String] = []
             var lockedKinds: [String] = []
+            var lockedDesigns: [String] = []
             for e in raw {
                 guard let key = e["key"]?.stringValue?.lowercased(), let look = e["look"]?.stringValue else { continue }
                 let voice = e["voice"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 } ?? visualGuide.entry(key)?.voice
                 let old = visualGuide.entry(key)
+                // Designs left out stay as saved; an empty list takes them all off.
+                let shares: [SharedUse]?
+                if let sent = SharedDesignRules.uses(e["shares"]) { shares = sent.isEmpty ? nil : sent } else { shares = old?.shares }
                 var entry = VisualEntry(
                     key: key, kind: e["kind"]?.stringValue ?? "object", name: e["name"]?.stringValue ?? key, look: look,
                     referenceImage: old?.referenceImage, voice: voice, sheet: old?.sheet, photo: old?.photo,
                     since: old?.since, earlier: old?.earlier,
                     species: e["species"]?.stringValue.flatMap { $0.isEmpty ? nil : $0.lowercased() } ?? old?.species,
-                    face: FaceRecipe(json: e["face"]) ?? old?.face)
-                if let old, old.kind == KindRules.kind, KindRules.isLockedChange(old: old.look, new: look) {
+                    face: FaceRecipe(json: e["face"]) ?? old?.face,
+                    shares: shares)
+                let why = e["changed"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
+                if let old, old.kind == SharedDesignRules.kind, why == nil, KindRules.isLockedChange(old: old.look, new: look) {
+                    // A design's look is locked against rewording, so everything that shows it keeps matching;
+                    // a change in the story (with `changed`) still goes through below.
+                    entry.look = old.look
+                    entry.kind = SharedDesignRules.kind
+                    lockedDesigns.append(old.name)
+                } else if let old, old.kind == KindRules.kind, KindRules.isLockedChange(old: old.look, new: look) {
                     // A kind's look is locked: only the player changes it (in Looks), so its members keep matching.
                     entry.look = old.look
                     entry.kind = KindRules.kind
                     lockedKinds.append(old.name)
-                } else if let old, old.look != look, let why = e["changed"]?.stringValue, !why.isEmpty {
-                    // A change in the story: the old look is kept for pictures of earlier chapters.
+                } else if let old, old.look != look || old.shares != entry.shares, let why {
+                    // A change in the story: the old look and designs are kept for pictures of earlier chapters.
                     entry.look = old.look
+                    entry.shares = old.shares
                     entry.change(to: look, why: why, in: story.chapter)
+                    entry.shares = shares
                 }
                 guide.entries.append(entry)
                 // A member newly tied to a kind is painted again, now with the kind's look and picture.
                 if let old, old.species == nil, entry.species != nil, old.sheet == true { changedSheets.append(key) }
+                // So is one whose shared designs changed (a sigil or uniform now shows on the sheet).
+                else if let old, old.shares != entry.shares, old.sheet == true { changedSheets.append(key) }
                 // A drawn sheet of an old look would pull scenes back to it, so draw a new one.
                 else if old?.look != look, old?.sheet == true || (old?.referenceImage != nil && entry.referenceImage == nil) {
                     changedSheets.append(key)
                 }
             }
             // Kinds belong to the player once written: one the DM left out stays.
-            for old in visualGuide.entries where old.kind == KindRules.kind && guide.entry(old.key) == nil {
-                guide.entries.append(old)
+            for old in visualGuide.entries where old.kind == KindRules.kind || old.kind == SharedDesignRules.kind {
+                if guide.entry(old.key) == nil { guide.entries.append(old) }
+            }
+            // Sheets that show a design whose look changed in the story are painted again.
+            for d in guide.entries where d.kind == SharedDesignRules.kind && d.look != visualGuide.entry(d.key)?.look {
+                for u in guide.users(of: d.key) where u.sheet == true && !changedSheets.contains(u.key) { changedSheets.append(u.key) }
             }
             let fixed = guide.entries.filter { e in reimagining.contains(e.key) && e.look != visualGuide.entry(e.key)?.look }.map(\.key)
             // Looks the DM wrote or changed this time, and a new style, get the quick picture checks back.
@@ -76,7 +96,8 @@ extension GameSession {
             replaceVisualGuide(guide, changedSheets: changedSheets)
             changeStyle(newStyle, byHost: false)
             for key in fixed { reimagining.remove(key); offerRedraw(key: key) }
-            let saved: [String?] = ["Saved \(guide.entries.count) entries.", lockedKinds.isEmpty ? nil : KindRules.lockedNote(lockedKinds), check]
+            let saved: [String?] = ["Saved \(guide.entries.count) entries.", lockedKinds.isEmpty ? nil : KindRules.lockedNote(lockedKinds),
+                                   lockedDesigns.isEmpty ? nil : SharedDesignRules.lockedNote(lockedDesigns), check]
             return result(saved.compactMap { $0 }.joined(separator: " "))
 
         case "save_universe_bible":

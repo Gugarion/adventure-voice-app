@@ -8,6 +8,7 @@ struct LookEra: Codable, Hashable {
     var referenceImage: String? = nil
     var sheet: Bool? = nil
     var why: String? = nil              // what changed after it ("before losing his arm")
+    var shares: [SharedUse]? = nil      // the shared designs it showed (SharedDesignRules)
 }
 
 /// Plain rules for looks that change over a story, and for redrawing pictures after a look or the art style

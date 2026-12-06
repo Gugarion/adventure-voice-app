@@ -38,8 +38,13 @@ extension GameSession {
         if let e = key.flatMap({ visualGuide.entry($0) }), let k = visualGuide.kind(of: e), !k.look.isEmpty {
             parts.append("They are one of the \(k.name), who all look like this: \(k.look)")
         }
+        if let e = key.flatMap({ visualGuide.entry($0) }) {
+            let shown = visualGuide.designUses(e).filter { !$0.design.look.isEmpty }
+                .map { "- \($0.design.name)\($0.on.map { " (on: \($0))" } ?? ""): \($0.design.look)" }
+            if !shown.isEmpty { parts.append("Shared designs added after this look in every picture:\n" + shown.joined(separator: "\n")) }
+        }
         let others = visualGuide.entries.filter { $0.key != key && !$0.look.isEmpty }.prefix(30)
-            .map { "- \($0.name) (\($0.kind == KindRules.kind ? "a made-up people" : $0.kind)): \(String($0.look.prefix(240)))" }
+            .map { "- \($0.name) (\($0.kind == KindRules.kind ? "a made-up people" : $0.kind == SharedDesignRules.kind ? "a shared design" : $0.kind)): \(String($0.look.prefix(240)))" }
         if !others.isEmpty { parts.append("Other looks in the story:\n" + others.joined(separator: "\n")) }
         if field == .style || field == .storyChange {
             let notes = StoryStore.playerView(of: store.bible(for: story)).trimmingCharacters(in: .whitespacesAndNewlines)

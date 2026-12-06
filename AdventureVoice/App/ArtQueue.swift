@@ -48,6 +48,7 @@ extension GameSession {
         let focus = SceneShotRules.focus(scene)
         return (focus + scene.cast.filter { !focus.contains($0) } + [scene.place].compactMap { $0 })
             .compactMap { visualGuide.entry($0) }
+            .filter { $0.kind != SharedDesignRules.kind }     // a design shows on the entries that use it
     }
 
     /// Built when the picture is about to be painted, so it uses any reference sheet finished since.
@@ -76,10 +77,10 @@ extension GameSession {
         return prompt
     }
 
-    /// An entry as it looks in `chapter`, with its kind's shared look in front.
+    /// An entry as it looks in `chapter`, with its kind's shared look in front and its shared designs after.
     private func inViewLook(_ e: VisualEntry, chapter: Int) -> (name: String, era: (look: String, referenceImage: String?), look: String) {
         let era = e.appearance(in: chapter)
-        return (name: e.name, era: era, look: visualGuide.pictureLook(e, era.look))
+        return (name: e.name, era: era, look: visualGuide.pictureLook(e, era.look, chapter: chapter))
     }
 
     /// A member's kind and the head of its reference picture, to paint the member's own sheet from.

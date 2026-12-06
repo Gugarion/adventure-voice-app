@@ -19,7 +19,7 @@ extension VisualEntry {
     mutating func change(to newLook: String, why: String?, in chapter: Int) {
         let start = since ?? 1
         if chapter > start {
-            let old = LookEra(from: start, look: look, referenceImage: referenceImage, sheet: sheet, why: why)
+            let old = LookEra(from: start, look: look, referenceImage: referenceImage, sheet: sheet, why: why, shares: shares)
             earlier = LookRules.archive(current: old, since: since, into: earlier ?? [], changingIn: chapter)
             since = chapter
             referenceImage = nil
@@ -40,11 +40,12 @@ extension GameSession {
         let hadSheet = visualGuide.entries[i].sheet == true
         visualGuide.entries[i].change(to: look, why: why.isEmpty ? nil : why, in: story.chapter)
         let e = visualGuide.entries[i]
-        if hadSheet || e.referenceImage == nil { sheetsTried.remove(key); staleSheets.insert(key) }
+        if e.kind != SharedDesignRules.kind, hadSheet || e.referenceImage == nil { sheetsTried.remove(key); staleSheets.insert(key) }
         store.saveVisualGuide(visualGuide, for: story)
         addHostNote("\(e.name)'s look changed in the story from chapter \(story.chapter)\(why.isEmpty ? "" : " (\(why))"). Their fixed look is now: \(look). Use exactly this look for \(e.name) whenever you save the visual guide.")
-        if canMakeSheets { queueSheet(key) }
+        if canMakeSheets, e.kind != SharedDesignRules.kind { queueSheet(key) }
         repaintMembers(of: key)
+        repaintUsers(of: key)
     }
 
     /// The host corrected a look for the whole story (not a change in the story): tell the DM, and offer to
@@ -57,6 +58,7 @@ extension GameSession {
         addHostNote("The host reimagined \(e.name). Their fixed look is now: \(look). Use exactly this look for \(e.name) whenever you save the visual guide.")
         if e.kind == KindRules.kind, canMakeSheets, e.sheet == true { queueSheet(key) }
         repaintMembers(of: key)
+        repaintUsers(of: key)
         offerRedraw(key: key)
     }
 
@@ -138,10 +140,17 @@ extension GameSession {
         for job in artJobs where job.redraw == true { cancelArt(job) }
     }
 
+    /// Whether a picture shows an entry: it's in it, or it's a shared design someone or something in it shows.
+    private func shows(_ p: Illustration, _ key: String) -> Bool {
+        if p.cast.contains(key) || p.place == key { return true }
+        guard visualGuide.entry(key)?.kind == SharedDesignRules.kind else { return false }
+        return (p.cast + [p.place].compactMap { $0 }).contains { k in visualGuide.entry(k).map { visualGuide.shows($0, design: key) } ?? false }
+    }
+
     private func redrawPictures(key: String?) -> [LookRules.Picture] {
         illustrations.map { p in
             LookRules.Picture(id: p.id, chapter: p.chapter,
-                              shows: key.map { p.cast.contains($0) || p.place == $0 } ?? true, chosen: p.chosen)
+                              shows: key.map { shows(p, $0) } ?? true, chosen: p.chosen)
         }
     }
 }

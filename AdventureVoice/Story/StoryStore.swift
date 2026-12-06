@@ -44,6 +44,8 @@ struct VisualEntry: Codable, Identifiable, Hashable {
     var species: String? = nil
     /// How this character's reaction faces are drawn, when the DM has written it (Core/FaceRecipe.swift).
     var face: FaceRecipe? = nil
+    /// The shared designs this entry wears or uses (a house sigil, a uniform, a building style), with where.
+    var shares: [SharedUse]? = nil
     var id: String { key }
 
     /// The look, and its reference picture, in effect in a chapter.
@@ -52,6 +54,11 @@ struct VisualEntry: Codable, Identifiable, Hashable {
             return (look, referenceImage)
         }
         return (e.look, e.referenceImage)
+    }
+
+    /// The shared designs in effect in a chapter (an earlier look keeps the designs it had).
+    func sharesIn(_ chapter: Int) -> [SharedUse] {
+        SharedDesignRules.shares(at: chapter, current: shares, since: since, earlier: earlier ?? [])
     }
 }
 
@@ -133,10 +140,44 @@ struct VisualGuide: Codable, Hashable {
         return k
     }
 
-    /// An entry's look for pictures: its kind's shared look in front of its own `look` (KindRules).
-    func pictureLook(_ e: VisualEntry, _ look: String) -> String {
-        guard let k = kind(of: e) else { return look }
-        return KindRules.look(look, kindName: k.name, kindLook: k.look)
+    /// An entry's look for pictures: its kind's shared look in front of its own `look` (KindRules), and the
+    /// shared designs it and its kind wear or use after it (SharedDesignRules), as they are in `chapter`.
+    /// Reaction faces leave the designs out (`designs: false`): a sigil there would land on the face.
+    func pictureLook(_ e: VisualEntry, _ look: String, chapter: Int? = nil, designs: Bool = true) -> String {
+        let k = kind(of: e)
+        let withKind = k.map { KindRules.look(look, kindName: $0.name, kindLook: $0.look) } ?? look
+        guard designs else { return withKind }
+        let own = chapter.map { e.sharesIn($0) } ?? (e.shares ?? [])
+        let fromKind = k.map { k in chapter.map { k.sharesIn($0) } ?? (k.shares ?? []) } ?? []
+        let found = SharedDesignRules.designs(own: own, kind: fromKind, entry: e.key) { key in
+            guard let d = design(key) else { return nil }
+            return chapter.map { d.appearance(in: $0).look } ?? d.look
+        }
+        return SharedDesignRules.look(withKind, designs: found)
+    }
+
+    /// A shared design by key.
+    func design(_ key: String) -> VisualEntry? {
+        entry(key).flatMap { $0.kind == SharedDesignRules.kind ? $0 : nil }
+    }
+
+    /// The shared designs an entry shows now (its kind's first), each with where it's shown.
+    func designUses(_ e: VisualEntry) -> [(design: VisualEntry, on: String?)] {
+        SharedDesignRules.merged(kind: kind(of: e)?.shares ?? [], own: e.shares ?? []).compactMap { use in
+            guard use.key != e.key, let d = design(use.key) else { return nil }
+            return (d, use.on)
+        }
+    }
+
+    /// Whether an entry shows a design, itself or through its kind, in any of its looks.
+    func shows(_ e: VisualEntry, design key: String) -> Bool {
+        let all = (e.shares ?? []) + (e.earlier ?? []).flatMap { $0.shares ?? [] } + (kind(of: e)?.shares ?? [])
+        return all.contains { $0.key == key }
+    }
+
+    /// The entries that show a design.
+    func users(of key: String) -> [VisualEntry] {
+        entries.filter { $0.key != key && shows($0, design: key) }
     }
 }
 

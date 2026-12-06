@@ -10,13 +10,14 @@ import Foundation
 enum DescriptionCheck {
     /// What a piece of writing is for.
     enum Field: String {
-        case character, species, place, vehicle, object, style, lookChange, storyChange
+        case character, species, design, place, vehicle, object, style, lookChange, storyChange
 
         /// The field for a visual guide entry's kind.
         static func look(kind: String) -> Field {
             switch kind {
             case "character": .character
             case KindRules.kind: .species
+            case SharedDesignRules.kind: .design
             case "place": .place
             case "vehicle": .vehicle
             default: .object
@@ -68,6 +69,7 @@ enum DescriptionCheck {
             tips += headwear(t)
             if field.isBeing { tips += companion(t) }
             if field == .species { tips += kindShape(t) }
+            if field == .design { tips += designTips(t) }
             if field == .place || field == .vehicle { tips += crowd(t) }
             tips += comparison(t)
             if field.isBeing { tips += unseen(t) }
@@ -87,7 +89,7 @@ enum DescriptionCheck {
         guard !nouns.isEmpty || !shows.isEmpty else { return [] }
         let named = (nouns.isEmpty ? shows : nouns).prefix(2).map { "\"\($0)\"" }.joined(separator: " and ")
         return [Tip(problem: "The painter paints whatever the art style names, so \(named) may show up in every picture.",
-                    fix: "Keep the style to how pictures are painted (medium, colours, light, mood), and put a group's colours in each character's or place's own look.")]
+                    fix: "Keep the style to how pictures are painted (medium, colours, light, mood), and put a group's colours or sigil in a shared design in Looks.")]
     }
 
     private static let headwearItems = #"(?:crowns?|circlets?|diadems?|coronets?|tiaras?|helms?|helmets?|headdress(?:es)?|hats?|hoods?|masks?|caps?|headbands?)"#
@@ -129,6 +131,29 @@ enum DescriptionCheck {
         if matches(size, t).isEmpty {
             tips.append(Tip(problem: "Nothing says how big they are, so their size may change from picture to picture.",
                             fix: "Give a size next to a person, such as \"waist-high to a human\" or \"twice a man's height\"."))
+        }
+        return tips
+    }
+
+    private static let writing = #"\b(letters?|lettering|initials?|monograms?|mottos?|words?|text|writing|written|inscriptions?|inscribed|runes?|numbers?|numerals?|digits?|names?)\b"#
+    private static let bigCount = #"\b(four|five|six|seven|eight|nine|ten|eleven|twelve|dozens?|scores?|many|countless|numerous|[4-9]|[1-9][0-9]+)\b"#
+    private static let carriers = #"\b(banners?|flags?|pennants?|standards?|sails?|signs?|signboards?)\b"#
+
+    /// A shared design is a painted picture: writing in it is removed or garbled, big counts drift between
+    /// pictures, and the thing it's on belongs with each entry that shows it ("on": banners, a shield).
+    static func designTips(_ t: String) -> [Tip] {
+        var tips: [Tip] = []
+        if let word = matches(writing, t).first {
+            tips.append(Tip(problem: "Pictures never show writing, so \"\(word)\" in a design comes out blank or garbled.",
+                            fix: "Describe it only by shapes and colours, such as \"a silver crescent above three black waves\"."))
+        }
+        if let word = matches(bigCount, t).first {
+            tips.append(Tip(problem: "Counts like \"\(word)\" drift from picture to picture.",
+                            fix: "Keep to one, two or three of anything, in a few bold shapes."))
+        }
+        if let word = matches(carriers, t).first {
+            tips.append(Tip(problem: "Naming what it's on (\"\(word)\") paints that thing everywhere the design shows.",
+                            fix: "Describe the design itself here; each character or place that shows it says where, such as on a shield or banners."))
         }
         return tips
     }
@@ -214,6 +239,7 @@ enum DescriptionCheck {
     - It can't see personality or history ("wise", "a former soldier"), only what shows.
     - An animal or companion written into someone's look gets merged into them or added to every picture of them; it needs its own entry.
     - A made-up people needs how they stand (upright or on four legs), their size next to a human, and what sets them apart from humans, or members drift to human or to a plain animal.
+    - A shared design (a sigil, uniform or building style) is added to the look of everything that shows it. It should describe only the design by shape, colour and material: writing in it (letters, mottos) can't be painted, counts above three drift, and naming the thing it's on (a banner) paints that thing everywhere.
     - People written into a place's look ("bustling with merchants") show up in every picture set there.
     - Vague looks change from picture to picture; very long ones crowd out the scene. About 15 to 50 concrete words is best.
     - Writing (names, quotes, what a sign says) is never painted; the app removes it, so that's fine.
@@ -233,6 +259,7 @@ enum DescriptionCheck {
         let n = name ?? ""
         switch field {
         case .character: return "The fixed look of \(n.isEmpty ? "a character" : n), a character. Every picture of them is painted from it."
+        case .design: return "\(n.isEmpty ? "A shared design" : n), a shared design (a sigil, emblem, uniform, pattern or building style). It's added to every picture of each character, people, place or vehicle that shows it."
         case .species: return "What every one of the \(n.isEmpty ? "made-up people" : n) looks like: a made-up people or species. It goes ahead of each member's own look in every picture."
         case .place: return "The fixed look of \(n.isEmpty ? "a place" : n), a place. Every picture set there is painted from it."
         case .vehicle: return "The fixed look of \(n.isEmpty ? "a vehicle" : n), a vehicle."

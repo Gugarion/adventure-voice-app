@@ -60,8 +60,20 @@ struct LayoutGallery: View {
                         LookRow(name: "Wren", look: "A small girl in a patched red coat.")
                     }
                     Section("Peoples and creatures") {
-                        LookRow(name: "Tidewalker", kindLine: "One of the Drowned", look: Self.longLook,
-                                picture: Self.sample(.tall))
+                        LookRow(name: "Tidewalker", kindLine: "One of the Drowned · Shows House Varn sigil, Salt Watch uniform",
+                                look: Self.longLook, picture: Self.sample(.tall))
+                    }
+                    Section("Shared designs") {
+                        LookRow(name: "House Varn sigil", kindLine: "Shown by Ser Aldous Venn, Mira of the Fens, The Salt Gate",
+                                look: "A large silver crescent moon above three wavy black lines, on a deep blue field.")
+                    }
+                    // A look's own shared designs, as the look editor shows them.
+                    Section {
+                        Button {} label: { LabeledContent("House Varn sigil", value: "Chest of the surcoat") }
+                        LabeledContent("Salt Watch uniform", value: "From the Drowned")
+                        Menu {} label: { Label("Add a shared design", systemImage: "seal") }
+                    } header: {
+                        Text("Shared designs")
                     }
                     Section("Places") {
                         LookRow(name: "The Salt Gate", look: "A sea wall of black stone with a rusted portcullis.",

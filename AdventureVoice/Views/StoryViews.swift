@@ -74,14 +74,14 @@ struct VisualGuideView: View {
                     .buttonStyle(.plain)
                     .disabled(session.visualGuide.style.isEmpty)
                 }
-                ForEach(["character", KindRules.kind, "place", "vehicle", "object"], id: \.self) { kind in
+                ForEach(["character", KindRules.kind, SharedDesignRules.kind, "place", "vehicle", "object"], id: \.self) { kind in
                     let items = session.visualGuide.entries.filter { $0.kind == kind }
                     if !items.isEmpty {
                         Section(Self.sectionTitle(kind)) {
                             ForEach(items) { e in
                                 Button { editing = e } label: {
                                     LookRow(name: e.name,
-                                            kindLine: session.visualGuide.kind(of: e).map { "One of the \($0.name)" },
+                                            kindLine: Self.kindLine(e, in: session.visualGuide),
                                             look: e.look, since: e.since,
                                             tips: session.lookTip(e.key)?.tips.count,
                                             painting: session.paintingSheets.contains(e.key),
@@ -101,7 +101,23 @@ struct VisualGuideView: View {
     }
 
     static func sectionTitle(_ kind: String) -> String {
-        kind == KindRules.kind ? "Peoples and creatures" : kind.capitalized + "s"
+        switch kind {
+        case KindRules.kind: "Peoples and creatures"
+        case SharedDesignRules.kind: "Shared designs"
+        default: kind.capitalized + "s"
+        }
+    }
+
+    /// The small line under a row's name: its kind and the designs it shows, or who shows a design.
+    static func kindLine(_ e: VisualEntry, in guide: VisualGuide) -> String? {
+        if e.kind == SharedDesignRules.kind {
+            let users = guide.users(of: e.key).map(\.name)
+            return users.isEmpty ? nil : "Shown by " + users.joined(separator: ", ")
+        }
+        let parts = [guide.kind(of: e).map { "One of the \($0.name)" },
+                     guide.designUses(e).isEmpty ? nil : "Shows " + guide.designUses(e).map(\.design.name).joined(separator: ", ")]
+        let line = parts.compactMap { $0 }.joined(separator: " · ")
+        return line.isEmpty ? nil : line
     }
 }
 
@@ -142,6 +158,13 @@ struct LookRow: View {
     }
 }
 
+/// A design being added to an entry, or a new one being named, while the "where" question is open.
+struct DesignChoice: Equatable {
+    var key: String
+    var name: String
+    var isNew: Bool
+}
+
 private struct LookEditor: View {
     @ObservedObject var session: GameSession
     let entry: VisualEntry
@@ -150,6 +173,8 @@ private struct LookEditor: View {
     @State private var why = ""
     @State var namingKind = false
     @State var newKindName = ""
+    @State var designChoice: DesignChoice?
+    @State var designWhere = ""
     @State private var review: DescriptionCheck.Review?
     @State private var reviewed: String?            // the look the tips are about
     @State private var checking = false
@@ -170,7 +195,8 @@ private struct LookEditor: View {
                         QuickTipRows(text: look, field: field)
                     }
                 } header: {
-                    Text(entry.kind == KindRules.kind ? "What every \(entry.name) looks like" : "Fixed look")
+                    Text(entry.kind == KindRules.kind ? "What every \(entry.name) looks like"
+                         : entry.kind == SharedDesignRules.kind ? "What \(entry.name) looks like" : "Fixed look")
                 } footer: {
                     lookFooter(current)
                 }
@@ -226,7 +252,8 @@ private struct LookEditor: View {
                 }
                 if entry.kind == KindRules.kind { kindPictureSection(current) }
                 if entry.kind == "character" { kindSection(current) }
-                if session.canMakeSheets || current?.referenceImage != nil {
+                if entry.kind == SharedDesignRules.kind { designUsersSection() } else { designsSection(current) }
+                if entry.kind != SharedDesignRules.kind, session.canMakeSheets || current?.referenceImage != nil {
                     Section {
                         if let ref = current?.referenceImage {
                             StoredImage(url: StoryStore.shared.imageURL(ref, story: session.story), fit: true, viewable: true)
@@ -261,27 +288,7 @@ private struct LookEditor: View {
                 } footer: {
                     Text("You choose all of them or from a chapter on. The old pictures stay a swipe away.")
                 }
-                Section("Use a scene as the reference") {
-                    let pics = session.illustrations.filter { $0.cast.contains(entry.key) || $0.place == entry.key }
-                    if pics.isEmpty { Text("Pictures with \(entry.name) in them will show up here.").font(.caption) }
-                    ScrollView(.horizontal) {
-                        HStack {
-                            ForEach(pics) { p in
-                                let chosen = session.visualGuide.entry(entry.key)?.referenceImage == p.file
-                                StoredImage(url: session.imageURL(p), description: p.scene)
-                                    .frame(width: 110, height: 110)
-                                    .overlay(alignment: .topTrailing) {
-                                        if chosen {
-                                            Image(systemName: "checkmark.circle.fill").foregroundStyle(.orange).padding(4)
-                                        }
-                                    }
-                                    .onTapGesture { session.useAsReference(p, for: entry.key) }
-                                    .accessibilityAddTraits(chosen ? [.isButton, .isSelected] : .isButton)
-                                    .accessibilityHint("Uses this picture as \(entry.name)'s reference")
-                            }
-                        }
-                    }
-                }
+                if entry.kind != SharedDesignRules.kind { sceneReferenceSection() }
             }
             .navigationTitle(entry.name)
             .onAppear {
@@ -337,6 +344,109 @@ extension LookEditor {
         }
     }
 
+    /// Scenes with this entry in them, any of which can become its reference picture.
+    @ViewBuilder func sceneReferenceSection() -> some View {
+        Section("Use a scene as the reference") {
+            let pics = session.illustrations.filter { $0.cast.contains(entry.key) || $0.place == entry.key }
+            if pics.isEmpty { Text("Pictures with \(entry.name) in them will show up here.").font(.caption) }
+            ScrollView(.horizontal) {
+                HStack {
+                    ForEach(pics) { p in
+                        let chosen = session.visualGuide.entry(entry.key)?.referenceImage == p.file
+                        StoredImage(url: session.imageURL(p), description: p.scene)
+                            .frame(width: 110, height: 110)
+                            .overlay(alignment: .topTrailing) {
+                                if chosen {
+                                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.orange).padding(4)
+                                }
+                            }
+                            .onTapGesture { session.useAsReference(p, for: entry.key) }
+                            .accessibilityAddTraits(chosen ? [.isButton, .isSelected] : .isButton)
+                            .accessibilityHint("Uses this picture as \(entry.name)'s reference")
+                    }
+                }
+            }
+        }
+    }
+
+    /// The shared designs this entry shows (a sigil, uniform or building style), with where; any can be added.
+    @ViewBuilder func designsSection(_ current: VisualEntry?) -> some View {
+        let guide = session.visualGuide
+        let mine = current?.shares ?? []
+        let fromKind = current.flatMap { guide.kind(of: $0) }.map { k in (k.shares ?? []).filter { u in !mine.contains { $0.key == u.key } } } ?? []
+        let designs = guide.entries.filter { $0.kind == SharedDesignRules.kind && !mine.map(\.key).contains($0.key) }
+        let title: String = designChoice?.isNew == true ? "Name the shared design" : "Where does \(designChoice?.name ?? "it") show?"
+        Section {
+            ForEach(mine, id: \.key) { use in
+                Button {
+                    designWhere = use.on ?? ""
+                    designChoice = DesignChoice(key: use.key, name: guide.entry(use.key)?.name ?? use.key, isNew: false)
+                } label: {
+                    LabeledContent(guide.entry(use.key)?.name ?? use.key, value: use.on ?? "Worn or built this way")
+                }
+            }
+            .onDelete { set in set.map { mine[$0].key }.forEach { session.removeDesign($0, from: entry.key) } }
+            ForEach(fromKind, id: \.key) { use in
+                LabeledContent(guide.entry(use.key)?.name ?? use.key, value: "From the \(current.flatMap { guide.kind(of: $0) }?.name ?? "kind")")
+            }
+            Menu {
+                ForEach(designs) { d in
+                    Button(d.name) { designWhere = ""; designChoice = DesignChoice(key: d.key, name: d.name, isNew: false) }
+                }
+                Button("New shared design...", systemImage: "plus") { designWhere = ""; designChoice = DesignChoice(key: "", name: "", isNew: true) }
+            } label: {
+                Label("Add a shared design", systemImage: "seal")
+            }
+        } header: {
+            Text("Shared designs")
+        } footer: {
+            Text("A sigil, uniform, pattern or building style that others share too. It's painted the same on everything that shows it; you write how it looks once, under Shared designs. Swipe to take one off.")
+        }
+        .alert(title, isPresented: Binding(get: { designChoice != nil }, set: { if !$0 { designChoice = nil } })) {
+            if designChoice?.isNew == true { TextField("Name, such as House Varn sigil", text: Binding(get: { designChoice?.name ?? "" }, set: { designChoice?.name = $0 })) }
+            TextField("Where, such as shield or banners", text: $designWhere)
+            Button(designChoice?.isNew == true ? "Add" : "Save") {
+                if let c = designChoice {
+                    if c.isNew { session.newDesign(named: c.name, on: designWhere, for: entry.key) }
+                    else { session.setDesign(c.key, on: designWhere, for: entry.key) }
+                }
+                designChoice = nil
+            }
+            Button("Cancel", role: .cancel) { designChoice = nil }
+        } message: {
+            Text("Leave where empty for something simply worn or built that way, like a uniform or a building style.")
+        }
+    }
+
+    /// For a shared design: everything that shows it.
+    @ViewBuilder func designUsersSection() -> some View {
+        let guide = session.visualGuide
+        let users = guide.users(of: entry.key)
+        Section {
+            if users.isEmpty { Text("Nothing shows it yet. Add it to a character, people, place or vehicle from their own look.").font(.caption) }
+            ForEach(users) { u in
+                LabeledContent(u.name, value: Self.whereShown(entry.key, by: u, in: guide))
+            }
+        } header: {
+            Text("Shown by")
+        }
+        Section {
+            Button("Delete design", systemImage: "trash", role: .destructive) {
+                session.deleteDesign(entry.key)
+                dismiss()
+            }
+        } footer: {
+            Text("It comes off everything above, and their reference sheets are painted again without it.")
+        }
+    }
+
+    /// Where an entry shows a design, in a few words for the "Shown by" list.
+    static func whereShown(_ key: String, by u: VisualEntry, in guide: VisualGuide) -> String {
+        guard let use = guide.designUses(u).first(where: { $0.design.key == key }) else { return "In an earlier look" }
+        if let on = use.on { return on }
+        return u.kind == KindRules.kind ? "Every one of them" : "Worn or built this way"
+    }
+
     /// Which made-up people or species this character is one of, if any.
     @ViewBuilder func kindSection(_ current: VisualEntry?) -> some View {
         let kinds = session.visualGuide.entries.filter { $0.kind == KindRules.kind }
@@ -375,7 +485,9 @@ extension LookEditor {
     }
 
     @ViewBuilder func lookFooter(_ current: VisualEntry?) -> some View {
-        if entry.kind == KindRules.kind {
+        if entry.kind == SharedDesignRules.kind {
+            Text("Only the design itself, by shapes, colours and materials, with no letters or words. It's added to every picture of what shows it, so it stays the same everywhere. The DM can't reword it; only you can, here, or a change in the story.")
+        } else if entry.kind == KindRules.kind {
             Text("Locked: every character of this kind is painted with it, ahead of their own look. The DM can't change it; only you can, here.")
         } else if let k = current.flatMap({ session.visualGuide.kind(of: $0) }) {
             Text("One of the \(k.name): their shared look comes first in every picture, so describe only what's \(entry.name)'s own here.")

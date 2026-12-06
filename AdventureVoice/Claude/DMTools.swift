@@ -22,7 +22,7 @@ enum DMTools {
         ],
         [
             "name": "save_visual_guide",
-            "description": "Save the complete visual guide used to keep illustrations consistent. It is visible to the player, so include only what the player has already seen: never anything from the DM Vault. Send the whole guide each time (it replaces the old one). Update it when a new recurring character, place, vehicle or object first appears or visibly changes. When a look changes in the story itself (years pass, an injury such as a lost arm, a new uniform, a ship refitted), write the new look and say what changed in `changed`; the app keeps the old look for pictures of earlier chapters. Leave `changed` out when you only add detail or fix wording. Every made-up people, species or creature type gets its own `species` entry (what all its members share), with a key no character uses, and each character of that kind names it in `species`. A species look is locked once saved: only the player can change it.",
+            "description": "Save the complete visual guide used to keep illustrations consistent. It is visible to the player, so include only what the player has already seen: never anything from the DM Vault. Send the whole guide each time (it replaces the old one). Update it when a new recurring character, place, vehicle or object first appears or visibly changes. When a look changes in the story itself (years pass, an injury such as a lost arm, a new uniform, a ship refitted), write the new look and say what changed in `changed`; the app keeps the old look for pictures of earlier chapters. Leave `changed` out when you only add detail or fix wording. Every made-up people, species or creature type gets its own `species` entry (what all its members share), with a key no character uses, and each character of that kind names it in `species`. A species look is locked once saved: only the player can change it. Anything several entries share that must look the same every time (a house sigil or emblem, a uniform or livery, a pattern, a city's or people's building style) gets its own `design` entry describing the design itself, and every character, species, place or vehicle that wears or uses it lists it in `shares`, with where it shows. A design's look is locked against rewording; change it only when the story changes it, with `changed`.",
             "eager_input_streaming": true,
             "input_schema": [
                 "type": "object",
@@ -34,10 +34,23 @@ enum DMTools {
                             "type": "object",
                             "properties": [
                                 "key": ["type": "string", "description": "Short lowercase id like mira or north-gate. Never change a key once used."],
-                                "kind": ["type": "string", "enum": ["character", "species", "place", "vehicle", "object"], "description": "species: a made-up people, race, species or creature type, for what all its members look like."],
+                                "kind": ["type": "string", "enum": ["character", "species", "design", "place", "vehicle", "object"], "description": "species: a made-up people, race, species or creature type, for what all its members look like. design: a shared design several entries wear or use (a sigil, emblem, uniform, pattern or building style)."],
+                                "shares": [
+                                    "type": "array",
+                                    "description": "The design entries this entry wears or uses. Members of a species inherit the species' designs. Leave out to keep the saved ones; send an empty list to remove them all.",
+                                    "items": [
+                                        "type": "object",
+                                        "properties": [
+                                            "key": ["type": "string", "description": "The design entry's key, such as varn-sigil."],
+                                            "on": ["type": "string", "description": "Where it shows, in a few words: 'chest of the surcoat', 'shield', 'banners over the gate', 'sails', 'buildings'. Leave out for something simply worn or built that way."],
+                                        ],
+                                        "required": ["key"],
+                                        "additionalProperties": false,
+                                    ],
+                                ],
                                 "species": ["type": "string", "description": "Characters (and creatures) of a made-up kind: the key of its species entry, such as ashkin-people. Leave out for ordinary humans."],
                                 "name": ["type": "string"],
-                                "look": ["type": "string", "description": "Fixed visual description, 15 to 40 words: build, age, hair, clothing, colors, distinctive marks, all things that show (no personality, history or comparisons). Ornaments by shape and material, never named for a body part they resemble. Places and vehicles without people in them. Reuse the same wording every time. For a species entry: what every member shares and what makes them not human (skin or surface, face, eyes, build, height, anything mechanical, animal or strange). For a member of a species: only what is individual, never contradicting the species."],
+                                "look": ["type": "string", "description": "Fixed visual description, 15 to 40 words: build, age, hair, clothing, colors, distinctive marks, all things that show (no personality, history or comparisons). Ornaments by shape and material, never named for a body part they resemble. Places and vehicles without people in them. Reuse the same wording every time. For a species entry: what every member shares and what makes them not human (skin or surface, face, eyes, build, height, anything mechanical, animal or strange). For a member of a species: only what is individual, never contradicting the species. For a design: the design itself, by shape, colour and material, never the thing it's on and never letters or words (a large silver crescent above three wavy black lines on deep blue; whitewashed walls, turquoise-tiled domes, horseshoe arches). For an entry that shares designs: leave them out of its own look."],
                                 "changed": ["type": "string", "description": "Only when this look changed in the story from now on: a few words on what changed, such as 'lost his left arm' or 'five years older'."],
                                 "voice": ["type": "string", "description": "Characters who speak, except the player character: how they sound in 5 to 15 words, such as 'female, 40s, low and gravelly, Scottish' or 'young man, quick, nervous, high'. Keep it the same once set."],
                                 "face": [
