@@ -110,4 +110,26 @@ final class SceneShotRulesTests: XCTestCase {
         let text = SceneShotRules.prompt(style: "Oil painting", shot: nil, scene: "A rusted anchor on a stone pier", pictured: [], unpictured: [], placeName: nil)
         XCTAssertEqual(text, "Oil painting. A rusted anchor on a stone pier.")
     }
+
+    func testOnePersonGetsTheSoloMoment() {
+        let one = SceneShotRules.prompt(style: "Oil painting", shot: .wide, scene: "A knight @ada kneels in the mud before the gate",
+                                        pictured: [("Ada", "silver armour"), ("Gate", "stone gate")], pictureKeys: ["ada", "gate"],
+                                        unpictured: [], placeName: "Gate")
+        XCTAssertTrue(one.contains(SceneShotRules.soloMoment), one)
+        XCTAssertFalse(one.contains("interact with each other"), one)
+        XCTAssertTrue(one.contains("A knight from picture 1 kneels"), one)
+        let medium = SceneShotRules.prompt(style: "Oil painting", shot: .medium, scene: "A knight prays", pictured: [("Ada", "silver armour")],
+                                           unpictured: [], placeName: nil)
+        XCTAssertTrue(medium.contains(SceneShotRules.soloMoment), medium)
+        // Someone else described in front, or two pictured people, keep the interacting moment.
+        let withCook = SceneShotRules.prompt(style: "Oil painting", shot: .wide, scene: "A knight eats", pictured: [("Ada", "silver armour")],
+                                             unpictured: [("Cook", "fat cook")], placeName: nil)
+        XCTAssertTrue(withCook.contains(SceneShotRules.moment), withCook)
+        let two = SceneShotRules.prompt(style: "Oil painting", shot: .wide, scene: "Two friends run",
+                                        pictured: [("Mira", "red hair"), ("Pip", "ragged shirt")], unpictured: [], placeName: nil)
+        XCTAssertTrue(two.contains(SceneShotRules.moment), two)
+        let close = SceneShotRules.prompt(style: "Oil painting", shot: .closeUp, scene: "A knight weeps", pictured: [("Ada", "silver armour")],
+                                          unpictured: [], placeName: nil)
+        XCTAssertTrue(close.contains(SceneShotRules.closeUpMoment), close)
+    }
 }

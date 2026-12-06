@@ -47,6 +47,12 @@ enum SceneShotRules {
     /// reference the model can't place in front gets painted twice.
     static let moment = "Cinematic film still of this one moment, caught mid-action: the people interact with each other at different distances from the camera, overlapping, turned toward one another, with strong readable emotion on their faces and in their body language. Not a group portrait, not a lineup, nobody posing for the camera, one single continuous picture with no panels. The pictures only show what each person looks like; draw them in new poses that fit the moment."
 
+    /// `moment` for one referenced person with nobody else described in front. "The people interact with each
+    /// other at different distances" made the model invent a partner: Qwen painted the person a second time
+    /// (standing, in the sheet's pose) to kneel before, and FLUX.2 klein added ten villagers. Centred on one
+    /// person, it leaves people the DM names in the scene (two guards on the wall) to the scene's own words.
+    static let soloMoment = "Cinematic film still of this one moment, caught mid-action and centred on one person, with strong readable emotion on their face and in their body language. Not a portrait, nobody posing for the camera, one single continuous picture with no panels. The picture only shows what this person looks like; draw them a single time, in a new pose that fits the moment."
+
     /// After `moment`: each referenced person once. In a medium shot with two people the plain sentence still
     /// let one lead be painted twice; naming both pictures and saying nobody else looks like them stopped it on
     /// the PC, in exactly this wording ("Pictures 1 and 2" did not). With one or three people, and in wide shots,
@@ -102,11 +108,13 @@ enum SceneShotRules {
                        pictureKeys: [String] = [], unpictured: [(name: String, look: String)], placeName: String?) -> String {
         func sentence(_ t: String) -> String { t.hasSuffix(".") ? t : t + "." }
         func look(_ l: (name: String, look: String)) -> String { l.look.isEmpty ? l.name : withoutExpression(l.look) }
+        let people = pictured.filter { $0.name != placeName }.count
+        let solo = people == 1 && !unpictured.contains { $0.name != placeName }
         var parts = [sentence(style)]
         if let shot { parts.append(sentence(camera(shot))) }
         parts.append(sentence(linked(scene, pictureKeys: pictureKeys)))
-        if let shot { parts.append(shot == .closeUp ? closeUpMoment : moment) }
-        if let shot, let line = once(people: pictured.filter { $0.name != placeName }.count, shot: shot) { parts.append(line) }
+        if let shot { parts.append(shot == .closeUp ? closeUpMoment : solo ? soloMoment : moment) }
+        if let shot, let line = once(people: people, shot: shot) { parts.append(line) }
         for (i, l) in pictured.enumerated() {
             parts.append(l.name == placeName ? "Picture \(i + 1) shows the setting: \(look(l))." : "Picture \(i + 1): \(look(l)).")
         }
