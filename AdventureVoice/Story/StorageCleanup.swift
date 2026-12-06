@@ -23,6 +23,7 @@ extension StoryStore {
         var used = Set(illustrations(for: s).map(\.file) + guide.compactMap(\.referenceImage) + lore(for: s).compactMap(\.picture))
         used.formUnion(guide.compactMap(\.photo))                                   // players' photos
         used.formUnion(party(for: s).players.compactMap(\.photo))
+        used.formUnion(sheetDrafts(for: s).values.flatMap { [$0.file, $0.base] })      // sheets waiting for the host
         let dayAgo = Date().addingTimeInterval(-86_400)
         let files = (try? fm.contentsOfDirectory(at: artDir(s), includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
         return files.filter { url in

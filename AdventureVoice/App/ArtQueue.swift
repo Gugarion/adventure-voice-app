@@ -123,7 +123,7 @@ extension GameSession {
     }
 
     func queueSheet(_ key: String) {
-        guard !artJobs.contains(where: { $0.key == key && $0.promptID == nil }) else { return }
+        guard !artJobs.contains(where: { $0.key == key && $0.promptID == nil && $0.draft != true }) else { return }
         // Sheets go before scenes that haven't gone to the PC yet, so those scenes can use them.
         let job = PendingArt(key: key, look: visualGuide.entry(key)?.look)
         let at = artJobs.firstIndex { $0.key == nil && $0.promptID == nil && artTasks[$0.id] == nil } ?? artJobs.endIndex
@@ -173,7 +173,7 @@ extension GameSession {
 
     func pumpArt() {
         let limit = onPC ? 8 : 1                     // the web generator gets one at a time
-        let sheetKeys = Set(artJobs.compactMap(\.key))
+        let sheetKeys = Set(artJobs.filter { $0.draft != true }.compactMap(\.key))    // a draft isn't used until kept
         for job in artJobs where artTasks[job.id] == nil && !stalled.contains(job.id) {
             guard artTasks.count < limit else { return }
             // A scene that hasn't gone yet waits for the sheets it will use: its focus people's and its place's.
@@ -205,6 +205,9 @@ extension GameSession {
             if let loreID = job.lore {
                 guard let l = lore.first(where: { $0.id == loreID }) else { finishArt(job.id); return }
                 prompt = lorePrompt(l)
+            } else if let key = job.key, job.fix != nil {
+                guard canMakeSheets, let e = visualGuide.entry(key), let fix = fixPrompt(job, entry: e) else { finishArt(job.id); return }
+                prompt = fix
             } else if let key = job.key {
                 guard canMakeSheets, let e = visualGuide.entry(key) else { finishArt(job.id); return }
                 // From the player's photo if there is one, else from the sheet of the look before a change.
@@ -240,7 +243,7 @@ extension GameSession {
                 retryStalledSoon()
             } else {
                 finishArt(job.id)
-                var what = job.key == nil ? "that scene" : "a reference sheet"
+                var what = job.key == nil ? "that scene" : job.fix != nil ? "that sheet fix" : "a reference sheet"
                 if job.lore != nil { what = "that lore picture" }
                 report(error, what: what)
             }
@@ -280,6 +283,9 @@ extension GameSession {
         if let loreID = job.lore {
             do { try keepLorePicture(image, for: loreID) }
             catch { self.error = "Couldn't save that picture: \(error.localizedDescription)" }
+        } else if job.draft == true {
+            do { try keepDraft(image, job: job) }
+            catch { self.error = "Couldn't save that reference sheet: \(error.localizedDescription)" }
         } else if let key = job.key {
             do { try keepSheet(image, key: key, look: job.look ?? visualGuide.entry(key)?.look ?? "") }
             catch { self.error = "Couldn't save that reference sheet: \(error.localizedDescription)" }

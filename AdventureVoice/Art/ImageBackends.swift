@@ -24,6 +24,8 @@ struct ImagePrompt {
     var fromEarlierSheet = false
     /// A member's sheet drawn from their kind's sheet (picture 1): the kind's name (KindRules).
     var kindName: String? = nil
+    /// A fix to the sheet in picture 1 (SheetFixRules): the edit to make, everything else kept.
+    var fixEdit: String? = nil
     /// Called with ComfyUI's job id once the PC has taken the job, so the app can collect it later
     /// even if it stops waiting (closed, or in the background).
     var onQueued: ((String) -> Void)? = nil
@@ -201,6 +203,9 @@ struct QwenEditBackend: ImageBackend {
         let neg = encode("")
         var size = (width: 1280, height: 832)
         if p.kind == .scene { size = (1344, 768) }
+        if p.fixEdit != nil, let ref = p.references.first {     // a fix keeps the sheet's own shape
+            size = SheetFixRules.size(width: ref.width, height: ref.height, pixels: 1280 * 832)
+        }
         let latent = node("EmptySD3LatentImage", ["width": .number(Double(size.width)), "height": .number(Double(size.height)),
                                                   "batch_size": 1])
         let sampler = node("KSampler", [
@@ -219,6 +224,10 @@ struct QwenEditBackend: ImageBackend {
 
     private static func rawPrompt(for p: ImagePrompt) -> String {
         let style = p.style.isEmpty ? ImagePrompt.defaultStyle : p.style
+        // A fix: the sheet is already in the story's style, so only the edit is described.
+        if let edit = p.fixEdit, !p.references.isEmpty, p.kind != .scene {
+            return SheetFixRules.prompt(edit: edit, character: p.kind == .characterSheet)
+        }
         switch p.kind {
         case .characterSheet:
             // Drawn from the look before a change, or from the player's photo (the person in picture 1).

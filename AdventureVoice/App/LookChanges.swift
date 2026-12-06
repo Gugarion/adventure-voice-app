@@ -38,6 +38,7 @@ extension GameSession {
         guard let i = visualGuide.entries.firstIndex(where: { $0.key == key }), !look.isEmpty,
               look != visualGuide.entries[i].look else { return }
         let hadSheet = visualGuide.entries[i].sheet == true
+        let was = visualGuide.entries[i].look
         visualGuide.entries[i].change(to: look, why: why.isEmpty ? nil : why, in: story.chapter)
         let e = visualGuide.entries[i]
         if e.kind != SharedDesignRules.kind, hadSheet || e.referenceImage == nil { sheetsTried.remove(key); staleSheets.insert(key) }
@@ -45,7 +46,7 @@ extension GameSession {
         addHostNote("\(e.name)'s look changed in the story from chapter \(story.chapter)\(why.isEmpty ? "" : " (\(why))"). Their fixed look is now: \(look). Use exactly this look for \(e.name) whenever you save the visual guide.")
         if canMakeSheets, e.kind != SharedDesignRules.kind { queueSheet(key) }
         repaintMembers(of: key)
-        repaintUsers(of: key)
+        fixUsers(of: key, was: was)
     }
 
     /// The host corrected a look for the whole story (not a change in the story): tell the DM, and offer to
@@ -58,7 +59,7 @@ extension GameSession {
         addHostNote("The host reimagined \(e.name). Their fixed look is now: \(look). Use exactly this look for \(e.name) whenever you save the visual guide.")
         if e.kind == KindRules.kind, canMakeSheets, e.sheet == true { queueSheet(key) }
         repaintMembers(of: key)
-        repaintUsers(of: key)
+        fixUsers(of: key, was: e.look)
         offerRedraw(key: key)
     }
 

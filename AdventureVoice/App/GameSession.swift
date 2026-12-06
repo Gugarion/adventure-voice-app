@@ -190,6 +190,8 @@ final class GameSession: ObservableObject {
     var staleSheets: Set<String> = []          // sheets of a look that has since changed
     @Published var paintingSheets: Set<String> = []
     @Published var redrawOffer: RedrawOffer?   // "N pictures show X. Redraw?" for the host (LookChanges.swift)
+    @Published var sheetDrafts: [String: SheetDraft] = [:]   // new sheets the host compares before use (SheetFixes.swift)
+    @Published var fixingSheets: Set<String> = []             // fixes the asking model is reading the sheet for
     var reimagining: Set<String> = []          // looks a player asked to fix: the DM's next change brings the redraw card
     @Published var wakingPC = false           // the PC helper is starting ComfyUI
     @Published var pcUnreachable = false      // the last try couldn't reach the PC: pictures wait for it (PCReachRules)
@@ -243,6 +245,7 @@ final class GameSession: ObservableObject {
         listener.silenceTimeout = settings.silenceSeconds
         narrator.readOptions = settings.readOptions
         collectFinishedPictures()
+        loadSheetDrafts()
         makeMissingSheets()
         if party.skipVote != nil { updateParty { $0.skipVote = nil } }   // a vote left open when the story closed
         resumePartyChoice()
@@ -522,6 +525,7 @@ final class GameSession: ObservableObject {
         for key in changedSheets { sheetsTried.remove(key); staleSheets.insert(key) }
         visualGuide = guide
         store.saveVisualGuide(guide, for: story)
+        dropOrphanDrafts()
         makeMissingSheets()
     }
 

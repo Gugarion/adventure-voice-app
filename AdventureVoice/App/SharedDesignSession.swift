@@ -2,7 +2,8 @@ import Foundation
 
 // Shared designs (SharedDesignRules): a sigil, uniform, pattern or building style that several characters,
 // peoples, places and vehicles show. The player can link any entry to a design in Looks, name a new one, and
-// rewrite a design's look; the reference sheets that show it are then painted again.
+// rewrite a design's look; the reference sheets that show it then get the new design by a fix, which the host
+// compares before it's used (fixUsers in SheetFixes.swift).
 extension GameSession {
     /// The player links an entry to a design, or says where on it the design shows (nil: its usual place).
     /// A painted sheet is painted again.
@@ -91,7 +92,8 @@ extension GameSession {
         addHostNote("The player deleted the shared design \(d.name) (design key \(d.key)). Leave it out of the visual guide and out of every entry's `shares`.")
     }
 
-    /// After a design's look changed: every painted sheet that shows it is painted again, and the DM is told.
+    /// After a design's form changed (it shows somewhere else now): every painted sheet that shows it is
+    /// painted again, and the DM is told.
     func repaintUsers(of designKey: String) {
         guard let d = visualGuide.entry(designKey), d.kind == SharedDesignRules.kind else { return }
         let users = visualGuide.users(of: designKey)

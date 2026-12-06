@@ -86,6 +86,7 @@ struct VisualGuideView: View {
                                             look: e.look, since: e.since,
                                             tips: session.lookTip(e.key)?.tips.count,
                                             painting: session.paintingSheets.contains(e.key),
+                                            draft: session.sheetDrafts[e.key] != nil,
                                             picture: e.referenceImage.map { StoryStore.shared.imageURL($0, story: session.story) })
                                 }
                                 .buttonStyle(.plain)
@@ -139,6 +140,7 @@ struct LookRow: View {
     var since: Int? = nil
     var tips: Int? = nil
     var painting = false
+    var draft = false                   // a new sheet waits for the host to compare (SheetFixes.swift)
     var picture: URL? = nil
 
     /// The size of a character sheet (1248 by 832) at the height of a row's first two lines.
@@ -159,6 +161,9 @@ struct LookRow: View {
                 if painting {
                     Label("Painting a reference sheet...", systemImage: "paintbrush")
                         .font(.caption2).foregroundStyle(.secondary)
+                } else if draft {
+                    Label("New sheet to compare", systemImage: "square.on.square")
+                        .font(.caption2.bold()).foregroundStyle(.orange)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -225,6 +230,8 @@ private struct LookEditor: View {
     @State private var review: DescriptionCheck.Review?
     @State private var reviewed: String?            // the look the tips are about
     @State private var checking = false
+    @State private var askingFix = false
+    @State private var fixWords = ""
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -300,30 +307,38 @@ private struct LookEditor: View {
                 if entry.kind == KindRules.kind { kindPictureSection(current) }
                 if entry.kind == "character" { kindSection(current) }
                 if entry.kind == SharedDesignRules.kind { designFormSection(current); designUsersSection() } else { designsSection(current) }
-                if entry.kind != SharedDesignRules.kind, session.canMakeSheets || current?.referenceImage != nil {
+                if entry.kind != SharedDesignRules.kind, let draft = session.sheetDrafts[entry.key] {
+                    SheetDraftSection(session: session, entry: entry, draft: draft, current: current?.referenceImage,
+                                      fixAnother: { fixWords = ""; askingFix = true })
+                } else if entry.kind != SharedDesignRules.kind, session.canMakeSheets || current?.referenceImage != nil {
                     Section {
                         if let ref = current?.referenceImage {
                             StoredImage(url: StoryStore.shared.imageURL(ref, story: session.story), fit: true, viewable: true)
                                 .frame(maxWidth: .infinity).frame(height: 220)
                         }
-                        if session.paintingSheets.contains(entry.key) {
-                            HStack {
-                                ProgressView().controlSize(.small)
-                                Text(session.onPC && session.pcUnreachable ? PCReachRules.short : "\(session.painterAtStart) is painting the sheet...")
-                                    .font(.caption)
-                            }
+                        if session.paintingSheets.contains(entry.key) || session.fixingSheets.contains(entry.key) {
+                            SheetPaintingRow(session: session, key: entry.key)
                         } else if session.canMakeSheets {
+                            if current?.sheet == true {
+                                Button("Fix a detail", systemImage: "wand.and.stars") {
+                                    session.updateLook(key: entry.key, look: look)
+                                    fixWords = ""
+                                    askingFix = true
+                                }
+                            }
                             Button(current?.sheet == true ? "Paint the reference sheet again" : "Paint a reference sheet",
                                    systemImage: "paintbrush") {
                                 session.updateLook(key: entry.key, look: look)
-                                session.makeSheet(for: entry.key)
+                                session.repaintSheet(entry.key)
                             }
                         }
                     } header: {
                         Text(current?.sheet == true ? "Reference sheet" : "Reference picture")
                     } footer: {
                         Text(session.canMakeSheets
-                             ? "Scenes are painted from this picture, so \(entry.name) looks the same every time. To replace it, paint it again, or tap a picture below."
+                             ? (current?.sheet == true
+                                ? "Scenes are painted from this picture, so \(entry.name) looks the same every time. Fix a detail changes only what you ask, such as \"remove the tabard\" or \"darker skin\". A fix or a new painting shows next to this one, and this one stays until you keep the new one."
+                                : "Scenes are painted from this picture, so \(entry.name) looks the same every time. To replace it, paint a sheet, or tap a picture below.")
                              : "Scenes are painted to match this picture.")
                     }
                 }
@@ -347,6 +362,14 @@ private struct LookEditor: View {
             // "Did it change in the story?" alert came up closed the alert at once (build 44).
             .toolbar {
                 Button("Save") { save(checked: false) }.disabled(checking)
+            }
+            .alert("What should change?", isPresented: $askingFix) {
+                TextField("Such as: remove the tabard", text: $fixWords)
+                Button("Paint the fix") { session.fixSheet(entry.key, change: fixWords) }
+                    .disabled(fixWords.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("One or two details, such as darker skin, brown boots or no hood. Everything else on the sheet stays as it is, and the look is updated to match." + (session.onPC ? "" : " " + SheetFixRules.phoneNote))
             }
             .alert("Did \(entry.name) change in the story?", isPresented: $askKind) {
                 TextField("What changed (optional)", text: $why)

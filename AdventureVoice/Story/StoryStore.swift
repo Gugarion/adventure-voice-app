@@ -85,9 +85,16 @@ struct PendingArt: Codable, Hashable, Identifiable {
     var lore: UUID? = nil
     /// True when it redraws an older picture after a look or the art style changed.
     var redraw: Bool? = nil
+    // A sheet the host compares before it's used (SheetFixes.swift): the edit and the picture it starts from
+    // (nil for a repaint from scratch), what the player asked so far, and the look to save with it.
+    var fix: String? = nil
+    var base: String? = nil
+    var draft: Bool? = nil
+    var changes: [String]? = nil
+    var newLook: String? = nil
 
     var label: String {
-        return key != nil ? "Reference sheet" : lore != nil ? "Lore: \(scene ?? "")" : (scene.map(SceneShotRules.plain) ?? "A scene")
+        return key != nil ? (fix != nil ? "Sheet fix" : "Reference sheet") : lore != nil ? "Lore: \(scene ?? "")" : (scene.map(SceneShotRules.plain) ?? "A scene")
     }
 
     /// A scene's picture to paint.
@@ -106,6 +113,17 @@ struct PendingArt: Codable, Hashable, Identifiable {
         self.key = key
         self.look = look
         self.scene = scene
+    }
+
+    /// A sheet for the host to compare: a fix (`fix` from `base`) or a repaint from scratch.
+    init(key: String, look: String, fix: String? = nil, base: String? = nil, draft: Bool, changes: [String], newLook: String) {
+        self.key = key
+        self.look = look
+        self.fix = fix
+        self.base = base
+        self.draft = draft
+        self.changes = changes
+        self.newLook = newLook
     }
 
     var sceneLine: SceneLine {

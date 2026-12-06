@@ -7,7 +7,7 @@ import UIKit
 /// Opened with the launch argument `-layoutGallery <screen>`; release builds don't have it.
 struct LayoutGallery: View {
     enum Screen: String, CaseIterable {
-        case pictures, vote, summary, moments, lobby, settings, faces, faceEditor, faceSection, optionReactions, tips, looks
+        case pictures, vote, summary, moments, lobby, settings, faces, faceEditor, faceSection, optionReactions, tips, looks, sheetFix
     }
 
     let screen: Screen
@@ -48,6 +48,23 @@ struct LayoutGallery: View {
                     DescriptionTipsSection(review: Self.crownReview, use: { _ in }, keep: {})
                     DescriptionTipsSection(review: Self.storyReview, keepTitle: "Give it to the DM anyway", keep: {})
                     Section { TipBadge(count: 2) }
+                }
+            } else if screen == .sheetFix {
+                // A fixed sheet next to the one in use, in a look's editor, with the look updated to match.
+                Form {
+                    SheetCompareSection(name: "Ser Aldous Venn", current: Self.sample(.sheet), new: Self.sample(.sheet),
+                                        changes: ["remove the tabard", "darker skin"], startLook: Self.longLook, lookUpdated: true,
+                                        busy: nil, keep: { _ in }, fixAnother: {}, again: {}, discard: {})
+                    SheetCompareSection(name: "The Salt Gate", current: Self.sample(.square), new: Self.sample(.square),
+                                        changes: [], startLook: "A sea wall of black stone with a rusted portcullis.",
+                                        lookUpdated: false, busy: "Your PC is painting the sheet...",
+                                        keep: { _ in }, fixAnother: {}, again: {}, discard: {})
+                    Section {
+                        Button("Fix a detail", systemImage: "wand.and.stars") {}
+                        Button("Paint the reference sheet again", systemImage: "paintbrush") {}
+                    } header: {
+                        Text("Reference sheet")
+                    }
                 }
             } else if screen == .looks {
                 // The Looks list as it is in a story: reference pictures of every shape beside long and short looks.
@@ -141,7 +158,7 @@ struct LayoutGallery: View {
             Label("B) Bluff your way past the guards with the stolen badge.", systemImage: "checkmark")
                 .font(.callout).foregroundStyle(.secondary)
             PastOptionReactions(all: Self.leftReactions, turn: 3, names: Self.names, face: { Self.face($0) })
-        case .settings, .faceEditor, .faceSection, .tips, .looks:
+        case .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix:
             EmptyView()
         }
     }

@@ -59,6 +59,7 @@ enum CloudRules {
         if parts.contains("rewind") { return false }
         if last.contains(".bad-") || last.hasPrefix(".") || last == "format.json" { return false }
         if CharacterPhotoRules.isPhotoFile(String(last)) { return false }      // players' photos stay on the phone
+        if SheetFixRules.isDraftFile(String(last)) || last == SheetFixRules.draftsFile { return false }   // the host's drafts
         return true
     }
 }
