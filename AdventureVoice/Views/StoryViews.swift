@@ -175,7 +175,11 @@ private struct LookEditor: View {
                                 .frame(maxWidth: .infinity).frame(height: 220)
                         }
                         if session.paintingSheets.contains(entry.key) {
-                            HStack { ProgressView().controlSize(.small); Text("\(session.painterAtStart) is painting the sheet...").font(.caption) }
+                            HStack {
+                                ProgressView().controlSize(.small)
+                                Text(session.onPC && session.pcUnreachable ? PCReachRules.short : "\(session.painterAtStart) is painting the sheet...")
+                                    .font(.caption)
+                            }
                         } else if session.canMakeSheets {
                             Button(current?.sheet == true ? "Paint the reference sheet again" : "Paint a reference sheet",
                                    systemImage: "paintbrush") {

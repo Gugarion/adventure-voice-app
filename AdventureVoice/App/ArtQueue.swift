@@ -129,6 +129,7 @@ extension GameSession {
     func artChanged() {
         if artJobs.isEmpty { try? FileManager.default.removeItem(at: pendingURL) }
         else if let d = try? JSONEncoder().encode(artJobs) { try? d.write(to: pendingURL, options: .atomic) }
+        if artJobs.isEmpty { pcUnreachable = false }
         illustrating = Set(artJobs.filter { $0.chapter == story.chapter && $0.redraw != true }.compactMap(\.turn))   // redraws keep showing the old picture
         paintingSheets = Set(artJobs.compactMap(\.key))
         if onPC, !artJobs.isEmpty { Task { await PCHelper.touch("comfy", near: settings.comfyBaseURL) } }
@@ -181,7 +182,7 @@ extension GameSession {
         do {
             if let promptID = job.promptID {
                 // Sent to the PC earlier: collect it.
-                if let image = await collect(promptID, tag: job.tag) {
+                if let image = try await collect(promptID, tag: job.tag) {
                     attach(image, to: job, by: "PC")
                     if Date().timeIntervalSince(job.created) > 120 { notice = "A picture your PC finished is in the story now." }
                 } else {
@@ -219,9 +220,13 @@ extension GameSession {
             let (image, by) = try await draw(prompt, with: backend, fallback: fallback)
             attach(image, to: job, by: by)
         } catch {
+            guard artJobs.contains(where: { $0.id == job.id }) else { return }     // cancelled meanwhile
             let sent = artJobs.first { $0.id == job.id }?.promptID != nil
-            if sent && Self.isConnectionError(error) {
-                stalled.insert(job.id)             // the PC has it: collect it shortly, or when the app comes back
+            if PCReachRules.keepsWaiting(onPC: onPC, error: error) || (sent && error is CancellationError) {
+                // Not sent yet: it waits for the PC (never another painter, never a smaller picture).
+                // Sent already: the PC has it, so it's collected once the phone can reach the PC again.
+                if PCReachRules.isUnreachable(error) { pcUnreachable = true }
+                stalled.insert(job.id)
                 retryStalledSoon()
             } else {
                 finishArt(job.id)
@@ -233,8 +238,9 @@ extension GameSession {
     }
 
     /// Waits for a job the PC already has: from its history while ComfyUI runs, or from its output folder
-    /// through the PC helper after ComfyUI was stopped. nil when the PC has lost it.
-    func collect(_ promptID: String, tag: String) async -> CGImage? {
+    /// through the PC helper after ComfyUI was stopped. nil when the PC has lost it. Throws when the PC can't be
+    /// reached, so the job waits instead of being dropped.
+    func collect(_ promptID: String, tag: String) async throws -> CGImage? {
         guard let url = settings.comfyBaseURL else { return nil }
         if let image = await PCHelper.picture(tagged: tag, near: url) { return image }
         let comfy = ComfyClient(baseURL: url)
@@ -245,12 +251,14 @@ extension GameSession {
             case .waiting: return try await comfy.wait(for: promptID)
             }
         } catch {
-            if Self.isConnectionError(error) { return await PCHelper.picture(tagged: tag, near: url) }
-            return nil
+            guard PCReachRules.isUnreachable(error) || error is CancellationError else { return nil }
+            if let image = await PCHelper.picture(tagged: tag, near: url) { return image }
+            throw error
         }
     }
 
     func sentToPC(_ id: UUID, promptID: String) {
+        pcUnreachable = false
         guard let i = artJobs.firstIndex(where: { $0.id == id }) else { return }
         artJobs[i].promptID = promptID
         if let d = try? JSONEncoder().encode(artJobs) { try? d.write(to: pendingURL, options: .atomic) }
@@ -258,6 +266,7 @@ extension GameSession {
 
     func attach(_ image: CGImage, to job: PendingArt, by: String) {
         defer { finishArt(job.id) }
+        if by == "PC" { pcUnreachable = false }
         if let loreID = job.lore {
             do { try keepLorePicture(image, for: loreID) }
             catch { self.error = "Couldn't save that picture: \(error.localizedDescription)" }
@@ -289,6 +298,7 @@ extension GameSession {
     /// What a scene shows while its picture is on the way.
     func paintStatus(chapter: Int, turn: Int) -> String {
         if wakingPC { return "Waking your PC..." }
+        if onPC && pcUnreachable { return PCReachRules.short }
         guard let i = artJobs.firstIndex(where: { $0.chapter == chapter && $0.turn == turn }) else { return "Painting the scene..." }
         if !onPC || i == 0 { return "Painting the scene..." }
         return "Queued (\(Self.ordinal(i + 1)))"
@@ -306,11 +316,11 @@ extension GameSession {
             if onPC {
                 let up = await PCHelper.wake("comfy", near: settings.comfyBaseURL) { [weak self] in self?.wakingPC = true }
                 wakingPC = false
-                // The helper couldn't start ComfyUI: handled like a PC that's off.
-                guard up else { throw URLError(.cannotConnectToHost) }
+                // The helper answered but couldn't start ComfyUI: said plainly, since Tailscale isn't the problem.
+                guard up else { throw ImageError(message: "Your PC answered, but ComfyUI didn't start there within two minutes.") }
             }
             return (try await backend.generate(p), backend.name)
-        } catch let e as URLError where Self.unreachable(e) && fallback && onPC && settings.comfyFallbackWeb {
+        } catch let e as URLError where PCReachRules.isUnreachable(e) && fallback && onPC && settings.comfyFallbackWeb {
             let web = PollinationsBackend()
             return (try await web.generate(p), web.name)
         }
@@ -332,20 +342,10 @@ extension GameSession {
         throw PhonePainterError.paused
     }
 
-    static func isConnectionError(_ error: Error) -> Bool {
-        error is CancellationError || (error as? URLError).map(unreachable) == true
-    }
-
-    static func unreachable(_ e: URLError) -> Bool {
-        let codes: [URLError.Code] = [.cannotConnectToHost, .cannotFindHost, .timedOut, .notConnectedToInternet,
-                                      .networkConnectionLost, .dnsLookupFailed, .secureConnectionFailed]
-        return codes.contains(e.code)
-    }
-
     func report(_ error: Error, what: String) {
         if error is CancellationError { return }
-        if let e = error as? URLError, Self.unreachable(e) {
-            notice = "Your PC isn't reachable, so \(what) wasn't painted."
+        if PCReachRules.isUnreachable(error) {
+            notice = "The picture generator isn't reachable, so \(what) wasn't painted."
         } else {
             self.error = "Couldn't paint \(what): \(error.localizedDescription)"
         }

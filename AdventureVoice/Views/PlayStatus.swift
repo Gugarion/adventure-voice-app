@@ -52,7 +52,8 @@ struct HostStatusStrip: View {
         if !session.artJobs.isEmpty {
             let n = session.artJobs.count
             out.append(StatusLine(id: "painting", rank: .painting, icon: "paintbrush",
-                                  text: n == 1 ? "1 picture painting" : "\(n) pictures painting", tap: showPaintQueue))
+                                  text: PCReachRules.statusLine(count: n, unreachable: session.onPC && session.pcUnreachable),
+                                  tap: showPaintQueue))
         }
         return out
     }

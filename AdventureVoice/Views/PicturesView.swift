@@ -34,12 +34,16 @@ struct PaintQueueView: View {
         NavigationStack {
             List {
                 if session.artJobs.isEmpty { Text("Nothing is being painted.").foregroundStyle(.secondary) }
+                if session.onPC && session.pcUnreachable && !session.artJobs.isEmpty {
+                    Label(PCReachRules.long, systemImage: "wifi.exclamationmark").font(.callout)
+                }
                 ForEach(Array(session.artJobs.enumerated()), id: \.element.id) { i, job in
                     HStack(alignment: .top) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(job.key.flatMap { session.visualGuide.entry($0)?.name }.map { "Reference sheet: \($0)" } ?? job.label)
                                 .font(.callout).lineLimit(2)
-                            Text(i == 0 ? "Painting" : "Queued (\(GameSession.ordinal(i + 1)))")
+                            Text(session.onPC && session.pcUnreachable ? "Waiting for your PC"
+                                 : i == 0 ? "Painting" : "Queued (\(GameSession.ordinal(i + 1)))")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()

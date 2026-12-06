@@ -54,6 +54,7 @@ struct LayoutGallery: View {
             PictureButtons(painting: nil, painted: false, fromPC: true, versions: 0, paint: {}, pickFromPC: {})
             PictureButtons(painting: "Painting on your PC, about 40 seconds", painted: true, fromPC: true, versions: 3,
                            paint: {}, pickFromPC: {})
+            PictureButtons(painting: PCReachRules.short, painted: true, fromPC: true, versions: 3, paint: {}, pickFromPC: {})
         case .vote:
             PartyChoiceCard(choice: Self.openChoice, me: Self.ana, names: Self.names, canGoOn: true, send: { _ in })
             PartyChoiceCard(choice: Self.spotlight, me: Self.ben, names: Self.names, send: { _ in })
