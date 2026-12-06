@@ -109,7 +109,7 @@ enum DescriptionCheck {
 
     /// An animal written into someone's look: painted merged with them, or into every picture of them.
     static func companion(_ t: String) -> [Tip] {
-        let pattern = #"\b(?:with|and|beside|accompanied\s+by|followed\s+by|riding|rides|astride|carrying|carries|holding)\s+(?:a|an|his|her|their|its)\s+(?:[\w-]+\s+){0,2}?(?:companion|familiar|pet|mount|steed|"# + animals + #"))\b"#
+        let pattern = #"\b(?:with|and|beside|accompanied\s+by|followed\s+by|riding|rides|astride|carrying|carries|holding)\s+(?:a|an|his|her|their|its)\s+(?:[\w-]+\s+){0,2}?(?:companion|familiar|pet|mount|steed|"# + animals + #")\b"#
         guard let phrase = matches(pattern, t).first else { return [] }
         return [Tip(problem: "An animal in someone's look (\"\(phrase)\") can be painted merged into them, or into every picture of them.",
                     fix: "Give the animal its own entry in Looks and leave it out of this one.")]
