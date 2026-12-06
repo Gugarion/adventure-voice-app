@@ -29,6 +29,15 @@ final class SceneShotRulesTests: XCTestCase {
         XCTAssertEqual(SceneShotRules.focus(SceneLine(scene: "x", cast: ["a", "b", "c"], place: nil, shot: "wide")), ["a", "b"])
     }
 
+    func testAWideShotWithoutFocusDescribesEveryone() {
+        XCTAssertTrue(SceneShotRules.describesEveryone(SceneLine(scene: "the crew scramble", cast: ["a", "b", "c", "d"], place: nil, shot: "wide")))
+        XCTAssertFalse(SceneShotRules.describesEveryone(SceneLine(scene: "x", cast: ["a", "b", "c"], place: nil, shot: "wide", focus: ["a"])))
+        XCTAssertFalse(SceneShotRules.describesEveryone(SceneLine(scene: "x", cast: ["a", "b", "c"], place: nil, shot: "medium")))
+        let wide = SceneShotRules.prompt(style: "Oil painting", shot: .wide, scene: "The crew scramble across the deck",
+                                         pictured: [("Mira", "red hair"), ("Pip", "skinny boy")], unpictured: [("Cook", "fat cook, apron")], placeName: nil)
+        XCTAssertTrue(wide.hasSuffix("Picture 2: skinny boy. Also in front: fat cook, apron. Only the people described here appear."), wide)
+    }
+
     func testExpressionsInALookAreLeftOut() {
         XCTAssertEqual(SceneShotRules.withoutExpression("curly red hair, green eyes, gentle smile, patched blue coat"),
                        "curly red hair, green eyes, patched blue coat")

@@ -64,9 +64,10 @@ extension GameSession {
                                  references: [], seed: storySeed + attempt + 1)
         let focus = SceneShotRules.focus(scene)
         prompt.shot = SceneShotRules.shot(scene.shot)
-        prompt.background = inView.filter { $0.key != scene.place && !focus.contains($0.key) }.map { $0.look.name }
+        let others = inView.filter { $0.key != scene.place && !focus.contains($0.key) }
+        prompt.background = SceneShotRules.describesEveryone(scene) ? [] : others.map { $0.look.name }
         prompt.placeName = inView.first { $0.key == scene.place }?.look.name
-        for e in inView where prompt.references.count < 3 && !prompt.background.contains(e.look.name) {
+        for e in inView where prompt.references.count < 3 && (focus.contains(e.key) || e.key == scene.place) {
             guard let file = e.look.era.referenceImage, let image = ImageFiles.cgImage(at: store.imageURL(file, story: story)) else { continue }
             prompt.references.append(image)
             prompt.referenceLooks.append((e.look.name, e.look.look))

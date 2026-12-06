@@ -36,6 +36,13 @@ enum SceneShotRules {
         return Array(named.prefix(shot(scene.shot) == .closeUp ? 1 : maxFocus))
     }
 
+    /// A wide shot the DM gave no focus describes every cast member in view ("Also in front: <look>"), since the
+    /// scene's own words ("the crew scramble") made the model invent six to ten strangers. Otherwise people
+    /// outside the focus are only the DM's few words.
+    static func describesEveryone(_ scene: SceneLine) -> Bool {
+        scene.focus.isEmpty && shot(scene.shot) == .wide
+    }
+
     /// After the action: what makes it a moment and not a group portrait. Each referenced person once, since a
     /// reference the model can't place in front gets painted twice.
     static let moment = "Cinematic film still of this one moment, caught mid-action: the people interact with each other at different distances from the camera, overlapping, turned toward one another, with strong readable emotion on their faces and in their body language. Not a group portrait, not a lineup, nobody posing for the camera, one single continuous picture with no panels. The pictures only show what each person looks like; draw them in new poses that fit the moment. Each person from the pictures appears exactly once."
