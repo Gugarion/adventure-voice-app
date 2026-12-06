@@ -1,0 +1,94 @@
+import Foundation
+
+/// How a scene picture is framed. Painted with every character in view and their reference sheets, the PC drew
+/// the same posed lineup every turn: the action was the last 25 words of a 400-word prompt, five or six people
+/// had to fit, and the edit model copied the sheets' standing poses. Now the DM names a shot and the one or two
+/// people the moment is about ("focus"), only they get reference pictures, the action comes first, and anyone
+/// else is left to the DM's own few words in the scene. Tested on the PC with the app's model, 2026-12-06.
+enum SceneShotRules {
+    enum Shot: String { case closeUp = "close-up", medium, wide }
+
+    /// At most this many people get reference pictures: more, and the model lines them up again.
+    static let maxFocus = 2
+
+    /// The DM's shot word, read leniently ("close up", "Closeup", "medium shot"). Medium when missing.
+    static func shot(_ word: String?) -> Shot {
+        let w = (word ?? "").lowercased().filter(\.isLetter)
+        if w.hasPrefix("close") { return .closeUp }
+        if w.hasPrefix("wide") || w.hasPrefix("establishing") { return .wide }
+        return .medium
+    }
+
+    /// The camera, first in the prompt after the art style.
+    static func camera(_ shot: Shot) -> String {
+        switch shot {
+        case .closeUp: "Tight close-up, the face fills most of the frame, seen from a slight angle and never straight on, shallow depth of field"
+        case .medium: "Medium shot, the people this moment is about large in the foreground"
+        case .wide: "Wide cinematic shot that still shows the people's faces and actions clearly"
+        }
+    }
+
+    /// Who gets a reference picture: the DM's focus keys, or, for a scene line from before shots (older turns
+    /// being repainted), the first of the cast, which the DM lists most important first. One for a close-up.
+    /// A shot with no focus (a wide view) gets none.
+    static func focus(_ scene: SceneLine) -> [String] {
+        let named = scene.shot == nil && scene.focus.isEmpty ? scene.cast : scene.focus
+        return Array(named.prefix(shot(scene.shot) == .closeUp ? 1 : maxFocus))
+    }
+
+    /// After the action: what makes it a moment and not a group portrait. Each referenced person once, since a
+    /// reference the model can't place in front gets painted twice.
+    static let moment = "Cinematic film still of this one moment, caught mid-action: the people interact with each other at different distances from the camera, overlapping, turned toward one another, with strong readable emotion on their faces and in their body language. Not a group portrait, not a lineup, nobody posing for the camera, one single continuous picture with no panels. The pictures only show what each person looks like; draw them in new poses that fit the moment. Each person from the pictures appears exactly once; everyone else in the scene is a different, ordinary-looking person."
+
+    /// A close-up has one person, so it asks for the feeling in the face instead of people interacting.
+    static let closeUpMoment = "Cinematic film still of this one moment: one face fills the picture, with strong readable emotion in the eyes, brows and mouth. Nobody posing for the camera, one single continuous picture with no panels. The picture only shows what this person looks like; draw them with the expression and pose of this moment."
+
+    /// The DM marks each focus person in the scene with @ and their key ("the captain @rook grabs the boy @pip";
+    /// braces would be taken for a voice tag). For the picture model each mark becomes "from picture N",
+    /// which is what ties a figure to its reference; marks without a picture just go. Keys never reach the
+    /// prompt, since names get painted.
+    static func linked(_ scene: String, pictureKeys: [String]) -> String {
+        var t = scene
+        for (i, key) in pictureKeys.enumerated() {
+            t = t.replacingOccurrences(of: #"\s*@"# + NSRegularExpression.escapedPattern(for: key) + #"(?![\w-])"#,
+                                       with: " from picture \(i + 1)", options: [.regularExpression, .caseInsensitive])
+        }
+        return plain(t)
+    }
+
+    /// The scene without the DM's key marks, for anything a person reads or a painter without references.
+    static func plain(_ scene: String) -> String {
+        scene.replacingOccurrences(of: #"\s*@[\w-]+"#, with: "", options: .regularExpression)
+    }
+
+    /// Expressions written into a look ("gentle smile") would win over the moment, so scene pictures leave them out.
+    private static let expression = #"\b(smil\w*|grin\w*|smirk\w*|frown\w*|scowl\w*|glar\w*|sneer\w*|pout\w*|expression|look of)\b"#
+
+    static func withoutExpression(_ look: String) -> String {
+        let parts = look.components(separatedBy: ",")
+        let kept = parts.filter { $0.range(of: expression, options: [.regularExpression, .caseInsensitive]) == nil }
+        guard kept.count < parts.count else { return look }
+        return kept.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+
+    /// A scene's prompt for the PC: the camera and the action first, then who the pictures show, then anyone in
+    /// front without a picture yet, then the setting. People in the background are only the DM's few words in the
+    /// scene. Looks are described, not named, since a name beside a figure gets painted on as a label. A lore
+    /// picture (no shot) is just its description and pictures. PictureWords cleans it afterwards.
+    static func prompt(style: String, shot: Shot?, scene: String, pictured: [(name: String, look: String)],
+                       pictureKeys: [String] = [], unpictured: [(name: String, look: String)], placeName: String?) -> String {
+        func sentence(_ t: String) -> String { t.hasSuffix(".") ? t : t + "." }
+        func look(_ l: (name: String, look: String)) -> String { l.look.isEmpty ? l.name : withoutExpression(l.look) }
+        var parts = [sentence(style)]
+        if let shot { parts.append(sentence(camera(shot))) }
+        parts.append(sentence(linked(scene, pictureKeys: pictureKeys)))
+        if let shot { parts.append(shot == .closeUp ? closeUpMoment : moment) }
+        for (i, l) in pictured.enumerated() {
+            parts.append(l.name == placeName ? "Picture \(i + 1) shows the setting: \(look(l))." : "Picture \(i + 1): \(look(l)).")
+        }
+        for l in unpictured {
+            parts.append(l.name == placeName ? "Setting: \(look(l))." : "Also in front: \(look(l)).")
+        }
+        return parts.joined(separator: " ")
+    }
+}

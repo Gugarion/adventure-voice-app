@@ -4,6 +4,8 @@ struct SceneLine: Hashable {
     var scene: String
     var cast: [String]
     var place: String?
+    var shot: String? = nil         // close-up, medium or wide (SceneShotRules)
+    var focus: [String] = []        // the one or two in the cast the moment is about; only they get reference pictures
 }
 
 struct ParsedTurn: Hashable {
@@ -156,21 +158,28 @@ enum TurnParser {
         return key.isEmpty ? nil : key
     }
 
-    /// [[scene: ... | cast: a, b | place: c]]
+    /// [[scene: ... | shot: medium | focus: a | cast: a, b | place: c]]
     static func parseScene(_ line: String) -> SceneLine? {
         guard line.hasPrefix("[["), let end = line.range(of: "]]") else { return nil }
         let inner = line[line.index(line.startIndex, offsetBy: 2)..<end.lowerBound]
-        var scene = "", cast: [String] = [], place: String?
+        var scene = "", cast: [String] = [], place: String?, shot: String?, focus: [String] = []
+        func keys(_ s: String) -> [String] {
+            s.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
+        }
         for part in inner.split(separator: "|") {
             let kv = part.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
             guard kv.count == 2 else { continue }
             switch kv[0].lowercased() {
             case "scene": scene = kv[1]
-            case "cast": cast = kv[1].split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
+            case "cast": cast = keys(kv[1])
+            case "focus": focus = keys(kv[1])
+            case "shot": shot = kv[1].isEmpty ? nil : kv[1].lowercased()
             case "place": place = kv[1].isEmpty ? nil : kv[1].lowercased()
             default: break
             }
         }
-        return scene.isEmpty ? nil : SceneLine(scene: scene, cast: cast, place: place)
+        // Focus people are in view too, whether or not the DM listed them in the cast, and come first.
+        cast = focus + cast.filter { !focus.contains($0) }
+        return scene.isEmpty ? nil : SceneLine(scene: scene, cast: cast, place: place, shot: shot, focus: focus)
     }
 }

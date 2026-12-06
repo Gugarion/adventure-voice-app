@@ -42,26 +42,35 @@ extension GameSession {
         queueScene(chapter: chapter, turn: turn, scene: scene)
     }
 
-    /// The visual guide entries in view: the cast in the DM's order (most important first), then the place.
+    /// The visual guide entries in view: the focus people, the rest of the cast in the DM's order (most important
+    /// first), then the place.
     func sceneEntries(_ scene: SceneLine) -> [VisualEntry] {
-        (scene.cast + [scene.place].compactMap { $0 }).compactMap { visualGuide.entry($0) }
+        let focus = SceneShotRules.focus(scene)
+        return (focus + scene.cast.filter { !focus.contains($0) } + [scene.place].compactMap { $0 })
+            .compactMap { visualGuide.entry($0) }
     }
 
     /// Built when the picture is about to be painted, so it uses any reference sheet finished since.
-    /// Each entry uses the look it had in `chapter` (looks can change over a story).
+    /// Each entry uses the look it had in `chapter` (looks can change over a story). Only the focus people and
+    /// the place get reference pictures (SceneShotRules).
     func scenePrompt(_ scene: SceneLine, turn: Int, chapter: Int? = nil) -> ImagePrompt {
         let chapter = chapter ?? story.chapter
-        let inView = sceneEntries(scene).map { e in inViewLook(e, chapter: chapter) }
+        let inView = sceneEntries(scene).map { e in (key: e.key, look: inViewLook(e, chapter: chapter)) }
         // A stable seed per story keeps the web generator's look steady; each re-illustrate nudges it.
         let storySeed = story.id.uuidString.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) % 900_000_000 }
         let attempt = pictures(chapter: chapter, turn: turn).count
         var prompt = ImagePrompt(scene: scene.scene, style: visualGuide.style,
-                                 looks: inView.map { ($0.name, $0.look) },
+                                 looks: inView.map { ($0.look.name, $0.look.look) },
                                  references: [], seed: storySeed + attempt + 1)
-        for e in inView where prompt.references.count < 3 {
-            guard let file = e.era.referenceImage, let image = ImageFiles.cgImage(at: store.imageURL(file, story: story)) else { continue }
+        let focus = SceneShotRules.focus(scene)
+        prompt.shot = SceneShotRules.shot(scene.shot)
+        prompt.background = inView.filter { $0.key != scene.place && !focus.contains($0.key) }.map { $0.look.name }
+        prompt.placeName = inView.first { $0.key == scene.place }?.look.name
+        for e in inView where prompt.references.count < 3 && !prompt.background.contains(e.look.name) {
+            guard let file = e.look.era.referenceImage, let image = ImageFiles.cgImage(at: store.imageURL(file, story: story)) else { continue }
             prompt.references.append(image)
-            prompt.referenceLooks.append((e.name, e.look))
+            prompt.referenceLooks.append((e.look.name, e.look.look))
+            prompt.referenceKeys.append(e.key)
         }
         return prompt
     }
@@ -108,7 +117,7 @@ extension GameSession {
     var pendingURL: URL { store.dir(story).appendingPathComponent("pending-pictures.json") }
 
     func queueScene(chapter: Int, turn: Int, scene: SceneLine) {
-        addArt(PendingArt(chapter: chapter, turn: turn, scene: scene.scene, cast: scene.cast, place: scene.place))
+        addArt(PendingArt(chapter: chapter, turn: turn, scene: scene))
     }
 
     func queueSheet(_ key: String) {
@@ -165,9 +174,9 @@ extension GameSession {
         let sheetKeys = Set(artJobs.compactMap(\.key))
         for job in artJobs where artTasks[job.id] == nil && !stalled.contains(job.id) {
             guard artTasks.count < limit else { return }
-            // A scene that hasn't gone yet waits for the sheets of anyone in it.
-            if job.key == nil, job.promptID == nil,
-               !sheetKeys.isDisjoint(with: (job.cast ?? []) + [job.place].compactMap { $0 }) { continue }
+            // A scene that hasn't gone yet waits for the sheets it will use: its focus people's and its place's.
+            if job.key == nil, job.lore == nil, job.promptID == nil,
+               !sheetKeys.isDisjoint(with: SceneShotRules.focus(job.sceneLine) + [job.place].compactMap { $0 }) { continue }
             let id = job.id
             artTasks[id] = Task { [weak self] in
                 await self?.runArt(job)
@@ -208,8 +217,7 @@ extension GameSession {
                 prompt.fromEarlierSheet = before != nil
                 prompt.kindName = kind?.name
             } else {
-                prompt = scenePrompt(SceneLine(scene: job.scene ?? "", cast: job.cast ?? [], place: job.place),
-                                     turn: job.turn ?? 0, chapter: job.chapter)
+                prompt = scenePrompt(job.sceneLine, turn: job.turn ?? 0, chapter: job.chapter)
             }
             prompt.jobTag = job.tag
             let jobID = job.id
@@ -274,8 +282,7 @@ extension GameSession {
             do { try keepSheet(image, key: key, look: job.look ?? visualGuide.entry(key)?.look ?? "") }
             catch { self.error = "Couldn't save that reference sheet: \(error.localizedDescription)" }
         } else if let chapter = job.chapter, let turn = job.turn {
-            let scene = SceneLine(scene: job.scene ?? "", cast: job.cast ?? [], place: job.place)
-            do { try keepPicture(image, chapter: chapter, turn: turn, scene: scene, backend: by) }
+            do { try keepPicture(image, chapter: chapter, turn: turn, scene: job.sceneLine, backend: by) }
             catch { self.error = "Couldn't save that picture: \(error.localizedDescription)" }
         }
     }
@@ -426,7 +433,8 @@ extension GameSession {
             illustrations[i].chosen = false
         }
         illustrations.append(Illustration(chapter: chapter, turn: turn, scene: scene.scene, cast: scene.cast,
-                                          place: scene.place, file: file, backend: backend, chosen: true))
+                                          place: scene.place, shot: scene.shot, focus: scene.focus,
+                                          file: file, backend: backend, chosen: true))
         store.saveIllustrations(illustrations, for: story)
     }
 

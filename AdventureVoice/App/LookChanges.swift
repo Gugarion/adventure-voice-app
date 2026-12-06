@@ -126,7 +126,7 @@ extension GameSession {
         if offer.key == nil, !visualGuide.entries.contains(where: { staleSheets.contains($0.key) }) { redrawSheets() }
         let ids = Set(LookRules.redraw(redrawPictures(key: offer.key), from: chapter))
         for p in illustrations where ids.contains(p.id) {
-            addArt(PendingArt(chapter: p.chapter, turn: p.turn, scene: p.scene, cast: p.cast, place: p.place, redraw: true))
+            addArt(PendingArt(chapter: p.chapter, turn: p.turn, scene: p.sceneLine, redraw: true))
         }
         notice = "Painting \(ids.count) picture\(ids.count == 1 ? "" : "s"), \(redrawEstimate(ids.count)). The old ones stay a swipe away."
     }

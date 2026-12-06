@@ -568,12 +568,12 @@ private struct IllustrationStrip: View {
                 TabView(selection: Binding(get: { chosen?.id }, set: { id in
                     if let p = pics.first(where: { $0.id == id }) { session.choose(p) }
                 })) {
-                    ForEach(pics) { p in StoredImage(url: session.imageURL(p), fit: true, viewable: true, description: p.scene).tag(Optional(p.id)) }
+                    ForEach(pics) { p in StoredImage(url: session.imageURL(p), fit: true, viewable: true, description: SceneShotRules.plain(p.scene)).tag(Optional(p.id)) }
                 }
                 .tabViewStyle(.page)
                 .frame(height: 280)
             } else if let p = chosen {
-                StoredImage(url: session.imageURL(p), fit: true, viewable: true, description: p.scene).frame(height: 280)
+                StoredImage(url: session.imageURL(p), fit: true, viewable: true, description: SceneShotRules.plain(p.scene)).frame(height: 280)
             }
             if entry.parsed?.scene != nil {
                 PictureButtons(painting: session.illustrating.contains(turn)

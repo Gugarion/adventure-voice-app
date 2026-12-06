@@ -14,6 +14,12 @@ struct ImagePrompt {
     var kind: Kind = .scene
     /// Who or what each reference picture shows, in the same order as `references`.
     var referenceLooks: [(name: String, look: String)] = []
+    /// A scene's framing on the PC (SceneShotRules): the camera (nil for a lore picture, which isn't a moment),
+    /// the people in `looks` left to the DM's own words in the scene, and which entry is the place.
+    var shot: SceneShotRules.Shot? = nil
+    var referenceKeys: [String] = []        // the visual guide key of each reference picture, for "from picture N"
+    var background: [String] = []
+    var placeName: String? = nil
     /// A sheet drawn from the sheet of the look before a change (picture 1), rather than from a photo.
     var fromEarlierSheet = false
     /// A member's sheet drawn from their kind's sheet (picture 1): the kind's name (KindRules).
@@ -30,12 +36,12 @@ struct ImagePrompt {
 
     /// A shorter version for Apple's sheet, which takes several short concepts.
     var conceptTexts: [String] {
-        [scene] + looks.prefix(3).map { "\($0.name): \($0.look)" } + (style.isEmpty ? [] : [style])
+        [SceneShotRules.plain(scene)] + looks.prefix(3).map { "\($0.name): \($0.look)" } + (style.isEmpty ? [] : [style])
     }
 
     /// One prompt in a fixed order, so the same character is always described the same way.
     var fullText: String {
-        var parts = [style, scene]
+        var parts = [style, SceneShotRules.plain(scene)]
         parts += looks.map { "\($0.name): \($0.look)" }
         return parts.filter { !$0.isEmpty }.joined(separator: ". ")
     }
@@ -224,18 +230,11 @@ struct QwenEditBackend: ImageBackend {
             let what = p.looks.first.map { $0.look.isEmpty ? $0.name : $0.look } ?? p.scene      // a place's name becomes a sign
             return "\(style). Reference painting of \(what). A wide establishing view and a closer detail view side by side, consistent design."
         case .scene:
-            var parts = ["\(style), richly detailed."]
-            let pictured = p.referenceLooks.prefix(p.references.count).prefix(3)
-            // Described, not named: a name beside a figure gets painted on as a label.
-            let named = pictured.enumerated().map { i, l in "the one from picture \(i + 1) (\(l.look.isEmpty ? l.name : l.look))" }
-            if !named.isEmpty {
-                let line = named.joined(separator: ", ")
-                parts.append(line.prefix(1).uppercased() + String(line.dropFirst()) + ".")
-            }
-            let others = p.looks.filter { l in !pictured.contains { $0.name == l.name } }
-            parts += others.map { "Also in view: \($0.look.isEmpty ? $0.name : $0.look)." }
-            parts.append(p.scene.hasSuffix(".") ? p.scene : p.scene + ".")
-            return parts.joined(separator: " ")
+            let pictured = Array(p.referenceLooks.prefix(p.references.count).prefix(3))
+            let unpictured = p.looks.filter { l in !pictured.contains { $0.name == l.name } && !p.background.contains(l.name) }
+            return SceneShotRules.prompt(style: style, shot: p.shot, scene: p.scene, pictured: pictured,
+                                         pictureKeys: Array(p.referenceKeys.prefix(pictured.count)),
+                                         unpictured: unpictured, placeName: p.placeName)
         }
     }
 }

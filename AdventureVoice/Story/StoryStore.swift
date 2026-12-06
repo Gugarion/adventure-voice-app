@@ -67,6 +67,8 @@ struct PendingArt: Codable, Hashable, Identifiable {
     var scene: String?
     var cast: [String]?
     var place: String?
+    var shot: String? = nil
+    var focus: [String]? = nil
     // Or a reference sheet
     var key: String?
     var look: String?
@@ -76,7 +78,29 @@ struct PendingArt: Codable, Hashable, Identifiable {
     var redraw: Bool? = nil
 
     var label: String {
-        return key != nil ? "Reference sheet" : lore != nil ? "Lore: \(scene ?? "")" : (scene ?? "A scene")
+        return key != nil ? "Reference sheet" : lore != nil ? "Lore: \(scene ?? "")" : (scene.map(SceneShotRules.plain) ?? "A scene")
+    }
+
+    /// A scene's picture to paint.
+    init(chapter: Int, turn: Int, scene line: SceneLine, redraw: Bool? = nil) {
+        self.chapter = chapter
+        self.turn = turn
+        scene = line.scene
+        cast = line.cast
+        place = line.place
+        shot = line.shot
+        focus = line.focus
+        self.redraw = redraw
+    }
+
+    init(key: String? = nil, look: String? = nil, scene: String? = nil) {
+        self.key = key
+        self.look = look
+        self.scene = scene
+    }
+
+    var sceneLine: SceneLine {
+        SceneLine(scene: scene ?? "", cast: cast ?? [], place: place, shot: shot, focus: focus ?? [])
     }
 }
 
@@ -123,10 +147,14 @@ struct Illustration: Codable, Identifiable, Hashable {
     var scene: String             // the scene description it was drawn from
     var cast: [String]
     var place: String?
+    var shot: String? = nil
+    var focus: [String] = []
     var file: String
     var backend: String
     var created = Date()
     var chosen = false            // the one kept for that turn in the timeline
+
+    var sceneLine: SceneLine { SceneLine(scene: scene, cast: cast, place: place, shot: shot, focus: focus) }
 }
 
 /// All story data lives in the app's private Application Support folder, which isn't visible in the
@@ -564,7 +592,7 @@ extension LoreEntry {
 }
 
 extension Illustration {
-    enum CodingKeys: String, CodingKey { case id, chapter, turn, scene, cast, place, file, backend, created, chosen }
+    enum CodingKeys: String, CodingKey { case id, chapter, turn, scene, cast, place, shot, focus, file, backend, created, chosen }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -574,6 +602,8 @@ extension Illustration {
         scene = try c.decodeIfPresent(String.self, forKey: .scene) ?? ""
         cast = try c.decodeIfPresent([String].self, forKey: .cast) ?? []
         place = try c.decodeIfPresent(String.self, forKey: .place)
+        shot = try c.decodeIfPresent(String.self, forKey: .shot)
+        focus = try c.decodeIfPresent([String].self, forKey: .focus) ?? []
         file = try c.decode(String.self, forKey: .file)
         backend = try c.decodeIfPresent(String.self, forKey: .backend) ?? ""
         created = try c.decodeIfPresent(Date.self, forKey: .created) ?? Date()
