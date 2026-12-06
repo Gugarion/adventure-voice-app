@@ -187,6 +187,8 @@ extension GameSession {
             goOnWithoutThem(); return
         case .ask(let question):
             askAloud(question); return
+        case .paintAgain:
+            paintAgainAloud(); return
         case .option(let letter):
             if let o = options.first(where: { $0.letter == letter }) {
                 deliverHeard("\(o.letter)) \(o.text)", typed: "\(o.letter)) \(o.text)") { [weak self] in self?.choose(o) }

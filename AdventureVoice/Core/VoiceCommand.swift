@@ -18,6 +18,7 @@ enum VoiceCommand: Equatable {
     case confess(String)         // "confessional: she's terrified"
     case help                    // "what can I say?"
     case undo                    // "undo that": asks before it goes back
+    case paintAgain              // "repaint the picture": paints the latest scene again
     case confirm(Bool)           // yes or no, while a question waits for one
     case say(String)             // anything else goes to the story
 
@@ -34,6 +35,7 @@ enum VoiceCommand: Equatable {
         ("\"Skip this moment\"", "Asks to skip the current moment (everyone votes at a table)"),
         ("\"Vote skip\" or \"keep going\"", "Your vote when someone asked to skip"),
         ("\"Undo that\"", "Takes back your last move, after a yes"),
+        ("\"Paint that again\" or \"repaint\"", "Paints the latest scene again; the old picture stays a swipe away"),
         ("\"What can I say?\"", "Reads this list"),
         ("\"Go quiet\" or \"hands-free off\"", "Stops listening automatically"),
     ]
@@ -47,7 +49,7 @@ enum VoiceCommand: Equatable {
     /// "What can I say?", read aloud: short, the most useful first.
     static func spokenHelp(host: Bool) -> String {
         "You can say A, B or C. Repeat. Stop reading. Ask the DM, then a question. OK, to agree to a check-in. "
-            + "Let the DM pick. Meanwhile, then what you do. Confessional, then a thought. Skip this moment. Undo that. "
+            + "Let the DM pick. Meanwhile, then what you do. Confessional, then a thought. Skip this moment. Undo that. Paint that again. "
             + (host ? "Next chapter. Go on without them. " : "") + "And go quiet, to stop listening."
     }
 
@@ -75,6 +77,7 @@ enum VoiceCommand: Equatable {
         if ["stop reading", "stop talking", "quiet"].contains(t) { return .stopReading }
         if ["what can i say", "what can i say?", "voice commands", "help", "what are the commands"].contains(t) { return .help }
         if ["undo that", "undo my move", "take that back", "take back my move"].contains(t) { return .undo }
+        if isPaintAgain(t) { return .paintAgain }
         if ["skip", "skip this", "skip it", "skip this scene", "skip the scene", "skip this moment"].contains(t) { return .skip }
         if inCall, ["ok", "okay", "yes", "yeah", "sounds good", "that's right", "that is right", "go ahead"].contains(t) { return .agree }
         if inChoice, ["let the dm pick", "let the dm decide", "dm's choice", "dm choice", "you pick", "let the d m pick"].contains(t) {
@@ -100,6 +103,28 @@ enum VoiceCommand: Equatable {
         if let c = after(["confessional", "confession"], in: t, raw: raw) { return .confess(c) }
         for (letter, sounds) in letters where sounds.contains(plain) && options.contains(letter) { return .option(letter) }
         return .say(raw)
+    }
+
+    /// "Repaint", "paint that again", "redraw the picture", "give me a new picture": a request for a new picture of
+    /// the latest scene, not a move in the story. A bare "paint" or "draw" ("Draw!") stays a move.
+    static func isPaintAgain(_ t: String) -> Bool {
+        var words = t.replacingOccurrences(of: "re paint", with: "repaint").replacingOccurrences(of: "re draw", with: "redraw")
+            .components(separatedBy: CharacterSet.whitespaces.union(.punctuationCharacters)).filter { !$0.isEmpty }
+        let filler: Set<String> = ["please", "can", "could", "would", "you", "will", "the", "that", "this", "it", "a", "an",
+                                   "me", "us", "give", "make", "try", "one", "of", "s", "last", "latest", "current"]
+        let nouns: Set<String> = ["picture", "image", "illustration", "painting", "pic", "art", "scene", "drawing"]
+        words.removeAll { filler.contains($0) }
+        guard !words.isEmpty, words.count <= 4 else { return false }
+        let hasNoun = words.contains { nouns.contains($0) }
+        let fresh = words.contains("again") || words.contains("new") || words.contains("another") || words.contains("different")
+        let rest = words.filter { !nouns.contains($0) && !["again", "new", "another", "different"].contains($0) }
+        switch rest {
+        case ["repaint"], ["redraw"]: return true                                  // "repaint", "redraw that picture"
+        case ["redo"]: return hasNoun                                              // "redo the picture" (not "redo")
+        case ["paint"], ["draw"]: return fresh                                     // "paint it again", "draw a new picture"
+        case []: return fresh && words.contains { nouns.contains($0) && $0 != "scene" }   // "new picture" ("new scene" is a move)
+        default: return false
+        }
     }
 
     /// What follows a spoken keyword ("Meanwhile, I pocket the key" gives "I pocket the key"), or nil.

@@ -93,6 +93,13 @@ extension TableGuest {
             } else {
                 narrator.sayBrief("There's nothing to take back.")
             }
+        case .paintAgain:
+            if state?.canPaint == true, let last = state?.entries.last(where: \.dm) {
+                send(.wantPicture(last.id))
+                narrator.sayBrief("Asked the host's phone to paint it again.")
+            } else {
+                narrator.sayBrief("The host's phone isn't painting pictures right now.")
+            }
         case .confirm(let yes):
             pendingVoiceTakeBack = false
             if yes { send(.takeBack) } else { narrator.sayBrief("Kept.") }

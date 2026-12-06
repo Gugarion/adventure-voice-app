@@ -126,6 +126,20 @@ final class GroupVoiceCommandTests: XCTestCase {
         XCTAssertEqual(VoiceCommand.parse("yes", inVote: true), .vote(true), "no question waiting: a skip vote")
     }
 
+    func testPaintAgainIsACommandNotAMove() {
+        for said in ["Repaint", "Repaint the picture.", "re-paint that image", "Paint that again", "paint it again please",
+                     "Redraw the picture", "Redo the picture", "Can you paint a new picture?", "new picture", "another image",
+                     "Draw the scene again", "repaint the last scene"] {
+            XCTAssertEqual(VoiceCommand.parse(said), .paintAgain, said)
+        }
+        for said in ["Draw!", "paint", "redo", "new scene", "I paint the door red", "I draw my sword again",
+                     "Paint a picture of the queen for her", "again"] {
+            XCTAssertNotEqual(VoiceCommand.parse(said), .paintAgain, said)
+        }
+        XCTAssertTrue(VoiceCommand.helpLines.contains { $0.said.contains("Paint that again") })
+        XCTAssertTrue(VoiceCommand.spokenHelp(host: false).contains("Paint that again"))
+    }
+
     func testSpokenHelp() {
         XCTAssertTrue(VoiceCommand.spokenHelp(host: true).contains("Next chapter"))
         XCTAssertFalse(VoiceCommand.spokenHelp(host: false).contains("Next chapter"))

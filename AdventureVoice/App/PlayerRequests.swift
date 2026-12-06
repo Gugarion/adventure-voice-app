@@ -12,6 +12,28 @@ extension GameSession {
         illustrate(entry)
     }
 
+    /// "Paint that again", said aloud on this phone: the latest scene is painted again, and the old picture stays a
+    /// swipe away. Said back briefly, so a request never vanishes without a word.
+    func paintAgainAloud() {
+        guard let entry = entries.last(where: { $0.role == .dm && $0.parsed?.scene != nil }), let turn = entry.dmTurn else {
+            narrator.sayBrief("There's no scene to paint yet.")
+            return
+        }
+        if illustrating.contains(turn) {
+            narrator.sayBrief("That picture is already being painted.")
+            return
+        }
+        switch settings.backendKind {
+        case .off:
+            narrator.sayBrief("Pictures are off. Turn them on in Settings, under Pictures.")
+        case .apple:
+            illustrate(entry)                    // Image Playground opens on screen
+        case .phone, .web, .comfyUI:
+            illustrate(entry)
+            narrator.sayBrief(illustrating.contains(turn) ? "Painting it again on \(painter)." : "The picture couldn't start. The reason is on screen.")
+        }
+    }
+
     /// A player says how their own character's name is said. It's added to (or replaces) this story's entry for it.
     func pronounceFromPlayer(_ id: UUID, _ sounds: String) {
         guard let p = party.player(id), !p.character.isEmpty else { return }
