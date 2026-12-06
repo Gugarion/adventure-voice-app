@@ -4,7 +4,8 @@ import Foundation
 //
 // At a table with two or more players, each player's reactions show as their own face, drawn by the app from
 // a short recipe (skin, hair, ears, beard, one item: Core/FaceRecipe.swift). The recipe is the player's own
-// when they made one, else the DM's for their character, else read from the character's written look.
+// when they made one, else the DM's for their character, else read from the character's written look. A player can
+// have their reactions show themself instead: read from how they describe themself, or from their photo's description.
 // Nothing is painted or stored as pictures, so every reaction is there the moment a player joins.
 extension GameSession {
     /// Players whose character has a name but no link to its story-guide entry get linked by name, so the
@@ -22,20 +23,34 @@ extension GameSession {
     }
 
     /// The recipe a player's reaction faces are drawn from (nil in a story played alone).
-    func faceRecipe(player id: UUID) -> FaceRecipe? {
-        guard let p = party.player(id) else { return nil }
-        let entry = visualGuide.entry(p.characterKey)
-        let look = entry.map { visualGuide.pictureLook($0, $0.look) } ?? ""
-        return ReactionFaceRules.recipe(own: p.face, character: entry?.face, look: look, table: party.isMultiplayer)
-    }
+    func faceRecipe(player id: UUID) -> FaceRecipe? { party.player(id).flatMap { faceRecipe(for: $0) } }
 
     func faceRecipe(player: String) -> FaceRecipe? { UUID(uuidString: player).flatMap { faceRecipe(player: $0) } }
 
-    /// The face a player would have without one of their own: from their character.
-    func automaticFace(player id: UUID) -> FaceRecipe {
-        let entry = party.player(id).flatMap { visualGuide.entry($0.characterKey) }
+    /// The same for a player as given, which may be a page's unsaved draft of them: the player's own face
+    /// when they chose that and there's something to draw it from, else their character's.
+    func faceRecipe(for p: PartyPlayer) -> FaceRecipe? {
+        guard party.isMultiplayer else { return nil }
+        if p.faceOfPlayer, let own = ReactionFaceRules.playerRecipe(made: p.myFace, about: p.aboutMe, photoLook: photoLook(p)) {
+            return own
+        }
+        let entry = visualGuide.entry(p.characterKey)
         let look = entry.map { visualGuide.pictureLook($0, $0.look) } ?? ""
-        return (entry?.face ?? FaceRecipe.read(look: look)).normalized()
+        return ReactionFaceRules.recipe(own: p.face, character: entry?.face, look: look, table: true)
+    }
+
+    /// Whether the face that shows for them was made by hand (so there's an automatic one to go back to).
+    func faceIsHandMade(_ p: PartyPlayer) -> Bool {
+        if p.faceOfPlayer, ReactionFaceRules.playerRecipe(made: p.myFace, about: p.aboutMe, photoLook: photoLook(p)) != nil {
+            return p.myFace != nil
+        }
+        return p.face != nil
+    }
+
+    /// Their character's look when it was written from the player's photo: it describes the player.
+    private func photoLook(_ p: PartyPlayer) -> String? {
+        guard let entry = visualGuide.entry(p.characterKey), entry.photo != nil else { return nil }
+        return entry.look
     }
 
     /// Every player's recipe, for the other phones.
@@ -45,11 +60,24 @@ extension GameSession {
         return out
     }
 
-    /// A player made their own face (nil: back to the one from their character). Any player can, from their
-    /// own phone.
+    /// A player made the face that shows for them by hand (nil: back to the automatic one). It's kept for
+    /// whichever they show, themself or their character. Any player can, from their own phone.
     func setFace(_ recipe: FaceRecipe?, forPlayer id: UUID) {
-        guard party.player(id) != nil else { return }
-        party.update(id) { $0.face = recipe?.normalized() }
+        guard let p = party.player(id) else { return }
+        let ofPlayer = p.faceOfPlayer && (recipe != nil || p.myFace != nil)
+        party.update(id) { if ofPlayer { $0.myFace = recipe?.normalized() } else { $0.face = recipe?.normalized() } }
+        saveParty()
+    }
+
+    /// A player chose whose face their reactions show, themself or their character, and how they describe
+    /// themself. A new description replaces a face of themself made by hand from the old one.
+    func setFaceSource(ofPlayer: Bool, about: String, forPlayer id: UUID) {
+        guard let p = party.player(id) else { return }
+        let about = ReactionFaceRules.cleanAboutMe(about)
+        party.update(id) {
+            $0.faceOfPlayer = ofPlayer
+            if about != p.aboutMe { $0.aboutMe = about; $0.myFace = nil }
+        }
         saveParty()
     }
 

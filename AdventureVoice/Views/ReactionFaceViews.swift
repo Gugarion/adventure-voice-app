@@ -96,17 +96,49 @@ struct ReactionMenuButton: View {
     }
 }
 
-/// A player's reaction faces on their page: all of them as the table sees them, and the way to change them.
+/// A player's reaction faces on their page: whose face they show (the player themself or their character),
+/// all of them as the table sees them, and the way to change them. The same on the host's phone and a joined
+/// player's own.
 struct FaceEditorSection: View {
     let face: FaceRecipe?               // what the table sees now (nil: a story played alone has no faces)
-    let isOwn: Bool                     // the player made it themselves
-    let save: (FaceRecipe?) -> Void     // nil: back to the face made from their character
+    let isOwn: Bool                     // the one showing was made by hand
+    let ofPlayer: Bool                  // their reactions show the player themself
+    let about: String                   // how the player describes themself
+    let choose: (Bool, String) -> Void  // whose face shows, and the description
+    let save: (FaceRecipe?) -> Void     // a face made by hand (nil: back to the automatic one)
     @State private var editing = false
+    @State private var picked: Bool?    // chosen here, until the table's answer comes back
+    @State private var text: String
     @ScaledMetric(relativeTo: .body) private var size: CGFloat = 40
+
+    init(face: FaceRecipe?, isOwn: Bool, ofPlayer: Bool, about: String,
+         choose: @escaping (Bool, String) -> Void, save: @escaping (FaceRecipe?) -> Void) {
+        self.face = face
+        self.isOwn = isOwn
+        self.ofPlayer = ofPlayer
+        self.about = about
+        self.choose = choose
+        self.save = save
+        _text = State(initialValue: about)
+    }
+
+    private var showsPlayer: Bool { picked ?? ofPlayer }
 
     var body: some View {
         if let face {
             Section {
+                Picker("Reactions show", selection: Binding(get: { showsPlayer }, set: { picked = $0; choose($0, text) })) {
+                    Text("The character").tag(false)
+                    Text("The player").tag(true)
+                }
+                if showsPlayer {
+                    TextField("e.g. short brown hair, glasses, a beard", text: $text, axis: .vertical)
+                        .lineLimit(1...3)
+                        .accessibilityLabel("How the player looks")
+                    if ReactionFaceRules.cleanAboutMe(text) != about {
+                        Button("Draw from this description", systemImage: "wand.and.stars") { choose(true, text) }
+                    }
+                }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: size + 6))], spacing: 10) {
                     ForEach(FaceExpression.allCases, id: \.self) { e in
                         DrawnFace(recipe: face, expression: e, size: size)
@@ -120,15 +152,21 @@ struct FaceEditorSection: View {
                         FaceEditor(start: face) { save($0) }
                     }
                 if isOwn {
-                    Button("Use the character's face", systemImage: "arrow.uturn.backward") { save(nil) }
+                    Button("Undo my changes", systemImage: "arrow.uturn.backward") { save(nil) }
                 }
             } header: {
                 Text("Reaction faces")
             } footer: {
-                Text(isOwn ? "Reactions at the table show as this face, which was made by hand."
-                           : "Reactions at the table show as this face. It's made from the character's look; change anything that's off.")
+                Text(footer)
             }
         }
+    }
+
+    private var footer: String {
+        if isOwn { return "Reactions at the table show as this face, which was made by hand." }
+        return showsPlayer
+            ? "Reactions at the table show as this face. It's drawn from the description here, or from how the player's photo was described when there's a photo and no description. Until there's either, the character's face shows. Change anything that's off."
+            : "Reactions at the table show as this face. It's made from the character's look; change anything that's off."
     }
 }
 

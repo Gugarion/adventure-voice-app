@@ -67,6 +67,54 @@ final class ReactionFaceTests: XCTestCase {
         XCTAssertEqual(TableMoveRules.action(for: .face(nil), player: ana, live: false, party: party), .face(ana, nil))
         XCTAssertEqual(TableMoveRules.action(for: .face(face), player: nil, live: true, party: party), .none)
     }
+
+    /// A player can have their reactions show themself: the face they made by hand, else one read from how
+    /// they describe themself, else from their character's look when it was written from their photo.
+    func testAPlayersOwnFace() {
+        var made = FaceRecipe()
+        made.hair = "mohawk"
+        XCTAssertEqual(ReactionFaceRules.playerRecipe(made: made, about: "long red hair", photoLook: nil)?.hair, "mohawk")
+
+        let described = ReactionFaceRules.playerRecipe(made: nil, about: "  curly black hair, glasses and a beard ", photoLook: "bald")
+        XCTAssertEqual(described?.hair, "curly")
+        XCTAssertEqual(described?.item, "glasses")
+        XCTAssertEqual(described?.beard, "beard")
+
+        // The character's look, written from the photo, also has the costume: none of that is the player.
+        let look = "A fox-eared elf with pointed ears, curved horns, braided blond hair, freckles, a red hood and brass goggles"
+        let photo = ReactionFaceRules.playerRecipe(made: nil, about: "", photoLook: look)
+        XCTAssertEqual(photo?.hair, "braid")
+        XCTAssertEqual(photo?.mark, "freckles")
+        XCTAssertEqual(photo?.ears, "round")
+        XCTAssertEqual(photo?.horns, "none")
+        XCTAssertEqual(photo?.item, "none")
+        XCTAssertEqual(photo?.muzzle, false)
+        XCTAssertEqual(photo?.skin, FaceRecipe().skin)          // not the fox's orange
+
+        XCTAssertNil(ReactionFaceRules.playerRecipe(made: nil, about: " \n", photoLook: nil))       // nothing to go on yet
+        XCTAssertNil(ReactionFaceRules.playerRecipe(made: nil, about: "", photoLook: ""))
+    }
+
+    func testADescriptionIsKeptShortAndOnOneLine() {
+        XCTAssertEqual(ReactionFaceRules.cleanAboutMe("  short hair\nglasses  "), "short hair glasses")
+        XCTAssertEqual(ReactionFaceRules.cleanAboutMe(String(repeating: "a", count: 500)).count, ReactionFaceRules.maxAboutMe)
+    }
+
+    func testChoosingWhoseFaceShowsIsAMoveAnyPlayerCanMake() {
+        var party = Party()
+        party.players = [PartyPlayer(name: "Host"), PartyPlayer(name: "Ana")]
+        let ana = party.players[1].id
+        XCTAssertEqual(TableMoveRules.action(for: .faceSource(ofPlayer: true, about: " glasses \n beard"), player: ana, live: false, party: party),
+                       .faceSource(ana, true, "glasses beard"))
+        XCTAssertEqual(TableMoveRules.action(for: .faceSource(ofPlayer: true, about: ""), player: nil, live: true, party: party), .none)
+    }
+
+    func testOlderSavedPlayersLoadWithTheirCharactersFace() throws {
+        let p = try JSONDecoder().decode(PartyPlayer.self, from: Data(#"{"name":"Ana"}"#.utf8))
+        XCTAssertFalse(p.faceOfPlayer)
+        XCTAssertEqual(p.aboutMe, "")
+        XCTAssertNil(p.myFace)
+    }
 }
 
 final class PlayerRequestTests: XCTestCase {

@@ -41,6 +41,9 @@ struct PartyPlayer: Codable, Identifiable, Hashable {
     var arcOffered = false          // the card was shown to them (they may have skipped it)
     var spotlights = 0              // Spotlight calls they've made, for the spotlight ledger
     var face: FaceRecipe?           // their reaction faces, when they made them themselves (else from their character)
+    var faceOfPlayer = false        // their reactions show the player themself, not their character
+    var aboutMe = ""                // how the player describes their own face, for that
+    var myFace: FaceRecipe?         // the player's own face, when they made it by hand
 
     var label: String { character.isEmpty ? name : "\(name) (\(character))" }
     /// The keys the DM may use for this player's own options: character key, character's name (and its first
@@ -295,6 +298,9 @@ extension PartyPlayer {
         arcOffered = try c.decodeIfPresent(Bool.self, forKey: .arcOffered) ?? false
         spotlights = try c.decodeIfPresent(Int.self, forKey: .spotlights) ?? 0
         face = try? c.decodeIfPresent(FaceRecipe.self, forKey: .face)
+        faceOfPlayer = (try? c.decodeIfPresent(Bool.self, forKey: .faceOfPlayer)) ?? false
+        aboutMe = (try? c.decodeIfPresent(String.self, forKey: .aboutMe)) ?? ""
+        myFace = try? c.decodeIfPresent(FaceRecipe.self, forKey: .myFace)
     }
 }
 

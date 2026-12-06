@@ -295,8 +295,16 @@ struct PlayerEditor: View {
             if !isNew { photoSection }
             if !isNew, session.party.isMultiplayer {
                 // Part of this page's draft: kept when the page is saved, like the fields above.
-                FaceEditorSection(face: player.face ?? session.automaticFace(player: player.id), isOwn: player.face != nil,
-                                  save: { player.face = $0 })
+                FaceEditorSection(face: session.faceRecipe(for: player), isOwn: session.faceIsHandMade(player),
+                                  ofPlayer: player.faceOfPlayer, about: player.aboutMe,
+                                  choose: { ofPlayer, about in
+                                      let about = ReactionFaceRules.cleanAboutMe(about)
+                                      player.faceOfPlayer = ofPlayer
+                                      if about != player.aboutMe { player.aboutMe = about; player.myFace = nil }
+                                  },
+                                  save: { made in
+                                      if player.faceOfPlayer && (made != nil || player.myFace != nil) { player.myFace = made } else { player.face = made }
+                                  })
             }
             if !isNew, !player.character.isEmpty { arcSection }
             Section {

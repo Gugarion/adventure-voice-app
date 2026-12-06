@@ -830,8 +830,13 @@ struct GuestLookView: View {
                 } footer: {
                     Text(CharacterPhotoRules.toHostFooter(who: who))
                 }
-                FaceEditorSection(face: (guest.state?.you?.id).flatMap { guest.faceRecipe(player: $0.uuidString) },
-                                  isOwn: guest.state?.you?.face != nil, save: { guest.send(.face($0)) })
+                // The host's phone works the face out and sends it back: `you` and the table's faces follow.
+                let you = guest.state?.you
+                FaceEditorSection(face: (you?.id).flatMap { guest.faceRecipe(player: $0.uuidString) },
+                                  isOwn: you.map { $0.faceOfPlayer && $0.myFace != nil || !$0.faceOfPlayer && $0.face != nil } ?? false,
+                                  ofPlayer: you?.faceOfPlayer ?? false, about: you?.aboutMe ?? "",
+                                  choose: { guest.send(.faceSource(ofPlayer: $0, about: $1)) },
+                                  save: { guest.send(.face($0)) })
                 Section {
                     TextField("e.g. cut her hair short, lost his left arm, five years older", text: $change, axis: .vertical)
                         .lineLimit(2...4)

@@ -74,6 +74,25 @@ enum ReactionFaceRules {
         return (own ?? character ?? FaceRecipe.read(look: look)).normalized()
     }
 
+    /// The longest a player's description of their own face may be.
+    static let maxAboutMe = 200
+
+    /// The face of the player themself, for a player who chose that over their character's: the one they made
+    /// by hand, else read from how they describe themself, else read from their character's look when that
+    /// was written from their photo. Nil when there's none of these yet (their character's face shows).
+    static func playerRecipe(made: FaceRecipe?, about: String, photoLook: String?) -> FaceRecipe? {
+        if let made { return made.normalized() }
+        let about = about.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !about.isEmpty { return FaceRecipe.readPerson(look: about) }
+        if let photoLook, !photoLook.isEmpty { return FaceRecipe.readPerson(look: photoLook) }
+        return nil
+    }
+
+    /// A description as it's kept: trimmed, one line, not too long.
+    static func cleanAboutMe(_ text: String) -> String {
+        String(text.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(maxAboutMe))
+    }
+
     /// The files painted reaction faces left in a story's art folder, to delete now that faces are drawn:
     /// the faces themselves, and the photos players gave for their own (listed in the old faces.json).
     static func paintedLeftovers(files: [String], facesJSON: Data?) -> [String] {

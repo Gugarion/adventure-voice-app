@@ -8,7 +8,7 @@ import UIKit
 enum TableWire {
     static let service = "adv-table"           // also listed under NSBonjourServices in project.yml
     /// Raise when phones on different builds could misunderstand each other. Builds before this had none (1).
-    static let version = 10                    // 3: planning rounds; 4: undo with objections; 6: character photos; 7: iCloud only; 8: undo asks the players it affects; 9: Party choice, Your call, arc cards; 10: reaction faces drawn from recipes
+    static let version = 11                    // 3: planning rounds; 4: undo with objections; 6: character photos; 7: iCloud only; 8: undo asks the players it affects; 9: Party choice, Your call, arc cards; 10: reaction faces drawn from recipes; 11: a reaction face of the player themself
     static let mismatch = "The phones at this table have different versions of Adventure Together. Update every phone to the latest build so nothing goes missing."
 
     static func encode(_ m: TableMessage) -> Data? {
@@ -142,7 +142,8 @@ enum TableMessage: Codable {
     case mood(String)                            // an emoji on the DM's latest turn (table mood)
     case proposeStyle(String)                    // a table style to vote on
     case styleVote(Bool)                         // a vote on the proposed table style
-    case face(FaceRecipe?)                       // how my reaction faces are drawn; nil goes back to the one made from my character
+    case face(FaceRecipe?)                       // how my reaction faces are drawn; nil goes back to the automatic one
+    case faceSource(ofPlayer: Bool, about: String)   // my reactions show me or my character, and how I describe myself
     case takeBack                                // take back my last move
     case wantPicture(Int)                        // please paint this turn
     case pronounce(String)                       // how my character's name is said

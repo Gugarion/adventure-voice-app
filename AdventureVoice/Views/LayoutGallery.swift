@@ -33,7 +33,10 @@ struct LayoutGallery: View {
                 FaceEditor(start: Self.faces[Self.ben] ?? FaceRecipe(), done: { _ in })
             } else if screen == .faceSection {
                 // As on a player's page: the faces in a form, with the button that opens the editor.
-                Form { FaceEditorSection(face: Self.faces[Self.ben], isOwn: true, save: { _ in }) }
+                Form {
+                    FaceEditorSection(face: Self.faces[Self.ben], isOwn: true, ofPlayer: true, about: "",
+                                      choose: { _, _ in }, save: { _ in })
+                }
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) { content }

@@ -26,6 +26,7 @@ extension TableMove {
         case .proposeStyle(let s): self = .proposeStyle(s)
         case .styleVote(let y): self = .styleVote(y)
         case .face(let r): self = .face(r)
+        case .faceSource(let ofPlayer, let about): self = .faceSource(ofPlayer: ofPlayer, about: about)
         case .takeBack: self = .takeBack
         case .wantPicture(let e): self = .wantPicture(e)
         case .pronounce(let t): self = .pronounce(t)
@@ -113,6 +114,8 @@ extension GameSession {
             voteStyle(id, yes)
         case .face(let id, let recipe):
             setFace(recipe, forPlayer: id)
+        case .faceSource(let id, let ofPlayer, let about):
+            setFaceSource(ofPlayer: ofPlayer, about: about, forPlayer: id)
         case .takeBack(let id):
             takeBack(by: id)
         case .wantPicture(_, let entry):

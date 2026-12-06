@@ -28,6 +28,7 @@ final class GuestMoveTests: XCTestCase {
             .choice(.stance(.along)), .choice(.meanwhile("I search the hold")), .choice(.writing(true)),
             .retouch(entry: 3, fix: "She'd never run", outcome: false), .arc(ArcCard()), .confess("I'm scared"),
             .interview("A smuggler"), .mood("🔥"), .proposeStyle("party"), .styleVote(true), .face(FaceRecipe()),
+            .faceSource(ofPlayer: true, about: "short brown hair, glasses"),
             .takeBack, .wantPicture(3), .pronounce("SHAY-la"),
         ]
         for m in moves {

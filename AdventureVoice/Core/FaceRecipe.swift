@@ -168,6 +168,22 @@ extension FaceRecipe {
 
     /// A starting recipe read from how a character is described ("a wiry gnome, bald, white beard, brass
     /// goggles"). Rough by nature: the DM's own recipe or the player's edit replaces it.
+    /// A real person's face from a description: what `read` finds of their skin, hair and beard, glasses if
+    /// they're mentioned, a scar or freckles. Nothing a costume or a made-up people would add (ears, horns,
+    /// muzzle, hats and hoods), since the words may be a character's look written from the player's photo.
+    static func readPerson(look: String) -> FaceRecipe {
+        let made = ["fox", "wolf", "cat", "feline", "canine", "vulpine", "lupine", "furred", "fur", "muzzle", "snout", "rabbit",
+                    "bear", "mouse", "rat", "elf", "elven", "elfin", "gnome", "goblin", "kobold", "orc", "troll"]
+        let words = look.lowercased().split { !$0.isLetter }.map(String.init).filter { !made.contains($0) }
+        var r = read(look: words.joined(separator: " "))
+        r.ears = "round"
+        r.muzzle = false
+        r.horns = "none"
+        if r.mark != "scar" && r.mark != "freckles" { r.mark = "none" }
+        r.item = words.contains("glasses") || words.contains("spectacles") ? "glasses" : "none"
+        return r.normalized()
+    }
+
     static func read(look: String) -> FaceRecipe {
         let words = look.lowercased().split { !$0.isLetter }.map(String.init)
         func has(_ list: String...) -> Bool { list.contains { words.contains($0) } }
