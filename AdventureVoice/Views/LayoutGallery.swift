@@ -1,12 +1,13 @@
 #if DEBUG
 import SwiftUI
+import UIKit
 
 /// Test builds only: the screens most likely to break at large text, filled with made-up sample state, so the
 /// layout UI tests (AdventureVoiceUITests) can open each one at several text sizes and save a picture of it.
 /// Opened with the launch argument `-layoutGallery <screen>`; release builds don't have it.
 struct LayoutGallery: View {
     enum Screen: String, CaseIterable {
-        case pictures, vote, summary, moments, lobby, settings, faces, faceEditor, faceSection, optionReactions, tips
+        case pictures, vote, summary, moments, lobby, settings, faces, faceEditor, faceSection, optionReactions, tips, looks
     }
 
     let screen: Screen
@@ -47,6 +48,25 @@ struct LayoutGallery: View {
                     DescriptionTipsSection(review: Self.crownReview, use: { _ in }, keep: {})
                     DescriptionTipsSection(review: Self.storyReview, keepTitle: "Give it to the DM anyway", keep: {})
                     Section { TipBadge(count: 2) }
+                }
+            } else if screen == .looks {
+                // The Looks list as it is in a story: reference pictures of every shape beside long and short looks.
+                List {
+                    Section("Characters") {
+                        LookRow(name: "Ser Aldous Venn", look: Self.longLook, since: 2, tips: 2, picture: Self.sample(.sheet))
+                        LookRow(name: "Mira of the Fens", look: "Tall, sharp-eyed, a grey wool cloak.", painting: true,
+                                picture: Self.sample(.sheet))
+                        LookRow(name: "The Old King", look: Self.crown, painting: true, picture: Self.sample(.missing))
+                        LookRow(name: "Wren", look: "A small girl in a patched red coat.")
+                    }
+                    Section("Peoples and creatures") {
+                        LookRow(name: "Tidewalker", kindLine: "One of the Drowned", look: Self.longLook,
+                                picture: Self.sample(.tall))
+                    }
+                    Section("Places") {
+                        LookRow(name: "The Salt Gate", look: "A sea wall of black stone with a rusted portcullis.",
+                                picture: Self.sample(.square))
+                    }
                 }
             } else {
                 ScrollView {
@@ -109,12 +129,45 @@ struct LayoutGallery: View {
             Label("B) Bluff your way past the guards with the stolen badge.", systemImage: "checkmark")
                 .font(.callout).foregroundStyle(.secondary)
             PastOptionReactions(all: Self.leftReactions, turn: 3, names: Self.names, face: { Self.face($0) })
-        case .settings, .faceEditor, .faceSection, .tips:
+        case .settings, .faceEditor, .faceSection, .tips, .looks:
             EmptyView()
         }
     }
 
     private static func name(_ id: UUID) -> String { names[id] ?? "A player" }
+
+    // Made-up reference pictures, painted here and saved as files the way a story keeps them.
+    private enum Sample: String { case sheet, tall, square, missing }
+    private static let longLook = "Lean build, oval face with defined cheekbones, short brown hair swept back with a side part, grey eyes, middle-aged, light stubble, a black leather riding coat under a grey surcoat with a white tower on it, a longsword at his hip."
+
+    /// A picture file of that shape: a character sheet is 1248 by 832 with three standing figures, as the painter
+    /// makes them. `missing` is a file that isn't there.
+    private static func sample(_ kind: Sample) -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("gallery-\(kind.rawValue).png")
+        let size: CGSize
+        switch kind {
+        case .sheet: size = CGSize(width: 1248, height: 832)
+        case .tall: size = CGSize(width: 832, height: 1248)
+        case .square: size = CGSize(width: 1024, height: 1024)
+        case .missing: return url
+        }
+        if !FileManager.default.fileExists(atPath: url.path) {
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            let png = UIGraphicsImageRenderer(size: size, format: format).pngData { c in
+                UIColor.darkGray.setFill()
+                c.fill(CGRect(origin: .zero, size: size))
+                let figures = kind == .sheet ? 3 : 1
+                let w = size.width / CGFloat(figures)
+                for i in 0..<figures {
+                    UIColor.systemOrange.setFill()
+                    c.fill(CGRect(x: CGFloat(i) * w + w * 0.3, y: size.height * 0.1, width: w * 0.4, height: size.height * 0.85))
+                }
+            }
+            try? png.write(to: url)
+        }
+        return url
+    }
 
     // Made-up description tips.
     private static let crown = "A stern old king with a long grey beard, an ermine cloak and an antlered crown of gold, with his hunting hound."

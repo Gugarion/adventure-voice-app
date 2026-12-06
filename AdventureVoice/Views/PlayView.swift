@@ -639,11 +639,10 @@ struct StoredImage: View {
 
     var body: some View {
         if let ui = UIImage(contentsOfFile: url.path) {
-            let picture = Image(uiImage: ui).resizable()
-                .aspectRatio(contentMode: fit ? .fit : .fill)
-                .frame(maxWidth: .infinity)
+            let picture = framed(Image(uiImage: ui).resizable())
                 .clipShape(RoundedRectangle(cornerRadius: 12))
                 .accessibilityLabel(description ?? "Picture")
+                .accessibilityIdentifier(Self.identifier)
             if viewable {
                 picture
                     .contentShape(Rectangle())
@@ -663,6 +662,25 @@ struct StoredImage: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: 12))
             .accessibilityLabel("Picture missing")
+        }
+    }
+
+    /// The layout check (LayoutGalleryUITests) finds every picture by this and fails when one covers any text.
+    static let identifier = "storedPicture"
+
+    /// Fit shows the whole picture inside the space it's given. Fill covers exactly that space and crops the rest:
+    /// the picture sits in an overlay of a clear box the size of the frame, so a picture of another shape (such as
+    /// a wide three-pose character sheet in a square slot) never spills out over what's beside it.
+    @ViewBuilder private func framed(_ image: Image) -> some View {
+        if fit {
+            image.aspectRatio(contentMode: .fit).frame(maxWidth: .infinity)
+        } else {
+            Color.clear
+                .overlay { image.aspectRatio(contentMode: .fill) }
+                .clipped()
+                // One picture element the size of the box, not the uncropped picture inside it.
+                .accessibilityElement(children: .ignore)
+                .accessibilityAddTraits(.isImage)
         }
     }
 }

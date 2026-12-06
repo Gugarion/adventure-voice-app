@@ -3,10 +3,11 @@ import XCTest
 /// Opens each sample screen of the app's layout gallery at three text sizes, from the default up to the
 /// accessibility sizes, and saves a picture of every page of it. A picture is kept in the test results
 /// (attachments), and also written as a PNG to LAYOUT_SHOTS_DIR when that's set (pass TEST_RUNNER_LAYOUT_SHOTS_DIR
-/// to xcodebuild). The test fails when a button runs off the side of the screen or two buttons overlap; labels
+/// to xcodebuild). The test fails when a button runs off the side of the screen, two buttons overlap, or a picture
+/// covers any text (a wide character sheet once spilled over the names in Looks); labels
 /// wrapping onto two lines is ruled out in the source (ButtonLabelRulesTests), and the pictures show the rest.
 final class LayoutGalleryUITests: XCTestCase {
-    static let screens = ["pictures", "vote", "summary", "moments", "lobby", "settings", "faces", "faceEditor", "faceSection", "optionReactions", "tips"]
+    static let screens = ["pictures", "vote", "summary", "moments", "lobby", "settings", "faces", "faceEditor", "faceSection", "optionReactions", "tips", "looks"]
     static let sizes = [
         "UICTContentSizeCategoryL",                     // the default
         "UICTContentSizeCategoryXXXL",                  // the largest before the accessibility sizes
@@ -28,6 +29,7 @@ final class LayoutGalleryUITests: XCTestCase {
     func testFaceSection() throws { try check("faceSection") }
     func testOptionReactions() throws { try check("optionReactions") }
     func testTips() throws { try check("tips") }
+    func testLooks() throws { try check("looks") }
 
     /// "Change this face" on a player's page opens the editor, and it stays open until it's closed.
     func testFaceEditorStaysOpen() throws {
@@ -63,6 +65,7 @@ final class LayoutGalleryUITests: XCTestCase {
                 last = png
                 save(shot, name: "\(screen)-\(short)-\(page)")
                 checkButtons(app, where: "\(screen) at \(short), page \(page)")
+                checkPictures(app, where: "\(screen) at \(short), page \(page)")
                 app.swipeUp()
             }
             app.terminate()
@@ -87,6 +90,27 @@ final class LayoutGalleryUITests: XCTestCase {
     /// One button sits inside the other, give or take a point and a half: a menu's button holds an unnamed inner
     /// button of its own, whose frame can be rounded a point off the outer one.
     private func holds(_ outer: CGRect, _ inner: CGRect) -> Bool { outer.insetBy(dx: -1.5, dy: -1.5).contains(inner) }
+
+    /// No picture (StoredImage, found by its identifier) covers any text or runs off the side of the screen.
+    private func checkPictures(_ app: XCUIApplication, where place: String) {
+        let screen = app.windows.firstMatch.frame
+        let pictures = app.images.matching(identifier: "storedPicture").allElementsBoundByIndex
+            .filter(\.exists).map { ($0.label, $0.frame) }.filter { !$0.1.isEmpty && $0.1.intersects(screen) }
+        guard !pictures.isEmpty else { return }
+        let texts = app.staticTexts.allElementsBoundByIndex.filter(\.exists)
+            .map { ($0.label, $0.frame) }.filter { !$0.1.isEmpty && $0.1.intersects(screen) }
+        for (picture, p) in pictures {
+            if p.minX < screen.minX - 1 || p.maxX > screen.maxX + 1 {
+                XCTFail("\(place): picture \"\(picture)\" \(box(p)) runs off the screen")
+            }
+            for (text, t) in texts {
+                let overlap = p.intersection(t)
+                if !overlap.isNull, overlap.width > 2, overlap.height > 2 {
+                    XCTFail("\(place): picture \"\(picture)\" \(box(p)) covers \"\(text.prefix(40))\" \(box(t))")
+                }
+            }
+        }
+    }
 
     /// Every button on screen fits across it, and no two overlap.
     private func checkButtons(_ app: XCUIApplication, where place: String) {

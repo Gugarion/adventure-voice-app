@@ -80,27 +80,12 @@ struct VisualGuideView: View {
                         Section(Self.sectionTitle(kind)) {
                             ForEach(items) { e in
                                 Button { editing = e } label: {
-                                    HStack(alignment: .top) {
-                                        if let ref = e.referenceImage {
-                                            StoredImage(url: StoryStore.shared.imageURL(ref, story: session.story))
-                                                .frame(width: 56, height: 56)
-                                        }
-                                        VStack(alignment: .leading) {
-                                            Text(e.name).font(.headline)
-                                            if let k = session.visualGuide.kind(of: e) {
-                                                Text("One of the \(k.name)").font(.caption2.bold()).foregroundStyle(.secondary)
-                                            }
-                                            Text(e.look).font(.caption).foregroundStyle(.secondary)
-                                            if let since = e.since {
-                                                Text("Since chapter \(since)").font(.caption2).foregroundStyle(.secondary)
-                                            }
-                                            if let tips = session.lookTip(e.key) { TipBadge(count: tips.tips.count) }
-                                            if session.paintingSheets.contains(e.key) {
-                                                Label("Painting a reference sheet...", systemImage: "paintbrush")
-                                                    .font(.caption2).foregroundStyle(.secondary)
-                                            }
-                                        }
-                                    }
+                                    LookRow(name: e.name,
+                                            kindLine: session.visualGuide.kind(of: e).map { "One of the \($0.name)" },
+                                            look: e.look, since: e.since,
+                                            tips: session.lookTip(e.key)?.tips.count,
+                                            painting: session.paintingSheets.contains(e.key),
+                                            picture: e.referenceImage.map { StoryStore.shared.imageURL($0, story: session.story) })
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -117,6 +102,43 @@ struct VisualGuideView: View {
 
     static func sectionTitle(_ kind: String) -> String {
         kind == KindRules.kind ? "Peoples and creatures" : kind.capitalized + "s"
+    }
+}
+
+/// One look in the Looks list: its reference picture on the left and the words beside it. A character's sheet is a
+/// wide three-pose picture, so the picture's slot is wide too and shows the whole sheet (letterboxed when a picture
+/// is another shape); it never spills over the name. The layout gallery shows this row with sheets of every shape.
+struct LookRow: View {
+    let name: String
+    var kindLine: String? = nil
+    let look: String
+    var since: Int? = nil
+    var tips: Int? = nil
+    var painting = false
+    var picture: URL? = nil
+
+    /// The size of a character sheet (1248 by 832) at the height of a row's first two lines.
+    static let thumbnail = CGSize(width: 84, height: 56)
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            if let picture {
+                StoredImage(url: picture, fit: true, description: "Reference picture of \(name)")
+                    .frame(width: Self.thumbnail.width, height: Self.thumbnail.height)
+            }
+            VStack(alignment: .leading) {
+                Text(name).font(.headline)
+                if let kindLine { Text(kindLine).font(.caption2.bold()).foregroundStyle(.secondary) }
+                Text(look).font(.caption).foregroundStyle(.secondary)
+                if let since { Text("Since chapter \(since)").font(.caption2).foregroundStyle(.secondary) }
+                if let tips { TipBadge(count: tips) }
+                if painting {
+                    Label("Painting a reference sheet...", systemImage: "paintbrush")
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 }
 
