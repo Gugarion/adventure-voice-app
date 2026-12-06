@@ -160,6 +160,12 @@ struct QwenEditBackend: ImageBackend {
 
     func generate(_ p: ImagePrompt) async throws -> CGImage {
         let comfy = ComfyClient(baseURL: baseURL)
+        // Already on the PC (sent before the phone heard back, then tried again): wait for that one instead of
+        // painting it twice. Seen 2026-12-06: every picture of a turn was queued twice behind a long queue.
+        if let id = await comfy.findJob(prefix: "adventure_\(p.jobTag)") {
+            p.onQueued?(id)
+            return try await comfy.wait(for: id)
+        }
         let models = try await comfy.qwenEditModels()
         var refNames: [String] = []
         for ref in p.references.prefix(3) { refNames.append(try await comfy.upload(ref)) }
@@ -340,6 +346,30 @@ struct ComfyClient {
     }
 
     enum JobState { case done(CGImage), waiting, gone }
+
+    /// A job the PC already has for a picture (queued, running or recently finished), by its file name prefix.
+    /// Nil when there's none, or the PC can't be asked.
+    func findJob(prefix: String) async -> String? {
+        func savesAs(_ graph: JSON?) -> String? {
+            graph?.objectValue?.values.first { $0["class_type"]?.stringValue == "SaveImage" }?["inputs"]?["filename_prefix"]?.stringValue
+        }
+        var queueReq = URLRequest(url: baseURL.appendingPathComponent("queue"))
+        queueReq.timeoutInterval = 10
+        if let reply = try? await URLSession.shared.data(for: queueReq), let queue = JSON.parse(reply.0) {
+            // Each entry is [number, prompt_id, graph, ...].
+            let entries = (queue["queue_running"]?.arrayValue ?? []) + (queue["queue_pending"]?.arrayValue ?? [])
+            if let e = entries.first(where: { savesAs($0.arrayValue?.dropFirst(2).first) == prefix }) {
+                return e.arrayValue?.dropFirst().first?.stringValue
+            }
+        }
+        guard var c = URLComponents(url: baseURL.appendingPathComponent("history"), resolvingAgainstBaseURL: false) else { return nil }
+        c.queryItems = [URLQueryItem(name: "max_items", value: "64")]
+        guard let url = c.url else { return nil }
+        var historyReq = URLRequest(url: url)
+        historyReq.timeoutInterval = 10
+        guard let reply = try? await URLSession.shared.data(for: historyReq), let jobs = JSON.parse(reply.0)?.objectValue else { return nil }
+        return jobs.first { savesAs($0.value["prompt"]?.arrayValue?.dropFirst(2).first) == prefix }?.key
+    }
 
     /// Where a job stands: finished (with its picture), still queued or running, or unknown to the PC
     /// (ComfyUI forgets finished jobs when it restarts).
