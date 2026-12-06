@@ -69,6 +69,15 @@ enum SceneShotRules {
         }
     }
 
+    /// Introduces the place's reference picture. The edit model keeps a reference's framing, so a medium shot
+    /// painted the whole gate as on its sheet with the person small in front (asking for a closer camera alone
+    /// barely changed it). A medium shot says the camera is much nearer than in that picture.
+    static func setting(picture n: Int, shot: Shot?) -> String {
+        shot == .medium
+            ? "Picture \(n) shows the setting from far away; this picture is much closer, so only the part right behind the people shows:"
+            : "Picture \(n) shows the setting:"
+    }
+
     /// Last for medium and wide shots. Any line about other people (even "everyone else is an ordinary-looking
     /// person") made the model add four to eight strangers; people the DM describes, such as guards, still appear.
     static let onlyDescribed = "Only the people described here appear."
@@ -120,7 +129,7 @@ enum SceneShotRules {
         if let shot { parts.append(shot == .closeUp ? closeUpMoment : solo ? soloMoment : moment) }
         if let shot, let line = solo && shot != .closeUp ? Optional(soloOnce) : once(people: people, shot: shot) { parts.append(line) }
         for (i, l) in pictured.enumerated() {
-            parts.append(l.name == placeName ? "Picture \(i + 1) shows the setting: \(look(l))." : "Picture \(i + 1): \(look(l)).")
+            parts.append(l.name == placeName ? setting(picture: i + 1, shot: shot) + " \(look(l))." : "Picture \(i + 1): \(look(l)).")
         }
         for l in unpictured {
             parts.append(l.name == placeName ? "Setting: \(look(l))." : "Also in front: \(look(l)).")

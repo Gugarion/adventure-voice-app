@@ -149,4 +149,13 @@ final class SceneShotRulesTests: XCTestCase {
         XCTAssertTrue(withCook.contains("Each person from the pictures appears exactly once."), withCook)
         XCTAssertFalse(withCook.contains(SceneShotRules.soloOnce), withCook)
     }
+
+    func testAMediumShotSeesThePlaceFromCloser() {
+        let medium = SceneShotRules.prompt(style: "Oil painting", shot: .medium, scene: "A knight kneels", pictured: [("Ada", "silver armour"), ("Gate", "stone gate")],
+                                           unpictured: [], placeName: "Gate")
+        XCTAssertTrue(medium.contains("Picture 2 shows the setting from far away; this picture is much closer, so only the part right behind the people shows: stone gate."), medium)
+        let wide = SceneShotRules.prompt(style: "Oil painting", shot: .wide, scene: "A knight kneels", pictured: [("Ada", "silver armour"), ("Gate", "stone gate")],
+                                         unpictured: [], placeName: "Gate")
+        XCTAssertTrue(wide.contains("Picture 2 shows the setting: stone gate."), wide)
+    }
 }
