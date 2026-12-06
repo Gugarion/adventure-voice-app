@@ -161,7 +161,14 @@ private struct LookEditor: View {
                 let current = session.visualGuide.entry(entry.key)
                 Section {
                     TextField("Look", text: $look, axis: .vertical).lineLimit(3...8)
-                    if !hasTips { QuickTipRows(text: look, field: field) }
+                    if checking {
+                        HStack {
+                            ProgressView().controlSize(.small)
+                            Text("Checking the look...").font(.caption)
+                        }
+                    } else if !hasTips {
+                        QuickTipRows(text: look, field: field)
+                    }
                 } header: {
                     Text(entry.kind == KindRules.kind ? "What every \(entry.name) looks like" : "Fixed look")
                 } footer: {
@@ -282,12 +289,10 @@ private struct LookEditor: View {
                 if let tips = session.lookTip(entry.key) { review = tips; reviewed = entry.look }   // from "Check every look"
             }
             .onChange(of: session.visualGuide.entry(entry.key)?.look) { _, new in if let new { look = new } }   // rewritten from a photo
+            // The Save button stays put while the look is checked: swapping it for a spinner and back as the
+            // "Did it change in the story?" alert came up closed the alert at once (build 44).
             .toolbar {
-                if checking {
-                    ProgressView().accessibilityLabel("Checking the look")
-                } else {
-                    Button("Save") { save(checked: false) }
-                }
+                Button("Save") { save(checked: false) }.disabled(checking)
             }
             .alert("Did \(entry.name) change in the story?", isPresented: $askKind) {
                 TextField("What changed (optional)", text: $why)
@@ -399,7 +404,14 @@ private struct StyleEditor: View {
             Form {
                 Section {
                     TextField("Art style", text: $style, axis: .vertical).lineLimit(3...8)
-                    if !hasTips { QuickTipRows(text: style, field: .style) }
+                    if checking {
+                        HStack {
+                            ProgressView().controlSize(.small)
+                            Text("Checking the style...").font(.caption)
+                        }
+                    } else if !hasTips {
+                        QuickTipRows(text: style, field: .style)
+                    }
                 } footer: {
                     Text("Only how pictures are painted: medium, palette, lighting and mood, in 10 to 25 words. Anything else named here shows up in every picture. New pictures use it, the reference sheets are painted again in it, and you can choose to paint the old pictures again.")
                 }
@@ -425,12 +437,8 @@ private struct StyleEditor: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    if checking {
-                        ProgressView().accessibilityLabel("Checking the style")
-                    } else {
-                        Button("Save") { save(checked: false) }
-                            .disabled(style.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    }
+                    Button("Save") { save(checked: false) }
+                        .disabled(checking || style.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
         }
