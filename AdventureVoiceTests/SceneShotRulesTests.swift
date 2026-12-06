@@ -131,5 +131,22 @@ final class SceneShotRulesTests: XCTestCase {
         let close = SceneShotRules.prompt(style: "Oil painting", shot: .closeUp, scene: "A knight weeps", pictured: [("Ada", "silver armour")],
                                           unpictured: [], placeName: nil)
         XCTAssertTrue(close.contains(SceneShotRules.closeUpMoment), close)
+        XCTAssertFalse(close.contains(SceneShotRules.soloOnce), close)
+    }
+
+    func testOnePersonIsNamedOnce() {
+        let wide = SceneShotRules.prompt(style: "Oil painting", shot: .wide, scene: "A knight @ada kneels while two guards watch",
+                                         pictured: [("Ada", "silver armour")], pictureKeys: ["ada"], unpictured: [], placeName: nil)
+        XCTAssertTrue(wide.contains(SceneShotRules.soloOnce), wide)
+        XCTAssertFalse(wide.contains("Each person from the pictures"), wide)
+        XCTAssertTrue(wide.contains(SceneShotRules.camera(.wide)), wide)
+        let medium = SceneShotRules.prompt(style: "Oil painting", shot: .medium, scene: "A knight prays", pictured: [("Ada", "silver armour")],
+                                           unpictured: [], placeName: nil)
+        XCTAssertTrue(medium.contains(SceneShotRules.soloOnce), medium)
+        XCTAssertTrue(medium.contains(SceneShotRules.camera(.medium)), medium)
+        let withCook = SceneShotRules.prompt(style: "Oil painting", shot: .medium, scene: "A knight eats", pictured: [("Ada", "silver armour")],
+                                             unpictured: [("Cook", "fat cook")], placeName: nil)
+        XCTAssertTrue(withCook.contains("Each person from the pictures appears exactly once."), withCook)
+        XCTAssertFalse(withCook.contains(SceneShotRules.soloOnce), withCook)
     }
 }

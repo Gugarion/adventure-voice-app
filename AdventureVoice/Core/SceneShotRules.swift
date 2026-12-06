@@ -53,6 +53,10 @@ enum SceneShotRules {
     /// person, it leaves people the DM names in the scene (two guards on the wall) to the scene's own words.
     static let soloMoment = "Cinematic film still of this one moment, caught mid-action and centred on one person, with strong readable emotion on their face and in their body language. Not a portrait, nobody posing for the camera, one single continuous picture with no panels. The picture only shows what this person looks like; draw them a single time, in a new pose that fits the moment."
 
+    /// After `soloMoment`, in place of `once`: with only the plain sentence, people the scene names (two guards)
+    /// were sometimes painted as look-alikes of the referenced person, down to her surcoat.
+    static let soloOnce = "The person from picture 1 appears exactly once, and nobody else in the scene looks like them."
+
     /// After `moment`: each referenced person once. In a medium shot with two people the plain sentence still
     /// let one lead be painted twice; naming both pictures and saying nobody else looks like them stopped it on
     /// the PC, in exactly this wording ("Pictures 1 and 2" did not). With one or three people, and in wide shots,
@@ -114,7 +118,7 @@ enum SceneShotRules {
         if let shot { parts.append(sentence(camera(shot))) }
         parts.append(sentence(linked(scene, pictureKeys: pictureKeys)))
         if let shot { parts.append(shot == .closeUp ? closeUpMoment : solo ? soloMoment : moment) }
-        if let shot, let line = once(people: people, shot: shot) { parts.append(line) }
+        if let shot, let line = solo && shot != .closeUp ? Optional(soloOnce) : once(people: people, shot: shot) { parts.append(line) }
         for (i, l) in pictured.enumerated() {
             parts.append(l.name == placeName ? "Picture \(i + 1) shows the setting: \(look(l))." : "Picture \(i + 1): \(look(l)).")
         }
