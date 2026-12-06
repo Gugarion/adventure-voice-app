@@ -140,6 +140,7 @@ struct Party: Codable, Hashable {
     var proposedStyle: TableStyle? = nil
     var tableMood = false                 // the host lets the DM see the table's emoji on its turns (tone only)
     var mood: [String: [String]] = [:]    // player id -> their emoji on the DM's latest turn
+    var optionReactions = OptionReactions()   // emoji left on turns' options outside a vote
     var interviewsStart = false           // the interviews start the story: the Bonds round follows when all are done
     var ceiling: [String: Int] = [:]      // the host's limits for the whole table
     var reaction: ReactionBeat?
@@ -325,6 +326,7 @@ extension Party {
         styleVote = try? c.decodeIfPresent(SkipVote.self, forKey: .styleVote)
         proposedStyle = try? c.decodeIfPresent(TableStyle.self, forKey: .proposedStyle)
         mood = try c.decodeIfPresent([String: [String]].self, forKey: .mood) ?? [:]
+        optionReactions = (try? c.decodeIfPresent(OptionReactions.self, forKey: .optionReactions)) ?? OptionReactions()
         ceiling = try c.decodeIfPresent([String: Int].self, forKey: .ceiling) ?? [:]
         reaction = try? c.decodeIfPresent(ReactionBeat.self, forKey: .reaction)
         notes = try c.decodeIfPresent([String].self, forKey: .notes) ?? []

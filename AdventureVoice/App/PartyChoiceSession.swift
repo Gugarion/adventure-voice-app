@@ -22,8 +22,14 @@ extension GameSession {
         }
         let voters = party.present.map(\.id)
         guard voters.count > 1 else { return }
-        party.choice = PartyChoice.start(turn: turn.id, options: parsed.options, voters: voters,
-                                         limitMinutes: party.voteLimit, hidden: party.hiddenVotes, decider: decider)
+        var choice = PartyChoice.start(turn: turn.id, options: parsed.options, voters: voters,
+                                       limitMinutes: party.voteLimit, hidden: party.hiddenVotes, decider: decider)
+        // Reactions left on these options before the vote opened come along into it.
+        let stamp = OptionReactions.stamp(parsed.options.map { (letter: $0.letter, text: $0.text) })
+        for (letter, taps) in party.optionReactions.take(turn: turn.id, stamp: stamp) where choice.option(letter) != nil {
+            choice.reactions[letter] = taps
+        }
+        party.choice = choice
         saveParty()
         scheduleChoiceTimer()
     }

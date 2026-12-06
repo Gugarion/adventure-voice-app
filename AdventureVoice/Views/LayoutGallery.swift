@@ -6,7 +6,7 @@ import SwiftUI
 /// Opened with the launch argument `-layoutGallery <screen>`; release builds don't have it.
 struct LayoutGallery: View {
     enum Screen: String, CaseIterable {
-        case pictures, vote, summary, moments, lobby, settings, faces, faceEditor, faceSection
+        case pictures, vote, summary, moments, lobby, settings, faces, faceEditor, faceSection, optionReactions
     }
 
     let screen: Screen
@@ -87,6 +87,17 @@ struct LayoutGallery: View {
                     }
                 }
             }
+        case .optionReactions:
+            // Plain options with no vote on them, reacted to by players who weren't here together, and an
+            // older turn's reactions by letter.
+            ForEach(Self.options, id: \.letter) { o in
+                ReactableOption(option: o, disabled: false,
+                                reactions: OptionReactions.by(Self.leftReactions, turn: 3, letter: o.letter),
+                                names: Self.names, face: { Self.face($0) }, me: Self.ana, pick: {})
+            }
+            Label("B) Bluff your way past the guards with the stolen badge.", systemImage: "checkmark")
+                .font(.callout).foregroundStyle(.secondary)
+            PastOptionReactions(all: Self.leftReactions, turn: 3, names: Self.names, face: { Self.face($0) })
         case .settings, .faceEditor, .faceSection:
             EmptyView()
         }
@@ -101,6 +112,16 @@ struct LayoutGallery: View {
         cleo: FaceRecipe.read(look: "A red fox with a cream muzzle and a blue plaid scarf."),
     ]
     private static func face(_ player: String) -> FaceRecipe? { UUID(uuidString: player).flatMap { faces[$0] } }
+
+    /// Reactions left on a turn's options outside a vote.
+    private static var leftReactions: [String: [String]] {
+        var r = OptionReactions()
+        let stamp = OptionReactions.stamp(options.map { (letter: $0.letter, text: $0.text) })
+        for (letter, emoji, who) in [("A", "😂", ben), ("A", "🤔", cleo), ("A", "😍", ana), ("B", "🙄", cleo), ("C", "😱", ben)] {
+            _ = r.react(turn: 3, stamp: stamp, letter: letter, emoji: emoji, by: who)
+        }
+        return r.flat
+    }
 
     /// A vote with several players' reactions on its options.
     private static var reactedChoice: PartyChoice {

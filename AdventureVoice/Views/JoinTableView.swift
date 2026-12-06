@@ -239,6 +239,7 @@ private struct GuestPlayView: View {
     @EnvironmentObject private var settings: AppSettings
 
     private var me: PartyPlayer? { state.you }
+    private var seatNames: [UUID: String] { Dictionary(state.seats.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }) }
     private var myCharacter: String { me.map { $0.character.isEmpty ? $0.name : $0.character } ?? "your character" }
     struct RetouchTarget: Identifiable { let id: Int }
     /// Their character is made and they haven't seen the arc card yet.
@@ -316,23 +317,23 @@ private struct GuestPlayView: View {
                                                         names: Dictionary(state.seats.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }),
                                                         busy: state.busy, face: { guest.faceRecipe(player: $0) }, send: { guest.send(.choice($0)) })
                                     } else if e.id == lastDM {
+                                        // Reactions don't need anyone else here: they wait with the turn.
+                                        let reactor = state.reactTurn == e.id ? me?.id : nil
                                         ForEach(e.options, id: \.letter) { o in
-                                            Button { guest.say("\(o.letter)) \(o.text)") } label: {
-                                                HStack(alignment: .top) {
-                                                    OptionLetter(o.letter)
-                                                    Text(o.text).multilineTextAlignment(.leading)
-                                                    Spacer()
-                                                }
-                                                .padding(10)
-                                                .background(Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 10))
-                                            }
-                                            .buttonStyle(.plain)
-                                            .disabled(state.busy)
+                                            ReactableOption(option: TurnOption(letter: o.letter, text: o.text), disabled: state.busy,
+                                                            reactions: OptionReactions.by(guest.optionReactions, turn: e.id, letter: o.letter),
+                                                            names: seatNames, face: { guest.faceRecipe(player: $0) }, me: reactor,
+                                                            pick: { guest.say("\(o.letter)) \(o.text)") },
+                                                            react: { guest.reactToOption(turn: e.id, letter: o.letter, emoji: $0) })
                                         }
-                                    } else if let picked = picked(after: e) {
-                                        // Older turns keep only what was picked, as one line.
-                                        Label("\(picked.letter)) \(picked.text)", systemImage: "checkmark")
-                                            .font(.callout).foregroundStyle(.secondary)
+                                    } else {
+                                        if let picked = picked(after: e) {
+                                            // Older turns keep only what was picked, as one line.
+                                            Label("\(picked.letter)) \(picked.text)", systemImage: "checkmark")
+                                                .font(.callout).foregroundStyle(.secondary)
+                                        }
+                                        PastOptionReactions(all: guest.optionReactions, turn: e.id, names: seatNames,
+                                                            face: { guest.faceRecipe(player: $0) })
                                     }
                                 }
                                 .id(e.id)

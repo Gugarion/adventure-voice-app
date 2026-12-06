@@ -8,7 +8,7 @@ import UIKit
 enum TableWire {
     static let service = "adv-table"           // also listed under NSBonjourServices in project.yml
     /// Raise when phones on different builds could misunderstand each other. Builds before this had none (1).
-    static let version = 11                    // 3: planning rounds; 4: undo with objections; 6: character photos; 7: iCloud only; 8: undo asks the players it affects; 9: Party choice, Your call, arc cards; 10: reaction faces drawn from recipes; 11: a reaction face of the player themself
+    static let version = 12                    // 3: planning rounds; 4: undo with objections; 6: character photos; 7: iCloud only; 8: undo asks the players it affects; 9: Party choice, Your call, arc cards; 10: reaction faces drawn from recipes; 11: a reaction face of the player themself; 12: reactions on options outside a vote
     static let mismatch = "The phones at this table have different versions of Adventure Together. Update every phone to the latest build so nothing goes missing."
 
     static func encode(_ m: TableMessage) -> Data? {
@@ -103,6 +103,8 @@ struct TableState: Codable {
     var styleVote: SkipVote? = nil               // an open vote on switching to `proposedStyle`
     var proposedStyle: TableStyle? = nil
     var faces: [String: FaceRecipe]? = nil       // how each player's reaction faces are drawn, by player
+    var reactTurn: Int? = nil                    // the turn whose options can be reacted to outside a vote (the whole party's options)
+    var optionReactions: [String: [String]]? = nil   // emoji left on turns' options outside a vote: "<turn>:<letter>" -> "<player>|<emoji>" taps
     var voteLimit: Int? = nil                    // the host's time limit for votes, in minutes (nil: wait for everyone)
     var hiddenVotes: Bool? = nil                 // votes stay hidden until everyone has voted
     var ceiling: [String: Int]? = nil            // the host's content limits for the whole table
@@ -140,6 +142,7 @@ enum TableMessage: Codable {
     case confess(String)                         // a Confessional: what their character really thinks, for the DM alone
     case interview(String)                       // an answer in their private character interview
     case mood(String)                            // an emoji on the DM's latest turn (table mood)
+    case reactOption(turn: Int, letter: String, emoji: String)   // an emoji on one of a turn's options
     case proposeStyle(String)                    // a table style to vote on
     case styleVote(Bool)                         // a vote on the proposed table style
     case face(FaceRecipe?)                       // how my reaction faces are drawn; nil goes back to the automatic one
@@ -470,6 +473,8 @@ final class TableGuest: NSObject, ObservableObject {
     @Published private(set) var found: [Found] = []
     @Published var status: Status = .idle
     @Published var state: TableState?
+    /// This phone's reactions on options that the host doesn't have yet (it may not be open): shown here meanwhile.
+    @Published var waitingTaps: [(turn: Int, letter: String, emoji: String)] = []
     @Published private(set) var notes = ""               // the story notes, kept from the last state that had them
     @Published var notice: String?
     // Playing over iCloud instead (see CloudHost.swift)
@@ -870,6 +875,10 @@ extension GameSession {
         state.styleVote = party.styleVote
         state.proposedStyle = party.proposedStyle
         state.faces = party.isMultiplayer ? faceRecipes : nil
+        state.optionReactions = optionReactions.isEmpty ? nil : optionReactions
+        state.reactTurn = party.isMultiplayer ? latestDMTurn.flatMap { t in
+            t.parsed.map { !$0.options.isEmpty && $0.playerOptions.isEmpty } == true ? t.id : nil
+        } : nil
         state.voteLimit = party.voteLimit
         state.hiddenVotes = party.hiddenVotes
         state.ceiling = party.ceiling.isEmpty ? nil : party.ceiling

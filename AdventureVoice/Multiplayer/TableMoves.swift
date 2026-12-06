@@ -23,6 +23,7 @@ extension TableMove {
         case .confess(let t): self = .confess(t)
         case .interview(let t): self = .interview(t)
         case .mood(let e): self = .mood(e)
+        case .reactOption(let turn, let letter, let emoji): self = .reactOption(turn: turn, letter: letter, emoji: emoji)
         case .proposeStyle(let s): self = .proposeStyle(s)
         case .styleVote(let y): self = .styleVote(y)
         case .face(let r): self = .face(r)
@@ -108,6 +109,8 @@ extension GameSession {
             interviewAnswer(text, by: id)
         case .mood(let id, let emoji):
             moodReact(emoji, by: id)
+        case .reactOption(let id, let turn, let letter, let emoji):
+            reactToOption(turn: turn, letter: letter, emoji: emoji, by: id)
         case .proposeStyle(let id, let style):
             proposeStyle(style, by: id)
         case .styleVote(let id, let yes):

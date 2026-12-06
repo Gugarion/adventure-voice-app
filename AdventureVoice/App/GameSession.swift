@@ -244,6 +244,7 @@ final class GameSession: ObservableObject {
         makeMissingSheets()
         if party.skipVote != nil { updateParty { $0.skipVote = nil } }   // a vote left open when the story closed
         resumePartyChoice()
+        tidyOptionReactions()
         resumeCloud()
         AudioSessionSetup.configure()
         resumeInterviews()

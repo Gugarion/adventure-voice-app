@@ -497,24 +497,26 @@ private struct EntryView: View {
                         Text("\(owner.character.isEmpty ? owner.name : owner.character)'s options").font(.caption).bold()
                             .foregroundStyle(.secondary)
                     }
+                    // At a table with friends, the whole party's options can be reacted to, vote or no vote.
+                    let table = session.party.isMultiplayer
+                    let names = table ? Dictionary(session.party.players.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }) : [:]
+                    let reactions = table ? session.optionReactions : [:]
                     if isLatest {
+                        let reactor = table && entry.parsed?.playerOptions.isEmpty == true ? session.choiceVoter : nil
                         ForEach(options, id: \.letter) { o in
-                            Button { session.choose(o) } label: {
-                                HStack(alignment: .top) {
-                                    OptionLetter(o.letter)
-                                    Text(o.text).multilineTextAlignment(.leading)
-                                    Spacer()
-                                }
-                                .padding(10)
-                                .background(Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 10))
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(session.phase == .thinking)
+                            ReactableOption(option: o, disabled: session.phase == .thinking,
+                                            reactions: OptionReactions.by(reactions, turn: entry.id, letter: o.letter),
+                                            names: names, face: { session.faceRecipe(player: $0) }, me: reactor,
+                                            pick: { session.choose(o) },
+                                            react: { e in if let reactor { session.reactToOption(turn: entry.id, letter: o.letter, emoji: e, by: reactor) } })
                         }
-                    } else if let picked = pickedOption(options) {
-                        // Older turns keep only what was picked, as one line.
-                        Label("\(picked.letter)) \(picked.text)", systemImage: "checkmark")
-                            .font(.callout).foregroundStyle(.secondary)
+                    } else {
+                        if let picked = pickedOption(options) {
+                            // Older turns keep only what was picked, as one line.
+                            Label("\(picked.letter)) \(picked.text)", systemImage: "checkmark")
+                                .font(.callout).foregroundStyle(.secondary)
+                        }
+                        PastOptionReactions(all: reactions, turn: entry.id, names: names, face: { session.faceRecipe(player: $0) })
                     }
                 }
             }

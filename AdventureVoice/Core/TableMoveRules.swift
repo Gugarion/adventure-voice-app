@@ -21,6 +21,7 @@ enum TableMove: Equatable {
     case confess(String)                        // a Confessional, for the DM alone
     case interview(String)                      // an answer in their private character interview
     case mood(String)                           // an emoji on the DM's latest turn (table mood)
+    case reactOption(turn: Int, letter: String, emoji: String)   // an emoji on one of a turn's options, vote or no vote, live or not
     case proposeStyle(String)                   // a table style to vote on
     case styleVote(Bool)                        // their vote on a proposed table style
     case face(FaceRecipe?)                      // how their reaction faces are drawn (nil: back to the automatic one)
@@ -57,6 +58,7 @@ enum TableAction: Equatable {
     case confess(UUID, String)
     case interview(UUID, String)
     case mood(UUID, String)
+    case reactOption(UUID, turn: Int, letter: String, emoji: String)
     case proposeStyle(UUID, TableStyle)
     case styleVote(UUID, Bool)
     case face(UUID, FaceRecipe?)
@@ -75,7 +77,7 @@ enum TableAction: Equatable {
              .characterLook(let id, _, _), .choice(let id, _), .retouch(let id, _, _, _), .arc(let id, _),
              .confess(let id, _), .interview(let id, _), .mood(let id, _),
              .proposeStyle(let id, _), .styleVote(let id, _), .face(let id, _), .wantPicture(let id, _), .pronounce(let id, _),
-             .faceSource(let id, _, _):
+             .faceSource(let id, _, _), .reactOption(let id, _, _, _):
             return id
         case .requestSkip(let id), .ownTimeSkip(let id), .markRead(let id), .objectUndo(let id), .agreeUndo(let id), .takeBack(let id):
             return id
@@ -138,6 +140,11 @@ enum TableMoveRules {
             return .face(id, recipe?.normalized())
         case .faceSource(let ofPlayer, let about):
             return .faceSource(id, ofPlayer, ReactionFaceRules.cleanAboutMe(about))
+        case .reactOption(let turn, let letter, let emoji):
+            // Not only for players here live: it waits with the turn for whoever opens the story next.
+            let e = emoji.trimmingCharacters(in: .whitespaces)
+            return party.isMultiplayer && !e.isEmpty && e.count <= 2 && !letter.isEmpty && letter.count <= 4
+                ? .reactOption(id, turn: turn, letter: letter, emoji: e) : .none
         case .mood(let emoji):
             let e = emoji.trimmingCharacters(in: .whitespaces)
             return party.tableMood && !e.isEmpty && e.count <= 2 ? .mood(id, e) : .none

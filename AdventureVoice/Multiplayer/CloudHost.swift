@@ -299,6 +299,27 @@ extension GameSession {
 // MARK: Joining from another phone
 
 extension TableGuest {
+    /// The table's reactions on options outside a vote, with this phone's own that are still on their way.
+    var optionReactions: [String: [String]] {
+        var all = state?.optionReactions ?? [:]
+        guard let me = state?.you?.id else { return all }
+        for t in waitingTaps { all = OptionReactions.adding(all, turn: t.turn, letter: t.letter, emoji: t.emoji, by: me) }
+        return all
+    }
+
+    /// This player's emoji on one of a turn's options. It's sent whether or not anyone else is here.
+    func reactToOption(turn: Int, letter: String, emoji: String) {
+        guard let me = state?.you?.id else { return }
+        // What the host's copy already shows no longer needs holding here, nor do turns that have scrolled away.
+        let host = state?.optionReactions ?? [:]
+        let turns = Set(state?.entries.map(\.id) ?? [])
+        waitingTaps.removeAll { t in
+            !turns.contains(t.turn) || (host["\(t.turn):\(t.letter)"] ?? []).contains(me.uuidString + "|" + t.emoji)
+        }
+        waitingTaps.append((turn: turn, letter: letter, emoji: emoji))
+        send(.reactOption(turn: turn, letter: letter, emoji: emoji))
+    }
+
     /// The recipe a player's reaction faces are drawn from, as the host sent it.
     func faceRecipe(player: String) -> FaceRecipe? { state?.faces?[player] }
 
