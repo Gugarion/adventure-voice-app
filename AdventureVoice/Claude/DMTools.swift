@@ -27,7 +27,7 @@ enum DMTools {
             "input_schema": [
                 "type": "object",
                 "properties": [
-                    "style": ["type": "string", "description": "One fixed art direction for the whole story: medium, palette, lighting, mood. 10 to 25 words."],
+                    "style": ["type": "string", "description": "One fixed art direction for the whole story: medium, palette, lighting, mood. 10 to 25 words. Only how pictures are painted, never things to show (houses, banners, symbols), which would appear in every picture."],
                     "entries": [
                         "type": "array",
                         "items": [
@@ -37,7 +37,7 @@ enum DMTools {
                                 "kind": ["type": "string", "enum": ["character", "species", "place", "vehicle", "object"], "description": "species: a made-up people, race, species or creature type, for what all its members look like."],
                                 "species": ["type": "string", "description": "Characters (and creatures) of a made-up kind: the key of its species entry, such as ashkin-people. Leave out for ordinary humans."],
                                 "name": ["type": "string"],
-                                "look": ["type": "string", "description": "Fixed visual description, 15 to 40 words: build, age, hair, clothing, colors, distinctive marks. Reuse the same wording every time. For a species entry: what every member shares and what makes them not human (skin or surface, face, eyes, build, height, anything mechanical, animal or strange). For a member of a species: only what is individual, never contradicting the species."],
+                                "look": ["type": "string", "description": "Fixed visual description, 15 to 40 words: build, age, hair, clothing, colors, distinctive marks, all things that show (no personality, history or comparisons). Ornaments by shape and material, never named for a body part they resemble. Places and vehicles without people in them. Reuse the same wording every time. For a species entry: what every member shares and what makes them not human (skin or surface, face, eyes, build, height, anything mechanical, animal or strange). For a member of a species: only what is individual, never contradicting the species."],
                                 "changed": ["type": "string", "description": "Only when this look changed in the story from now on: a few words on what changed, such as 'lost his left arm' or 'five years older'."],
                                 "voice": ["type": "string", "description": "Characters who speak, except the player character: how they sound in 5 to 15 words, such as 'female, 40s, low and gravelly, Scottish' or 'young man, quick, nervous, high'. Keep it the same once set."],
                                 "face": [

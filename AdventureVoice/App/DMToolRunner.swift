@@ -68,13 +68,16 @@ extension GameSession {
                 guide.entries.append(old)
             }
             let fixed = guide.entries.filter { e in reimagining.contains(e.key) && e.look != visualGuide.entry(e.key)?.look }.map(\.key)
+            // Looks the DM wrote or changed this time, and a new style, get the quick picture checks back.
+            let written = guide.entries.filter { $0.look != visualGuide.entry($0.key)?.look }.map { (name: $0.name, kind: $0.kind, look: $0.look) }
+            let check = DescriptionCheck.dmNote(changed: written, style: style == visualGuide.style ? nil : style)
             let newStyle = style
             guide.style = visualGuide.style.isEmpty ? style : visualGuide.style
             replaceVisualGuide(guide, changedSheets: changedSheets)
             changeStyle(newStyle, byHost: false)
             for key in fixed { reimagining.remove(key); offerRedraw(key: key) }
-            let saved = "Saved \(guide.entries.count) entries."
-            return result(lockedKinds.isEmpty ? saved : saved + " " + KindRules.lockedNote(lockedKinds))
+            let saved: [String?] = ["Saved \(guide.entries.count) entries.", lockedKinds.isEmpty ? nil : KindRules.lockedNote(lockedKinds), check]
+            return result(saved.compactMap { $0 }.joined(separator: " "))
 
         case "save_universe_bible":
             guard let u = store.universe(story.universeID) else {

@@ -383,7 +383,7 @@ final class GameSession: ObservableObject {
             "[[host note]] The host of this game, speaking out of game, asks for these changes. Work them into the story from here on where they fit, without mentioning this note: "
             + hostNotes.map { "- " + $0 }.joined(separator: "\n"))]]
         if !hostNotes.isEmpty { hostNotes = []; store.saveHostNotes([], for: story) }
-        let noteBlocks = hostBlocks + contextNote() + soloNotes()
+        let noteBlocks = hostBlocks + contextNote() + soloNotes() + pictureNote()
         if party.isMultiplayer {
             let said = speaker.map { "\($0.label): \(text)" } ?? text
             var blocks: [JSON] = [["type": "text", "text": .string(party.header(speaker: speaker))]]
@@ -730,6 +730,14 @@ extension GameSession {
             ? "[[app]] This chapter's conversation is full. End the chapter with this turn: bring the scene to a resting point, then call save_bible with the complete bible and chapter_complete true."
             : "[[app]] This chapter's conversation is getting long. Steer toward a natural end of the chapter within the next two or three turns, then call save_bible with the complete bible and chapter_complete true."
         return [["type": "text", "text": .string(text)]]
+    }
+
+    /// A hidden note when the DM's last scene line named a group of people without describing them, which
+    /// fills the picture with strangers (DescriptionCheck.sceneNote).
+    func pictureNote() -> [JSON] {
+        guard let scene = entries.last(where: { $0.role == .dm })?.parsed?.scene?.scene,
+              let note = DescriptionCheck.sceneNote(scene) else { return [] }
+        return [["type": "text", "text": .string(note)]]
     }
 
     /// After a turn: tell the host when the chapter is nearly full, and close it if it's past the limit.
