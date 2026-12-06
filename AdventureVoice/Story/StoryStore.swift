@@ -46,6 +46,8 @@ struct VisualEntry: Codable, Identifiable, Hashable {
     var face: FaceRecipe? = nil
     /// The shared designs this entry wears or uses (a house sigil, a uniform, a building style), with where.
     var shares: [SharedUse]? = nil
+    /// For a shared design: what it is (SharedDesignRules.Form), which decides how pictures show it.
+    var form: String? = nil
     var id: String { key }
 
     /// The look, and its reference picture, in effect in a chapter.
@@ -151,9 +153,9 @@ struct VisualGuide: Codable, Hashable {
         let fromKind = k.map { k in chapter.map { k.sharesIn($0) } ?? (k.shares ?? []) } ?? []
         let found = SharedDesignRules.designs(own: own, kind: fromKind, entry: e.key) { key in
             guard let d = design(key) else { return nil }
-            return chapter.map { d.appearance(in: $0).look } ?? d.look
+            return (chapter.map { d.appearance(in: $0).look } ?? d.look, SharedDesignRules.Form(d.form))
         }
-        return SharedDesignRules.look(withKind, designs: found)
+        return SharedDesignRules.look(withKind, designs: found, entryKind: e.kind)
     }
 
     /// A shared design by key.

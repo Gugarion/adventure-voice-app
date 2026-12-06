@@ -4,8 +4,9 @@ import Foundation
 // peoples, places and vehicles show. The player can link any entry to a design in Looks, name a new one, and
 // rewrite a design's look; the reference sheets that show it are then painted again.
 extension GameSession {
-    /// The player links an entry to a design (or changes where it shows). A painted sheet is painted again.
-    func setDesign(_ designKey: String, on: String?, for key: String) {
+    /// The player links an entry to a design, or says where on it the design shows (nil: its usual place).
+    /// A painted sheet is painted again.
+    func setDesign(_ designKey: String, on: String? = nil, for key: String) {
         guard let i = visualGuide.entries.firstIndex(where: { $0.key == key }), key != designKey,
               let d = visualGuide.entry(designKey), d.kind == SharedDesignRules.kind else { return }
         let on = on?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
@@ -20,7 +21,7 @@ extension GameSession {
         visualGuide.entries[i].shares = list
         sharesChanged(at: i)
         let e = visualGuide.entries[i]
-        addHostNote("The player says \(e.name) shows the shared design \(d.name) (design key \(d.key))\(on.map { " on: \($0)" } ?? ""). Keep it in \(e.name)'s `shares` when you save the visual guide, and leave it out of their own look.")
+        addHostNote("The player says \(e.name) shows the shared design \(d.name) (design key \(d.key))\(on.map { " on: \($0)" } ?? " in its usual place"). Keep it in \(e.name)'s `shares` when you save the visual guide, and leave it out of their own look.")
     }
 
     /// The player takes a design off an entry.
@@ -35,17 +36,29 @@ extension GameSession {
         addHostNote("The player says \(e.name) no longer shows \(name). Leave it out of \(e.name)'s `shares` when you save the visual guide.")
     }
 
-    /// A new design the player names, shown on this entry. Its look is written next (by the player in Looks,
-    /// or by the DM on its next save).
-    func newDesign(named name: String, on: String?, for key: String) {
+    /// A new design the player made: its name, what it is and how it looks, shown on `key` if they made it from
+    /// a look. If they left the look empty, the DM writes it on its next save.
+    func newDesign(named name: String, form: SharedDesignRules.Form, look: String, for key: String?) {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let look = look.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return }
         var designKey = SharedDesignRules.key(for: name)
         while visualGuide.entry(designKey) != nil { designKey += "-2" }
-        visualGuide.entries.append(VisualEntry(key: designKey, kind: SharedDesignRules.kind, name: name, look: ""))
+        visualGuide.entries.append(VisualEntry(key: designKey, kind: SharedDesignRules.kind, name: name, look: look, form: form.rawValue))
         store.saveVisualGuide(visualGuide, for: story)
-        addHostNote("The player added a shared design, \(name) (design key \(designKey)). When you next save the visual guide, write what it looks like in its look, by shape, colour and material, to match the story, unless the player already has.")
-        setDesign(designKey, on: on, for: key)
+        addHostNote(look.isEmpty
+            ? "The player added a shared design, \(name) (design key \(designKey), form \(form.rawValue)). When you next save the visual guide, write what it looks like in its look, by shape, colour and material, to match the story."
+            : "The player added a shared design, \(name) (design key \(designKey), form \(form.rawValue)): \(look). Keep it exactly when you save the visual guide.")
+        if let key { setDesign(designKey, for: key) }
+    }
+
+    /// The player says what a design is (an emblem, clothing, a building style or a pattern).
+    func setDesignForm(_ form: SharedDesignRules.Form, for designKey: String) {
+        guard let i = visualGuide.entries.firstIndex(where: { $0.key == designKey }),
+              visualGuide.entries[i].kind == SharedDesignRules.kind, SharedDesignRules.Form(visualGuide.entries[i].form) != form else { return }
+        visualGuide.entries[i].form = form.rawValue
+        store.saveVisualGuide(visualGuide, for: story)
+        repaintUsers(of: designKey)
     }
 
     /// The player deletes a design: it comes off everything that showed it (earlier looks too), and their
@@ -87,7 +100,7 @@ extension GameSession {
             staleSheets.insert(u.key)
             if canMakeSheets { queueSheet(u.key) }
         }
-        addHostNote("The player set how \(d.name) looks: \(d.look). Everything that shows it is painted with this. Keep it exactly when you save the visual guide.")
+        addHostNote("The player set how \(d.name) looks (form \(SharedDesignRules.Form(d.form).rawValue)): \(d.look). Everything that shows it is painted with this. Keep it exactly when you save the visual guide.")
     }
 
     /// An entry's designs changed: save, and paint its sheet again (members of a kind show the kind's designs).

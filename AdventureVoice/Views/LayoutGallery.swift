@@ -64,12 +64,12 @@ struct LayoutGallery: View {
                                 look: Self.longLook, picture: Self.sample(.tall))
                     }
                     Section("Shared designs") {
-                        LookRow(name: "House Varn sigil", kindLine: "Shown by Ser Aldous Venn, Mira of the Fens, The Salt Gate",
+                        LookRow(name: "House Varn sigil", kindLine: "Emblem or sigil · Shown by Ser Aldous Venn, Mira of the Fens, The Salt Gate",
                                 look: "A large silver crescent moon above three wavy black lines, on a deep blue field.")
                     }
                     // A look's own shared designs, as the look editor shows them.
                     Section {
-                        Button {} label: { LabeledContent("House Varn sigil", value: "Chest of the surcoat") }
+                        Button {} label: { LabeledContent("House Varn sigil", value: "the chest of their clothing") }
                         LabeledContent("Salt Watch uniform", value: "From the Drowned")
                         Menu {} label: { Label("Add a shared design", systemImage: "seal") }
                     } header: {

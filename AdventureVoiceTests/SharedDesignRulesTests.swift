@@ -4,19 +4,45 @@ import XCTest
 final class SharedDesignRulesTests: XCTestCase {
     private let sigil = "A large silver crescent moon above three wavy black lines, on a deep blue field"
 
-    func testALineSaysWhereTheDesignShows() {
-        XCTAssertEqual(SharedDesignRules.line(look: sigil, on: "chest of the surcoat"), "Chest of the surcoat: \(sigil).")
-        XCTAssertEqual(SharedDesignRules.line(look: sigil, on: "the banners over the gate"), "Banners over the gate: \(sigil).",
-                       "\"the banners\" would be made blank as a sign")
-        XCTAssertEqual(SharedDesignRules.line(look: "Whitewashed walls, turquoise domes.", on: nil), "Whitewashed walls, turquoise domes.")
-        XCTAssertEqual(SharedDesignRules.line(look: sigil, on: "  "), "\(sigil).")
+    private let emblemNote = "a flat emblem, only a picture on the surface and never part of anyone's body, showing"
+
+    func testAnEmblemIsAFlatPictureInItsUsualPlace() {
+        XCTAssertEqual(SharedDesignRules.line(look: sigil, form: .emblem, on: nil, entryKind: "character"),
+                       "On the chest of their clothing: \(emblemNote) a large silver crescent moon above three wavy black lines, on a deep blue field.",
+                       "a bare emblem line gave a man a pegasus wing")
+        XCTAssertEqual(SharedDesignRules.line(look: sigil, form: .emblem, on: nil, entryKind: "place")?.hasPrefix("On one banner over the main entrance: "), true, "one banner, not one on every tower")
+        XCTAssertEqual(SharedDesignRules.line(look: sigil, form: .emblem, on: nil, entryKind: "vehicle")?.hasPrefix("On its main sail: "), true)
+        XCTAssertEqual(SharedDesignRules.line(look: sigil, form: .emblem, on: "the banners over the gate.", entryKind: "place")?.hasPrefix("On banners over the gate: "), true,
+                       "\"the banners\" would otherwise be made blank as a sign")
+        XCTAssertNil(SharedDesignRules.line(look: " ", form: .emblem, on: nil, entryKind: "character"))
+        XCTAssertEqual(SharedDesignRules.line(look: sigil, form: .emblem, on: "Tabbard, surcoats, banners, shields", entryKind: "character")?
+                        .hasPrefix("On the chest of their clothing: "), true, "a list of places is one for every kind of thing, so the usual place is used")
+    }
+
+    func testEachFormShowsOnlyWhereItCan() {
+        let coat = "A grey surcoat with a gold border over black mail"
+        XCTAssertEqual(SharedDesignRules.line(look: coat, form: .clothing, on: nil, entryKind: "character"), "Wearing a grey surcoat with a gold border over black mail.")
+        XCTAssertNil(SharedDesignRules.line(look: coat, form: .clothing, on: nil, entryKind: "place"))
+        let domes = "Whitewashed walls, turquoise-tiled domes"
+        XCTAssertEqual(SharedDesignRules.line(look: domes, form: .building, on: nil, entryKind: "place"), "Buildings: Whitewashed walls, turquoise-tiled domes.")
+        XCTAssertNil(SharedDesignRules.line(look: domes, form: .building, on: nil, entryKind: "character"))
+        XCTAssertEqual(SharedDesignRules.line(look: "Black and gold stripes", form: .pattern, on: nil, entryKind: KindRules.kind),
+                       "On their clothing: black and gold stripes.")
+        XCTAssertEqual(SharedDesignRules.line(look: "UV-bright stripes", form: .pattern, on: "hull", entryKind: "vehicle"), "On hull: UV-bright stripes.")
+    }
+
+    func testAFormFromTheDMOrAnOlderSave() {
+        XCTAssertEqual(SharedDesignRules.Form(nil), .emblem)
+        XCTAssertEqual(SharedDesignRules.Form("Building"), .building)
+        XCTAssertEqual(SharedDesignRules.Form("heraldry"), .emblem)
     }
 
     func testDesignsGoAfterTheOwnLook() {
         let look = SharedDesignRules.look("Tall woman, short black hair, deep blue surcoat",
-                                          designs: [(sigil, "chest of the surcoat"), ("", "shield")])
-        XCTAssertEqual(look, "Tall woman, short black hair, deep blue surcoat. Chest of the surcoat: \(sigil).")
-        XCTAssertEqual(SharedDesignRules.look("Grey gatehouse.", designs: []), "Grey gatehouse.")
+                                          designs: [(sigil, .emblem, "shield"), ("", .emblem, nil), ("domes", .building, nil)],
+                                          entryKind: "character")
+        XCTAssertEqual(look, "Tall woman, short black hair, deep blue surcoat. On shield: \(emblemNote) a large silver crescent moon above three wavy black lines, on a deep blue field.")
+        XCTAssertEqual(SharedDesignRules.look("Grey gatehouse.", designs: [], entryKind: "place"), "Grey gatehouse.")
     }
 
     func testAnEntrysOwnPlacementWinsOverItsKinds() {
@@ -39,16 +65,17 @@ final class SharedDesignRulesTests: XCTestCase {
                          "domes": "Whitewashed walls, turquoise-tiled domes"]
 
     func testAnEntryShowsItsKindsDesignsAndItsOwn() {
-        let found = SharedDesignRules.designs(own: [SharedUse(key: "varn", on: "chest of the surcoat"), SharedUse(key: "missing")],
-                                              kind: [SharedUse(key: "domes", on: "buildings"), SharedUse(key: "varn", on: "cloak")],
-                                              entry: "mira") { looks[$0] }
+        let found = SharedDesignRules.designs(own: [SharedUse(key: "varn", on: "shield"), SharedUse(key: "missing")],
+                                              kind: [SharedUse(key: "domes"), SharedUse(key: "varn", on: "cloak")],
+                                              entry: "mira") { key in looks[key].map { ($0, key == "domes" ? SharedDesignRules.Form.building : SharedDesignRules.Form.emblem) } }
         XCTAssertEqual(found.map(\.look), [looks["domes"]!, sigil], "a link to nothing adds nothing")
-        XCTAssertEqual(found.map(\.on), ["buildings", "chest of the surcoat"], "her own placement wins over her kind's")
-        XCTAssertTrue(SharedDesignRules.designs(own: [SharedUse(key: "varn")], kind: [], entry: "varn") { looks[$0] }.isEmpty,
+        XCTAssertEqual(found.map(\.on), [nil, "shield"], "her own placement wins over her kind's")
+        XCTAssertTrue(SharedDesignRules.designs(own: [SharedUse(key: "varn")], kind: [], entry: "varn") { key in looks[key].map { ($0, SharedDesignRules.Form.emblem) } }.isEmpty,
                       "a design never shows itself")
         let member = KindRules.look("sandy hair", kindName: "Ashkin", kindLook: "porcelain-white skin")
-        XCTAssertEqual(SharedDesignRules.look(member, designs: [(sigil, "cloak")]),
-                       "One of the Ashkin: porcelain-white skin. sandy hair. Cloak: \(sigil).")
+        XCTAssertEqual(SharedDesignRules.look(member, designs: found, entryKind: "character"),
+                       "One of the Ashkin: porcelain-white skin. sandy hair. On shield: \(emblemNote) a large silver crescent moon above three wavy black lines, on a deep blue field.",
+                       "a building style doesn't show on a person")
     }
 
     func testEarlierChaptersKeepTheirDesigns() {
@@ -62,8 +89,10 @@ final class SharedDesignRulesTests: XCTestCase {
     }
 
     func testPictureWordsLeaveADesignLineAlone() {
-        let line = SharedDesignRules.look("Grey stone gatehouse with a dark oak gate", designs: [(sigil, "the banners over the gate")])
-        XCTAssertTrue(PictureWords.clean(line).contains("Banners over the gate: \(sigil)."), PictureWords.clean(line))
+        let line = SharedDesignRules.look("Grey stone gatehouse with a dark oak gate", designs: [(sigil, .emblem, "the banners over the gate")], entryKind: "place")
+        XCTAssertTrue(PictureWords.clean(line).contains("On banners over the gate: \(emblemNote) a large silver crescent"), PictureWords.clean(line))
+        let usual = SharedDesignRules.look("Grey stone gatehouse", designs: [(sigil, .emblem, nil)], entryKind: "place")
+        XCTAssertTrue(PictureWords.clean(usual).contains("On one banner over the main entrance: "), PictureWords.clean(usual))
     }
 
     func testDesignTips() {

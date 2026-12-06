@@ -49,7 +49,8 @@ extension GameSession {
                     since: old?.since, earlier: old?.earlier,
                     species: e["species"]?.stringValue.flatMap { $0.isEmpty ? nil : $0.lowercased() } ?? old?.species,
                     face: FaceRecipe(json: e["face"]) ?? old?.face,
-                    shares: shares)
+                    shares: shares,
+                    form: e["form"]?.stringValue.flatMap { SharedDesignRules.Form(rawValue: $0.lowercased())?.rawValue } ?? old?.form)
                 let why = e["changed"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
                 if let old, old.kind == SharedDesignRules.kind, why == nil, KindRules.isLockedChange(old: old.look, new: look) {
                     // A design's look is locked against rewording, so everything that shows it keeps matching;

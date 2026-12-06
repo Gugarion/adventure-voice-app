@@ -35,14 +35,15 @@ enum DMTools {
                             "properties": [
                                 "key": ["type": "string", "description": "Short lowercase id like mira or north-gate. Never change a key once used."],
                                 "kind": ["type": "string", "enum": ["character", "species", "design", "place", "vehicle", "object"], "description": "species: a made-up people, race, species or creature type, for what all its members look like. design: a shared design several entries wear or use (a sigil, emblem, uniform, pattern or building style)."],
+                                "form": ["type": "string", "enum": ["emblem", "clothing", "building", "pattern"], "description": "Designs only, what the design is: emblem (a sigil or symbol, painted as a flat picture on clothing, shields, banners or sails), clothing (a uniform or livery that characters and peoples wear), building (a building style that places are built in), pattern (stripes, checks or a set of colours)."],
                                 "shares": [
                                     "type": "array",
-                                    "description": "The design entries this entry wears or uses. Members of a species inherit the species' designs. Leave out to keep the saved ones; send an empty list to remove them all.",
+                                    "description": "The design entries this entry wears or uses. Members of a species inherit the species' designs. Leave out to keep the saved ones; send an empty list to remove them all. Each design shows in its usual place (an emblem on a character's chest, on one banner over a place's entrance, on a ship's main sail), so give `on` only when it shows somewhere else on this entry.",
                                     "items": [
                                         "type": "object",
                                         "properties": [
                                             "key": ["type": "string", "description": "The design entry's key, such as varn-sigil."],
-                                            "on": ["type": "string", "description": "Where it shows, in a few words: 'chest of the surcoat', 'shield', 'banners over the gate', 'sails', 'buildings'. Leave out for something simply worn or built that way."],
+                                            "on": ["type": "string", "description": "Only when it's not the usual place: one place on this entry, in a few words, such as 'shield' or 'banners over the gate'. Never a list of places for different entries."],
                                         ],
                                         "required": ["key"],
                                         "additionalProperties": false,

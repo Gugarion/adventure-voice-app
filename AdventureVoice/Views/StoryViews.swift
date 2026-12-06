@@ -45,6 +45,7 @@ struct VisualGuideView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var editing: VisualEntry?
     @State private var editingStyle = false
+    @State private var makingDesign = false
 
     var body: some View {
         NavigationStack {
@@ -92,9 +93,15 @@ struct VisualGuideView: View {
                         }
                     }
                 }
+                Section {
+                    Button("New shared design", systemImage: "plus") { makingDesign = true }
+                } footer: {
+                    Text("A sigil, uniform, pattern or building style that several characters, peoples or places share, painted the same everywhere.")
+                }
             }
             .navigationTitle("Looks")
             .toolbar { Button("Done") { dismiss() } }
+            .sheet(isPresented: $makingDesign) { NewDesignSheet(session: session) }
             .sheet(item: $editing) { e in LookEditor(session: session, entry: e) }
             .sheet(isPresented: $editingStyle) { StyleEditor(session: session) }
         }
@@ -112,7 +119,8 @@ struct VisualGuideView: View {
     static func kindLine(_ e: VisualEntry, in guide: VisualGuide) -> String? {
         if e.kind == SharedDesignRules.kind {
             let users = guide.users(of: e.key).map(\.name)
-            return users.isEmpty ? nil : "Shown by " + users.joined(separator: ", ")
+            let form = SharedDesignRules.Form(e.form).label
+            return users.isEmpty ? form : form + " · Shown by " + users.joined(separator: ", ")
         }
         let parts = [guide.kind(of: e).map { "One of the \($0.name)" },
                      guide.designUses(e).isEmpty ? nil : "Shows " + guide.designUses(e).map(\.design.name).joined(separator: ", ")]
@@ -158,11 +166,49 @@ struct LookRow: View {
     }
 }
 
-/// A design being added to an entry, or a new one being named, while the "where" question is open.
-struct DesignChoice: Equatable {
-    var key: String
-    var name: String
-    var isNew: Bool
+/// A new shared design: its name, what it is and how it looks, all at once. Made from a look, it's shown there.
+struct NewDesignSheet: View {
+    @ObservedObject var session: GameSession
+    var forKey: String? = nil
+    @State private var name = ""
+    @State private var form = SharedDesignRules.Form.emblem
+    @State private var look = ""
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Name") {
+                    TextField("Such as House Varn sigil", text: $name)
+                }
+                Section {
+                    Picker("What it is", selection: $form) {
+                        ForEach(SharedDesignRules.Form.allCases) { Text($0.label).tag($0) }
+                    }
+                }
+                Section {
+                    TextField("What it looks like", text: $look, axis: .vertical).lineLimit(3...8)
+                    QuickTipRows(text: look, field: .design)
+                } header: {
+                    Text("What it looks like")
+                } footer: {
+                    Text(form.hint + " Leave it empty and the DM writes it to match the story.")
+                }
+            }
+            .navigationTitle("New shared design")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Add") {
+                        session.newDesign(named: name, form: form, look: look, for: forKey)
+                        dismiss()
+                    }
+                    .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }
+    }
 }
 
 private struct LookEditor: View {
@@ -173,8 +219,9 @@ private struct LookEditor: View {
     @State private var why = ""
     @State var namingKind = false
     @State var newKindName = ""
-    @State var designChoice: DesignChoice?
+    @State var placing: String?               // the design whose place on this entry is being asked
     @State var designWhere = ""
+    @State var makingDesign = false
     @State private var review: DescriptionCheck.Review?
     @State private var reviewed: String?            // the look the tips are about
     @State private var checking = false
@@ -252,7 +299,7 @@ private struct LookEditor: View {
                 }
                 if entry.kind == KindRules.kind { kindPictureSection(current) }
                 if entry.kind == "character" { kindSection(current) }
-                if entry.kind == SharedDesignRules.kind { designUsersSection() } else { designsSection(current) }
+                if entry.kind == SharedDesignRules.kind { designFormSection(current); designUsersSection() } else { designsSection(current) }
                 if entry.kind != SharedDesignRules.kind, session.canMakeSheets || current?.referenceImage != nil {
                     Section {
                         if let ref = current?.referenceImage {
@@ -369,20 +416,20 @@ extension LookEditor {
         }
     }
 
-    /// The shared designs this entry shows (a sigil, uniform or building style), with where; any can be added.
+    /// The shared designs this entry shows (a sigil, uniform or building style). Adding one needs no question:
+    /// it shows in its usual place for this kind of entry, and tapping it can say where else.
     @ViewBuilder func designsSection(_ current: VisualEntry?) -> some View {
         let guide = session.visualGuide
         let mine = current?.shares ?? []
         let fromKind = current.flatMap { guide.kind(of: $0) }.map { k in (k.shares ?? []).filter { u in !mine.contains { $0.key == u.key } } } ?? []
         let designs = guide.entries.filter { $0.kind == SharedDesignRules.kind && !mine.map(\.key).contains($0.key) }
-        let title: String = designChoice?.isNew == true ? "Name the shared design" : "Where does \(designChoice?.name ?? "it") show?"
         Section {
             ForEach(mine, id: \.key) { use in
                 Button {
                     designWhere = use.on ?? ""
-                    designChoice = DesignChoice(key: use.key, name: guide.entry(use.key)?.name ?? use.key, isNew: false)
+                    placing = use.key
                 } label: {
-                    LabeledContent(guide.entry(use.key)?.name ?? use.key, value: use.on ?? "Worn or built this way")
+                    LabeledContent(guide.entry(use.key)?.name ?? use.key, value: Self.whereShown(use.key, by: entry.key, in: guide))
                 }
             }
             .onDelete { set in set.map { mine[$0].key }.forEach { session.removeDesign($0, from: entry.key) } }
@@ -391,30 +438,39 @@ extension LookEditor {
             }
             Menu {
                 ForEach(designs) { d in
-                    Button(d.name) { designWhere = ""; designChoice = DesignChoice(key: d.key, name: d.name, isNew: false) }
+                    Button(d.name) { session.setDesign(d.key, for: entry.key) }
                 }
-                Button("New shared design...", systemImage: "plus") { designWhere = ""; designChoice = DesignChoice(key: "", name: "", isNew: true) }
+                Button("New shared design...", systemImage: "plus") { makingDesign = true }
             } label: {
                 Label("Add a shared design", systemImage: "seal")
             }
         } header: {
             Text("Shared designs")
         } footer: {
-            Text("A sigil, uniform, pattern or building style that others share too. It's painted the same on everything that shows it; you write how it looks once, under Shared designs. Swipe to take one off.")
+            Text("A sigil, uniform, pattern or building style that others share too, painted the same on everything that shows it. Tap one to say where it shows on \(entry.name); swipe to take it off.")
         }
-        .alert(title, isPresented: Binding(get: { designChoice != nil }, set: { if !$0 { designChoice = nil } })) {
-            if designChoice?.isNew == true { TextField("Name, such as House Varn sigil", text: Binding(get: { designChoice?.name ?? "" }, set: { designChoice?.name = $0 })) }
-            TextField("Where, such as shield or banners", text: $designWhere)
-            Button(designChoice?.isNew == true ? "Add" : "Save") {
-                if let c = designChoice {
-                    if c.isNew { session.newDesign(named: c.name, on: designWhere, for: entry.key) }
-                    else { session.setDesign(c.key, on: designWhere, for: entry.key) }
-                }
-                designChoice = nil
+        .sheet(isPresented: $makingDesign) { NewDesignSheet(session: session, forKey: entry.key) }
+        .alert("Where on \(entry.name)?", isPresented: Binding(get: { placing != nil }, set: { if !$0 { placing = nil } })) {
+            TextField(placing.flatMap { guide.design($0) }.map { SharedDesignRules.usualPlace(SharedDesignRules.Form($0.form), entryKind: entry.kind) } ?? "Where", text: $designWhere)
+            Button("Save") {
+                if let key = placing { session.setDesign(key, on: designWhere, for: entry.key) }
+                placing = nil
             }
-            Button("Cancel", role: .cancel) { designChoice = nil }
+            Button("Cancel", role: .cancel) { placing = nil }
         } message: {
-            Text("Leave where empty for something simply worn or built that way, like a uniform or a building style.")
+            Text("One place on \(entry.name), such as shield. Leave it empty for the usual place.")
+        }
+    }
+
+    /// For a shared design: what it is, which decides how pictures show it.
+    @ViewBuilder func designFormSection(_ current: VisualEntry?) -> some View {
+        let form = SharedDesignRules.Form(current?.form)
+        Section {
+            Picker("What it is", selection: Binding(get: { form }, set: { session.setDesignForm($0, for: entry.key) })) {
+                ForEach(SharedDesignRules.Form.allCases) { Text($0.label).tag($0) }
+            }
+        } footer: {
+            Text(form.hint)
         }
     }
 
@@ -425,7 +481,7 @@ extension LookEditor {
         Section {
             if users.isEmpty { Text("Nothing shows it yet. Add it to a character, people, place or vehicle from their own look.").font(.caption) }
             ForEach(users) { u in
-                LabeledContent(u.name, value: Self.whereShown(entry.key, by: u, in: guide))
+                LabeledContent(u.name, value: Self.whereShown(entry.key, by: u.key, in: guide))
             }
         } header: {
             Text("Shown by")
@@ -440,11 +496,18 @@ extension LookEditor {
         }
     }
 
-    /// Where an entry shows a design, in a few words for the "Shown by" list.
-    static func whereShown(_ key: String, by u: VisualEntry, in guide: VisualGuide) -> String {
-        guard let use = guide.designUses(u).first(where: { $0.design.key == key }) else { return "In an earlier look" }
-        if let on = use.on { return on }
-        return u.kind == KindRules.kind ? "Every one of them" : "Worn or built this way"
+    /// Where an entry shows a design, in a few words for the lists.
+    static func whereShown(_ key: String, by entryKey: String, in guide: VisualGuide) -> String {
+        guard let u = guide.entry(entryKey), let use = guide.designUses(u).first(where: { $0.design.key == key }) else {
+            return "In an earlier look"
+        }
+        let form = SharedDesignRules.Form(use.design.form)
+        guard SharedDesignRules.line(look: "x", form: form, on: use.on, entryKind: u.kind) != nil else { return "Can't show on this" }
+        switch form {
+        case .clothing: return "Worn"
+        case .building: return "Built this way"
+        default: return SharedDesignRules.part(use.on) ?? SharedDesignRules.usualPlace(form, entryKind: u.kind)
+        }
     }
 
     /// Which made-up people or species this character is one of, if any.

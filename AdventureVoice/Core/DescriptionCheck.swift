@@ -153,7 +153,7 @@ enum DescriptionCheck {
         }
         if let word = matches(carriers, t).first {
             tips.append(Tip(problem: "Naming what it's on (\"\(word)\") paints that thing everywhere the design shows.",
-                            fix: "Describe the design itself here; each character or place that shows it says where, such as on a shield or banners."))
+                            fix: "Describe the design itself here; it shows in its usual place on each character, place or ship that has it."))
         }
         return tips
     }
