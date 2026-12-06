@@ -65,10 +65,27 @@ final class SceneShotRulesTests: XCTestCase {
         XCTAssertTrue(text.contains("Picture 1: skinny boy, ragged shirt."), text)
         XCTAssertTrue(text.contains("Also in front: broad captain, black beard."), text)
         XCTAssertTrue(text.contains("Setting: wet ship deck at night."), text)
-        XCTAssertTrue(text.contains("appears exactly once"), text)
+        XCTAssertTrue(text.contains("Each person from the pictures appears exactly once."), text)
         XCTAssertFalse(text.contains("ordinary-looking"), text)
         XCTAssertTrue(text.hasSuffix(SceneShotRules.onlyDescribed + " " + PictureWords.noWriting), text)
         XCTAssertTrue(text.hasSuffix(PictureWords.noWriting), text)
+    }
+
+    func testEachPicturedPersonOnce() {
+        let plain = "Each person from the pictures appears exactly once."
+        XCTAssertNil(SceneShotRules.once(people: 0, shot: .medium))
+        XCTAssertNil(SceneShotRules.once(people: 2, shot: .closeUp))
+        XCTAssertEqual(SceneShotRules.once(people: 1, shot: .medium), plain)
+        XCTAssertEqual(SceneShotRules.once(people: 2, shot: .medium),
+                       "Picture 1 and picture 2 show two different people: each appears exactly once, and nobody else in the scene looks like either of them.")
+        XCTAssertEqual(SceneShotRules.once(people: 2, shot: .wide), plain)
+        XCTAssertEqual(SceneShotRules.once(people: 3, shot: .medium), plain)
+        // A pictured place isn't a person.
+        let text = SceneShotRules.prompt(style: "Oil painting", shot: .medium, scene: "A captain grabs a boy",
+                                         pictured: [("Rook", "black beard"), ("Pip", "ragged shirt"), ("Deck", "ship deck")], unpictured: [], placeName: "Deck")
+        XCTAssertTrue(text.contains("Picture 1 and picture 2 show two different people"), text)
+        let close = SceneShotRules.prompt(style: "Oil painting", shot: .closeUp, scene: "A boy weeps", pictured: [("Pip", "ragged shirt")], unpictured: [], placeName: nil)
+        XCTAssertFalse(close.contains("appears exactly once"), close)
     }
 
     func testOnlyDescribedPeopleAppearInMediumAndWideShots() {

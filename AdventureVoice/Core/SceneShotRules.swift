@@ -45,7 +45,20 @@ enum SceneShotRules {
 
     /// After the action: what makes it a moment and not a group portrait. Each referenced person once, since a
     /// reference the model can't place in front gets painted twice.
-    static let moment = "Cinematic film still of this one moment, caught mid-action: the people interact with each other at different distances from the camera, overlapping, turned toward one another, with strong readable emotion on their faces and in their body language. Not a group portrait, not a lineup, nobody posing for the camera, one single continuous picture with no panels. The pictures only show what each person looks like; draw them in new poses that fit the moment. Each person from the pictures appears exactly once."
+    static let moment = "Cinematic film still of this one moment, caught mid-action: the people interact with each other at different distances from the camera, overlapping, turned toward one another, with strong readable emotion on their faces and in their body language. Not a group portrait, not a lineup, nobody posing for the camera, one single continuous picture with no panels. The pictures only show what each person looks like; draw them in new poses that fit the moment."
+
+    /// After `moment`: each referenced person once. In a medium shot with two people the plain sentence still
+    /// let one lead be painted twice; naming both pictures and saying nobody else looks like them stopped it on
+    /// the PC, in exactly this wording ("Pictures 1 and 2" did not). With one or three people, and in wide shots,
+    /// the named form made it worse, so those keep the plain sentence.
+    static func once(people: Int, shot: Shot) -> String? {
+        switch (people, shot) {
+        case (0, _), (_, .closeUp): nil
+        case (2, .medium): "Picture 1 and picture 2 show two different people: each appears exactly once, and nobody else in the scene looks like either of them."
+        default: "Each person from the pictures appears exactly once."
+        }
+    }
+    }
     /// Last for medium and wide shots. Any line about other people (even "everyone else is an ordinary-looking
     /// person") made the model add four to eight strangers; people the DM describes, such as guards, still appear.
     static let onlyDescribed = "Only the people described here appear."
@@ -93,6 +106,7 @@ enum SceneShotRules {
         if let shot { parts.append(sentence(camera(shot))) }
         parts.append(sentence(linked(scene, pictureKeys: pictureKeys)))
         if let shot { parts.append(shot == .closeUp ? closeUpMoment : moment) }
+        if let shot, let line = once(people: pictured.filter { $0.name != placeName }.count, shot: shot) { parts.append(line) }
         for (i, l) in pictured.enumerated() {
             parts.append(l.name == placeName ? "Picture \(i + 1) shows the setting: \(look(l))." : "Picture \(i + 1): \(look(l)).")
         }
