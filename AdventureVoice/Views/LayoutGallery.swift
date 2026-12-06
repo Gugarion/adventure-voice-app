@@ -6,7 +6,7 @@ import SwiftUI
 /// Opened with the launch argument `-layoutGallery <screen>`; release builds don't have it.
 struct LayoutGallery: View {
     enum Screen: String, CaseIterable {
-        case pictures, vote, summary, moments, lobby, settings, faces, faceEditor
+        case pictures, vote, summary, moments, lobby, settings, faces, faceEditor, faceSection
     }
 
     let screen: Screen
@@ -31,6 +31,9 @@ struct LayoutGallery: View {
                 SettingsView()
             } else if screen == .faceEditor {
                 FaceEditor(start: Self.faces[Self.ben] ?? FaceRecipe(), done: { _ in })
+            } else if screen == .faceSection {
+                // As on a player's page: the faces in a form, with the button that opens the editor.
+                Form { FaceEditorSection(face: Self.faces[Self.ben], isOwn: true, save: { _ in }) }
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) { content }
@@ -80,7 +83,7 @@ struct LayoutGallery: View {
                     }
                 }
             }
-        case .settings, .faceEditor:
+        case .settings, .faceEditor, .faceSection:
             EmptyView()
         }
     }

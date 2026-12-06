@@ -113,7 +113,12 @@ struct FaceEditorSection: View {
                     }
                 }
                 .padding(.vertical, 4)
+                // The editor's sheet belongs to this one button. On the section it would be put on every row,
+                // and several sheets on one switch open and close each other at once.
                 Button("Change this face", systemImage: "paintbrush") { editing = true }
+                    .sheet(isPresented: $editing) {
+                        FaceEditor(start: face) { save($0) }
+                    }
                 if isOwn {
                     Button("Use the character's face", systemImage: "arrow.uturn.backward") { save(nil) }
                 }
@@ -122,9 +127,6 @@ struct FaceEditorSection: View {
             } footer: {
                 Text(isOwn ? "Reactions at the table show as this face, which was made by hand."
                            : "Reactions at the table show as this face. It's made from the character's look; change anything that's off.")
-            }
-            .sheet(isPresented: $editing) {
-                FaceEditor(start: face) { save($0) }
             }
         }
     }
