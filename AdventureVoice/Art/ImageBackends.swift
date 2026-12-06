@@ -234,7 +234,7 @@ struct QwenEditBackend: ImageBackend {
                 return LookRules.changedSheetPrompt(look: l.look, style: style, character: false)
             }
             let what = p.looks.first.map { $0.look.isEmpty ? $0.name : $0.look } ?? p.scene      // a place's name becomes a sign
-            return "\(style). Reference painting of \(what). A wide establishing view and a closer detail view side by side, consistent design."
+            return "\(style). Reference painting of \(what). \(LookRules.placeSheetLayout)"
         case .scene:
             let pictured = Array(p.referenceLooks.prefix(p.references.count).prefix(3))
             let unpictured = p.looks.filter { l in !pictured.contains { $0.name == l.name } && !p.background.contains(l.name) }

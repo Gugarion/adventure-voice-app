@@ -75,4 +75,10 @@ final class LookRulesTests: XCTestCase {
         XCTAssertEqual(TableMoveRules.action(for: .characterLook(String(repeating: "a", count: 900), changed: false), player: ana,
                                              live: true, party: party), .characterLook(ana, String(repeating: "a", count: 300), changed: false))
     }
+
+    func testPlaceSheetsAreEmptyOfPeople() {
+        XCTAssertTrue(LookRules.placeSheetLayout.contains("No people anywhere"))
+        XCTAssertTrue(LookRules.changedSheetPrompt(look: "a burned-out hall", style: "Ink", character: false).hasSuffix(LookRules.placeSheetLayout))
+        XCTAssertFalse(LookRules.changedSheetPrompt(look: "older", style: "Ink", character: true).contains("No people"))
+    }
 }

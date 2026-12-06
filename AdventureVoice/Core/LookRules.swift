@@ -45,8 +45,12 @@ enum LookRules {
         if character {
             return "\(style). Full-figure reference painting of the same person as in picture 1, now: \(look). Keep their face and identity; change only what the description says. \(CharacterPhotoRules.sheetLayout)"
         }
-        return "\(style). Reference painting of the same one as in picture 1, now: \(look). Keep its design; change only what the description says. A wide establishing view and a closer detail view side by side, consistent design."
+        return "\(style). Reference painting of the same one as in picture 1, now: \(look). Keep its design; change only what the description says. \(placeSheetLayout)"
     }
+
+    /// How a place, vehicle or object sheet is laid out. Empty of people: a feasting hall's sheet came out full of
+    /// diners, and every scene painted from it brought them along as strangers. Tested in ComfyUI, 2026-12-06.
+    static let placeSheetLayout = "A wide establishing view and a closer detail view side by side, consistent design. No people anywhere: it is shown empty."
 
     /// One picture, for working out what to redraw.
     struct Picture: Equatable {
