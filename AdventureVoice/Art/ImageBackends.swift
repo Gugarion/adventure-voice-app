@@ -234,7 +234,7 @@ struct QwenEditBackend: ImageBackend {
             let unpictured = p.looks.filter { l in !pictured.contains { $0.name == l.name } && !p.background.contains(l.name) }
             return SceneShotRules.prompt(style: style, shot: p.shot, scene: p.scene, pictured: pictured,
                                          pictureKeys: Array(p.referenceKeys.prefix(pictured.count)),
-                                         unpictured: unpictured, placeName: p.placeName, othersInView: !p.background.isEmpty)
+                                         unpictured: unpictured, placeName: p.placeName)
         }
     }
 }

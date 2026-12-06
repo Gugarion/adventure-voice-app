@@ -50,22 +50,25 @@ final class SceneShotRulesTests: XCTestCase {
         let text = PictureWords.ready(SceneShotRules.prompt(
             style: "Oil painting.", shot: .medium, scene: "A captain @rook roars in fury at a frightened boy @pip; a cook ducks far behind",
             pictured: [("Pip", "skinny boy, ragged shirt")], pictureKeys: ["pip"], unpictured: [("Rook", "broad captain, black beard, gentle smile"), ("Deck", "wet ship deck at night")],
-            placeName: "Deck", othersInView: true))
+            placeName: "Deck"))
         XCTAssertTrue(text.hasPrefix("Oil painting. Medium shot, the people this moment is about large in the foreground. A captain roars in fury"), text)
         XCTAssertTrue(text.contains("A captain roars in fury at a frightened boy from picture 1;"), text)
         XCTAssertTrue(text.contains("Picture 1: skinny boy, ragged shirt."), text)
         XCTAssertTrue(text.contains("Also in front: broad captain, black beard."), text)
         XCTAssertTrue(text.contains("Setting: wet ship deck at night."), text)
         XCTAssertTrue(text.contains("appears exactly once"), text)
-        XCTAssertTrue(text.contains(SceneShotRules.others), text)
+        XCTAssertFalse(text.contains("ordinary-looking"), text)
+        XCTAssertTrue(text.hasSuffix(SceneShotRules.onlyDescribed + " " + PictureWords.noWriting), text)
         XCTAssertTrue(text.hasSuffix(PictureWords.noWriting), text)
     }
 
-    func testStrangersAreOnlyMentionedWhenOthersAreInView() {
-        let alone = SceneShotRules.prompt(style: "Oil painting", shot: .wide, scene: "Two friends run across the deck",
+    func testOnlyDescribedPeopleAppearInMediumAndWideShots() {
+        let wide = SceneShotRules.prompt(style: "Oil painting", shot: .wide, scene: "Two friends run across the deck past two guards",
+                                         pictured: [("Mira", "red hair")], unpictured: [], placeName: nil)
+        XCTAssertTrue(wide.hasSuffix("Picture 1: red hair. Only the people described here appear."), wide)
+        let close = SceneShotRules.prompt(style: "Oil painting", shot: .closeUp, scene: "A woman weeps",
                                           pictured: [("Mira", "red hair")], unpictured: [], placeName: nil)
-        XCTAssertFalse(alone.contains(SceneShotRules.others), alone)
-        XCTAssertTrue(alone.contains("appears exactly once"), alone)
+        XCTAssertFalse(close.contains(SceneShotRules.onlyDescribed), close)
     }
 
     func testAPicturedPlaceIsTheSetting() {

@@ -39,8 +39,9 @@ enum SceneShotRules {
     /// After the action: what makes it a moment and not a group portrait. Each referenced person once, since a
     /// reference the model can't place in front gets painted twice.
     static let moment = "Cinematic film still of this one moment, caught mid-action: the people interact with each other at different distances from the camera, overlapping, turned toward one another, with strong readable emotion on their faces and in their body language. Not a group portrait, not a lineup, nobody posing for the camera, one single continuous picture with no panels. The pictures only show what each person looks like; draw them in new poses that fit the moment. Each person from the pictures appears exactly once."
-    /// Only when others are in view: said always, it filled scenes with three to five strangers.
-    static let others = "Everyone else in the scene is a different, ordinary-looking person."
+    /// Last for medium and wide shots. Any line about other people (even "everyone else is an ordinary-looking
+    /// person") made the model add four to eight strangers; people the DM describes, such as guards, still appear.
+    static let onlyDescribed = "Only the people described here appear."
 
     /// A close-up has one person, so it asks for the feeling in the face instead of people interacting.
     static let closeUpMoment = "Cinematic film still of this one moment: one face fills the picture, with strong readable emotion in the eyes, brows and mouth. Nobody posing for the camera, one single continuous picture with no panels. The picture only shows what this person looks like; draw them with the expression and pose of this moment."
@@ -78,21 +79,20 @@ enum SceneShotRules {
     /// scene. Looks are described, not named, since a name beside a figure gets painted on as a label. A lore
     /// picture (no shot) is just its description and pictures. PictureWords cleans it afterwards.
     static func prompt(style: String, shot: Shot?, scene: String, pictured: [(name: String, look: String)],
-                       pictureKeys: [String] = [], unpictured: [(name: String, look: String)], placeName: String?,
-                       othersInView: Bool = false) -> String {
+                       pictureKeys: [String] = [], unpictured: [(name: String, look: String)], placeName: String?) -> String {
         func sentence(_ t: String) -> String { t.hasSuffix(".") ? t : t + "." }
         func look(_ l: (name: String, look: String)) -> String { l.look.isEmpty ? l.name : withoutExpression(l.look) }
         var parts = [sentence(style)]
         if let shot { parts.append(sentence(camera(shot))) }
         parts.append(sentence(linked(scene, pictureKeys: pictureKeys)))
         if let shot { parts.append(shot == .closeUp ? closeUpMoment : moment) }
-        if shot != nil && shot != .closeUp && othersInView { parts.append(others) }
         for (i, l) in pictured.enumerated() {
             parts.append(l.name == placeName ? "Picture \(i + 1) shows the setting: \(look(l))." : "Picture \(i + 1): \(look(l)).")
         }
         for l in unpictured {
             parts.append(l.name == placeName ? "Setting: \(look(l))." : "Also in front: \(look(l)).")
         }
+        if let shot, shot != .closeUp { parts.append(onlyDescribed) }
         return parts.joined(separator: " ")
     }
 }
