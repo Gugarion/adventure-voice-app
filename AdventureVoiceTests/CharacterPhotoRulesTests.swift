@@ -23,9 +23,29 @@ final class CharacterPhotoRulesTests: XCTestCase {
         XCTAssertTrue(p.contains("person in picture 1 into tall smuggler in a long coat"))
         XCTAssertFalse(p.contains("Mira"), "a name in the prompt gets painted as a label")
         XCTAssertTrue(p.contains("face shape, hair, skin tone and build"))
-        XCTAssertTrue(p.hasSuffix(CharacterPhotoRules.sheetLayout))
-        XCTAssertTrue(CharacterPhotoRules.sheetLayout.contains("about eight heads tall"))
-        XCTAssertTrue(CharacterPhotoRules.sheetLayout.contains("identical face"))
+        XCTAssertTrue(p.hasSuffix(CharacterPhotoRules.sheetLayout(look: "tall smuggler in a long coat")))
+        XCTAssertTrue(p.contains("about eight heads tall"))
+        XCTAssertTrue(p.contains("identical face"))
+    }
+
+    func testTheSheetDecidesTheFeetFromTheLook() {
+        XCTAssertEqual(CharacterPhotoRules.feet("tall woman, white linen robe, leather sandals"), .worn)
+        XCTAssertEqual(CharacterPhotoRules.feet("grey-furred fox-person, bare paws, red scarf"), .bare)
+        XCTAssertEqual(CharacterPhotoRules.feet("barefoot girl in a patched dress"), .bare)
+        XCTAssertEqual(CharacterPhotoRules.feet("horned goat-man with cloven hooves"), .bare)
+        XCTAssertEqual(CharacterPhotoRules.feet("fox-person with paws, in tall riding boots"), .worn)
+        XCTAssertEqual(CharacterPhotoRules.feet("wiry young man, green tunic, brown trousers"), .unnamed)
+        let bare = CharacterPhotoRules.sheetLayout(look: "fox-person, bare paws")
+        XCTAssertFalse(bare.localizedCaseInsensitiveContains("boot"), bare)
+        XCTAssertFalse(bare.localizedCaseInsensitiveContains("footwear in every view"), bare)
+        XCTAssertTrue(bare.contains("no footwear of any kind"), bare)
+        XCTAssertFalse(CharacterPhotoRules.sheetLayout(look: "tall woman, sandals").localizedCaseInsensitiveContains("boot"))
+        for look in ["tall woman, sandals", "fox-person, bare paws", "young man, green tunic"] {
+            let l = CharacterPhotoRules.sheetLayout(look: look)
+            XCTAssertFalse(l.contains("small feet"), l)
+            XCTAssertTrue(l.contains("about eight heads tall"), l)
+        }
+        XCTAssertTrue(CharacterPhotoRules.sheetLayout(look: "young man, green tunic").contains("Plain closed boots"))
     }
 
     func testDescriptionKeepsCostumeAndNeverIdentifies() {

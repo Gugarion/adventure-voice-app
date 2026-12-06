@@ -35,7 +35,7 @@ enum KindRules {
     /// the species and lets the description set the rest.
     static func memberSheetPrompt(look: String, kindName: String, style: String) -> String {
         let who = look.isEmpty ? "a character" : look         // no name: a name in the prompt gets painted as a label
-        return "\(style). Full-figure reference painting of \(who). This character is one of the \(kindName), the same species as the being in picture 1: keep only the species traits from picture 1 (the head and face shape, skin, eyes and hands). Everything else follows this description, not picture 1: height, build, posture, age, clothing, colours and anything carried. \(CharacterPhotoRules.sheetLayout)"
+        return "\(style). Full-figure reference painting of \(who). This character is one of the \(kindName), the same species as the being in picture 1: keep only the species traits from picture 1 (the head and face shape, skin, eyes and hands). Everything else follows this description, not picture 1: height, build, posture, age, clothing, colours and anything carried. \(CharacterPhotoRules.sheetLayout(look: look))"
     }
 
     /// The side the head crop is scaled to before it's used as picture 1.

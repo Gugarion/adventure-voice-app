@@ -60,7 +60,7 @@ final class PictureWordsTests: XCTestCase {
 
     func testSheetsCarryNoNamesOrHeadings() {
         let sheet = CharacterPhotoRules.sheetPrompt(name: "Mira", look: "tall smuggler", style: "Ink")
-        for p in [sheet, CharacterPhotoRules.sheetLayout] {
+        for p in [sheet, CharacterPhotoRules.sheetLayout(look: "tall smuggler")] {
             XCTAssertFalse(p.contains("Mira"), p)
             XCTAssertFalse(p.localizedCaseInsensitiveContains("character sheet"), p)
             XCTAssertFalse(p.localizedCaseInsensitiveContains("turnaround"), p)

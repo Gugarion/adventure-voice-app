@@ -22,7 +22,7 @@ final class KindRulesTests: XCTestCase {
         XCTAssertFalse(p.contains("Ithren"), "a name in the prompt gets painted as a label")
         XCTAssertTrue(p.contains("keep only the species traits"))
         XCTAssertTrue(p.contains("Everything else follows this description, not picture 1"))
-        XCTAssertTrue(p.hasSuffix(CharacterPhotoRules.sheetLayout))
+        XCTAssertTrue(p.hasSuffix(CharacterPhotoRules.sheetLayout(look: "One of the Ashkin: tall. young")))
     }
 
     func testHeadCropWithoutAFaceIsTheTopOfTheFrontView() {
