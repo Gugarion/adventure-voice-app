@@ -1,4 +1,7 @@
 import XCTest
+#if canImport(AdventureCore)
+@testable import AdventureCore
+#endif
 
 /// The text rules every turn goes through. Everything here is made up for the tests.
 final class StoryTextTests: XCTestCase {

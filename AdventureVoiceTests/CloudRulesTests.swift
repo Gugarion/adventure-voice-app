@@ -1,4 +1,7 @@
 import XCTest
+#if canImport(AdventureCore)
+@testable import AdventureCore
+#endif
 
 /// iCloud records for shared tables and story sync: names, zones, and what a sync does.
 final class CloudRulesTests: XCTestCase {

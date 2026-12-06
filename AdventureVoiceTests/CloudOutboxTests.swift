@@ -1,4 +1,7 @@
 import XCTest
+#if canImport(AdventureCore)
+@testable import AdventureCore
+#endif
 
 /// A joined phone's moves over iCloud are never lost when a write fails, its own vote or option stays shown
 /// while it travels, and "writing" dots don't stay up for good.

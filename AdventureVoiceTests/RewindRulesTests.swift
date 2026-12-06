@@ -1,4 +1,7 @@
 import XCTest
+#if canImport(AdventureCore)
+@testable import AdventureCore
+#endif
 
 /// Stepping a story back: always linear, keeps the table's own settings. Names are made up.
 final class RewindRulesTests: XCTestCase {

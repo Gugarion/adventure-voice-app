@@ -1,4 +1,6 @@
+#if canImport(CoreGraphics)
 import CoreGraphics
+#endif
 import Foundation
 
 /// Made-up peoples, species and creatures ("kinds") stay the same in every picture. Each kind is one entry in

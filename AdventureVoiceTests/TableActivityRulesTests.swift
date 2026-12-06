@@ -1,4 +1,7 @@
 import XCTest
+#if canImport(AdventureCore)
+@testable import AdventureCore
+#endif
 
 /// The Live Activity's line: whose move it is, from the same table every phone sees.
 final class TableActivityRulesTests: XCTestCase {

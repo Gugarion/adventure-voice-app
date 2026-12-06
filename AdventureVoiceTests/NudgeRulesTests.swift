@@ -1,4 +1,7 @@
 import XCTest
+#if canImport(AdventureCore)
+@testable import AdventureCore
+#endif
 
 /// Who gets a "Your turn" notification at an iCloud table, and only once per turn.
 final class NudgeRulesTests: XCTestCase {

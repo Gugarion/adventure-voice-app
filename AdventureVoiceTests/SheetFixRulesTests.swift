@@ -1,4 +1,7 @@
 import XCTest
+#if canImport(AdventureCore)
+@testable import AdventureCore
+#endif
 
 /// Fixing one detail on a reference sheet: the edit's wording, the asking model's answer, sizes and drafts.
 final class SheetFixRulesTests: XCTestCase {

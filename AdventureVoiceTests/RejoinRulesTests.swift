@@ -1,4 +1,7 @@
 import XCTest
+#if canImport(AdventureCore)
+@testable import AdventureCore
+#endif
 
 /// Coming straight back to a table from an alert, and the join/leave notices every phone sees.
 final class RejoinRulesTests: XCTestCase {

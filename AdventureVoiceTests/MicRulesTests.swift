@@ -1,4 +1,7 @@
 import XCTest
+#if canImport(AdventureCore)
+@testable import AdventureCore
+#endif
 
 /// Stop while the story is read never ends the app: a mic with no format isn't opened.
 final class MicRulesTests: XCTestCase {

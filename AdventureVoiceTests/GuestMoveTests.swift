@@ -1,4 +1,7 @@
 import XCTest
+#if canImport(AdventureCore)
+@testable import AdventureCore
+#endif
 
 /// Every move a joined player makes reaches the host as something to do, at a live table with a Party choice
 /// open, and a move that waits for the DM never holds up the rest. Names are made up.

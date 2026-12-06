@@ -1,4 +1,8 @@
+#if canImport(CryptoKit)
 import CryptoKit
+#else
+import Crypto
+#endif
 import Foundation
 
 /// Plain rules for keeping files in iCloud (CloudKit): shared tables and story sync both store each file as

@@ -1,4 +1,7 @@
 import XCTest
+#if canImport(AdventureCore)
+@testable import AdventureCore
+#endif
 
 /// Spotlight rounds (leans, Help or Hinder, fixing whose call it is), Snap turns and Montage rounds.
 final class SpotlightTests: XCTestCase {

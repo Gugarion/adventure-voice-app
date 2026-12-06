@@ -1,7 +1,12 @@
+// Draws every face with Apple's drawing library, so it runs on Apple platforms only.
+#if canImport(ImageIO)
 import CoreGraphics
 import Foundation
 import ImageIO
 import XCTest
+#if canImport(AdventureCore)
+@testable import AdventureCore
+#endif
 
 /// Reaction faces are drawn by the app from a recipe. The art book must have a drawing for every part and
 /// every reaction, and every shape in it must parse, so no face is ever drawn with a piece missing.
@@ -211,3 +216,4 @@ final class FaceRecipeTests: XCTestCase {
         XCTAssertEqual(FaceColor.palette(dark)["beard"], dark.hairColor, "a beard is the hair's colour unless set")
     }
 }
+#endif

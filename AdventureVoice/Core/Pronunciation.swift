@@ -1,4 +1,6 @@
+#if canImport(AVFoundation)
 import AVFoundation
+#endif
 import Foundation
 
 /// How to say a word or name from the story: "Tolland" as "toll-and", or the noun "the Combine" as
@@ -69,6 +71,7 @@ struct Pronunciation: Codable, Hashable, Identifiable {
         return out + ns.substring(from: at)
     }
 
+    #if canImport(AVFoundation)
     /// The line for an Apple voice: terms with IPA keep their spelling and are read from the IPA;
     /// the others are respelled.
     static func forApple(_ text: String, _ list: [Pronunciation]) -> NSAttributedString {
@@ -89,4 +92,5 @@ struct Pronunciation: Codable, Hashable, Identifiable {
         out.append(NSAttributedString(string: ns.substring(from: at)))
         return out
     }
+    #endif
 }

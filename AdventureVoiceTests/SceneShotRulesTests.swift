@@ -1,4 +1,7 @@
 import XCTest
+#if canImport(AdventureCore)
+@testable import AdventureCore
+#endif
 
 /// Scene pictures are framed by the DM's shot and focus: only the focus people get reference pictures, the
 /// action comes first, and background people are only the DM's own words.

@@ -1,4 +1,7 @@
 import XCTest
+#if canImport(AdventureCore)
+@testable import AdventureCore
+#endif
 
 /// No writing ends up in the pictures: quoted words on surfaces are dropped, quote marks go, and every prompt
 /// ends by saying the picture has no writing.

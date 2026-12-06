@@ -1,4 +1,7 @@
 import XCTest
+#if canImport(AdventureCore)
+@testable import AdventureCore
+#endif
 
 /// The rules behind the DM's tools. Players and names are made up.
 final class DMToolRulesTests: XCTestCase {

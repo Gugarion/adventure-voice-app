@@ -1,4 +1,7 @@
 import XCTest
+#if canImport(AdventureCore)
+@testable import AdventureCore
+#endif
 
 /// A choice tapped once must never reach the DM more than once.
 final class RepeatGuardTests: XCTestCase {

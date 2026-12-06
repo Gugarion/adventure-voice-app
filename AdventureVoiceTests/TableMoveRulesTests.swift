@@ -1,4 +1,7 @@
 import XCTest
+#if canImport(AdventureCore)
+@testable import AdventureCore
+#endif
 
 /// The same move rules for nearby and iCloud players. Names are made up.
 final class TableMoveRulesTests: XCTestCase {

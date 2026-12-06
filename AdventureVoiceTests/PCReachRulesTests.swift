@@ -1,4 +1,7 @@
 import XCTest
+#if canImport(AdventureCore)
+@testable import AdventureCore
+#endif
 
 final class PCReachRulesTests: XCTestCase {
     func testAnUnreachablePCKeepsThePictureWaiting() {

@@ -1,4 +1,7 @@
 import XCTest
+#if canImport(AdventureCore)
+@testable import AdventureCore
+#endif
 
 /// A player's character is found in the story's character list by name, so their reaction faces are drawn
 /// from its look.

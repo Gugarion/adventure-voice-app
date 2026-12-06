@@ -9,3 +9,4 @@ AdventureVoice/Resources/story-*.md
 *.env
 __pycache__/
 *.pyc
+.build/

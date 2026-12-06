@@ -1,4 +1,7 @@
 import XCTest
+#if canImport(AdventureCore)
+@testable import AdventureCore
+#endif
 
 /// The table's event log, and who an undo asks first.
 final class TableLogTests: XCTestCase {

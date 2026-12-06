@@ -1,4 +1,7 @@
 import XCTest
+#if canImport(AdventureCore)
+@testable import AdventureCore
+#endif
 
 /// Party choice: votes, added options, reactions, stances, Meanwhile moves and the result the DM gets.
 final class PartyChoiceTests: XCTestCase {

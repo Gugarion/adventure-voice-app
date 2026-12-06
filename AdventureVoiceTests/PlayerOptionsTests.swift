@@ -1,4 +1,7 @@
 import XCTest
+#if canImport(AdventureCore)
+@testable import AdventureCore
+#endif
 
 /// Each player's own options in encounter and planning rounds. Names are made up.
 final class PlayerOptionsTests: XCTestCase {

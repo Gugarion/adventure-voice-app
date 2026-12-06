@@ -1,4 +1,7 @@
 import XCTest
+#if canImport(AdventureCore)
+@testable import AdventureCore
+#endif
 
 /// Emoji left on a turn's options outside a vote: kept with the turn for players who weren't here.
 final class OptionReactionsTests: XCTestCase {

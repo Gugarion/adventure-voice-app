@@ -1,4 +1,7 @@
 import XCTest
+#if canImport(AdventureCore)
+@testable import AdventureCore
+#endif
 
 /// Quick checks that spot writing the picture models take too literally, from the real cases that went wrong.
 final class DescriptionCheckTests: XCTestCase {

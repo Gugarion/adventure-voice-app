@@ -1,4 +1,7 @@
 import XCTest
+#if canImport(AdventureCore)
+@testable import AdventureCore
+#endif
 
 /// The end-of-chapter Crawl and the table-mood line. Names are made up.
 final class CrawlTests: XCTestCase {

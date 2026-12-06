@@ -1,4 +1,7 @@
 import XCTest
+#if canImport(AdventureCore)
+@testable import AdventureCore
+#endif
 
 /// Every way the DM writes its A/B/C options is recognised the same way for the buttons and for reading
 /// aloud, so no option is shown but left unread.

@@ -1,4 +1,7 @@
 import XCTest
+#if canImport(AdventureCore)
+@testable import AdventureCore
+#endif
 
 /// Downloaded models are found again after an update moves the app's home folder.
 final class ModelPathsTests: XCTestCase {

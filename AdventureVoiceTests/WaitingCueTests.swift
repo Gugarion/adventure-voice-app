@@ -1,4 +1,7 @@
 import XCTest
+#if canImport(AdventureCore)
+@testable import AdventureCore
+#endif
 
 /// The chime, tap and glow when the table waits on this phone's players: only for something new, never again.
 final class WaitingCueTests: XCTestCase {

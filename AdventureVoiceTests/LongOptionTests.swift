@@ -1,4 +1,7 @@
 import XCTest
+#if canImport(AdventureCore)
+@testable import AdventureCore
+#endif
 
 /// A player's long option: kept whole for the DM, shown as a short summary with the whole text a tap away.
 final class LongOptionTests: XCTestCase {

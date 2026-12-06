@@ -1,4 +1,7 @@
 import XCTest
+#if canImport(AdventureCore)
+@testable import AdventureCore
+#endif
 
 /// Button and chip labels never wrap onto two lines. The app can't be drawn in these tests, so they read its
 /// source: a bordered button only gets its look through `pill` (which keeps the label on one line), a borderless

@@ -1,4 +1,7 @@
 import XCTest
+#if canImport(AdventureCore)
+@testable import AdventureCore
+#endif
 
 /// A client that plays back scripted replies (or errors) instead of calling Claude.
 final class ScriptedClient: ClaudeStreaming {

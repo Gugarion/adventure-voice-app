@@ -1,4 +1,7 @@
 import XCTest
+#if canImport(AdventureCore)
+@testable import AdventureCore
+#endif
 
 /// How a closed vote shows in the story for every player, and taking a vote back.
 final class ChoiceResultTests: XCTestCase {

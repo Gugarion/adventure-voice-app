@@ -1,4 +1,7 @@
 import XCTest
+#if canImport(AdventureCore)
+@testable import AdventureCore
+#endif
 
 /// Together moments: reconciliation, the story clock and hidden-until-reveal readiness. Names are made up.
 final class TogetherTests: XCTestCase {

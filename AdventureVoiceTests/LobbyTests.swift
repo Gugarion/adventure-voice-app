@@ -1,4 +1,7 @@
 import XCTest
+#if canImport(AdventureCore)
+@testable import AdventureCore
+#endif
 
 /// Starting with friends: the setup marker, private interviews and the Bonds round. Names are made up.
 final class LobbyTests: XCTestCase {

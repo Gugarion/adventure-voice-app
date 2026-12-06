@@ -1,4 +1,7 @@
 import XCTest
+#if canImport(AdventureCore)
+@testable import AdventureCore
+#endif
 
 /// Clean lines for the voices, and spotting clips that came out wrong.
 final class NarrationRulesTests: XCTestCase {

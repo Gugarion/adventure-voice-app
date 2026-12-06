@@ -1,4 +1,7 @@
 import XCTest
+#if canImport(AdventureCore)
+@testable import AdventureCore
+#endif
 
 /// Your call (check-ins and Retouch) and arc cards. Names are made up.
 final class YourCallTests: XCTestCase {

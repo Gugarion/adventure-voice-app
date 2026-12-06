@@ -1,4 +1,7 @@
 import XCTest
+#if canImport(AdventureCore)
+@testable import AdventureCore
+#endif
 
 /// Saving a look or the art style: the Save button stays in the toolbar while the description is checked. In
 /// build 44 it was swapped for a spinner and back, and the "Did it change in the story?" alert that came up at

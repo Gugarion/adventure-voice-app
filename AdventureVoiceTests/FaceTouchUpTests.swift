@@ -1,5 +1,10 @@
+#if canImport(CoreGraphics)
 import CoreGraphics
+#endif
 import XCTest
+#if canImport(AdventureCore)
+@testable import AdventureCore
+#endif
 
 /// Which faces in an iPhone picture get painted again larger, so their eyes come out right.
 final class FaceTouchUpTests: XCTestCase {

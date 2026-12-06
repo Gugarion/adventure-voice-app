@@ -1,4 +1,7 @@
 import XCTest
+#if canImport(AdventureCore)
+@testable import AdventureCore
+#endif
 
 /// Looks that change over a story, and redrawing pictures after a change.
 final class LookRulesTests: XCTestCase {

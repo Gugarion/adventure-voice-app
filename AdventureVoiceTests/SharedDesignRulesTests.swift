@@ -1,4 +1,7 @@
 import XCTest
+#if canImport(AdventureCore)
+@testable import AdventureCore
+#endif
 
 /// Shared designs (sigils, uniforms, building styles) look the same on everything that shows them.
 final class SharedDesignRulesTests: XCTestCase {

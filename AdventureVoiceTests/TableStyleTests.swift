@@ -1,4 +1,7 @@
 import XCTest
+#if canImport(AdventureCore)
+@testable import AdventureCore
+#endif
 
 /// Table styles: what the DM reads, the setup tool and the table's vote on a change. Names are made up.
 final class TableStyleTests: XCTestCase {

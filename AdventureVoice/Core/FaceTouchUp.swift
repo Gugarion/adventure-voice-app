@@ -1,4 +1,6 @@
+#if canImport(CoreGraphics)
 import CoreGraphics
+#endif
 import Foundation
 
 /// Eyes come out wrong when a face is small in a picture: FLUX.2 klein paints the whole scene in four steps, and
