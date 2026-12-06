@@ -841,6 +841,7 @@ struct GuestLookView: View {
                 Section {
                     TextField("e.g. cut her hair short, lost his left arm, five years older", text: $change, axis: .vertical)
                         .lineLimit(2...4)
+                    QuickTipRows(text: change, field: .lookChange)
                     Picker("This is", selection: $inStory) {
                         Text("A change in the story").tag(true)
                         Text("A fix for the whole story").tag(false)

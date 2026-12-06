@@ -476,7 +476,7 @@ struct StorytellerAdvanced: View {
                     ForEach(AppSettings.models, id: \.self) { Text(AppSettings.modelName($0)).tag($0) }
                 }
             } footer: {
-                Text("Answers Ask the DM and lore look-ups, which can't change the story. Haiku costs the least.")
+                Text("Answers Ask the DM and lore look-ups, and gives tips when you save a look, the art style or a change to the story. None of it changes the story. Haiku costs the least.")
             }
         }
         .navigationTitle("More storyteller options")

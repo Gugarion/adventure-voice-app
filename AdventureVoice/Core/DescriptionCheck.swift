@@ -41,6 +41,16 @@ enum DescriptionCheck {
         var isEmpty: Bool { tips.isEmpty }
     }
 
+    /// A review of writing as it was when checked, so tips are only shown while it still reads that way.
+    struct Checked: Hashable {
+        var text: String
+        var review: Review
+        func applies(to current: String) -> Bool { DescriptionCheck.same(text, current) && !review.isEmpty }
+    }
+
+    /// The key "Check every look" files the art style's tips under (no visual guide key starts with #).
+    static let styleKey = "#style"
+
     // MARK: Quick checks
 
     /// The tips plain text can find, most important first.

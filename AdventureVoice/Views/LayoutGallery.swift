@@ -6,7 +6,7 @@ import SwiftUI
 /// Opened with the launch argument `-layoutGallery <screen>`; release builds don't have it.
 struct LayoutGallery: View {
     enum Screen: String, CaseIterable {
-        case pictures, vote, summary, moments, lobby, settings, faces, faceEditor, faceSection, optionReactions
+        case pictures, vote, summary, moments, lobby, settings, faces, faceEditor, faceSection, optionReactions, tips
     }
 
     let screen: Screen
@@ -36,6 +36,17 @@ struct LayoutGallery: View {
                 Form {
                     FaceEditorSection(face: Self.faces[Self.ben], isOwn: true, ofPlayer: true, about: "",
                                       choose: { _, _ in }, save: { _ in })
+                }
+            } else if screen == .tips {
+                // A look as the Looks editor shows it: instant hints while typing, then the DM's tips after Save.
+                Form {
+                    Section("Fixed look") {
+                        Text(Self.crown)
+                        QuickTipRows(text: Self.crown, field: .character)
+                    }
+                    DescriptionTipsSection(review: Self.crownReview, use: { _ in }, keep: {})
+                    DescriptionTipsSection(review: Self.storyReview, keepTitle: "Give it to the DM anyway", keep: {})
+                    Section { TipBadge(count: 2) }
                 }
             } else {
                 ScrollView {
@@ -98,12 +109,25 @@ struct LayoutGallery: View {
             Label("B) Bluff your way past the guards with the stolen badge.", systemImage: "checkmark")
                 .font(.callout).foregroundStyle(.secondary)
             PastOptionReactions(all: Self.leftReactions, turn: 3, names: Self.names, face: { Self.face($0) })
-        case .settings, .faceEditor, .faceSection:
+        case .settings, .faceEditor, .faceSection, .tips:
             EmptyView()
         }
     }
 
     private static func name(_ id: UUID) -> String { names[id] ?? "A player" }
+
+    // Made-up description tips.
+    private static let crown = "A stern old king with a long grey beard, an ermine cloak and an antlered crown of gold, with his hunting hound."
+    private static let crownReview = DescriptionCheck.Review(tips: [
+        .init(problem: "\"antlered crown\" may be painted as real antlers growing from his head.",
+              fix: "Describe it by shape and material, such as \"a crown of branching gold spikes\"."),
+        .init(problem: "The hound in his look can be painted merged into him, or into every picture of him.",
+              fix: "Give the hound its own entry in Looks and leave it out of this one."),
+    ], rewrite: "A stern old king with a long grey beard, an ermine cloak and a crown of branching gold spikes.")
+    private static let storyReview = DescriptionCheck.Review(tips: [
+        .init(problem: "The story notes say the old king died in chapter two, so bringing him back needs a reason.",
+              fix: "Say how he returns (a twin, a ghost, a lie about his death), or let the DM find one."),
+    ])
 
     // Made-up characters' reaction faces.
     private static let faces: [UUID: FaceRecipe] = [

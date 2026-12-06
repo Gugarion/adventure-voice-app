@@ -71,6 +71,8 @@ final class GameSession: ObservableObject {
     @Published var listenSoon = false            // automatic listening is about to start
     @Published var lore: [LoreEntry]             // the glossary of names and terms the player has met
     @Published var hostNotes: [String]           // the host's changes, going to the DM with the next turn
+    @Published var lookTips: [String: DescriptionCheck.Checked] = [:]   // "Check every look": tips by visual guide key
+    @Published var checkingLooks = false
     /// Every entry that applies here (this story's, its universe's, every story's); the voices use `effective`.
     @Published private(set) var pronunciations: [Pronunciation] { didSet { narrator.pronunciations = Pronunciation.effective(pronunciations) } }
     var answering: Set<UUID> = []                    // players whose question is being answered now

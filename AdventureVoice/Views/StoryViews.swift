@@ -49,9 +49,27 @@ struct VisualGuideView: View {
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    Button { session.checkAllLooks() } label: {
+                        if session.checkingLooks {
+                            HStack {
+                                ProgressView().controlSize(.small)
+                                Text("Checking every look...").oneLine()
+                            }
+                        } else {
+                            Label("Check every look", systemImage: "lightbulb").oneLine()
+                        }
+                    }
+                    .disabled(session.checkingLooks || session.visualGuide.entries.isEmpty)
+                } footer: {
+                    Text("The DM reads the art style and every look for things the painter may take too literally, and marks the ones with tips.")
+                }
                 Section("Art style") {
                     Button { editingStyle = true } label: {
-                        Text(session.visualGuide.style.isEmpty ? "The DM sets this when the story starts." : session.visualGuide.style)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(session.visualGuide.style.isEmpty ? "The DM sets this when the story starts." : session.visualGuide.style)
+                            if let tips = session.lookTip(DescriptionCheck.styleKey) { TipBadge(count: tips.tips.count) }
+                        }
                     }
                     .buttonStyle(.plain)
                     .disabled(session.visualGuide.style.isEmpty)
@@ -76,6 +94,7 @@ struct VisualGuideView: View {
                                             if let since = e.since {
                                                 Text("Since chapter \(since)").font(.caption2).foregroundStyle(.secondary)
                                             }
+                                            if let tips = session.lookTip(e.key) { TipBadge(count: tips.tips.count) }
                                             if session.paintingSheets.contains(e.key) {
                                                 Label("Painting a reference sheet...", systemImage: "paintbrush")
                                                     .font(.caption2).foregroundStyle(.secondary)
@@ -109,6 +128,9 @@ private struct LookEditor: View {
     @State private var why = ""
     @State var namingKind = false
     @State var newKindName = ""
+    @State private var review: DescriptionCheck.Review?
+    @State private var reviewed: String?            // the look the tips are about
+    @State private var checking = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -117,10 +139,17 @@ private struct LookEditor: View {
                 let current = session.visualGuide.entry(entry.key)
                 Section {
                     TextField("Look", text: $look, axis: .vertical).lineLimit(3...8)
+                    if !hasTips { QuickTipRows(text: look, field: field) }
                 } header: {
                     Text(entry.kind == KindRules.kind ? "What every \(entry.name) looks like" : "Fixed look")
                 } footer: {
                     lookFooter(current)
+                }
+                if hasTips, let review {
+                    DescriptionTipsSection(review: review, use: { look = $0; save(checked: true) }, keep: {
+                        session.lookTips[entry.key] = nil
+                        save(checked: true)
+                    })
                 }
                 if let earlier = current?.earlier, !earlier.isEmpty {
                     Section {
@@ -226,12 +255,16 @@ private struct LookEditor: View {
                 }
             }
             .navigationTitle(entry.name)
-            .onAppear { look = entry.look }
+            .onAppear {
+                look = entry.look
+                if let tips = session.lookTip(entry.key) { review = tips; reviewed = entry.look }   // from "Check every look"
+            }
             .onChange(of: session.visualGuide.entry(entry.key)?.look) { _, new in if let new { look = new } }   // rewritten from a photo
             .toolbar {
-                Button("Save") {
-                    let trimmed = look.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if trimmed.isEmpty || trimmed == session.visualGuide.entry(entry.key)?.look { dismiss() } else { askKind = true }
+                if checking {
+                    ProgressView().accessibilityLabel("Checking the look")
+                } else {
+                    Button("Save") { save(checked: false) }
                 }
             }
             .alert("Did \(entry.name) change in the story?", isPresented: $askKind) {
@@ -253,6 +286,30 @@ private struct LookEditor: View {
 }
 
 extension LookEditor {
+    var field: DescriptionCheck.Field { .look(kind: entry.kind) }
+
+    /// Tips are showing for the look as it's written now.
+    var hasTips: Bool {
+        guard let review, let reviewed, !review.isEmpty else { return false }
+        return DescriptionCheck.same(reviewed, look)
+    }
+
+    /// Saves the look. A new look is checked first (at most a few seconds); with tips, they show and the player
+    /// uses the suggestion, keeps theirs, or edits and saves again. `checked`: they've seen the tips.
+    func save(checked: Bool) {
+        let trimmed = look.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty || trimmed == session.visualGuide.entry(entry.key)?.look { dismiss(); return }
+        if checked || hasTips { askKind = true; return }
+        checking = true
+        Task {
+            let r = await session.reviewDescription(trimmed, field: field, key: entry.key)
+            checking = false
+            reviewed = trimmed
+            review = r
+            if r.isEmpty { askKind = true }
+        }
+    }
+
     /// Which made-up people or species this character is one of, if any.
     @ViewBuilder func kindSection(_ current: VisualEntry?) -> some View {
         let kinds = session.visualGuide.entries.filter { $0.kind == KindRules.kind }
@@ -305,15 +362,30 @@ extension LookEditor {
 private struct StyleEditor: View {
     @ObservedObject var session: GameSession
     @State private var style = ""
+    @State private var review: DescriptionCheck.Review?
+    @State private var reviewed: String?
+    @State private var checking = false
     @Environment(\.dismiss) private var dismiss
+
+    private var hasTips: Bool {
+        guard let review, let reviewed, !review.isEmpty else { return false }
+        return DescriptionCheck.same(reviewed, style)
+    }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
                     TextField("Art style", text: $style, axis: .vertical).lineLimit(3...8)
+                    if !hasTips { QuickTipRows(text: style, field: .style) }
                 } footer: {
-                    Text("Medium, palette, lighting and mood, in 10 to 25 words. New pictures use it, the reference sheets are painted again in it, and you can choose to paint the old pictures again.")
+                    Text("Only how pictures are painted: medium, palette, lighting and mood, in 10 to 25 words. Anything else named here shows up in every picture. New pictures use it, the reference sheets are painted again in it, and you can choose to paint the old pictures again.")
+                }
+                if hasTips, let review {
+                    DescriptionTipsSection(review: review, use: { style = $0; save(checked: true) }, keep: {
+                        session.lookTips[DescriptionCheck.styleKey] = nil
+                        save(checked: true)
+                    })
                 }
                 Section {
                     Button("Paint pictures again in this style", systemImage: "arrow.triangle.2.circlepath") {
@@ -324,14 +396,40 @@ private struct StyleEditor: View {
             }
             .navigationTitle("Art style")
             .navigationBarTitleDisplayMode(.inline)
-            .onAppear { style = session.visualGuide.style }
+            .onAppear {
+                style = session.visualGuide.style
+                if let tips = session.lookTip(DescriptionCheck.styleKey) { review = tips; reviewed = style }   // from "Check every look"
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { session.changeStyle(style, byHost: true); dismiss() }
-                        .disabled(style.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    if checking {
+                        ProgressView().accessibilityLabel("Checking the style")
+                    } else {
+                        Button("Save") { save(checked: false) }
+                            .disabled(style.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
                 }
             }
+        }
+    }
+
+    /// A new style is checked first (at most a few seconds); with tips, they show before it's saved.
+    private func save(checked: Bool) {
+        let trimmed = style.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        if trimmed == session.visualGuide.style || checked || hasTips {
+            session.changeStyle(trimmed, byHost: true)
+            dismiss()
+            return
+        }
+        checking = true
+        Task {
+            let r = await session.reviewDescription(trimmed, field: .style)
+            checking = false
+            reviewed = trimmed
+            review = r
+            if r.isEmpty { session.changeStyle(trimmed, byHost: true); dismiss() }
         }
     }
 }

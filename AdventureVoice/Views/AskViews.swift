@@ -24,6 +24,8 @@ struct AskDMView: View {
     @State private var asking = false
     @State private var answers: [(q: String, a: String)] = []
     @State private var problem: String?
+    @State private var review: DescriptionCheck.Review?
+    @State private var reviewed: String?            // the change the tips are about
 
     /// Only the host shapes the story out of game; other players at this phone just ask.
     private var isHost: Bool { !session.party.isMultiplayer || session.party.active?.id == session.party.hostID }
@@ -50,6 +52,9 @@ struct AskDMView: View {
                          ? "The DM works it in from the next turn, quietly. Nobody else sees it."
                          : "Answers come only from what you've seen in the story, so nothing gets spoiled. Asking doesn't change the story.")
                 }
+                if suggesting, let review, let reviewed, DescriptionCheck.same(reviewed, question), !review.isEmpty {
+                    DescriptionTipsSection(review: review, keepTitle: "Give it to the DM anyway", keep: { giveToDM(question) })
+                }
                 if asking { Section { ProgressView("The DM is thinking...") } }
                 if let problem { Section { Text(problem).foregroundStyle(.red) } }
                 ForEach(Array(answers.enumerated().reversed()), id: \.offset) { _, qa in
@@ -74,13 +79,30 @@ struct AskDMView: View {
         }
     }
 
+    private func giveToDM(_ text: String) {
+        let q = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return }
+        session.addHostNote(AskRequest.full(q, about: request.about))
+        question = ""
+        review = nil
+        reviewed = nil
+    }
+
     private func submit() {
         let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return }
         problem = nil
         if suggesting {
-            session.addHostNote(AskRequest.full(q, about: request.about))
-            question = ""
+            // Checked first for clashes with the story so far; with tips, they show and the host decides.
+            if let reviewed, DescriptionCheck.same(reviewed, q) { giveToDM(q); return }
+            asking = true
+            Task {
+                let r = await session.reviewDescription(AskRequest.full(q, about: request.about), field: .storyChange)
+                asking = false
+                reviewed = q
+                review = r
+                if r.isEmpty { giveToDM(q) }
+            }
             return
         }
         asking = true

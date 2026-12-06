@@ -91,6 +91,15 @@ final class DescriptionCheckTests: XCTestCase {
         XCTAssertNil(DescriptionCheck.parse(#"{"tips":[{"problem":"p","fix":"f"}],"rewrite":"other"}"#, original: "x", field: .storyChange, quick: []).rewrite)
     }
 
+    func testCheckedTipsOnlyApplyWhileTheWritingIsUnchanged() {
+        let c = DescriptionCheck.Checked(text: "stern king, antlered crown",
+                                         review: .init(tips: [.init(problem: "p", fix: "f")]))
+        XCTAssertTrue(c.applies(to: "Stern king,  antlered crown."))
+        XCTAssertFalse(c.applies(to: "stern king, a crown of gold spikes"))
+        XCTAssertFalse(DescriptionCheck.Checked(text: "x", review: .init()).applies(to: "x"), "no tips, nothing to show")
+        XCTAssertTrue(DescriptionCheck.styleKey.hasPrefix("#"), "visual guide keys never start with #")
+    }
+
     func testRequestNamesWhatItIs() {
         let r = DescriptionCheck.request("antlered crown", field: .character, name: "Aldric", quick: [], context: "Art style: oil")
         XCTAssertTrue(r.contains("The fixed look of Aldric, a character"))
