@@ -58,7 +58,7 @@ enum SceneShotRules {
         default: "Each person from the pictures appears exactly once."
         }
     }
-    }
+
     /// Last for medium and wide shots. Any line about other people (even "everyone else is an ordinary-looking
     /// person") made the model add four to eight strangers; people the DM describes, such as guards, still appear.
     static let onlyDescribed = "Only the people described here appear."
