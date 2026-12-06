@@ -35,7 +35,9 @@ enum CharacterPhotoRules {
     /// with FLUX.2 klein 4B: this wording on a 1248 x 832 canvas at six steps gives figures about 7.5 to 8 heads
     /// tall, the same face in every view and a real turn. A shorter canvas made the figures squat, and painting
     /// each view on its own (front first) gave unreliable turns at three times the time and memory.
-    static let sheetLayout = "The same character shown three times, identical face, hair and outfit in every view: front view, three-quarter view and side profile, standing side by side. Realistic adult proportions, about eight heads tall, long legs, small feet and hands in proportion. Each full figure fits inside the frame with empty space above the head and below the boots. Plain flat grey studio background."
+    /// Footwear is named and fixed: "small feet" plus a bare "below the boots", with looks that rarely say what
+    /// is worn on the feet, gave boots with toes showing and different footwear from one view to the next.
+    static let sheetLayout = "The same character shown three times, identical face, hair, outfit and footwear in every view: front view, three-quarter view and side profile, standing side by side. Realistic adult proportions, about eight heads tall, long legs, hands in proportion. Footwear exactly as described and drawn the same way in all three views; if none is described, plain closed boots. Each full figure fits inside the frame with empty space above the head and below the soles. Plain flat grey studio background."
 
     /// The iPhone's character sheet canvas (multiples of 16), and the one used only when the player chose
     /// smaller pictures in Settings > Pictures, after a warning.
