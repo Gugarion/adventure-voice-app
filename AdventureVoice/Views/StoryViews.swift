@@ -282,7 +282,7 @@ extension LookEditor {
         } header: {
             Text("Your picture of the \(entry.name)")
         } footer: {
-            Text("Any picture that shows how the \(entry.name) look. It becomes their reference below, and each \(entry.name)'s own sheet is painted again from it. It stays with this story and goes only to the painter, never to Anthropic.")
+            Text("Any picture that shows how the \(entry.name) look. It becomes their reference below, and each \(entry.name)'s own sheet is painted again from it. It goes only to the painter, never to Anthropic. Players who join this story see it with the other reference pictures.")
         }
     }
 

@@ -57,9 +57,9 @@ struct CharacterPhotoButtons: View {
 /// The one yes a phone gives before character photos are described by Claude.
 enum PhotoConsent {
     static let key = "photo.describeConsent"
-    static let explanation = "A character photo is sent once to Anthropic, the company that makes Claude, so it can write a description of the person for the pictures. After that it's kept only on the phone that paints the pictures (and on your PC if it paints them). It's never shown to other players. You can remove a photo at any time."
+    static let explanation = "A character photo is sent once to Anthropic, the company that makes Claude, so it can write a description of the person for the pictures. After that it's kept only on the phone that paints the pictures (and on the PC that paints them, if one does). At a shared table that's the host's phone, and the host can see the photo. It's never shown to the other players. A photo can be removed at any time."
     /// Footer wording for the screens that take a photo.
-    static let footer = "The photo is sent once to Anthropic to be described, then kept only on the phone that paints the pictures. It's never shown to other players."
+    static let footer = "The photo is sent once to Anthropic to be described, then kept only on the phone that paints the pictures (and the PC, if one paints them). It's never shown to other players."
 }
 
 /// The system camera. Hands back the photo, or nil when cancelled.

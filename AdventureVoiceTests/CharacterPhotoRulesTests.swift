@@ -63,4 +63,15 @@ final class CharacterPhotoRulesTests: XCTestCase {
         }
         XCTAssertGreaterThanOrEqual(CharacterPhotoRules.sheetSize.height, 832)
     }
+
+    /// A joined player is told where their photo goes before it's sent: to the host, who can see it, on to
+    /// Anthropic and the host's PC, and never to the other players.
+    func testAJoinedPlayerIsToldWhoGetsTheirPhoto() {
+        XCTAssertTrue(CharacterPhotoRules.toHostTitle.contains("host"))
+        for text in [CharacterPhotoRules.toHostMessage, CharacterPhotoRules.toHostFooter(who: "Your character")] {
+            for word in ["host", "can see", "Anthropic", "PC", "other players never see"] {
+                XCTAssertTrue(text.contains(word) || text.contains("can look at it") && word == "can see", "\(word) is missing from: \(text)")
+            }
+        }
+    }
 }

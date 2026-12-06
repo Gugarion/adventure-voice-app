@@ -19,6 +19,14 @@ enum CharacterPhotoRules {
         return (max(1, Int((Double(width) * scale).rounded(.down))), max(1, Int((Double(height) * scale).rounded(.down))))
     }
 
+    /// What a joined player is asked before their photo leaves their phone: who gets it and who can see it.
+    static let toHostTitle = "Send this photo to the host?"
+    static let toHostMessage = "The host receives this photo and can look at it on their phone. Their phone sends it once to Anthropic to be described and keeps it to paint your character. If the host's PC paints the pictures, it goes there too. The other players never see the photo, only the paintings made from it. It isn't kept on this phone, and the host can remove it at any time."
+    /// The same, under the photo buttons on a joined player's page.
+    static func toHostFooter(who: String) -> String {
+        "\(who) is painted to look like the person in the photo. The photo goes to the host, who can see it. Their phone sends it once to Anthropic to be described and keeps it for painting, on their PC as well if that paints the pictures. The other players never see it, only the paintings."
+    }
+
     static func acceptable(byteCount: Int) -> Bool { byteCount > 0 && byteCount <= maxBytes }
 
     static func isPhotoFile(_ name: String) -> Bool { name.hasPrefix(filePrefix) }

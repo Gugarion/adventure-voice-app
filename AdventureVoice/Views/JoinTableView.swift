@@ -813,6 +813,7 @@ struct GuestLookView: View {
     @ObservedObject var guest: TableGuest
     let character: String
     @State private var sentPhoto = false
+    @State private var picked: Data?                 // a photo chosen and not yet sent: the player is asked first
     @State private var change = ""
     @State private var inStory = true
     @State private var sentChange = false
@@ -822,15 +823,12 @@ struct GuestLookView: View {
     var body: some View {
             Form {
                 Section {
-                    CharacterPhotoButtons(hasPhoto: sentPhoto) { jpeg in
-                        guest.send(.characterPhoto(jpeg))
-                        sentPhoto = true
-                    }
+                    CharacterPhotoButtons(hasPhoto: sentPhoto) { jpeg in picked = jpeg }
                     if sentPhoto { Label("Sent to the host", systemImage: "checkmark.circle").foregroundStyle(.green) }
                 } header: {
                     Text("Painted from a photo")
                 } footer: {
-                    Text("\(who) is painted to look like the person in the photo. It goes to the host's phone, which sends it once to Anthropic to be described and keeps it for painting. It's never shown to the other players.")
+                    Text(CharacterPhotoRules.toHostFooter(who: who))
                 }
                 FaceEditorSection(face: (guest.state?.you?.id).flatMap { guest.faceRecipe(player: $0.uuidString) },
                                   isOwn: guest.state?.you?.face != nil, save: { guest.send(.face($0)) })
@@ -856,6 +854,16 @@ struct GuestLookView: View {
             }
             .navigationTitle("Look and photo")
             .navigationBarTitleDisplayMode(.inline)
+            // Nothing leaves this phone until the player has read who gets the photo and said yes.
+            .alert(CharacterPhotoRules.toHostTitle, isPresented: Binding(get: { picked != nil }, set: { if !$0 { picked = nil } })) {
+                Button("Send to the host") {
+                    if let jpeg = picked { guest.send(.characterPhoto(jpeg)); sentPhoto = true }
+                    picked = nil
+                }
+                Button("Cancel", role: .cancel) { picked = nil }
+            } message: {
+                Text(CharacterPhotoRules.toHostMessage)
+            }
     }
 }
 
