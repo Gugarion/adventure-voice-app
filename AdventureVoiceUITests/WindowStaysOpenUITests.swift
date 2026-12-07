@@ -79,7 +79,8 @@ final class WindowStaysOpenUITests: XCTestCase {
         sleep(1)
         XCTAssertTrue(editor.exists, "the look editor closed too")
 
-        let design = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'House Varn sigil'")).firstMatch
+        // The editor's row, not the Looks list row under the sheet ("House Varn sigil, Emblem or sigil · Shown by ...").
+        let design = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'House Varn sigil' AND NOT (label CONTAINS 'Emblem or sigil')")).firstMatch
         scrollTo(design, in: app)
         design.tap()
         let whereOn = app.alerts["Where on Ser Aldous Venn?"]
@@ -94,7 +95,8 @@ final class WindowStaysOpenUITests: XCTestCase {
     func testRowWindowsStayOpen() throws {
         let app = launch("rowWindows")
 
-        let picture = app.images["storedPicture"].firstMatch
+        // A viewable picture carries the button trait, so it isn't always reported as an image.
+        let picture = app.descendants(matching: .any)["storedPicture"].firstMatch
         XCTAssertTrue(picture.waitForExistence(timeout: 10), "the sample picture isn't there")
         picture.tap()
         let done = app.navigationBars.buttons["Done"].firstMatch
