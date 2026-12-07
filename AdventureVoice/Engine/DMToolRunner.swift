@@ -161,6 +161,14 @@ extension GameSession {
             store.saveTableRules(rules, for: story)
             return result(update.summary)
 
+        case TableTheme.toolName:
+            // The story's look is a table setting, so the same: the host's (or the solo player's) words only.
+            guard turnFromHost else { return result(DMToolRules.onlyHostSetsTheme, error: true) }
+            let s = DMToolRules.applyThemeSuggestion(input, to: tableTheme)
+            guard let theme = s.theme else { return result(s.summary, error: true) }
+            saveTableTheme(theme)
+            return result(s.summary)
+
         default:
             return result("Unknown tool.", error: true)
         }

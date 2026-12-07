@@ -749,6 +749,7 @@ extension GameSession {
         var pronunciations: [Pronunciation]
         var frameworkNotes: String?
         var tableRules: TableRules?
+        var tableTheme: TableTheme?
     }
 
     func takeSnapshot() -> TurnSnapshot {
@@ -756,7 +757,7 @@ extension GameSession {
         return TurnSnapshot(story: story, bible: store.bible(for: story), universeBible: u.map { store.universeBible($0) },
                             guide: visualGuide, world: world, pronunciations: pronunciations,
                             frameworkNotes: try? String(contentsOf: store.frameworkNotesURL, encoding: .utf8),
-                            tableRules: store.tableRules(for: story))
+                            tableRules: store.tableRules(for: story), tableTheme: store.tableTheme(for: story))
     }
 
     /// Puts back whatever a failed turn's tools saved. (The party is put back by the turn's own failure handler.)
@@ -774,6 +775,7 @@ extension GameSession {
             else { try? FileManager.default.removeItem(at: store.frameworkNotesURL) }
         }
         putBackTableRules(s.tableRules, for: s.story)
+        if store.tableTheme(for: s.story) != s.tableTheme { saveTableTheme(s.tableTheme) }   // what a failed turn's suggest_theme saved
         if story != s.story { story = s.story; store.save(story) }
     }
 }
