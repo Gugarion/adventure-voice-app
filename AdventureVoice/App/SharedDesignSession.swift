@@ -35,6 +35,7 @@ extension GameSession {
         let e = visualGuide.entries[i]
         let name = visualGuide.entry(designKey)?.name ?? designKey
         addHostNote("The player says \(e.name) no longer shows \(name). Leave it out of \(e.name)'s `shares` when you save the visual guide.")
+        offerRedraw(key: key)                       // scenes painted with it can be painted again
     }
 
     /// A new design the player made: its name, what it is and how it looks, shown on `key` if they made it from
