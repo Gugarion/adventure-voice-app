@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 /// Minimal Claude Messages API client over raw HTTPS + server-sent events.
 /// (There is no official Anthropic SDK for Swift, so this follows the documented REST shapes.)
@@ -106,13 +109,12 @@ struct ClaudeClient {
         // Retry overloads/rate limits a couple of times, but only before any output has arrived.
         var attempt = 0
         while true {
-            let (bytes, response) = try await URLSession.shared.bytes(for: request)
-            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            let (status, lines) = try await HTTPLines.open(request)
             if status == 200 {
-                return try await readStream(bytes, onText: onText)
+                return try await readStream(lines, onText: onText)
             }
             var raw = Data()
-            for try await byte in bytes { raw.append(byte) }
+            for try await line in lines { raw.append(Data((line + "\n").utf8)) }
             let message = JSON.parse(raw)?["error"]?["message"]?.stringValue
                 ?? String(decoding: raw, as: UTF8.self)
             let error = APIError(status: status, message: message)
@@ -125,34 +127,46 @@ struct ClaudeClient {
         }
     }
 
-    private func readStream(_ bytes: URLSession.AsyncBytes,
+    private func readStream(_ lines: AsyncThrowingStream<String, Error>,
                             onText: @escaping @MainActor (String) -> Void) async throws -> Reply {
-        var blocks: [Int: [String: JSON]] = [:]
-        var textBuffers: [Int: String] = [:]
-        var thinkingBuffers: [Int: String] = [:]
-        var jsonBuffers: [Int: String] = [:]
-        var reply = Reply(content: [])
-
-        for try await line in bytes.lines {
+        var assembler = ReplyAssembler()
+        for try await line in lines {
             try Task.checkCancellation()
-            guard line.hasPrefix("data:") else { continue }
+            if let text = try assembler.take(line) { await onText(text) }
+        }
+        try Task.checkCancellation()        // a cancelled reply ends quietly; it must not pass for a whole one
+        return assembler.finish()
+    }
+
+    /// Builds a reply from the lines of the stream, one at a time. Plain logic, so it is under test.
+    struct ReplyAssembler {
+        private var blocks: [Int: [String: JSON]] = [:]
+        private var textBuffers: [Int: String] = [:]
+        private var thinkingBuffers: [Int: String] = [:]
+        private var jsonBuffers: [Int: String] = [:]
+        private var reply = Reply(content: [])
+
+        /// Takes one line. Returns the narration text it carried, if any, to show and speak straight away.
+        mutating func take(_ line: String) throws -> String? {
+            var spoken: String? = nil
+            guard line.hasPrefix("data:") else { return nil }
             let payload = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
-            guard let event = JSON.parse(payload), let type = event["type"]?.stringValue else { continue }
+            guard let event = JSON.parse(payload), let type = event["type"]?.stringValue else { return nil }
 
             switch type {
             case "message_start":
                 reply.model = event["message"]?["model"]?.stringValue
                 reply.inputTokens = Reply.tokens(event["message"]?["usage"])
             case "content_block_start":
-                guard let i = event["index"].flatMap(Self.int), let block = event["content_block"]?.objectValue else { break }
+                guard let i = event["index"].flatMap(ClaudeClient.int), let block = event["content_block"]?.objectValue else { break }
                 blocks[i] = block
             case "content_block_delta":
-                guard let i = event["index"].flatMap(Self.int), let delta = event["delta"] else { break }
+                guard let i = event["index"].flatMap(ClaudeClient.int), let delta = event["delta"] else { break }
                 switch delta["type"]?.stringValue {
                 case "text_delta":
                     let t = delta["text"]?.stringValue ?? ""
                     textBuffers[i, default: ""] += t
-                    await onText(t)
+                    spoken = t
                 case "thinking_delta":
                     thinkingBuffers[i, default: ""] += delta["thinking"]?.stringValue ?? ""
                 case "signature_delta":
@@ -163,7 +177,7 @@ struct ClaudeClient {
                     break
                 }
             case "content_block_stop":
-                guard let i = event["index"].flatMap(Self.int), var block = blocks[i] else { break }
+                guard let i = event["index"].flatMap(ClaudeClient.int), var block = blocks[i] else { break }
                 switch block["type"]?.stringValue {
                 case "text":
                     block["text"] = .string((block["text"]?.stringValue ?? "") + (textBuffers[i] ?? ""))
@@ -193,12 +207,16 @@ struct ClaudeClient {
             default:
                 break   // ping, message_stop
             }
+            return spoken
         }
-        reply.content = blocks.keys.sorted().compactMap { blocks[$0].map(JSON.object) }
-        return reply
+
+        mutating func finish() -> Reply {
+            reply.content = blocks.keys.sorted().compactMap { blocks[$0].map(JSON.object) }
+            return reply
+        }
     }
 
-    fileprivate static func int(_ j: JSON) -> Int? { if case .number(let n) = j { return Int(n) }; return nil }
+    static func int(_ j: JSON) -> Int? { if case .number(let n) = j { return Int(n) }; return nil }
 }
 
 extension ClaudeClient: ClaudeStreaming {
