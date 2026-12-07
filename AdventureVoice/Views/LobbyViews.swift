@@ -6,7 +6,7 @@ struct LobbyCard: View {
     let players: [(name: String, here: Bool, ownPhone: Bool)]
     var invite: (() -> Void)? = nil        // nil on a joined phone
     var start: (() -> Void)? = nil
-    @State private var confirmAlone = false
+    @Environment(\.windows) private var windows
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -29,15 +29,12 @@ struct LobbyCard: View {
                     Button("Invite friends", systemImage: "person.badge.plus", action: invite).pill()
                     Button("Start the story", systemImage: "play.fill") {
                         // Starting before anyone joined sets the story up alone, so check first.
-                        if players.contains(where: \.ownPhone) { start() } else { confirmAlone = true }
+                        if players.contains(where: \.ownPhone) { start() } else {
+                            windows.ask(Question(title: "Nobody has joined yet. Start anyway?", message: "Friends can still join later.",
+                                                 choices: [.init(title: "Start anyway", action: start), .cancel("Wait for friends")]))
+                        }
                     }
                     .pill(prominent: true)
-                }
-                .confirmationDialog("Nobody has joined yet. Start anyway?", isPresented: $confirmAlone, titleVisibility: .visible) {
-                    Button("Start anyway", action: start)
-                    Button("Wait for friends", role: .cancel) {}
-                } message: {
-                    Text("Friends can still join later.")
                 }
             }
         }

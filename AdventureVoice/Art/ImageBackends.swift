@@ -237,7 +237,7 @@ struct QwenEditBackend: ImageBackend {
                     : CharacterPhotoRules.sheetPrompt(name: l.name, look: l.look, style: style)
             }
             let who = p.looks.first.map { $0.look.isEmpty ? "a character" : $0.look } ?? p.scene   // names get painted as labels
-            return "\(style). Full-figure reference painting of \(who). \(CharacterPhotoRules.sheetLayout)"
+            return "\(style). Full-figure reference painting of \(who). \(CharacterPhotoRules.sheetLayout(look: who))"
         case .placeSheet:
             if p.fromEarlierSheet, !p.references.isEmpty, let l = p.looks.first {
                 return LookRules.changedSheetPrompt(look: l.look, style: style, character: false)

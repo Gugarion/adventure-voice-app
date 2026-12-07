@@ -35,7 +35,27 @@ enum CharacterPhotoRules {
     /// with FLUX.2 klein 4B: this wording on a 1248 x 832 canvas at six steps gives figures about 7.5 to 8 heads
     /// tall, the same face in every view and a real turn. A shorter canvas made the figures squat, and painting
     /// each view on its own (front first) gave unreliable turns at three times the time and memory.
-    static let sheetLayout = "The same character shown three times, identical face, hair and outfit in every view: front view, three-quarter view and side profile, standing side by side. Realistic adult proportions, about eight heads tall, long legs, small feet and hands in proportion. Each full figure fits inside the frame with empty space above the head and below the boots. Plain flat grey studio background."
+    /// The feet are decided from the look. "Small feet" and "below the boots" gave boots with toes showing and
+    /// footwear changing between views; one wording for everyone ("as described; if none, plain closed boots")
+    /// fixed that but put boots on bare paws, since any mention of boots wins. Tested on the PC, 2026-12-06.
+    static func sheetLayout(look: String) -> String {
+        let (same, rule, below): (String, String, String) = switch feet(look) {
+        case .worn: (", outfit and footwear", "Footwear exactly as described and drawn the same way in all three views.", "soles")
+        case .bare: (" and outfit", "Bare feet, paws or hooves exactly as described, with no footwear of any kind, the same in all three views.", "feet")
+        case .unnamed: (", outfit and footwear", "Plain closed boots, drawn the same way in all three views.", "soles")
+        }
+        return "The same character shown three times, identical face, hair\(same) in every view: front view, three-quarter view and side profile, standing side by side. Realistic adult proportions, about eight heads tall, long legs, hands in proportion. \(rule) Each full figure fits inside the frame with empty space above the head and below the \(below). Plain flat grey studio background."
+    }
+
+    enum Feet { case worn, bare, unnamed }
+
+    /// What a look puts on the feet. Named footwear wins over paws or hooves (a fox-person in boots).
+    static func feet(_ look: String) -> Feet {
+        func has(_ pattern: String) -> Bool { look.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil }
+        if has(#"\b(boots?|booted|shoes?|shod|sandals?|slippers?|clogs?|moccasins?|sabatons?|footwear|sneakers?)\b"#) { return .worn }
+        if has(#"\b(barefoot(ed)?|bare[- ]?(feet|foot|footed|soles?)|paws?|pawed|hoof|hooves|hoofed|talons?|webbed feet|clawed feet)\b"#) { return .bare }
+        return .unnamed
+    }
 
     /// The iPhone's character sheet canvas (multiples of 16), and the one used only when the player chose
     /// smaller pictures in Settings > Pictures, after a warning.
@@ -45,7 +65,7 @@ enum CharacterPhotoRules {
     /// The reference sheet prompt when the character has a photo: the person in picture 1 becomes the character.
     static func sheetPrompt(name: String, look: String, style: String) -> String {
         let who = look.isEmpty ? "the character" : look       // no name: a name in the prompt gets painted as a label
-        return "\(style). Full-figure reference painting: turn the person in picture 1 into \(who). Keep their face shape, hair, skin tone and build, so they're clearly recognisable. \(sheetLayout)"
+        return "\(style). Full-figure reference painting: turn the person in picture 1 into \(who). Keep their face shape, hair, skin tone and build, so they're clearly recognisable. \(sheetLayout(look: look))"
     }
 
     /// What Claude is asked when it looks at the photo, to write the character's fixed look to match.

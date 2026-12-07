@@ -46,6 +46,7 @@ struct VisualGuideView: View {
     @State private var editing: VisualEntry?
     @State private var editingStyle = false
     @State private var makingDesign = false
+    @State private var deletingDesign: VisualEntry?
 
     var body: some View {
         NavigationStack {
@@ -90,6 +91,11 @@ struct VisualGuideView: View {
                                             picture: e.referenceImage.map { StoryStore.shared.imageURL($0, story: session.story) })
                                 }
                                 .buttonStyle(.plain)
+                                .swipeActions {
+                                    if e.kind == SharedDesignRules.kind {
+                                        Button("Delete", systemImage: "trash", role: .destructive) { deletingDesign = e }
+                                    }
+                                }
                             }
                         }
                     }
@@ -102,9 +108,20 @@ struct VisualGuideView: View {
             }
             .navigationTitle("Looks")
             .toolbar { Button("Done") { dismiss() } }
-            .sheet(isPresented: $makingDesign) { NewDesignSheet(session: session) }
-            .sheet(item: $editing) { e in LookEditor(session: session, entry: e) }
-            .sheet(isPresented: $editingStyle) { StyleEditor(session: session) }
+            .window(isPresented: $makingDesign) { NewDesignSheet(session: session) }
+            .confirmationDialog("Delete \(deletingDesign?.name ?? "this design")?",
+                                isPresented: Binding(get: { deletingDesign != nil }, set: { if !$0 { deletingDesign = nil } }),
+                                titleVisibility: .visible) {
+                Button("Delete design", role: .destructive) {
+                    if let d = deletingDesign { session.deleteDesign(d.key) }
+                    deletingDesign = nil
+                }
+                Button("Cancel", role: .cancel) { deletingDesign = nil }
+            } message: {
+                Text("It comes off every character, people and place that shows it, and their reference sheets are painted again without it.")
+            }
+            .window(item: $editing) { e in LookEditor(session: session, entry: e) }
+            .window(isPresented: $editingStyle) { StyleEditor(session: session) }
         }
     }
 
@@ -227,6 +244,7 @@ private struct LookEditor: View {
     @State var placing: String?               // the design whose place on this entry is being asked
     @State var designWhere = ""
     @State var makingDesign = false
+    @State var confirmingDelete = false
     @State private var review: DescriptionCheck.Review?
     @State private var reviewed: String?            // the look the tips are about
     @State private var checking = false
@@ -385,6 +403,36 @@ private struct LookEditor: View {
             } message: {
                 Text("A change in the story (older, injured, refitted) keeps the old look for earlier pictures. A fix replaces it everywhere, and you can paint again the old pictures.")
             }
+            // The sections' own windows and questions open from here, the root (WindowHost says why).
+            .window(isPresented: $makingDesign) { NewDesignSheet(session: session, forKey: entry.key) }
+            .alert("Where on \(entry.name)?", isPresented: Binding(get: { placing != nil }, set: { if !$0 { placing = nil } })) {
+                TextField(placing.flatMap { session.visualGuide.design($0) }.map { SharedDesignRules.usualPlace(SharedDesignRules.Form($0.form), entryKind: entry.kind) } ?? "Where", text: $designWhere)
+                Button("Save") {
+                    if let key = placing { session.setDesign(key, on: designWhere, for: entry.key) }
+                    placing = nil
+                }
+                Button("Take it off", role: .destructive) {
+                    if let key = placing { session.removeDesign(key, from: entry.key) }
+                    placing = nil
+                }
+                Button("Cancel", role: .cancel) { placing = nil }
+            } message: {
+                Text("One place on \(entry.name), such as shield. Leave it empty for the usual place.")
+            }
+            .confirmationDialog("Delete \(entry.name)?", isPresented: $confirmingDelete, titleVisibility: .visible) {
+                Button("Delete design", role: .destructive) {
+                    session.deleteDesign(entry.key)
+                    dismiss()
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("It comes off everything that shows it.")
+            }
+            .alert("Name the people or species", isPresented: $namingKind) {
+                TextField("Name", text: $newKindName)
+                Button("Add") { session.newKind(named: newKindName, for: entry.key) }
+                Button("Cancel", role: .cancel) {}
+            }
         }
     }
 }
@@ -448,16 +496,29 @@ extension LookEditor {
         let designs = guide.entries.filter { $0.kind == SharedDesignRules.kind && !mine.map(\.key).contains($0.key) }
         Section {
             ForEach(mine, id: \.key) { use in
-                Button {
-                    designWhere = use.on ?? ""
-                    placing = use.key
-                } label: {
-                    LabeledContent(guide.entry(use.key)?.name ?? use.key, value: Self.whereShown(use.key, by: entry.key, in: guide))
+                let name = guide.entry(use.key)?.name ?? use.key
+                HStack {
+                    Button {
+                        designWhere = use.on ?? ""
+                        placing = use.key
+                    } label: {
+                        LabeledContent(name, value: Self.whereShown(use.key, by: entry.key, in: guide))
+                    }
+                    // Swiping alone wasn't found: a design added by mistake seemed impossible to take off.
+                    Button { session.removeDesign(use.key, from: entry.key) } label: {
+                        Image(systemName: "minus.circle.fill").foregroundStyle(.red).imageScale(.large)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Take \(name) off \(entry.name)")
                 }
             }
             .onDelete { set in set.map { mine[$0].key }.forEach { session.removeDesign($0, from: entry.key) } }
             ForEach(fromKind, id: \.key) { use in
                 LabeledContent(guide.entry(use.key)?.name ?? use.key, value: "From the \(current.flatMap { guide.kind(of: $0) }?.name ?? "kind")")
+            }
+            if let k = current.flatMap({ guide.kind(of: $0) }), !fromKind.isEmpty {
+                Text("Every one of the \(k.name) shows the designs marked from them. Take those off under Peoples and creatures, in the \(k.name)'s own look.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Menu {
                 ForEach(designs) { d in
@@ -470,18 +531,7 @@ extension LookEditor {
         } header: {
             Text("Shared designs")
         } footer: {
-            Text("A sigil, uniform, pattern or building style that others share too, painted the same on everything that shows it. Tap one to say where it shows on \(entry.name); swipe to take it off.")
-        }
-        .sheet(isPresented: $makingDesign) { NewDesignSheet(session: session, forKey: entry.key) }
-        .alert("Where on \(entry.name)?", isPresented: Binding(get: { placing != nil }, set: { if !$0 { placing = nil } })) {
-            TextField(placing.flatMap { guide.design($0) }.map { SharedDesignRules.usualPlace(SharedDesignRules.Form($0.form), entryKind: entry.kind) } ?? "Where", text: $designWhere)
-            Button("Save") {
-                if let key = placing { session.setDesign(key, on: designWhere, for: entry.key) }
-                placing = nil
-            }
-            Button("Cancel", role: .cancel) { placing = nil }
-        } message: {
-            Text("One place on \(entry.name), such as shield. Leave it empty for the usual place.")
+            Text("A sigil, uniform, pattern or building style that others share too, painted the same on everything that shows it. Tap one to say where it shows on \(entry.name); the red button takes it off.")
         }
     }
 
@@ -510,12 +560,9 @@ extension LookEditor {
             Text("Shown by")
         }
         Section {
-            Button("Delete design", systemImage: "trash", role: .destructive) {
-                session.deleteDesign(entry.key)
-                dismiss()
-            }
+            Button("Delete design", systemImage: "trash", role: .destructive) { confirmingDelete = true }
         } footer: {
-            Text("It comes off everything above, and their reference sheets are painted again without it.")
+            Text("It comes off everything above, and their reference sheets are painted again without it. To take it off just one, use the red button in that one's own look.")
         }
     }
 
@@ -549,11 +596,6 @@ extension LookEditor {
             }
         } footer: {
             Text("For a made-up people or creature: every one of them is painted with the same shared look, which you can change under Peoples and creatures.")
-        }
-        .alert("Name the people or species", isPresented: $namingKind) {
-            TextField("Name", text: $newKindName)
-            Button("Add") { session.newKind(named: newKindName, for: entry.key) }
-            Button("Cancel", role: .cancel) {}
         }
     }
 

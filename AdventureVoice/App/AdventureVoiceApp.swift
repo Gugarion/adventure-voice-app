@@ -14,6 +14,7 @@ struct AdventureVoiceApp: App {
             // Test builds: the layout UI tests open a sample screen instead of the library.
             if let screen = LayoutGallery.requested {
                 LayoutGallery(screen: screen)
+                    .hostsWindows()
                     .environmentObject(settings)
                     .preferredColorScheme(.dark)
                     .tint(.orange)
@@ -52,6 +53,7 @@ struct AdventureVoiceApp: App {
             } message: {
                 Text(problem ?? "")
             }
+            .hostsWindows()                         // where windows asked for inside screens open (WindowHost)
     }
 }
 

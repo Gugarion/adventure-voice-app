@@ -368,9 +368,9 @@ struct VoiceEngineTestView: View {
 struct DownloadedModelsSection: View {
     @State private var items: [ModelStorage.Item] = []
     @State private var clips: (anchors: Int64, mine: Int64) = (0, 0)
-    @State private var pending: ModelStorage.Item?
     @State private var problem: String?
     @State private var loaded = false
+    @Environment(\.windows) private var windows
 
     var body: some View {
         Section {
@@ -386,7 +386,7 @@ struct DownloadedModelsSection: View {
                         Text(ModelStorage.label(item.bytes)).font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button("Delete", role: .destructive) { pending = item }.buttonStyle(.borderless).oneLine()
+                    Button("Delete", role: .destructive) { askDelete(item) }.buttonStyle(.borderless).oneLine()
                 }
             }
             if loaded && !items.isEmpty {
@@ -401,15 +401,13 @@ struct DownloadedModelsSection: View {
             Text("Delete a model to free space. It downloads again (on Wi-Fi, ideally) the next time a voice needs it. Steady voices and your Voice library are small and kept; delete library voices from Settings > Narrator voice > Voice library. Pictures don't use downloaded models on this phone.")
         }
         .task { await refresh() }
-        .confirmationDialog("Delete \(pending?.repo.components(separatedBy: "/").last ?? "this model")?",
-                            isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
-                            titleVisibility: .visible) {
-            Button("Delete \(ModelStorage.label(pending?.bytes ?? 0))", role: .destructive) {
-                if let item = pending { delete(item) }
-            }
-        } message: {
-            Text("Lines in voices that use it wait for it to download again the next time they're read.")
-        }
+    }
+
+    private func askDelete(_ item: ModelStorage.Item) {
+        windows.ask(Question(title: "Delete \(item.repo.components(separatedBy: "/").last ?? "this model")?",
+                             message: "Lines in voices that use it wait for it to download again the next time they're read.",
+                             choices: [.init(title: "Delete \(ModelStorage.label(item.bytes))", role: .destructive) { delete(item) },
+                                       .cancel()]))
     }
 
     private func refresh() async {
@@ -420,7 +418,6 @@ struct DownloadedModelsSection: View {
     }
 
     private func delete(_ item: ModelStorage.Item) {
-        pending = nil
         Task {
             await TTSHost.shared.unloadAll()           // nothing may be reading the files while they go
             do { try ModelStorage.delete(item); problem = nil }

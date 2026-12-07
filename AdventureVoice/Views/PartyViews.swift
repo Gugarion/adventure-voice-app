@@ -174,7 +174,7 @@ struct TableRulesView: View {
             .navigationTitle("Table rules")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-            .sheet(isPresented: $pickingStyle) {
+            .window(isPresented: $pickingStyle) {
                 StylePicker(current: session.party.style) { session.proposeStyle($0, by: session.party.hostID) }
             }
         }
@@ -265,11 +265,6 @@ struct PlayerEditor: View {
             Text("Arc card")
         } footer: {
             Text("What \(player.character) wants, a flaw or fear, a line they won't cross, and bonds. Only their player changes it.")
-        }
-        .sheet(isPresented: $editingArc) {
-            ArcCardEditor(character: player.character, others: session.arcOthers(for: player.id), card: arc ?? ArcCard()) {
-                session.setArc($0, for: player.id)
-            }
         }
     }
 
@@ -381,6 +376,12 @@ struct PlayerEditor: View {
             Button("Remove", role: .destructive) { session.removePlayer(player.id); dismiss() }
         } message: {
             Text("The DM writes their character out or keeps them in the background.")
+        }
+        .window(isPresented: $editingArc) {
+            ArcCardEditor(character: player.character, others: session.arcOthers(for: player.id),
+                          card: session.party.player(player.id)?.arc ?? ArcCard()) {
+                session.setArc($0, for: player.id)
+            }
         }
     }
 }
@@ -632,15 +633,14 @@ struct PrivateScreenView: View {
 private struct NearbyPhonesSection: View {
     @ObservedObject var table: TableHost
     @ObservedObject var session: GameSession
-    @State private var inviting: Invite?
+    @Environment(\.windows) private var windows
 
     var body: some View {
         Section {
             Toggle("Let phones nearby join", isOn: Binding(get: { table.isOpen }, set: { $0 ? table.open() : table.close() }))
                 .disabled(session.party.players.isEmpty)
-                .sheet(item: $inviting) { InviteView(invite: $0) }
             if table.isOpen {
-                Button("Invite", systemImage: "qrcode") { inviting = Invite() }
+                Button("Invite", systemImage: "qrcode") { windows.show { InviteView(invite: Invite()) } }
             }
             ForEach(table.requests) { r in
                 HStack {

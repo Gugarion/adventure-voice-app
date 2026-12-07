@@ -44,7 +44,7 @@ enum LookRules {
     /// same character, place or vehicle.
     static func changedSheetPrompt(look: String, style: String, character: Bool) -> String {
         if character {
-            return "\(style). Full-figure reference painting of the same person as in picture 1, now: \(look). Keep their face and identity; change only what the description says. \(CharacterPhotoRules.sheetLayout)"
+            return "\(style). Full-figure reference painting of the same person as in picture 1, now: \(look). Keep their face and identity; change only what the description says. \(CharacterPhotoRules.sheetLayout(look: look))"
         }
         return "\(style). Reference painting of the same one as in picture 1, now: \(look). Keep its design; change only what the description says. \(placeSheetLayout)"
     }

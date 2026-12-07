@@ -71,7 +71,7 @@ struct GuestTableRulesView: View {
             .navigationTitle("Table rules")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-            .sheet(isPresented: $picking) { StylePicker(current: state.style ?? .party, propose: propose) }
+            .window(isPresented: $picking) { StylePicker(current: state.style ?? .party, propose: propose) }
         }
     }
 }
@@ -124,7 +124,7 @@ struct GuestMyCharacterView: View {
             .navigationTitle(guest.state?.you.map { $0.character.isEmpty ? "My character" : $0.character } ?? "My character")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-            .sheet(isPresented: $editingArc) { arcEditor }
+            .window(isPresented: $editingArc) { arcEditor }
         }
     }
 

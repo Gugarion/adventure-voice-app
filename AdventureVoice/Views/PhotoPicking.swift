@@ -10,19 +10,15 @@ struct CharacterPhotoButtons: View {
     var describedByAI = true
     var onPick: (Data) -> Void
     @State private var item: PhotosPickerItem?
-    @State private var camera = false
-    @State private var asking = false
+    @Environment(\.windows) private var windows
     @AppStorage(PhotoConsent.key) private var agreed = false
 
     var body: some View {
         if describedByAI && !agreed {
-            Button("Use a photo", systemImage: "person.crop.square") { asking = true }
-                .alert("Send photos to Anthropic?", isPresented: $asking) {
-                    Button("Allow") { agreed = true }
-                    Button("Cancel", role: .cancel) {}
-                } message: {
-                    Text(PhotoConsent.explanation)
-                }
+            Button("Use a photo", systemImage: "person.crop.square") {
+                windows.ask(Question(title: "Send photos to Anthropic?", message: PhotoConsent.explanation,
+                                     choices: [.init(title: "Allow") { agreed = true }, .cancel()], alert: true))
+            }
         } else {
             pickers
         }
@@ -30,14 +26,9 @@ struct CharacterPhotoButtons: View {
 
     @ViewBuilder private var pickers: some View {
         if UIImagePickerController.isSourceTypeAvailable(.camera) {
-            Button(hasPhoto ? "Take a new photo" : "Take a photo", systemImage: "camera") { camera = true }
-                .fullScreenCover(isPresented: $camera) {
-                    CameraPicker { image in
-                        camera = false
-                        if let image, let jpeg = PhotoPrep.jpeg(image) { onPick(jpeg) }
-                    }
-                    .ignoresSafeArea()
-                }
+            Button(hasPhoto ? "Take a new photo" : "Take a photo", systemImage: "camera") {
+                windows.showFull { CameraWindow(onPick: onPick) }
+            }
         }
         PhotosPicker(selection: $item, matching: .images) {
             Label(hasPhoto ? "Choose another photo" : "Choose from library", systemImage: "photo.on.rectangle")
@@ -60,6 +51,20 @@ enum PhotoConsent {
     static let explanation = "A character photo is sent once to Anthropic, the company that makes Claude, so it can write a description of the person for the pictures. After that it's kept only on the phone that paints the pictures (and on the PC that paints them, if one does). At a shared table that's the host's phone, and the host can see the photo. It's never shown to the other players. A photo can be removed at any time."
     /// Footer wording for the screens that take a photo.
     static let footer = "The photo is sent once to Anthropic to be described, then kept only on the phone that paints the pictures (and the PC, if one paints them). It's never shown to other players."
+}
+
+/// The camera, full screen; closes itself once a photo is taken or it's cancelled.
+private struct CameraWindow: View {
+    let onPick: (Data) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        CameraPicker { image in
+            dismiss()
+            if let image, let jpeg = PhotoPrep.jpeg(image) { onPick(jpeg) }
+        }
+        .ignoresSafeArea()
+    }
 }
 
 /// The system camera. Hands back the photo, or nil when cancelled.

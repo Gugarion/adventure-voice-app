@@ -266,13 +266,12 @@ private struct NarrationStartPicker: View {
 
 /// "Import a story from a file": a text or Markdown file of story notes, never shown once imported.
 struct StoryFileImport: View {
-    @State private var importing = false
     @State private var message: String?
+    @Environment(\.windows) private var windows
 
     var body: some View {
-        Button("Import a story from a file", systemImage: "square.and.arrow.down") { importing = true }
-            .fileImporter(isPresented: $importing, allowedContentTypes: [.plainText, UTType(filenameExtension: "md") ?? .plainText]) { result in
-                guard case .success(let url) = result else { return }
+        Button("Import a story from a file", systemImage: "square.and.arrow.down") {
+            windows.importFile([.plainText, UTType(filenameExtension: "md") ?? .plainText]) { url in
                 let ok = url.startAccessingSecurityScopedResource()
                 defer { if ok { url.stopAccessingSecurityScopedResource() } }
                 guard let text = try? String(contentsOf: url, encoding: .utf8) else {
@@ -286,6 +285,7 @@ struct StoryFileImport: View {
                 message = "Added \u{201C}\(title)\u{201D} to your Library."
                 NotificationCenter.default.post(name: StorySync.changed, object: nil)
             }
+        }
         if let message { Text(message).font(.footnote).foregroundStyle(.secondary) }
     }
 }

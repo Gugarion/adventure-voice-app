@@ -106,7 +106,7 @@ struct FaceEditorSection: View {
     let about: String                   // how the player describes themself
     let choose: (Bool, String) -> Void  // whose face shows, and the description
     let save: (FaceRecipe?) -> Void     // a face made by hand (nil: back to the automatic one)
-    @State private var editing = false
+    @Environment(\.windows) private var windows
     @State private var picked: Bool?    // chosen here, until the table's answer comes back
     @State private var text: String
     @ScaledMetric(relativeTo: .body) private var size: CGFloat = 40
@@ -145,12 +145,10 @@ struct FaceEditorSection: View {
                     }
                 }
                 .padding(.vertical, 4)
-                // The editor's sheet belongs to this one button. On the section it would be put on every row,
-                // and several sheets on one switch open and close each other at once.
-                Button("Change this face", systemImage: "paintbrush") { editing = true }
-                    .sheet(isPresented: $editing) {
-                        FaceEditor(start: face) { save($0) }
-                    }
+                // The editor opens from the screen's root: from inside a form it closed again at once (WindowHost).
+                Button("Change this face", systemImage: "paintbrush") {
+                    windows.show { FaceEditor(start: face) { save($0) } }
+                }
                 if isOwn {
                     Button("Undo my changes", systemImage: "arrow.uturn.backward") { save(nil) }
                 }

@@ -169,17 +169,11 @@ struct CommandsSheet: View {
 }
 
 /// The question before a skip vote starts, the same on every phone.
-struct SkipConfirmation: ViewModifier {
-    @Binding var isPresented: Bool
-    let skip: () -> Void
-
-    func body(content: Content) -> some View {
-        content.confirmationDialog("Ask the table to skip this moment?", isPresented: $isPresented, titleVisibility: .visible) {
-            Button("Ask to skip", action: skip)
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Everyone votes. If most agree, the DM moves past this moment, no reason needed.")
-        }
+enum SkipConfirmation {
+    static func question(skip: @escaping () -> Void) -> Question {
+        Question(title: "Ask the table to skip this moment?",
+                 message: "Everyone votes. If most agree, the DM moves past this moment, no reason needed.",
+                 choices: [.init(title: "Ask to skip", action: skip), .cancel()])
     }
 }
 

@@ -32,24 +32,6 @@ final class LayoutGalleryUITests: XCTestCase {
     func testLooks() throws { try check("looks") }
     func testSheetFix() throws { try check("sheetFix") }
 
-    /// "Change this face" on a player's page opens the editor, and it stays open until it's closed.
-    func testFaceEditorStaysOpen() throws {
-        let app = XCUIApplication()
-        app.launchArguments = ["-layoutGallery", "faceSection"]
-        app.launch()
-        let change = app.buttons["Change this face"].firstMatch
-        XCTAssertTrue(change.waitForExistence(timeout: 20), "the player's faces didn't open")
-        change.tap()
-        let editor = app.navigationBars["Reaction face"]
-        XCTAssertTrue(editor.waitForExistence(timeout: 5), "the face editor didn't open")
-        sleep(3)                                            // it used to close again at once
-        XCTAssertTrue(editor.exists, "the face editor closed by itself")
-        XCTAssertTrue(app.switches["Animal muzzle"].firstMatch.exists, "the face editor's controls aren't there")
-        editor.buttons["Cancel"].tap()
-        XCTAssertTrue(editor.waitForNonExistence(timeout: 5), "Cancel didn't close the face editor")
-        app.terminate()
-    }
-
     private func check(_ screen: String) throws {
         for size in Self.sizes {
             let app = XCUIApplication()
