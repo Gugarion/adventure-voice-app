@@ -386,7 +386,7 @@ final class GameSession: ObservableObject {
             "[[host note]] The host of this game, speaking out of game, asks for these changes. Work them into the story from here on where they fit, without mentioning this note: "
             + hostNotes.map { "- " + $0 }.joined(separator: "\n"))]]
         if !hostNotes.isEmpty { hostNotes = []; store.saveHostNotes([], for: story) }
-        let noteBlocks = hostBlocks + contextNote() + soloNotes() + pictureNote()
+        let noteBlocks = hostBlocks + contextNote() + soloNotes() + tableRulesNote() + pictureNote()
         if party.isMultiplayer {
             let said = speaker.map { "\($0.label): \(text)" } ?? text
             var blocks: [JSON] = [["type": "text", "text": .string(party.header(speaker: speaker))]]
@@ -612,7 +612,7 @@ final class GameSession: ObservableObject {
             else if let blocks = m["content"]?.arrayValue {
                 text = blocks.filter { $0["type"]?.stringValue == "text" }
                     .compactMap { $0["text"]?.stringValue }
-                    .filter { !$0.hasPrefix("[[party]]") && !$0.hasPrefix("[[host note]]") && !$0.hasPrefix("[[app]]") }   // hidden notes
+                    .filter { !$0.hasPrefix("[[party]]") && !$0.hasPrefix("[[host note]]") && !$0.hasPrefix("[[app]]") && !TableRules.isNote($0) }   // hidden notes
                     .joined(separator: "\n")
             }
             if role == "user" {
@@ -691,13 +691,15 @@ extension GameSession {
         var lore: [LoreEntry]
         var pronunciations: [Pronunciation]
         var frameworkNotes: String?
+        var tableRules: TableRules?
     }
 
     func takeSnapshot() -> TurnSnapshot {
         let u = store.universe(story.universeID)
         return TurnSnapshot(story: story, bible: store.bible(for: story), universeBible: u.map { store.universeBible($0) },
                             guide: visualGuide, lore: lore, pronunciations: pronunciations,
-                            frameworkNotes: try? String(contentsOf: store.frameworkNotesURL, encoding: .utf8))
+                            frameworkNotes: try? String(contentsOf: store.frameworkNotesURL, encoding: .utf8),
+                            tableRules: store.tableRules(for: story))
     }
 
     /// Puts back whatever a failed turn's tools saved. (The party is put back by the turn's own failure handler.)
@@ -714,6 +716,7 @@ extension GameSession {
             if let old = s.frameworkNotes { try? old.write(to: store.frameworkNotesURL, atomically: true, encoding: .utf8) }
             else { try? FileManager.default.removeItem(at: store.frameworkNotesURL) }
         }
+        putBackTableRules(s.tableRules, for: s.story)
         if story != s.story { story = s.story; store.save(story) }
     }
 }

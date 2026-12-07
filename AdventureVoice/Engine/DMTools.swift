@@ -158,6 +158,7 @@ enum DMTools {
                 "additionalProperties": false,
             ],
         ],
+        TableRules.tool,
     ]
 
     /// Extra tools for stories with more than one player.

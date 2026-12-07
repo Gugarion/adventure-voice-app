@@ -8,6 +8,7 @@ import UIKit
 struct LayoutGallery: View {
     enum Screen: String, CaseIterable {
         case pictures, vote, summary, moments, lobby, settings, faces, faceEditor, faceSection, optionReactions, tips, looks, sheetFix
+        case tableRules
         case lookWindows, rowWindows      // the window tests (WindowStaysOpenUITests), not the layout pictures
     }
 
@@ -31,6 +32,9 @@ struct LayoutGallery: View {
         Group {
             if screen == .settings {
                 SettingsView()
+            } else if screen == .tableRules {
+                // The first page of the table rules wizard, with words typed in its box.
+                TableRulesWizard(rules: Self.tableRules, save: { _ in })
             } else if screen == .faceEditor {
                 FaceEditor(start: Self.faces[Self.ben] ?? FaceRecipe(), done: { _ in })
             } else if screen == .faceSection {
@@ -176,12 +180,21 @@ struct LayoutGallery: View {
             Label("B) Bluff your way past the guards with the stolen badge.", systemImage: "checkmark")
                 .font(.callout).foregroundStyle(.secondary)
             PastOptionReactions(all: Self.leftReactions, turn: 3, names: Self.names, face: { Self.face($0) })
-        case .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .lookWindows, .rowWindows:
+        case .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .lookWindows, .rowWindows, .tableRules:
             EmptyView()
         }
     }
 
     private static func name(_ id: UUID) -> String { names[id] ?? "A player" }
+
+    /// Made-up table rules: a grim, player-led story, with a few words of the table's own.
+    private static let tableRules: TableRules = {
+        var r = TableRules()
+        r.set("tone", to: 4)
+        r.set("freedom", to: 2)
+        r.setNote("We like heists and long cons, and a rival crew that keeps turning up at the worst moment.", for: .story)
+        return r
+    }()
 
     /// A made-up story with a character, a shared design he shows and a place. Kept in memory only.
     @MainActor private static let session: GameSession = {

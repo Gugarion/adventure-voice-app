@@ -46,7 +46,8 @@ struct TableRules: Codable, Hashable {
              forDM: ["Keep everything in the open; no private beats.", "Use a private beat when it matters.",
                      "Give players private beats and hidden aims freely."]),
         Dial(id: "length", page: .narration, title: "Length", stops: ["Brief", "Medium", "Rich"], standard: 1,
-             forDM: ["Write turns of about 60 to 100 words.", "Write turns of about 120 to 180 words.",
+             // Medium is the app's usual voice length, so a table on the standard stops plays as before.
+             forDM: ["Write turns of about 50 to 80 words.", "Write turns of about 80 to 150 words.",
                      "Write turns of up to about 250 words."]),
         Dial(id: "detail", page: .narration, title: "Description", stops: ["Spare", "Vivid", "Lush"], standard: 1,
              forDM: ["Describe only what matters.", "Paint each scene with a few vivid details.",

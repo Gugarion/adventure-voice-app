@@ -131,7 +131,8 @@ struct InviteSheet: View {
     }
 }
 
-/// How the table plays: what's happening right now (the DM switches it), and the host's standing rules.
+/// How turns and votes work at a table with friends: what's happening right now (the DM switches it), and the
+/// host's standing choices. (How the story is told is the story's table rules, in TableRulesWizard.)
 struct TableRulesView: View {
     @ObservedObject var session: GameSession
     @State private var pickingStyle = false
@@ -166,12 +167,12 @@ struct TableRulesView: View {
                         }
                     }
                 } header: {
-                    Text("Table rules")
+                    Text("Turns and votes")
                 } footer: {
                     Text("A new style is put to the players here first. You can always go on without anyone who hasn't voted.")
                 }
             }
-            .navigationTitle("Table rules")
+            .navigationTitle("Turns and votes")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .window(isPresented: $pickingStyle) {
@@ -683,7 +684,7 @@ private struct CloudSection: View {
                         Label("Invite", systemImage: "person.badge.plus")
                     }
                 }
-                // Players on their own time: who has moved (how long a round lasts is in Table rules).
+                // Players on their own time: who has moved (how long a round lasts is in Turns and votes).
                 ForEach(session.party.onOwnTime) { p in
                     LabeledContent(p.name, value: session.party.ownTimeMoves[p.id.uuidString] == nil ? "no move yet" : "moved")
                 }
