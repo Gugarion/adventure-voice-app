@@ -2,26 +2,6 @@ import AVFoundation
 import Foundation
 import Speech
 
-/// A voice made in the app: designed from a description, or cloned from a recording.
-/// Each one is a short reference clip plus its transcript. The Qwen3-TTS Base model speaks new lines in it.
-/// Voices live only on this phone (and in story backups); they are personal and never part of the app's code.
-struct CustomVoice: Codable, Identifiable, Hashable {
-    enum Kind: String, Codable { case designed, recorded, anchor }   // anchor: a locked Qwen3 voice (VoiceAnchors)
-    var id = UUID()
-    var name: String
-    var kind: Kind
-    var description: String = ""      // designed: the prompt it was made from
-    var transcript: String            // exactly what the clip says
-    var female: Bool?
-    var consent = false               // recorded: the speaker is the player, or agreed to be cloned
-    var created = Date()
-    var shareWithTable: Bool? = nil   // recorded: the owner lets players' phones at their table use it
-    var fromTable: Bool? = nil        // a host's voice kept on a joined phone only while at that table
-
-    /// Whether a host's phone may send this voice's clip to players' phones.
-    var shareable: Bool { kind != .recorded || shareWithTable == true }
-}
-
 enum CustomVoices {
     private static let fm = FileManager.default
 

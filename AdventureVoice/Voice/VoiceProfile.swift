@@ -1,42 +1,7 @@
 import AVFoundation
 
-/// Which speech engine voices a line.
-enum TTSEngine: String, Codable, CaseIterable, Identifiable {
-    /// `custom` speaks in a designed or cloned voice from My voices (Qwen3-TTS Base model).
-    /// `design` is the Qwen3 VoiceDesign model, used only while making a voice; it never reads the story.
-    case kokoro, apple, qwen3, custom, design
-    var id: String { rawValue }
-    var label: String {
-        switch self {
-        case .kokoro: return "Kokoro (on-device, natural)"
-        case .apple: return "Apple voices (built in)"
-        case .qwen3: return "Qwen3-TTS (on-device, expressive)"
-        case .custom: return "Voice library (designed or cloned)"
-        case .design: return "Qwen3 voice designer"
-        }
-    }
-    var displayName: String {
-        switch self {
-        case .kokoro: return "Kokoro"
-        case .apple: return "Apple"
-        case .qwen3: return "Qwen3-TTS"
-        case .custom: return "Qwen3 voice clone"
-        case .design: return "Qwen3 voice designer"
-        }
-    }
-    /// Engines that can read lines (the designer only makes voices).
-    static let speaking: [TTSEngine] = [.kokoro, .apple, .qwen3, .custom]
-    var isNeural: Bool { self != .apple }
-}
-
-/// How one speaker sounds. Saved per character, per story, so it can be chosen and tweaked.
-struct VoiceProfile: Codable, Hashable {
-    var engine: TTSEngine
-    var voice: String            // Apple voice identifier, Kokoro voice id, or Qwen3 speaker name
-    var speed: Double = 1.0      // 0.5 to 2.0
-    var pitch: Double = 1.0      // 0.5 to 2.0 (1.0 = unchanged)
-    var style: String = ""       // Qwen3 only: how the voice should sound, e.g. "low, gravelly, weary"
-
+/// The speaker's name and engine in words (the data itself is in Core/VoiceData.swift).
+extension VoiceProfile {
     var summary: String {
         let name: String
         switch engine {

@@ -3,22 +3,6 @@ import CoreGraphics
 import ImageIO
 import UniformTypeIdentifiers
 
-/// A picture the host's phone shares with everyone at the table: a scene's picture, or the reference
-/// sheet of a character, place or vehicle from the visual guide (which players can already see).
-/// Only the host draws; other phones fetch what they don't have yet, so phones that join late or come
-/// back get the current pictures too, and a re-rolled picture arrives under a new id.
-struct TablePicture: Codable, Hashable, Identifiable {
-    var id: String               // the picture's file name on the host, without the extension
-    var entry: Int?              // the scene it belongs to (TableEntry id)
-    var key: String?             // the visual guide entry it shows, for reference sheets
-    var name: String?            // that entry's name
-}
-
-/// A picture at a table shared over iCloud: the JPEG rides inside a small JSON file (base64).
-struct SharedPicture: Codable {
-    var jpeg: Data
-}
-
 enum TablePictures {
     // MARK: Host side
 

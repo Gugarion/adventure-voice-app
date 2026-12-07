@@ -131,24 +131,6 @@ struct PendingArt: Codable, Hashable, Identifiable {
     }
 }
 
-/// One entry in the story's lore glossary: a name or term from the world, with what the player has
-/// learned about it. It never holds anything from the DM Vault, so everyone at the table can read it.
-struct LoreEntry: Codable, Identifiable, Hashable {
-    var id = UUID()
-    var term: String
-    var aliases: [String]? = nil          // other ways the story refers to it ("the Reach")
-    var description: String
-    var key: String? = nil                // its visual guide entry, when it has one
-    var picture: String? = nil            // a picture painted for it (file in the story's art folder)
-    var updated = Date()
-
-    /// Every name it's linked by in the story text, longest first.
-    var names: [String] {
-        ([term] + (aliases ?? [])).map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { $0.count >= 3 }.sorted { $0.count > $1.count }
-    }
-}
-
 struct VisualGuide: Codable, Hashable {
     var style = ""
     var entries: [VisualEntry] = []

@@ -1,30 +1,6 @@
 import AVFoundation
 import Foundation
 
-/// The host's voices for a story, as joined phones get them: who reads the narration, each character's
-/// voice, and whether players may change them on their own phone (locked by default).
-struct TableVoiceSet: Codable, Hashable {
-    var locked: Bool
-    var narrator: VoiceProfile
-    var characters: [String: VoiceProfile]     // by visual guide key
-    var names: [String: String]                // those characters' names, for the voice settings
-    var clips: [String]                        // the host's own voices these use (designed, cloned, locked Qwen3)
-}
-
-/// One of the host's own voices for a joined phone: its details and a compressed copy of its clip,
-/// so the phone speaks it exactly as the host's does.
-struct TableVoiceClip: Codable {
-    var voice: CustomVoice
-    var audio: Data                            // AAC in an .m4a file, small enough to send between phones
-}
-
-/// A player's own voice choices for one story, used only when the host has unlocked voices.
-struct VoiceOverrides: Codable {
-    var narrator: VoiceProfile?
-    var characters: [String: VoiceProfile] = [:]
-    var isEmpty: Bool { narrator == nil && characters.isEmpty }
-}
-
 enum TableVoices {
     private static let fm = FileManager.default
 
