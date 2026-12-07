@@ -373,7 +373,7 @@ extension GameSession {
             steps = nil
         }
         let kind: StatsPictureKind = sheet ? (visualGuide.entry(job.key ?? "")?.kind == "place" ? .place : .sheet)
-            : job.lore != nil ? .other : .scene
+            : job.world != nil ? .other : .scene
         let now = Date()
         let sent = artJobs.first { $0.id == job.id }?.sent ?? job.sent ?? job.created
         records.telemetry.record(.picture(kind: kind, backend: painter, model: model,
