@@ -201,7 +201,7 @@ struct NewDesignSheet: View {
         NavigationStack {
             Form {
                 Section("Name") {
-                    TextField("Such as House Varn sigil", text: $name)
+                    TextField("Such as House Corrin sigil", text: $name)
                 }
                 Section {
                     Picker("What it is", selection: $form) {

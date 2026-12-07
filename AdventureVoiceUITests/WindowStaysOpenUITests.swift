@@ -61,10 +61,10 @@ final class WindowStaysOpenUITests: XCTestCase {
         XCTAssertTrue(looks.exists, "Looks closed too")
 
         for _ in 0..<4 { app.swipeDown() }
-        let aldous = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Ser Aldous Venn'")).firstMatch
+        let aldous = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Ser Aldous Brook'")).firstMatch
         scrollTo(aldous, in: app)
         aldous.tap()
-        let editor = app.navigationBars["Ser Aldous Venn"]
+        let editor = app.navigationBars["Ser Aldous Brook"]
         staysOpen(editor, "the look editor")
 
         let add = app.buttons["Add a shared design"].firstMatch
@@ -79,11 +79,11 @@ final class WindowStaysOpenUITests: XCTestCase {
         sleep(1)
         XCTAssertTrue(editor.exists, "the look editor closed too")
 
-        // The editor's row, not the Looks list row under the sheet ("House Varn sigil, Emblem or sigil · Shown by ...").
-        let design = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'House Varn sigil' AND NOT (label CONTAINS 'Emblem or sigil')")).firstMatch
+        // The editor's row, not the Looks list row under the sheet ("House Corrin sigil, Emblem or sigil · Shown by ...").
+        let design = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'House Corrin sigil' AND NOT (label CONTAINS 'Emblem or sigil')")).firstMatch
         scrollTo(design, in: app)
         design.tap()
-        let whereOn = app.alerts["Where on Ser Aldous Venn?"]
+        let whereOn = app.alerts["Where on Ser Aldous Brook?"]
         staysOpen(whereOn, "Where on...")
         whereOn.buttons["Cancel"].tap()
         XCTAssertTrue(whereOn.waitForNonExistence(timeout: 5), "Cancel didn't close Where on...")

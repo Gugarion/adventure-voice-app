@@ -21,7 +21,7 @@ final class GuestMoveTests: XCTestCase {
         let jpeg = Data(repeating: 1, count: 1000)
         let moves: [TableMove] = [
             .say("I run"), .secret("I pocket the key"), .react("I go along"), .skip, .skipVote(true), .readInbox,
-            .ask(question: "Who is Hale?", term: nil), .present(true),
+            .ask(question: "Who is Brann?", term: nil), .present(true),
             .limits(dials: [:], hardLines: "", autopilot: "stays close"), .objectUndo, .agreeUndo,
             .characterPhoto(jpeg), .characterLook("a scar now", changed: true),
             .choice(.vote("A")), .choice(.add("Climb")), .choice(.react(option: "B", emoji: "😂")),

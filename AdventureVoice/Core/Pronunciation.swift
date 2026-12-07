@@ -1,14 +1,14 @@
 import AVFoundation
 import Foundation
 
-/// How to say a word or name from the story: "Tolland" as "toll-and", or the noun "the Combine" as
-/// "kom-byne". It changes only what the voices say; the text on screen stays as written.
+/// How to say a word or name from the story: "Vellmoor" as "vell-moor", or the noun "the Record" as
+/// "REK-ord". It changes only what the voices say; the text on screen stays as written.
 struct Pronunciation: Codable, Hashable, Identifiable {
     var id = UUID()
     var term: String                 // as written in the story (a word or a short phrase)
     var sounds: String               // a simple respelling, syllables split by hyphens, stress in capitals
     var ipa: String? = nil           // optional IPA, used by Apple voices (which read it exactly)
-    var matchCase = true             // "Combine" the name, not "combine" the verb
+    var matchCase = true             // "Record" the noun, not "record" the verb
     var scope: Scope? = nil          // where it applies (nil: this story)
 
     enum Scope: String, Codable, CaseIterable {

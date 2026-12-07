@@ -138,7 +138,7 @@ enum SharedDesignRules {
         return earlier[i].shares ?? []
     }
 
-    /// The links the DM sent: `[{"key": "varn-sigil", "on": "chest of the surcoat"}]`, or plain keys.
+    /// The links the DM sent: `[{"key": "corrin-sigil", "on": "chest of the surcoat"}]`, or plain keys.
     static func uses(_ json: JSON?) -> [SharedUse]? {
         guard let list = json?.arrayValue else { return nil }
         var out: [SharedUse] = []

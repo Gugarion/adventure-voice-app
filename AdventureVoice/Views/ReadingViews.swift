@@ -133,8 +133,8 @@ private struct PronunciationEditor: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("As written, e.g. the Combine", text: $entry.term).autocorrectionDisabled()
-                    TextField("Sounds like, e.g. KOM-byne", text: $entry.sounds).autocorrectionDisabled()
+                    TextField("As written, e.g. the Record", text: $entry.term).autocorrectionDisabled()
+                    TextField("Sounds like, e.g. REK-ord", text: $entry.sounds).autocorrectionDisabled()
                         .textInputAutocapitalization(.never)
                     Toggle("Match capitals exactly", isOn: $entry.matchCase)
                     Picker("Applies to", selection: Binding(get: { entry.where_ }, set: { entry.scope = $0 })) {
@@ -143,10 +143,10 @@ private struct PronunciationEditor: View {
                         }
                     }
                 } footer: {
-                    Text("Split syllables with hyphens. With \"Match capitals exactly\" on, \"Combine\" changes but \"combine\" (the verb) doesn't. For a word with two meanings, write a short phrase only the one meaning fits.")
+                    Text("Split syllables with hyphens. With \"Match capitals exactly\" on, \"Record\" changes but \"record\" (the verb) doesn't. For a word with two meanings, write a short phrase only the one meaning fits.")
                 }
                 Section {
-                    TextField("IPA (optional), e.g. ˈkɒmbaɪn", text: Binding(get: { entry.ipa ?? "" },
+                    TextField("IPA (optional), e.g. ˈrɛkɔːd", text: Binding(get: { entry.ipa ?? "" },
                                                                          set: { entry.ipa = $0.isEmpty ? nil : $0 }))
                         .autocorrectionDisabled().textInputAutocapitalization(.never)
                 } footer: {

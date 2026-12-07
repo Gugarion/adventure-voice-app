@@ -6,8 +6,8 @@ final class PlayerOptionsTests: XCTestCase {
     The bridge sways as the riders close in.
     [[options: mira]]
     A) Cut the rope bridge
-    B) Cover Tomas with the crossbow
-    [[Options: Tomas]]
+    B) Cover Edric with the crossbow
+    [[Options: Edric]]
     A) Sprint for the far side
     B) Hold the gap
     C) Shout a warning
@@ -27,7 +27,7 @@ final class PlayerOptionsTests: XCTestCase {
     func testPicksByAnyOfTheirKeys() {
         let t = TurnParser.parse(turn)
         let ana = PartyPlayer(name: "Ana", character: "Mira Vale", characterKey: "mira")
-        let bo = PartyPlayer(name: "Bo", character: "Tomas")
+        let bo = PartyPlayer(name: "Bo", character: "Edric")
         let cy = PartyPlayer(name: "Cy")
         XCTAssertEqual(t.options(for: ana.optionKeys).first?.text, "Cut the rope bridge")
         XCTAssertEqual(t.options(for: bo.optionKeys).count, 3)

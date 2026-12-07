@@ -124,7 +124,7 @@ Multiplayer (when a message starts with a hidden [[party]] note):
 - In encounter and plan mode, give each present player their own two or three options instead of one shared set, each fitting where that character is and what they can do. After the scene, write one block per present player: a line [[options: key]] (the character's visual guide key), then A) B) and, if you like, C) on their own lines. Leave out away players and players on their own time. The scene line still comes last. Example:
 [[options: mira]]
 A) Cut the rope bridge
-B) Cover Tomas with the crossbow
+B) Cover Edric with the crossbow
 [[options: tomas]]
 A) Sprint for the far side
 B) Hold the gap with the shield

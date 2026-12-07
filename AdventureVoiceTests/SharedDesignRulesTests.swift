@@ -46,31 +46,31 @@ final class SharedDesignRulesTests: XCTestCase {
     }
 
     func testAnEntrysOwnPlacementWinsOverItsKinds() {
-        let kind = [SharedUse(key: "varn", on: "cloak"), SharedUse(key: "style", on: nil)]
-        let own = [SharedUse(key: "varn", on: "shield"), SharedUse(key: "watch", on: nil), SharedUse(key: "watch", on: "x")]
+        let kind = [SharedUse(key: "corrin", on: "cloak"), SharedUse(key: "style", on: nil)]
+        let own = [SharedUse(key: "corrin", on: "shield"), SharedUse(key: "watch", on: nil), SharedUse(key: "watch", on: "x")]
         XCTAssertEqual(SharedDesignRules.merged(kind: kind, own: own),
-                       [SharedUse(key: "varn", on: "shield"), SharedUse(key: "style", on: nil), SharedUse(key: "watch", on: nil)])
+                       [SharedUse(key: "corrin", on: "shield"), SharedUse(key: "style", on: nil), SharedUse(key: "watch", on: nil)])
     }
 
     func testTheDMsLinksAreReadLeniently() {
-        let json = JSON.parse(#"[{"key": "Varn-Sigil", "on": "shield"}, "watch-uniform", {"key": "varn-sigil"}, {"key": " ", "on": "x"}, {"key": "style", "on": ""}]"#)
+        let json = JSON.parse(#"[{"key": "Corrin-Sigil", "on": "shield"}, "watch-uniform", {"key": "corrin-sigil"}, {"key": " ", "on": "x"}, {"key": "style", "on": ""}]"#)
         XCTAssertEqual(SharedDesignRules.uses(json),
-                       [SharedUse(key: "varn-sigil", on: "shield"), SharedUse(key: "watch-uniform"), SharedUse(key: "style")])
+                       [SharedUse(key: "corrin-sigil", on: "shield"), SharedUse(key: "watch-uniform"), SharedUse(key: "style")])
         XCTAssertNil(SharedDesignRules.uses(nil), "left out: the saved links stay")
         XCTAssertEqual(SharedDesignRules.uses(JSON.parse("[]")), [])
-        XCTAssertEqual(SharedDesignRules.key(for: "House Varn sigil"), "house-varn-sigil-design")
+        XCTAssertEqual(SharedDesignRules.key(for: "House Corrin sigil"), "house-corrin-sigil-design")
     }
 
-    private let looks = ["varn": "A large silver crescent moon above three wavy black lines, on a deep blue field",
+    private let looks = ["corrin": "A large silver crescent moon above three wavy black lines, on a deep blue field",
                          "domes": "Whitewashed walls, turquoise-tiled domes"]
 
     func testAnEntryShowsItsKindsDesignsAndItsOwn() {
-        let found = SharedDesignRules.designs(own: [SharedUse(key: "varn", on: "shield"), SharedUse(key: "missing")],
-                                              kind: [SharedUse(key: "domes"), SharedUse(key: "varn", on: "cloak")],
+        let found = SharedDesignRules.designs(own: [SharedUse(key: "corrin", on: "shield"), SharedUse(key: "missing")],
+                                              kind: [SharedUse(key: "domes"), SharedUse(key: "corrin", on: "cloak")],
                                               entry: "mira") { key in looks[key].map { ($0, key == "domes" ? SharedDesignRules.Form.building : SharedDesignRules.Form.emblem) } }
         XCTAssertEqual(found.map(\.look), [looks["domes"]!, sigil], "a link to nothing adds nothing")
         XCTAssertEqual(found.map(\.on), [nil, "shield"], "her own placement wins over her kind's")
-        XCTAssertTrue(SharedDesignRules.designs(own: [SharedUse(key: "varn")], kind: [], entry: "varn") { key in looks[key].map { ($0, SharedDesignRules.Form.emblem) } }.isEmpty,
+        XCTAssertTrue(SharedDesignRules.designs(own: [SharedUse(key: "corrin")], kind: [], entry: "corrin") { key in looks[key].map { ($0, SharedDesignRules.Form.emblem) } }.isEmpty,
                       "a design never shows itself")
         let member = KindRules.look("sandy hair", kindName: "Ashkin", kindLook: "porcelain-white skin")
         XCTAssertEqual(SharedDesignRules.look(member, designs: found, entryKind: "character"),
@@ -79,7 +79,7 @@ final class SharedDesignRulesTests: XCTestCase {
     }
 
     func testEarlierChaptersKeepTheirDesigns() {
-        let earlier = [LookEra(from: 1, look: "short black hair", shares: [SharedUse(key: "varn", on: "chest of the surcoat")])]
+        let earlier = [LookEra(from: 1, look: "short black hair", shares: [SharedUse(key: "corrin", on: "chest of the surcoat")])]
         let now = [SharedUse(key: "domes", on: "coat buttons")]
         XCTAssertEqual(SharedDesignRules.shares(at: 2, current: now, since: 3, earlier: earlier), earlier[0].shares)
         XCTAssertEqual(SharedDesignRules.shares(at: 3, current: now, since: 3, earlier: earlier), now)
