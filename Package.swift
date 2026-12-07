@@ -5,7 +5,11 @@ import PackageDescription
 
 let package = Package(
     name: "AdventureCore",
-    products: [.library(name: "AdventureCore", targets: ["AdventureCore"])],
+    products: [
+        .library(name: "AdventureCore", targets: ["AdventureCore"]),
+        // spike/android-bridge: the library an Android test app loads.
+        .library(name: "AdventureBridge", type: .dynamic, targets: ["AdventureBridge"]),
+    ],
     dependencies: [
         // Stands in for CryptoKit where Apple's own isn't there.
         .package(url: "https://github.com/apple/swift-crypto.git", from: "3.0.0"),
@@ -21,6 +25,17 @@ let package = Package(
             name: "AdventureCoreTests",
             dependencies: ["AdventureCore"],
             path: "AdventureVoiceTests",
+            swiftSettings: [.swiftLanguageMode(.v5)]),
+        .target(name: "CJNI", path: "spike/android-bridge/swift/CJNI"),
+        .target(
+            name: "AdventureBridge",
+            dependencies: ["AdventureCore", "CJNI"],
+            path: "spike/android-bridge/swift/AdventureBridge",
+            swiftSettings: [.swiftLanguageMode(.v5)]),
+        .testTarget(
+            name: "AdventureBridgeTests",
+            dependencies: ["AdventureBridge"],
+            path: "spike/android-bridge/swift/Tests",
             swiftSettings: [.swiftLanguageMode(.v5)]),
     ]
 )
