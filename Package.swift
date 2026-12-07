@@ -19,7 +19,9 @@ let package = Package(
             name: "AdventureCore",
             dependencies: [.product(name: "Crypto", package: "swift-crypto",
                                     condition: .when(platforms: [.linux, .android, .windows]))],
-            path: "AdventureVoice/Core",
+            path: "AdventureVoice",
+            // Core: the pure rules. Engine: stores and services that need nothing from Apple either.
+            sources: ["Core", "Engine"],
             swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(
             name: "AdventureCoreTests",

@@ -207,10 +207,12 @@ final class StoryStore {
     let root: URL
     private let fm = FileManager.default
 
-    private init() {
-        root = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    /// `root` is where stories are kept. The app uses its own Application Support folder; a test or another
+    /// kind of device passes a folder of its own.
+    init(root: URL? = nil) {
+        self.root = root ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Stories", isDirectory: true)
-        try? fm.createDirectory(at: root, withIntermediateDirectories: true)
+        try? fm.createDirectory(at: self.root, withIntermediateDirectories: true)
         checkFormat()
     }
 
@@ -542,7 +544,8 @@ final class StoryStore {
 
     /// Story bibles bundled in Resources as story-*.md, offered on the library screen.
     static func bundledBibles() -> [(title: String, text: String)] {
-        let urls = Bundle.main.urls(forResourcesWithExtension: "md", subdirectory: nil) ?? []
+        // Off Apple this list comes back as NSURL, so each one is turned into a URL.
+        let urls: [URL] = (Bundle.main.urls(forResourcesWithExtension: "md", subdirectory: nil) ?? []).map { $0 as URL }
         return urls.filter { $0.lastPathComponent.hasPrefix("story-") }.compactMap { url in
             guard let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
             let firstHeading = text.split(separator: "\n").first { $0.hasPrefix("#") }
@@ -661,5 +664,19 @@ extension VisualGuide {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         style = try c.decodeIfPresent(String.self, forKey: .style) ?? ""
         entries = (try c.decodeIfPresent([Lossy<VisualEntry>].self, forKey: .entries) ?? []).compactMap(\.value)
+    }
+}
+
+extension StoryStore {
+    /// How many earlier versions of a bible are kept (the newest ones).
+    static let keptBibleVersions = 20
+
+    /// Removes all but the newest `keep` saved versions in a history folder (names are timestamps).
+    func pruneHistory(_ folder: URL, keep: Int = StoryStore.keptBibleVersions) {
+        let fm = FileManager.default
+        let files = ((try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [])
+            .filter { $0.pathExtension == "md" }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+        for f in files.dropLast(keep) { try? fm.removeItem(at: f) }
     }
 }

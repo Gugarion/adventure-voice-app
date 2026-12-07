@@ -81,6 +81,7 @@ Story bibles never go in the repository: they're personal and full of spoilers. 
 ## Files
 
 - `AdventureVoice/App`: the play session, settings, picture queue, iCloud tables and story sync, notifications.
+- `AdventureVoice/Engine`: stores and services that need nothing from Apple (the story store, the DM tools); built and tested with the rules.
 - `AdventureVoice/Core`: pure rules (turn parsing, table moves, undo, nudges, the event log), covered by `AdventureVoiceTests`.
 - `AdventureVoice/Multiplayer`: tables for phones nearby (MultipeerConnectivity) and anywhere (iCloud).
 - `AdventureVoice/Claude`: API client (streaming, caching, fallbacks), DM tools, JSON helper.

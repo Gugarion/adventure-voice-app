@@ -3,18 +3,6 @@ import Foundation
 /// Keeps saved stories from growing without end: old bible versions, picture files nothing points to, and
 /// pictures copied from a host's table that hasn't been joined for a month. Nothing the player can see goes.
 extension StoryStore {
-    /// How many earlier versions of a bible are kept (the newest ones).
-    static let keptBibleVersions = 20
-
-    /// Removes all but the newest `keep` saved versions in a history folder (names are timestamps).
-    func pruneHistory(_ folder: URL, keep: Int = StoryStore.keptBibleVersions) {
-        let fm = FileManager.default
-        let files = ((try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [])
-            .filter { $0.pathExtension == "md" }
-            .sorted { $0.lastPathComponent < $1.lastPathComponent }
-        for f in files.dropLast(keep) { try? fm.removeItem(at: f) }
-    }
-
     /// Picture files in a story's art folder that no picture, look, lore entry or photo uses, and that are more than a
     /// day old (so a picture on its way in is never touched).
     func unusedPictures(in s: StoryMeta) -> [URL] {

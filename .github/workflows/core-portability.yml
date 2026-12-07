@@ -3,7 +3,7 @@
 name: Shared rules on Linux and Android
 on:
   push:
-    paths: ["AdventureVoice/Core/**", "AdventureVoiceTests/**", "Package.swift", ".github/workflows/core-portability.yml"]
+    paths: ["AdventureVoice/Core/**", "AdventureVoice/Engine/**", "AdventureVoiceTests/**", "Package.swift", ".github/workflows/core-portability.yml"]
   workflow_dispatch:
 jobs:
   linux:
