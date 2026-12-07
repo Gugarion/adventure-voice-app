@@ -66,6 +66,7 @@ enum TableAction: Equatable {
     case takeBack(UUID)
     case wantPicture(UUID, Int)
     case pronounce(UUID, String)
+    case correct(UUID, String)                  // "That's not right" on the Story so far page, for the DM's next turn
 
     /// The player the action came from.
     var player: UUID? {
@@ -77,7 +78,7 @@ enum TableAction: Equatable {
              .characterLook(let id, _, _), .choice(let id, _), .retouch(let id, _, _, _), .arc(let id, _),
              .confess(let id, _), .interview(let id, _), .mood(let id, _),
              .proposeStyle(let id, _), .styleVote(let id, _), .face(let id, _), .wantPicture(let id, _), .pronounce(let id, _),
-             .faceSource(let id, _, _), .reactOption(let id, _, _, _):
+             .faceSource(let id, _, _), .reactOption(let id, _, _, _), .correct(let id, _):
             return id
         case .requestSkip(let id), .ownTimeSkip(let id), .markRead(let id), .objectUndo(let id), .agreeUndo(let id), .takeBack(let id):
             return id
@@ -106,7 +107,12 @@ enum TableMoveRules {
             return party.ownTimeSkips.contains(id.uuidString) ? .none : .ownTimeSkip(id)
         case .skipVote(let yes): return live ? .voteSkip(id, yes) : .ownTimeSkipVote(id, yes)
         case .readInbox: return .markRead(id)
-        case .ask(let q, let term): return .ask(id, question: q, term: term)
+        case .ask(let q, let term):
+            // A Story so far correction rides on a question (StorySoFar.correctionTag), so it needs nothing new on the wire.
+            if term == nil, q.hasPrefix(StorySoFar.correctionTag) {
+                return StorySoFar.correction(inQuestion: q).map { .correct(id, $0) } ?? .none
+            }
+            return .ask(id, question: q, term: term)
         case .present(let here): return live ? .setPresent(id, here) : .setOwnTime(id, here)
         case .limits(let dials, let hardLines, let autopilot):
             return .limits(id, dials: dials, hardLines: hardLines, autopilot: autopilot)
