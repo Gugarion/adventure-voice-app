@@ -22,7 +22,7 @@ final class TableWireTests: XCTestCase {
         let voice = VoiceProfile(engine: .kokoro, voice: "af_heart", speed: 1.1, pitch: 0.9, style: "")
         let set = TableVoiceSet(locked: true, narrator: voice, characters: ["mara": voice], names: ["mara": "Mara"], clips: [])
         XCTAssertEqual(try JSONDecoder().decode(TableVoiceSet.self, from: JSONEncoder().encode(set)), set)
-        let lore = LoreEntry(term: "The Reach", aliases: ["the Pale Reach"], description: "A cold sea.")
-        XCTAssertEqual(lore.names, ["the Pale Reach", "The Reach"])
+        let lore = LoreEntry(term: "The Marsh", aliases: ["the Lantern Marsh"], description: "A made-up place.")
+        XCTAssertEqual(lore.names, ["the Lantern Marsh", "The Marsh"])
     }
 }
