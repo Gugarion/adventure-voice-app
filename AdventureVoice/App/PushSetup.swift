@@ -2,12 +2,23 @@ import CloudKit
 import UIKit
 import UserNotifications
 
-/// Links the app was opened with (invites, rejoin links), also when they arrive through the scene delegate
-/// below rather than SwiftUI's onOpenURL.
+/// Links the app was opened with (invites, rejoin links), however they arrive: SwiftUI's onOpenURL, the scene
+/// delegate below, or a universal link (an https join link, once the build has a web address and the
+/// associated-domains entitlement; see docs/join-links.md). Each is read once, by JoinLink; anything else is ignored.
 @MainActor
 final class DeepLinks: ObservableObject {
     static let shared = DeepLinks()
-    @Published var url: URL?
+    @Published var invite: Invite?
+
+    func open(_ url: URL) {
+        if let i = Invite(url) { invite = i }
+    }
+
+    /// A universal link: iOS hands the app the web page it would have opened.
+    func open(_ activity: NSUserActivity) {
+        guard activity.activityType == NSUserActivityTypeBrowsingWeb, let url = activity.webpageURL else { return }
+        open(url)
+    }
 }
 
 /// Launch set-up, iCloud pushes, and accepting iCloud table invites.
@@ -46,7 +57,12 @@ final class SceneDelegate: NSObject, UIWindowSceneDelegate {
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
         guard !TestLaunch.layoutGallery else { return }
         if let metadata = connectionOptions.cloudKitShareMetadata { Task { await CloudTables.shared.accept(metadata) } }
-        if let url = connectionOptions.urlContexts.first?.url { DeepLinks.shared.url = url }
+        if let url = connectionOptions.urlContexts.first?.url { DeepLinks.shared.open(url) }
+        if let activity = connectionOptions.userActivities.first { DeepLinks.shared.open(activity) }
+    }
+
+    func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {
+        DeepLinks.shared.open(userActivity)
     }
 
     func windowScene(_ windowScene: UIWindowScene, userDidAcceptCloudKitShareWith cloudKitShareMetadata: CKShare.Metadata) {
@@ -54,6 +70,6 @@ final class SceneDelegate: NSObject, UIWindowSceneDelegate {
     }
 
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
-        if let url = URLContexts.first?.url { DeepLinks.shared.url = url }
+        if let url = URLContexts.first?.url { DeepLinks.shared.open(url) }
     }
 }

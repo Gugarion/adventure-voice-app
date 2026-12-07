@@ -153,8 +153,9 @@ struct LibraryView: View {
             }
             .window(isPresented: $showSettings, onDismiss: refresh) { SettingsView() }
             .fullWindow(isPresented: $joiningTable) { JoinTableView(invite: invite) }
-            .onOpenURL(perform: openLink)
-            .onReceive(DeepLinks.shared.$url.compactMap { $0 }) { openLink($0) }
+            .onOpenURL { DeepLinks.shared.open($0) }
+            .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { DeepLinks.shared.open($0) }
+            .onReceive(DeepLinks.shared.$invite.compactMap { $0 }) { openLink($0) }
             .onReceive(NotificationCenter.default.publisher(for: StorySync.changed)) { _ in refresh() }
             .task { refresh() }
             .fullWindow(isPresented: $welcome) {
@@ -294,9 +295,8 @@ struct LibraryView: View {
         }
     }
 
-    /// An invite or rejoin link: open the join screen with it.
-    private func openLink(_ url: URL) {
-        guard let i = Invite(url) else { return }
+    /// A join link (already read by JoinLink): open the join screen with it.
+    private func openLink(_ i: Invite) {
         invite = i
         welcome = false
         UserDefaults.standard.set(true, forKey: "welcome.seen")

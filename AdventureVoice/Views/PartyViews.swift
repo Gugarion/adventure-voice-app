@@ -640,7 +640,7 @@ private struct NearbyPhonesSection: View {
             Toggle("Let phones nearby join", isOn: Binding(get: { table.isOpen }, set: { $0 ? table.open() : table.close() }))
                 .disabled(session.party.players.isEmpty)
             if table.isOpen {
-                Button("Invite", systemImage: "qrcode") { windows.show { InviteView(invite: Invite()) } }
+                Button("Invite", systemImage: "qrcode") { windows.show { InviteView(invite: Invite(.nearby)) } }
             }
             ForEach(table.requests) { r in
                 HStack {
@@ -678,7 +678,7 @@ private struct CloudSection: View {
     var body: some View {
         Section {
             if cloud.isConnected {
-                if let link = session.party.cloudShareURL.flatMap(URL.init(string:)) {
+                if let link = inviteLink {
                     ShareLink(item: link, message: Text("Join my Adventure Together game: open this link on your iPhone and accept it.")) {
                         Label("Invite", systemImage: "person.badge.plus")
                     }
@@ -712,6 +712,14 @@ private struct CloudSection: View {
         } footer: {
             Text("Friends open the link on their iPhone and play live or on their own time. Anyone with the link can join, so send it only to the players.")
         }
+    }
+
+    /// The link to send: the app's https join link once the build has a web address (JoinLink decides), else
+    /// iCloud's own invite link. A link iCloud made in a shape JoinLink doesn't know is sent just as iCloud made it.
+    private var inviteLink: URL? {
+        guard let url = session.party.cloudShareURL.flatMap(URL.init(string:)) else { return nil }
+        guard let invite = ICloudInvite(url) else { return url }
+        return Invite(.cloud(invite)).shareable
     }
 }
 

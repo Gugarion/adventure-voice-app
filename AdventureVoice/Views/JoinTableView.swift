@@ -2,12 +2,15 @@ import SwiftUI
 
 /// On a friend's phone: find a story table nearby, pick who you play, and play along.
 struct JoinTableView: View {
-    /// From an invite link (look nearby) or a turn notice (straight back to this phone's seat).
+    /// From a join link: look nearby, accept an iCloud invite, or (from a turn notice) go straight back to this phone's seat.
     var invite: Invite? = nil
     @StateObject private var guest = TableGuest()
     @Environment(\.dismiss) private var dismiss
     @State private var name = TableGuest.savedName
     @State private var choosingCloud: String?          // an iCloud table picked, before choosing live or own time
+    @State private var pasted = ""                     // "Paste a link"
+    @State private var openingLink = false             // asking iCloud about an invite
+    @State private var linkProblem: String?
 
     var body: some View {
         NavigationStack {
@@ -79,18 +82,22 @@ struct JoinTableView: View {
         }
         .onDisappear { guest.leave() }
         .onAppear { findAutomatically() }
-        // A turn alert tapped while this screen was already open.
+        // A link opened while this screen was already open (a turn alert tapped, an iCloud invite accepted).
         .onChange(of: invite) { _, new in
-            if let link = new?.rejoin { guest.rejoinTable(link) }
+            if let new { follow(new.target) }
         }
     }
 
     /// Playing at a table, where the status strip shows notices.
     private var atTable: Bool { guest.status == .connected && guest.state?.you != nil }
 
-    /// One "Find a game" screen: it looks nearby by itself, or goes straight back to a seat from a turn notice.
+    /// One "Find a game" screen: it looks nearby by itself, or follows the link it was opened with.
     private func findAutomatically() {
-        if let link = invite?.rejoin, guest.status == .idle { guest.rejoinTable(link); return }
+        if let target = invite?.target, target != .nearby, guest.status == .idle { follow(target); return }
+        lookNearby()
+    }
+
+    private func lookNearby() {
         let n = name.trimmingCharacters(in: .whitespaces)
         guard guest.status == .idle, !n.isEmpty else { return }
         TableGuest.savedName = n
@@ -155,6 +162,14 @@ struct JoinTableView: View {
                      : "The host opens their story, taps Invite, then Let phones nearby join.")
             }
             Section {
+                TextField("Paste a link", text: $pasted)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.URL)
+                    .onSubmit(openPasted)
+                Button(openingLink ? "Opening..." : "Open link", systemImage: "link") { openPasted() }
+                    .disabled(openingLink || pasted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                if let linkProblem { Text(linkProblem).font(.caption).foregroundStyle(.red) }
                 Button("Tables shared with me", systemImage: "icloud") { guest.findCloudTables() }
                 ForEach(guest.cloudTables) { f in
                     Button(f.title) { choosingCloud = f.story }
@@ -162,8 +177,39 @@ struct JoinTableView: View {
             } header: {
                 Text("Have an invite link?")
             } footer: {
-                Text("Open the host's invite link on this iPhone and accept it; the table opens by itself. Your phone tells you when the story needs you, even with the app closed.")
+                Text("Tap the host's invite link on this iPhone, or paste it here; the table opens by itself. Your phone tells you when the story needs you, even with the app closed.")
             }
+        }
+    }
+
+    /// Where a join link leads: tables nearby, an iCloud invite to accept, or back to this phone's seat.
+    private func follow(_ target: JoinTarget) {
+        linkProblem = nil
+        switch target {
+        case .nearby:
+            if guest.status == .idle { lookNearby() }
+        case .rejoin(let link):
+            guest.rejoinTable(link)
+        case .cloud(let cloudInvite):
+            // Once accepted, iCloud's table opens through its rejoin link (see CloudTables.accept).
+            openingLink = true
+            Task {
+                linkProblem = await CloudTables.shared.open(cloudInvite)
+                openingLink = false
+            }
+        }
+    }
+
+    /// "Paste a link": the link on its own or the whole message it came in.
+    private func openPasted() {
+        guard let target = JoinLink.parse(pasted: pasted, address: .current) else {
+            linkProblem = "That isn't an Adventure Together invite link."
+            return
+        }
+        pasted = ""
+        follow(target)
+        if target == .nearby && guest.status == .idle {
+            linkProblem = "Type your name above to look for the host's table nearby."
         }
     }
 

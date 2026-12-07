@@ -17,6 +17,9 @@ settings:
     PRIVACY_POLICY_URL: "https://example.com/adventure-together/privacy"
     SUPPORT_URL: "https://example.com/adventure-together/support"
     SUPPORT_EMAIL: "support@example.com"
+    # Where join links live (https://<address>/join). While it's this placeholder the app shows only its own
+    # adventurevoice:// QR code and iCloud's invite links, never a dead link. docs/join-links.md says how to turn it on.
+    JOIN_LINK_ADDRESS: "https://example.com/adventure-together"
 packages:
   # On-device neural voices (Kokoro, Qwen3-TTS). Models download inside the app; none are bundled.
   MLXAudio:
@@ -120,13 +123,14 @@ targets:
         PrivacyPolicyURL: $(PRIVACY_POLICY_URL)
         SupportURL: $(SUPPORT_URL)
         SupportEmail: $(SUPPORT_EMAIL)
+        JoinLinkAddress: $(JOIN_LINK_ADDRESS)
         NSPhotoLibraryAddUsageDescription: Adventure Together saves story pictures to your Photos when you ask it to.
         NSCameraUsageDescription: Adventure Together uses the camera when you take a photo to draw your character from.
         NSMicrophoneUsageDescription: Adventure Together listens so you can answer the story by speaking.
         NSSpeechRecognitionUsageDescription: Your spoken replies are turned into text on your iPhone and sent to the story.
         NSLocalNetworkUsageDescription: Adventure Together finds phones nearby for shared games, and can ask your PC to draw scene illustrations.
         NSBonjourServices: [_adv-table._tcp, _adv-table._udp]
-        # Invite links and QR codes (adventurevoice://join?...) open the join screen with everything filled in.
+        # The app's own links (adventurevoice://join, adventurevoice://rejoin?...) open the join screen. Read by JoinLink.
         CFBundleURLTypes:
           - CFBundleURLName: adventurevoice
             CFBundleURLSchemes: [adventurevoice]

@@ -71,20 +71,37 @@ final class CloudTables {
 
     // MARK: Joining (player's phone)
 
+    /// An iCloud invite that came inside a join link or was pasted: iCloud is asked about it, then it is accepted
+    /// just like an invite tapped in Messages. Returns a problem to show, or nil.
+    func open(_ invite: ICloudInvite) async -> String? {
+        guard await isAvailable() else { return Self.unavailable }
+        let metadata: CKShare.Metadata
+        do {
+            metadata = try await container.shareMetadata(for: invite.url)
+        } catch {
+            return "Couldn't open this invite. Ask the host to send it again."
+        }
+        return await accept(metadata)
+    }
+
     /// The player accepted an invite: join the shared zone, remember it, and go to the table.
-    func accept(_ metadata: CKShare.Metadata) async {
+    /// Returns a problem to show, or nil (also told to the table screen, if one is open).
+    @discardableResult
+    func accept(_ metadata: CKShare.Metadata) async -> String? {
         do {
             _ = try await container.accept(metadata)
         } catch {
-            guest?.notice = "Couldn't accept the invite: \(error.localizedDescription)"
-            return
+            let problem = "Couldn't accept the invite: \(error.localizedDescription)"
+            guest?.notice = problem
+            return problem
         }
         let zone = metadata.share.recordID.zoneID
-        guard let story = CloudRules.story(fromZone: zone.zoneName) else { return }
+        guard let story = CloudRules.story(fromZone: zone.zoneName) else { return "This invite isn't for an Adventure Together table." }
         Self.saveZone(zone, for: story)
         Self.askForNotifications()
         await subscribe()
         _ = await UIApplication.shared.open(RejoinLink(table: story, mode: .cloud).url)
+        return nil
     }
 
     private static let zonesKey = "cloud.tables"          // story id -> the host's iCloud user (zone owner)
