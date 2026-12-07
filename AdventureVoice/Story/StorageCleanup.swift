@@ -3,12 +3,13 @@ import Foundation
 /// Keeps saved stories from growing without end: old bible versions, picture files nothing points to, and
 /// pictures copied from a host's table that hasn't been joined for a month. Nothing the player can see goes.
 extension StoryStore {
-    /// Picture files in a story's art folder that no picture, look, lore entry or photo uses, and that are more than a
+    /// Picture files in a story's art folder that no picture, look, world entry or photo uses, and that are more than a
     /// day old (so a picture on its way in is never touched).
     func unusedPictures(in s: StoryMeta) -> [URL] {
         let fm = FileManager.default
         let guide = visualGuide(for: s).entries
-        var used = Set(illustrations(for: s).map(\.file) + guide.compactMap(\.referenceImage) + lore(for: s).compactMap(\.picture))
+        var used = Set(illustrations(for: s).map(\.file) + guide.compactMap(\.referenceImage) + world(for: s).entries.compactMap(\.picture))
+        used.formUnion((loadList(LoreEntry.self, loreURL(for: s)) ?? []).compactMap(\.picture))   // a story not moved over yet
         used.formUnion(guide.compactMap(\.photo))                                   // players' photos
         used.formUnion(party(for: s).players.compactMap(\.photo))
         used.formUnion(sheetDrafts(for: s).values.flatMap { [$0.file, $0.base] })      // sheets waiting for the host

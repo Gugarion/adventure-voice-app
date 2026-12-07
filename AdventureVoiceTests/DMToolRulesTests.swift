@@ -20,13 +20,44 @@ final class DMToolRulesTests: XCTestCase {
         XCTAssertEqual(r["is_error"]?.boolValue, false)
     }
 
-    func testLoreItemsSkipIncompleteEntries() throws {
-        let input: JSON = ["entries": [["term": " Harbor Ward ", "description": "The docks.", "aliases": ["the Ward", ""], "key": "Ward"],
-                                       ["term": "", "description": "no term"],
-                                       ["term": "Lantern"]]]
-        let items = try XCTUnwrap(DMToolRules.loreItems(input))
-        XCTAssertEqual(items, [DMToolRules.LoreItem(term: "Harbor Ward", description: "The docks.", aliases: ["the Ward"], key: "ward")])
-        XCTAssertNil(DMToolRules.loreItems([:]))
+    func testWorldPatchesMapOneToOneAndSkipBadEntries() throws {
+        let input: JSON = ["entries": [
+            ["id": " House-Wren ", "kind": "house", "name": "House Wren", "known": "Boat builders.", "secret": "Broke.",
+             "knownBy": [["character": "Mira", "version": "Rich, she thinks."]], "addLinks": [["rel": "sworn to", "to": "queen"]],
+             "look": "a blue wren", "form": "emblem"],
+            ["id": "bad", "kind": "spaceship"],
+            ["id": "queen", "status": "dead", "confirm": true],
+        ]]
+        let read = try XCTUnwrap(DMToolRules.worldPatches(input))
+        XCTAssertEqual(read.patches.map(\.id), ["house-wren", "queen"])
+        XCTAssertEqual(read.problems.count, 1)
+        let wren = read.patches[0]
+        XCTAssertEqual(wren.kind, .house)
+        XCTAssertEqual(wren.secret, "Broke.")
+        XCTAssertEqual(wren.addLinks, [WorldLink(rel: .swornTo, to: "queen")])
+        XCTAssertNil(wren.look)                    // looks stay with the visual guide
+        XCTAssertNil(wren.form)
+        XCTAssertEqual(read.patches[1].status, .dead)
+        XCTAssertEqual(read.patches[1].confirm, true)
+        XCTAssertNil(DMToolRules.worldPatches([:]))
+        // Known-by names reach the id each character goes by.
+        let fixed = DMToolRules.canonicalKnowers([wren], characters: ["mira": "mira-fen"])
+        XCTAssertEqual(fixed[0].knownBy?.first?.character, "mira-fen")
+        XCTAssertEqual(DMToolRules.canonicalKnowers([WorldRules.Patch(id: "x", knownBy: [.init(character: "Old Tam")])], characters: [:])[0]
+                        .knownBy?.first?.character, "old-tam")
+    }
+
+    func testWorldToolOffersNoDesignsOrLooks() throws {
+        let tool = WorldTool.tool
+        XCTAssertEqual(tool["name"]?.stringValue, "update_world")
+        let entry = tool["input_schema"]?["properties"]?["entries"]?["items"]?["properties"]
+        XCTAssertNil(entry?["look"])
+        XCTAssertNil(entry?["form"])
+        XCTAssertFalse(entry?["kind"]?["enum"]?.arrayValue?.contains(.string("design")) ?? true)
+        if case .array(let all) = DMTools.tools(multiplayer: false) {
+            XCTAssertTrue(all.contains { $0["name"]?.stringValue == "update_world" })
+            XCTAssertFalse(all.contains { $0["name"]?.stringValue == "save_lore" })
+        } else { XCTFail("no tools") }
     }
 
     func testPronunciationsMergeByTermAndScope() throws {

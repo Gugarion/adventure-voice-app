@@ -160,7 +160,7 @@ extension GameSession {
         for job in artJobs where artTasks[job.id] == nil && !stalled.contains(job.id) {
             guard artTasks.count < limit else { return }
             // A scene that hasn't gone yet waits for the sheets it will use: its focus people's and its place's.
-            if job.key == nil, job.lore == nil, job.promptID == nil,
+            if job.key == nil, job.world == nil, job.promptID == nil,
                !sheetKeys.isDisjoint(with: SceneShotRules.focus(job.sceneLine) + [job.place].compactMap { $0 }) { continue }
             let id = job.id
             artTasks[id] = Task { [weak self] in
@@ -187,9 +187,9 @@ extension GameSession {
                 return
             }
             var prompt: ImagePrompt
-            if let loreID = job.lore {
-                guard let l = lore.first(where: { $0.id == loreID }) else { finishArt(job.id); return }
-                prompt = lorePrompt(l)
+            if let entryID = job.world {
+                guard let e = world.entry(entryID) else { finishArt(job.id); return }
+                prompt = lorePrompt(e)
             } else if let key = job.key, job.fix != nil {
                 guard canMakeSheets, let e = visualGuide.entry(key), let fix = fixPrompt(job, entry: e) else { finishArt(job.id); return }
                 prompt = fix
@@ -229,7 +229,7 @@ extension GameSession {
             } else {
                 finishArt(job.id)
                 var what = job.key == nil ? "that scene" : job.fix != nil ? "that sheet fix" : "a reference sheet"
-                if job.lore != nil { what = "that lore picture" }
+                if job.world != nil { what = "that lore picture" }
                 report(error, what: what)
             }
         }
@@ -266,8 +266,8 @@ extension GameSession {
         defer { finishArt(job.id) }
         UsageStore.shared.count(.picture)
         if by == "PC" { pcUnreachable = false }
-        if let loreID = job.lore {
-            do { try keepLorePicture(image, for: loreID) }
+        if let entryID = job.world {
+            do { try keepLorePicture(image, for: entryID) }
             catch { self.error = "Couldn't save that picture: \(error.localizedDescription)" }
         } else if job.draft == true {
             do { try keepDraft(image, job: job) }

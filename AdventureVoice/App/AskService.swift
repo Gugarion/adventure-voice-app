@@ -2,23 +2,26 @@ import CoreGraphics
 import Foundation
 import SwiftUI
 
-// MARK: Lore pictures and links (the questions themselves are in Engine/AskSession.swift)
+// MARK: World pictures and links (the questions themselves are in Engine/AskSession.swift)
 
 extension GameSession {
     var canPaintLore: Bool { settings.backendKind.isAutomatic && settings.hasBackend }
-    var lorePainting: Set<UUID> { Set(artJobs.compactMap(\.lore)) }
+    var lorePainting: Set<String> { Set(artJobs.compactMap(\.world)) }
 
-    func paintLore(_ id: UUID) {
-        guard canPaintLore, let l = lore.first(where: { $0.id == id }), !lorePainting.contains(id) else { return }
-        var job = PendingArt(scene: l.term)
-        job.lore = id
+    /// Paints a card for a world entry the host can see.
+    func paintLore(_ id: String) {
+        guard canPaintLore, let e = world.entry(id), !lorePainting.contains(id) else { return }
+        var job = PendingArt(scene: e.name)
+        job.world = id
         addArt(job)
     }
 
-    func lorePrompt(_ l: LoreEntry) -> ImagePrompt {
-        var prompt = ImagePrompt(scene: l.description, style: visualGuide.style,
+    /// The picture of a world entry from what the players know of it (never its secret), with its visual guide
+    /// look and reference picture when it has one.
+    func lorePrompt(_ w: WorldEntry) -> ImagePrompt {
+        var prompt = ImagePrompt(scene: w.known.isEmpty ? w.name : w.known, style: visualGuide.style,
                                  looks: [], references: [], seed: Int.random(in: 1..<900_000_000))
-        if let k = l.key, let e = visualGuide.entry(k) {
+        if let e = visualGuide.entry(w.id) {
             prompt.looks = [(e.name, e.look)]
             if let file = e.referenceImage, let image = ImageFiles.cgImage(at: store.imageURL(file, story: story)) {
                 prompt.references = [image]
@@ -28,23 +31,24 @@ extension GameSession {
         return prompt
     }
 
-    func keepLorePicture(_ image: CGImage, for id: UUID) throws {
-        guard let i = lore.firstIndex(where: { $0.id == id }) else { return }
+    func keepLorePicture(_ image: CGImage, for id: String) throws {
+        guard let i = world.entries.firstIndex(where: { $0.id == id }) else { return }
         guard let png = ImageFiles.png(image) else { throw DMError(message: "Couldn't encode the picture.") }
         let file = "lore-\(UUID().uuidString).png"
         try png.write(to: store.imageURL(file, story: story))
-        if let old = lore[i].picture { try? FileManager.default.removeItem(at: store.imageURL(old, story: story)) }
-        lore[i].picture = file
-        store.saveLore(lore, for: story)
+        if let old = world.entries[i].picture { try? FileManager.default.removeItem(at: store.imageURL(old, story: story)) }
+        world.entries[i].picture = file
+        store.saveWorld(world, for: story)
     }
 
-    /// Story text with each lore term linked (its first mention in the passage), as lore://<id>.
-    static func linked(_ text: String, lore: [LoreEntry]) -> AttributedString {
+    /// Story text with each world name this phone may see linked (its first mention in the passage), as
+    /// lore://<entry id>.
+    static func linked(_ text: String, links: [NameLink]) -> AttributedString {
         var a = AttributedString(text)
-        guard !lore.isEmpty else { return a }
+        guard !links.isEmpty else { return a }
         var taken: [Range<AttributedString.Index>] = []
-        var done: Set<UUID> = []
-        let names = lore.flatMap { l in l.names.map { (name: $0, id: l.id) } }.sorted { $0.name.count > $1.name.count }
+        var done: Set<String> = []
+        let names = links.flatMap { l in l.names.map { (name: $0, id: l.id) } }.sorted { $0.name.count > $1.name.count }
         func edge(_ c: Character?) -> Bool { c.map { !$0.isLetter && !$0.isNumber } ?? true }
         for n in names where !done.contains(n.id) {
             var from = a.startIndex
@@ -53,7 +57,8 @@ extension GameSession {
                 let before: Character? = r.lowerBound == a.startIndex ? nil : a.characters[a.characters.index(before: r.lowerBound)]
                 let after: Character? = r.upperBound == a.endIndex ? nil : a.characters[r.upperBound]
                 if edge(before) && edge(after) && !taken.contains(where: { $0.overlaps(r) }),
-                   let url = URL(string: "lore://\(n.id.uuidString)") {
+                   let host = n.id.addingPercentEncoding(withAllowedCharacters: Self.linkSafe),
+                   let url = URL(string: "lore://\(host)") {
                     a[r].link = url
                     a[r].underlineStyle = Text.LineStyle(pattern: .dot)
                     taken.append(r)
@@ -66,8 +71,12 @@ extension GameSession {
         return a
     }
 
-    nonisolated static func loreID(_ url: URL) -> UUID? {
-        guard url.scheme == "lore", let host = url.host else { return nil }
-        return UUID(uuidString: host)
+    /// Entry ids go in a link's host as they are when they're plain (most are slugs), percent-encoded otherwise.
+    nonisolated static let linkSafe = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-")
+
+    /// The world entry a link in the story opens.
+    nonisolated static func loreID(_ url: URL) -> String? {
+        guard url.scheme == "lore", let host = url.host(percentEncoded: true), !host.isEmpty else { return nil }
+        return host.removingPercentEncoding
     }
 }

@@ -3,10 +3,17 @@ import Foundation
 // MARK: Story so far and "That's not right" (the rules are in Core/StorySoFar.swift)
 
 extension GameSession {
-    /// The Story so far page as the host's phone shows it: the player-safe parts of the bible, the lore and the
-    /// names of the characters and places in the visual guide. Never the DM Vault.
+    /// The Story so far page as the host's phone shows it: the player-safe parts of the bible, the world as the
+    /// host's character knows it and the names of the characters and places in the visual guide. Never the DM
+    /// Vault, a world secret or another character's version.
     var storySoFar: StorySoFar.Page {
-        StorySoFar.page(notes: store.bible(for: story), lore: lore, guide: visualGuide.entries)
+        StorySoFar.page(notes: store.bible(for: story), world: hostWorldCards, guide: visualGuide.entries)
+    }
+
+    /// A player's corrections still waiting for the DM, for their own phone.
+    func waitingCorrections(by id: UUID?) -> [String] {
+        guard let id else { return [] }
+        return party.corrections.filter { $0.player == id }.map(\.text)
     }
 
     /// "That's not right": a player's note on what the story got wrong or forgot. It waits with the party and goes

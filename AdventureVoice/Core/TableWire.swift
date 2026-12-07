@@ -6,7 +6,7 @@ import Foundation
 enum TableWire {
     static let service = "adv-table"           // also listed under NSBonjourServices in project.yml
     /// Raise when phones on different builds could misunderstand each other. Builds before this had none (1).
-    static let version = 12                    // 3: planning rounds; 4: undo with objections; 6: character photos; 7: iCloud only; 8: undo asks the players it affects; 9: Party choice, Your call, arc cards; 10: reaction faces drawn from recipes; 11: a reaction face of the player themself; 12: reactions on options outside a vote
+    static let version = 13                    // 3: planning rounds; 4: undo with objections; 6: character photos; 7: iCloud only; 8: undo asks the players it affects; 9: Party choice, Your call, arc cards; 10: reaction faces drawn from recipes; 11: a reaction face of the player themself; 12: reactions on options outside a vote; 13: the world record instead of the lore glossary, table rules, corrections, the display role, fate results
     static let mismatch = "The phones at this table have different versions of Adventure Together. Update every phone to the latest build so nothing goes missing."
 
     static func encode(_ m: TableMessage) -> Data? {
@@ -38,6 +38,7 @@ struct TableEntry: Codable, Identifiable, Hashable {
     var options: [TableOption] = []
     var spoken: String? = nil      // the latest DM turn with its speaker tags, for reading it aloud in each voice
     var result: ChoiceResult? = nil  // a closed Party choice, shown as its options rather than as text
+    var fate: FateOutcome? = nil     // the fate check drawn for this turn, when there was one
 }
 
 /// A place at the table, as other phones see it.
@@ -70,7 +71,7 @@ struct TableState: Codable {
     var skipVote: SkipVote?      // an open vote to skip the current moment
     var rejoinToken: String? = nil   // lets this phone come straight back after a dropped connection
     var pictures: [TablePicture] = []  // the scene pictures and reference sheets to show
-    var lore: [LoreEntry]? = nil       // the story's lore glossary (nothing from the DM Vault)
+    var world: WorldUpdate? = nil      // the world as this phone may see it (WorldWire); nil: nothing changed
     var voices: TableVoiceSet? = nil   // the host's voices, and whether players may change them
     var pronunciations: [Pronunciation]? = nil   // the story's pronunciation guide, so every phone says names the same
     var version: Int? = nil                      // the host's TableWire.version
@@ -108,6 +109,36 @@ struct TableState: Codable {
     var ceiling: [String: Int]? = nil            // the host's content limits for the whole table
     var canPaint: Bool? = nil                    // the host's phone paints pictures by itself, so a player can ask for one
     var takeBack: Bool? = nil                    // this player has a move they can take back now
+    var tableRules: TableRules? = nil            // the story's table rules, Open world included (read-only here)
+    var corrections: [String]? = nil             // this player's "That's not right" notes still waiting for the DM
+    var display: Bool? = nil                     // this device is the room's shared screen (TableWire.forDisplay)
+    var screenPlaysSound: Bool? = nil            // a shared screen in the room plays every sound: phones stay silent
+}
+
+extension TableWire {
+    /// The state for a shared screen (the display role): a device in the room with no player of its own that shows
+    /// the story to everyone. It keeps the public story, pictures, whose turn it is, the options and votes, and
+    /// the world as the whole table knows it; everything that belongs to one player is taken out, whatever the
+    /// state was built with.
+    static func forDisplay(_ s: TableState, world: WorldUpdate?) -> TableState {
+        var d = s
+        d.you = nil
+        d.yourMove = nil
+        d.rejoinToken = nil
+        d.notes = nil
+        d.interview = nil
+        d.interviewThinking = nil
+        d.arcSuggestion = nil
+        d.confessions = nil
+        d.takeBack = nil
+        d.corrections = nil
+        d.removed = nil
+        d.choice = s.choice?.visible(to: nil)
+        d.world = world
+        d.display = true
+        d.screenPlaysSound = true
+        return d
+    }
 }
 
 enum TableMessage: Codable {
@@ -126,7 +157,7 @@ enum TableMessage: Codable {
     case skipVote(Bool)
     case wantPictures([String])
     case wantVoices([String])
-    case ask(question: String, term: String?)   // a question for the DM (or a lore look-up), answered privately
+    case ask(question: String, term: String?)   // a question for the DM (or a look-up of a name), answered privately
     case readInbox
     case present(Bool)
     case limits(dials: [String: Int], hardLines: String, autopilot: String)
@@ -148,6 +179,8 @@ enum TableMessage: Codable {
     case takeBack                                // take back my last move
     case wantPicture(Int)                        // please paint this turn
     case pronounce(String)                       // how my character's name is said
+    case correct(String)                         // "That's not right" on the Story so far page, for the DM's next turn
+    case display                                 // this device joins as the room's shared screen, with no player
     case leave
 }
 
@@ -165,22 +198,4 @@ struct TablePicture: Codable, Hashable, Identifiable {
 /// A picture at a table shared over iCloud: the JPEG rides inside a small JSON file (base64).
 struct SharedPicture: Codable {
     var jpeg: Data
-}
-
-/// One entry in the story's lore glossary: a name or term from the world, with what the player has
-/// learned about it. It never holds anything from the DM Vault, so everyone at the table can read it.
-struct LoreEntry: Codable, Identifiable, Hashable {
-    var id = UUID()
-    var term: String
-    var aliases: [String]? = nil          // other ways the story refers to it ("the Reach")
-    var description: String
-    var key: String? = nil                // its visual guide entry, when it has one
-    var picture: String? = nil            // a picture painted for it (file in the story's art folder)
-    var updated = Date()
-
-    /// Every name it's linked by in the story text, longest first.
-    var names: [String] {
-        ([term] + (aliases ?? [])).map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { $0.count >= 3 }.sorted { $0.count > $1.count }
-    }
 }

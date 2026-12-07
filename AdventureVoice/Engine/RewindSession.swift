@@ -35,7 +35,7 @@ extension GameSession {
         let point = RestorePoint(label: label, move: Self.isHiddenMove(text) ? nil : text, speakerID: speaker?.id, actors: actors,
                                  sent: text, story: meta, messageCount: count, lastMessage: last,
                                  bible: RewindRules.digest(bible), universeBible: universe.map { RewindRules.digest($0) },
-                                 party: party, guide: visualGuide, lore: lore, pronunciations: pronunciations,
+                                 party: party, guide: visualGuide, world: world, pronunciations: pronunciations,
                                  illustrations: illustrations, hostNotes: notes)
         return (point, bible, universe)
     }
@@ -135,7 +135,7 @@ extension GameSession {
         meta.narratorVoice = story.narratorVoice
         meta.universeID = story.universeID
         let universe = found.universeBible ?? store.universe(story.universeID).map { store.universeBible($0) }
-        restore(TurnSnapshot(story: meta, bible: found.bible, universeBible: universe, guide: point.guide, lore: point.lore,
+        restore(TurnSnapshot(story: meta, bible: found.bible, universeBible: universe, guide: point.guide, world: point.worldToRestore ?? world,
                              pronunciations: point.pronunciations,
                              frameworkNotes: try? String(contentsOf: store.frameworkNotesURL, encoding: .utf8)))
         store.saveMessages(Array(chapterMessages.prefix(point.messageCount)), for: story, chapter: story.chapter)

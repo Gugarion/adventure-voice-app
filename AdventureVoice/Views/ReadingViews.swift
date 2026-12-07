@@ -4,7 +4,7 @@ import SwiftUI
 /// Everything happens on the phone, so it costs nothing.
 struct ReadingText: View {
     let text: String
-    let lore: [LoreEntry]
+    let links: [NameLink]               // world names this phone may open from the text
     @ObservedObject var narrator: Narrator
     var active: Bool
     @AppStorage("highlightReading") private var highlight = true
@@ -15,15 +15,15 @@ struct ReadingText: View {
         if active && highlight && !voiceOver, let r = narrator.reading {
             // Neural voices with word timings need a quick refresh; Apple voices report each word themselves.
             TimelineView(.periodic(from: .now, by: r.words == nil ? 1 : 0.08)) { context in
-                Text(Self.marked(text, lore: lore, reading: r, now: context.date))
+                Text(Self.marked(text, links: links, reading: r, now: context.date))
             }
         } else {
-            Text(GameSession.linked(text, lore: lore))
+            Text(GameSession.linked(text, links: links))
         }
     }
 
-    static func marked(_ text: String, lore: [LoreEntry], reading r: Narrator.Reading, now: Date) -> AttributedString {
-        var a = GameSession.linked(text, lore: lore)
+    static func marked(_ text: String, links: [NameLink], reading r: Narrator.Reading, now: Date) -> AttributedString {
+        var a = GameSession.linked(text, links: links)
         guard let line = lineRange(of: r.text, in: text) else { return a }
         let ns = text as NSString
         if let range = Range(line, in: text), let ar = Range<AttributedString.Index>(range, in: a) {
@@ -172,7 +172,7 @@ private struct PronunciationEditor: View {
 
 // MARK: Story guide
 
-/// The story's notes (no spoilers), its lore glossary and how names are said, as tabs of one screen.
+/// The story's notes (no spoilers), its world as the host may see it and how names are said, as tabs of one screen.
 struct StoryGuideView: View {
     enum Tab: String, Identifiable { case notes, lore, sayings; var id: String { rawValue } }
     @ObservedObject var session: GameSession
@@ -182,8 +182,8 @@ struct StoryGuideView: View {
         TabView(selection: $tab) {
             StoryNotesView(story: session.story)
                 .tabItem { Label("Notes", systemImage: "book") }.tag(Tab.notes)
-            LoreListView(session: session)
-                .tabItem { Label("Lore", systemImage: "character.book.closed") }.tag(Tab.lore)
+            WorldListView(session: session)
+                .tabItem { Label("World", systemImage: "character.book.closed") }.tag(Tab.lore)
             PronunciationsView(session: session)
                 .tabItem { Label("Pronunciations", systemImage: "textformat.abc") }.tag(Tab.sayings)
         }

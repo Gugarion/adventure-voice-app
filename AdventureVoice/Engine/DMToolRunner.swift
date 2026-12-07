@@ -130,13 +130,16 @@ extension GameSession {
                 ? "Delivered privately to \(p.name), on their own phone or a pass-the-phone screen after this turn is read out."
                 : "\(p.name) is away, so it waits until they're back.")
 
-        case "save_lore":
-            guard let items = DMToolRules.loreItems(input) else { return result("entries is missing. Nothing was saved.", error: true) }
-            for l in items {
-                keepLore(term: l.term, description: l.description, aliases: l.aliases,
-                         key: l.key.flatMap { visualGuide.entry($0) != nil ? $0 : nil })
-            }
-            return result("Saved \(items.count) lore entries.")
+        case .some(WorldTool.name):
+            guard let read = DMToolRules.worldPatches(input) else { return result("entries is missing. Nothing was saved.", error: true) }
+            let patches = DMToolRules.canonicalKnowers(read.patches, characters: worldCharacterIDs)
+            let issues = updateWorld(patches, by: .dm)
+            // The free checks, for the entries this call touched: two entries with one name, links to nothing.
+            let touched = Set(patches.map(\.id))
+            let found = WorldRules.check(world).filter { touched.contains($0.id) }
+            let problems = read.problems + (issues + found).map(\.message)
+            return result(problems.isEmpty ? "Saved \(patches.count) entries." : "Saved, except: " + problems.joined(separator: " "),
+                          error: patches.isEmpty)
 
         case "save_pronunciations":
             guard let merged = DMToolRules.mergePronunciations(input, into: pronunciations, inUniverse: story.universeID != nil) else {

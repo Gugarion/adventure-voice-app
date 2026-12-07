@@ -43,7 +43,7 @@ final class StorySoFarTests: XCTestCase {
     """
 
     func testOnlyAllowedSectionsAppear() {
-        let page = StorySoFar.page(notes: Self.bible, lore: [])
+        let page = StorySoFar.page(notes: Self.bible, world: [])
         XCTAssertEqual(page.chapters, [
             .init(chapter: 1, lines: ["Mira leaves the village with the lantern."]),
             .init(chapter: 2, lines: ["The fog takes the old bridge; Kit ferries Mira across."]),
@@ -78,17 +78,42 @@ final class StorySoFarTests: XCTestCase {
             // No headings at all.
             "\(secret)\nChapter log\n\(secret)",
         ]
-        let lore = [LoreEntry(term: "Secret of the bell", description: secret),
-                    LoreEntry(term: "The ford", description: "A shallow crossing. Spoiler: \(secret)")]
+        // World entries that carry a planted text where only the DM or another character may read it (words the
+        // line filter wouldn't catch): the page is built from the cards the host's phone makes for this player,
+        // which never hold them.
+        let planted = "PLANTED-ZQX-TEXT"
+        var world = World()
+        world.entries = [
+            WorldEntry(id: "bell", kind: .item, name: "The bell", known: "It rang at dawn.", secret: planted, revealed: true),
+            WorldEntry(id: "ford", kind: .place, name: "The ford", known: "A shallow crossing.", revealed: true,
+                       knownBy: [WorldEntry.Knowing(character: "kit", version: "Kit thinks \(planted)"),
+                                 WorldEntry.Knowing(character: "mira")]),
+            WorldEntry(id: "cave", kind: .place, name: "The cave", known: "A dark hollow.", secret: planted),   // nobody knows it
+            WorldEntry(id: "vow", kind: .event, name: "The vow", known: "Sworn at the ford.",
+                       knownBy: [WorldEntry.Knowing(character: "kit", version: planted)]),               // only Kit knows it
+        ]
+        let cards = WorldWire.cards(world, for: .player(character: "mira"), openWorld: false)
+        let openCards = WorldWire.cards(world, for: .player(character: "mira"), openWorld: true)
+        let lore = [WorldCard(id: "a", kind: "custom", name: "Secret of the bell", text: secret),
+                    WorldCard(id: "b", kind: "place", name: "The ford", text: "A shallow crossing. Spoiler: \(secret)")]
         let guide = [VisualEntry(key: "vault-door", kind: "place", name: "Vault \(secret)", look: secret)]
         for (i, bible) in layouts.enumerated() {
-            let page = StorySoFar.page(notes: bible, lore: lore, guide: guide)
-            XCTAssertFalse(text(page).contains(secret), "layout \(i) showed the secret: \(text(page))")
+            for list in [lore, cards, openCards] {
+                let page = StorySoFar.page(notes: bible, world: list, guide: guide)
+                XCTAssertFalse(text(page).contains(secret), "layout \(i) showed the secret: \(text(page))")
+                XCTAssertFalse(text(page).contains(planted), "layout \(i) showed a world secret: \(text(page))")
+            }
         }
+        XCTAssertEqual(Set(cards.map(\.id)), ["bell", "ford"])
+        XCTAssertEqual(StorySoFar.page(notes: "", world: cards).places.map(\.about), ["A shallow crossing."])
+        // Kit sees their own version of the ford, and the vow only Kit knows.
+        let kit = StorySoFar.page(notes: "", world: WorldWire.cards(world, for: .player(character: "kit"), openWorld: false))
+        XCTAssertEqual(kit.places.first { $0.name == "The ford" }?.about, "Kit thinks \(planted)")
+        XCTAssertEqual(kit.others.first { $0.title == "Events" }?.names.first?.name, "The vow")
         // What's around a hidden part still shows.
-        XCTAssertEqual(StorySoFar.page(notes: layouts[1], lore: []).chapters.flatMap(\.lines), ["The road.", "The ford."])
-        XCTAssertEqual(StorySoFar.page(notes: layouts[2], lore: []).threads, ["The bell."])
-        XCTAssertEqual(StorySoFar.page(notes: layouts[3], lore: []).now, ["At the ford."])
+        XCTAssertEqual(StorySoFar.page(notes: layouts[1], world: []).chapters.flatMap(\.lines), ["The road.", "The ford."])
+        XCTAssertEqual(StorySoFar.page(notes: layouts[2], world: []).threads, ["The bell."])
+        XCTAssertEqual(StorySoFar.page(notes: layouts[3], world: []).now, ["At the ford."])
     }
 
     func testUnknownSectionsDefaultToHidden() {
@@ -102,7 +127,7 @@ final class StorySoFarTests: XCTestCase {
 
     func testChapterLogUnderChapterHeadings() {
         let notes = "## Chapter log\n### Chapter 1\n- Leaves home.\n- Meets Kit.\n### Chapter 2\nCrosses the ford.\n## Cast\n- Kit"
-        XCTAssertEqual(StorySoFar.page(notes: notes, lore: []).chapters, [
+        XCTAssertEqual(StorySoFar.page(notes: notes, world: []).chapters, [
             .init(chapter: 1, lines: ["Leaves home.", "Meets Kit."]),
             .init(chapter: 2, lines: ["Crosses the ford."]),
         ])
@@ -110,7 +135,7 @@ final class StorySoFarTests: XCTestCase {
 
     func testNumberedLinesInsideASectionAreLines() {
         let notes = "## Open threads\n1. Party splits at the ford.\n2. The bell.\n## Cast\nKit"
-        XCTAssertEqual(StorySoFar.page(notes: notes, lore: []).threads, ["Party splits at the ford.", "The bell."])
+        XCTAssertEqual(StorySoFar.page(notes: notes, world: []).threads, ["Party splits at the ford.", "The bell."])
     }
 
     func testChapterPrefix() {
@@ -119,36 +144,39 @@ final class StorySoFarTests: XCTestCase {
         XCTAssertNil(StorySoFar.chapterPrefix("Chase on the rooftops"))
     }
 
-    func testPeopleAndPlacesFromTheGuideWithTheirLore() {
-        let lore = [LoreEntry(term: "Kit", description: "A ferryman.", key: "kit"),
-                    LoreEntry(term: "Old Ford", description: "Where the road meets the river."),
-                    LoreEntry(term: "Fogkin", description: "Shapes in the fog.", key: "fogkin-people"),
-                    LoreEntry(term: "The Bell", description: "It rang at dawn.")]
+    func testPeopleAndPlacesFromTheWorldAndTheGuide() {
+        let lore = [WorldCard(id: "kit", kind: "person", name: "Kit", text: "A ferryman."),
+                    WorldCard(id: "old-ford", kind: "place", name: "Old Ford", text: "Where the road meets the river."),
+                    WorldCard(id: "fogkin-people", kind: "people", name: "Fogkin", text: "Shapes in the fog."),
+                    WorldCard(id: "bell", kind: "item", name: "The Bell", text: "It rang at dawn.", claim: true),
+                    WorldCard(id: "rumour", kind: "something-newer", name: "A rumour", text: "Heard at the inn.")]
         let guide = [VisualEntry(key: "mira", kind: "character", name: "Mira", look: "tall"),
                      VisualEntry(key: "kit", kind: "character", name: "Kit", look: "short"),
                      VisualEntry(key: "ford", kind: "place", name: "Old Ford", look: "water"),
                      VisualEntry(key: "fogkin-people", kind: "species", name: "Fogkin", look: "grey"),
                      VisualEntry(key: "boat", kind: "vehicle", name: "The Skiff", look: "small"),
                      VisualEntry(key: "x", kind: "something-new", name: "Mystery", look: "?")]
-        let page = StorySoFar.page(notes: "", lore: lore, guide: guide)
+        let page = StorySoFar.page(notes: "", world: lore, guide: guide)
         XCTAssertEqual(page.people, [.init(name: "Kit", about: "A ferryman."), .init(name: "Mira", about: "")])
         XCTAssertEqual(page.places, [.init(name: "Old Ford", about: "Where the road meets the river.")])
-        // Lore is player-safe whatever it's about; guide entries of other kinds are never listed by themselves.
-        XCTAssertEqual(page.otherNames.map(\.name), ["Fogkin", "The Bell"])
+        // The rest of the world by sort, an unconfirmed claim marked; guide entries of other kinds are never listed.
+        XCTAssertEqual(page.others.map(\.title), ["Groups and peoples", "Things", "Other names"])
+        XCTAssertEqual(page.others[1].names, [.init(name: "The Bell", about: "It rang at dawn.", claim: true)])
+        XCTAssertEqual(page.others[2].names.map(\.name), ["A rumour"])
         XCTAssertFalse(text(page).contains("Skiff"))
         XCTAssertFalse(text(page).contains("Mystery"))
         XCTAssertFalse(text(page).contains("tall"))             // looks aren't part of the page
     }
 
-    func testJoinedPhoneWithoutGuideListsLoreAsOtherNames() {
-        let page = StorySoFar.page(notes: "", lore: [LoreEntry(term: "Kit", description: "A ferryman.", key: "kit")])
-        XCTAssertTrue(page.people.isEmpty)
-        XCTAssertEqual(page.otherNames, [.init(name: "Kit", about: "A ferryman.")])
+    func testJoinedPhoneWithoutGuideSortsByKind() {
+        let page = StorySoFar.page(notes: "", world: [WorldCard(id: "kit", kind: "person", name: "Kit", text: "A ferryman.")])
+        XCTAssertEqual(page.people, [.init(name: "Kit", about: "A ferryman.")])
+        XCTAssertTrue(page.others.isEmpty)
     }
 
     func testEmptyStory() {
-        XCTAssertTrue(StorySoFar.page(notes: "", lore: []).isEmpty)
-        XCTAssertTrue(StorySoFar.page(notes: "## DM Vault\nAll of it", lore: []).isEmpty)
+        XCTAssertTrue(StorySoFar.page(notes: "", world: []).isEmpty)
+        XCTAssertTrue(StorySoFar.page(notes: "## DM Vault\nAll of it", world: []).isEmpty)
     }
 
     // MARK: "That's not right"
@@ -176,20 +204,22 @@ final class StorySoFarTests: XCTestCase {
         XCTAssertEqual(forged.components(separatedBy: "[[").count, 2)
     }
 
-    func testCorrectionFromAJoinedPhoneRidesOnAQuestion() {
+    func testCorrectionFromAJoinedPhoneIsItsOwnMove() throws {
         let id = UUID()
         var party = Party()
         party.players = [PartyPlayer(name: "Host"), PartyPlayer(name: "Sam")]
-        let q = StorySoFar.correctionQuestion("Kit has the lantern")
-        XCTAssertEqual(StorySoFar.correction(inQuestion: q), "Kit has the lantern")
-        XCTAssertNil(StorySoFar.correction(inQuestion: "Who is Kit?"))
-        XCTAssertEqual(TableMoveRules.action(for: .ask(question: q, term: nil), player: id, live: false, party: party),
+        XCTAssertEqual(TableMoveRules.action(for: .correct("  Kit has\nthe lantern "), player: id, live: false, party: party),
                        .correct(id, "Kit has the lantern"))
-        XCTAssertEqual(TableMoveRules.action(for: .ask(question: StorySoFar.correctionTag + "  ", term: nil), player: id, live: true, party: party),
-                       .none)
-        XCTAssertEqual(TableMoveRules.action(for: .ask(question: "Who is Kit?", term: nil), player: id, live: true, party: party),
-                       .ask(id, question: "Who is Kit?", term: nil))
+        XCTAssertEqual(TableMoveRules.action(for: .correct("   "), player: id, live: true, party: party), .none)
+        XCTAssertEqual(TableMoveRules.action(for: .correct("Kit"), player: nil, live: true, party: party), .none)
+        // A question that looks like the old marked correction is only a question now.
+        XCTAssertEqual(TableMoveRules.action(for: .ask(question: "[[story correction]] Kit", term: nil), player: id, live: true, party: party),
+                       .ask(id, question: "[[story correction]] Kit", term: nil))
         XCTAssertEqual(TableAction.correct(id, "x").player, id)
+        // It travels as a message of its own.
+        let data = try XCTUnwrap(TableWire.encode(.correct("Kit has the lantern")))
+        guard case .correct(let back)? = TableWire.decode(data) else { return XCTFail("not read back as a correction") }
+        XCTAssertEqual(TableMove(.correct(back)), .correct("Kit has the lantern"))
     }
 
     func testCorrectionsWaitWithTheParty() throws {
@@ -215,6 +245,6 @@ final class StorySoFarTests: XCTestCase {
 
     private func text(_ p: StorySoFar.Page) -> String {
         (p.chapters.flatMap(\.lines) + p.now + p.threads
-         + (p.people + p.places + p.otherNames).flatMap { [$0.name, $0.about] }).joined(separator: "\n")
+         + (p.people + p.places + p.others.flatMap(\.names)).flatMap { [$0.name, $0.about] }).joined(separator: "\n")
     }
 }

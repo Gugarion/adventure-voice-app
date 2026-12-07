@@ -76,6 +76,42 @@ struct GuestTableRulesView: View {
     }
 }
 
+/// The story's table rules as the host set them (the wizard's pages, read-only), with Open world.
+struct GuestStoryRulesView: View {
+    let rules: TableRules?
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if let rules {
+                    ForEach(TableRules.Page.allCases) { page in
+                        let dials = TableRules.dials.filter { $0.page == page }
+                        if !dials.isEmpty || !rules.note(page).isEmpty {
+                            Section(page.title) {
+                                ForEach(dials) { d in LabeledContent(d.title, value: d.stops[rules.stop(d.id)]) }
+                                if !rules.note(page).isEmpty { Text(rules.note(page)).font(.callout) }
+                            }
+                        }
+                    }
+                    Section {
+                        LabeledContent("Open world", value: rules.isOpenWorld ? "On" : "Off")
+                    } footer: {
+                        Text(rules.isOpenWorld ? "Everyone sees what can be learned about every name in the world, not only what their own character knows."
+                                               : "You see what your own character knows about the world.")
+                    }
+                } else {
+                    Text("The host hasn't set table rules for this story yet.").foregroundStyle(.secondary)
+                }
+                Section {} footer: { Text("Only the host changes these.") }
+            }
+            .navigationTitle("Table rules")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+    }
+}
+
 /// Everything about the player's own character: look and photo, reaction faces, arc card, limits and autopilot,
 /// how the name is said, and stepping away.
 struct GuestMyCharacterView: View {

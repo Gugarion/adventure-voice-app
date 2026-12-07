@@ -6,9 +6,10 @@ import Foundation
 /// - three sections of the story notes (the bible with the DM Vault already cut out): the chapter log, the current
 ///   state and the open threads. Every other section is left out, whatever it is called, so a section the DM adds
 ///   later (or one renamed) stays hidden until it's added here on purpose;
-/// - the lore glossary, which the DM writes only from what the players have learned (app-instructions.md);
-/// - the names of characters and places in the visual guide, which players can already see. Other kinds of entry
-///   (species, designs, vehicles, objects, anything new) only decide nothing: they're never listed by themselves.
+/// - the world as this player may see it: WorldCards, built on the host's phone by WorldWire from the `.player`
+///   view, which never carry a secret, another character's version or an entry this character doesn't know;
+/// - the names of characters and places in the visual guide, which players can already see. Other kinds of guide
+///   entry (species, designs, vehicles, objects, anything new) decide nothing: they're never listed by themselves.
 /// On top of that, any heading or line that mentions the vault, a secret, a spoiler or the DM alone is dropped,
 /// so a DM that tucks a secret inside an allowed section still doesn't show it.
 enum StorySoFar {
@@ -27,7 +28,16 @@ enum StorySoFar {
     struct Name: Equatable, Identifiable {
         var name: String
         var about: String
+        /// A player said so and the story hasn't confirmed it yet.
+        var claim = false
         var id: String { name }
+    }
+
+    /// Other world entries of one sort ("Groups and peoples", "Things").
+    struct NameGroup: Equatable, Identifiable {
+        var title: String
+        var names: [Name]
+        var id: String { title }
     }
 
     struct Page: Equatable {
@@ -35,23 +45,23 @@ enum StorySoFar {
         var now: [String] = []              // where things stand
         var people: [Name] = []
         var places: [Name] = []
-        var otherNames: [Name] = []         // lore that isn't a known person or place
+        var others: [NameGroup] = []        // the rest of the world this player knows, by sort
         var threads: [String] = []          // still open
 
         var isEmpty: Bool {
-            chapters.isEmpty && now.isEmpty && people.isEmpty && places.isEmpty && otherNames.isEmpty && threads.isEmpty
+            chapters.isEmpty && now.isEmpty && people.isEmpty && places.isEmpty && others.isEmpty && threads.isEmpty
         }
     }
 
     // MARK: Building the page
 
-    /// The page from the story notes, the lore and the visual guide's entries. `notes` may be the whole bible:
-    /// the DM Vault is cut out first, and then only the allowed sections are read. A joined phone, which has no
-    /// visual guide, passes no entries, and its lore all goes under other names.
-    static func page(notes: String, lore: [LoreEntry], guide: [VisualEntry] = []) -> Page {
+    /// The page from the story notes, this player's world cards and the visual guide's entries. `notes` may be
+    /// the whole bible: the DM Vault is cut out first, and then only the allowed sections are read. A joined phone,
+    /// which has no visual guide, passes no entries.
+    static func page(notes: String, world: [WorldCard], guide: [VisualEntry] = []) -> Page {
         var page = Page()
         readNotes(StoryText.playerView(of: notes), into: &page)
-        sortNames(lore: lore, guide: guide, into: &page)
+        sortNames(world: world, guide: guide, into: &page)
         return page
     }
 
@@ -176,41 +186,51 @@ enum StorySoFar {
         return t.trimmingCharacters(in: .whitespaces)
     }
 
-    /// People and places from the visual guide's characters and places, each with its lore when there is some;
-    /// the rest of the lore under other names.
-    private static func sortNames(lore: [LoreEntry], guide: [VisualEntry], into page: inout Page) {
-        var used = Set<UUID>()
-        func loreFor(_ e: VisualEntry) -> LoreEntry? {
-            lore.first { $0.key?.lowercased() == e.key.lowercased() }
-                ?? lore.first { $0.term.caseInsensitiveCompare(e.name) == .orderedSame }
+    /// Which list a world entry goes in. People and places have their own; the rest are grouped by sort.
+    static func group(of kind: WorldEntry.Kind) -> String {
+        switch kind {
+        case .person, .ruler: return "People you've met"
+        case .land, .realm, .settlement, .place: return "Places"
+        case .house, .faction, .people: return "Groups and peoples"
+        case .creature: return "Creatures"
+        case .item, .vehicle: return "Things"
+        case .event: return "Events"
+        case .custom, .thread, .design: return "Other names"
+        }
+    }
+
+    static let groupOrder = ["Groups and peoples", "Creatures", "Things", "Events", "Other names"]
+
+    /// People, places and the rest from the player's world cards (their own version of each, marked when it's
+    /// still a claim), then any character or place of the visual guide the cards don't name.
+    private static func sortNames(world: [WorldCard], guide: [VisualEntry], into page: inout Page) {
+        var named = Set<String>()
+        var groups: [String: [Name]] = [:]
+        for c in world {
+            let name = c.name.trimmingCharacters(in: .whitespaces)
+            guard !name.isEmpty, !denied(name) else { continue }
+            let item = Name(name: name, about: denied(c.text) ? "" : c.text, claim: c.isClaim)
+            named.formUnion(c.names.map(WorldRules.fold) + [WorldRules.fold(name)])
+            switch group(of: c.entryKind) {
+            case "People you've met": page.people.append(item)
+            case "Places": page.places.append(item)
+            case let g: groups[g, default: []].append(item)
+            }
         }
         for e in guide {
             let name = e.name.trimmingCharacters(in: .whitespaces)
-            guard !name.isEmpty, !denied(name) else { continue }
-            let l = loreFor(e)
-            let about = l.map(\.description) ?? ""
-            let item = Name(name: name, about: denied(about) ? "" : about)
+            guard !name.isEmpty, !denied(name), !named.contains(WorldRules.fold(name)) else { continue }
+            named.insert(WorldRules.fold(name))
             switch e.kind {
-            case "character":
-                guard !page.people.contains(where: { $0.name == name }) else { continue }
-                page.people.append(item)
-            case "place":
-                guard !page.places.contains(where: { $0.name == name }) else { continue }
-                page.places.append(item)
-            default:
-                continue                          // species, designs, vehicles, objects and new kinds: not listed
+            case "character": page.people.append(Name(name: name, about: ""))
+            case "place": page.places.append(Name(name: name, about: ""))
+            default: continue                     // species, designs, vehicles, objects and new kinds: not listed
             }
-            if let l { used.insert(l.id) }
-        }
-        for l in lore where !used.contains(l.id) {
-            let term = l.term.trimmingCharacters(in: .whitespaces)
-            guard !term.isEmpty, !denied(term) else { continue }
-            page.otherNames.append(Name(name: term, about: denied(l.description) ? "" : l.description))
         }
         let byName: (Name, Name) -> Bool = { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         page.people.sort(by: byName)
         page.places.sort(by: byName)
-        page.otherNames.sort(by: byName)
+        page.others = groupOrder.compactMap { g in groups[g].map { NameGroup(title: g, names: $0.sorted(by: byName)) } }
     }
 
     // MARK: "That's not right"
@@ -227,18 +247,6 @@ enum StorySoFar {
         return t.isEmpty ? nil : t
     }
 
-    /// A joined phone sends its correction as a question to the DM marked with this, so phones need nothing new
-    /// to carry it; the host's phone takes it as a correction (TableMoveRules), never as a question.
-    static let correctionTag = "[[story correction]] "
-
-    static func correctionQuestion(_ text: String) -> String { correctionTag + text }
-
-    /// The correction in a question from a joined phone, or nil when it's an ordinary question.
-    static func correction(inQuestion q: String) -> String? {
-        guard q.hasPrefix(correctionTag) else { return nil }
-        return cleanCorrection(String(q.dropFirst(correctionTag.count)))
-    }
-
     /// The hidden note that takes the players' corrections to the DM with the next turn, or nil when there are none.
     static func dmNote(_ corrections: [StoryCorrection]) -> String? {
         let lines = corrections.compactMap { c -> String? in
@@ -247,7 +255,7 @@ enum StorySoFar {
             return "- \(who): \u{201C}\(text)\u{201D}"
         }
         guard !lines.isEmpty else { return nil }
-        return "[[player correction]] On the Story so far page, which shows the players the story notes without the DM Vault and the lore, a player said this is wrong or missing. Check it against the story bible and this chapter. If they're right, treat it as fact from here on, and fix the bible and lore at your next save. If the story really went otherwise, keep what happened and say so briefly in [brackets] before the scene. Never reveal anything from the DM Vault in answering it, and don't mention this note otherwise:\n"
+        return "[[player correction]] On the Story so far page, which shows the players the story notes without the DM Vault and what their characters know of the world, a player said this is wrong or missing. Check it against the story bible, the world and this chapter. If they're right, treat it as fact from here on, and fix the bible and the world at your next save. If the story really went otherwise, keep what happened and say so briefly in [brackets] before the scene. Never reveal anything from the DM Vault in answering it, and don't mention this note otherwise:\n"
             + lines.joined(separator: "\n")
     }
 }

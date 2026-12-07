@@ -24,17 +24,18 @@ struct StorySoFarView: View {
 }
 
 /// Story so far on a joined phone, from what the host's phone already sends it: the story notes (without the DM
-/// Vault) and the lore. A correction goes to the host's phone, which shows it to the host and passes it to the DM.
+/// Vault) and the world as this player's character knows it. A correction goes to the host's phone, which shows it
+/// to the host, passes it to the DM, and shows it back here until it has gone.
 struct GuestStorySoFarView: View {
     @ObservedObject var guest: TableGuest
     @Environment(\.dismiss) private var dismiss
     @State private var correcting = false
-    @State private var sent: [StoryCorrection] = []      // sent from this window, so the player sees it went
 
     var body: some View {
+        let waiting = (guest.state?.corrections ?? []).map { StoryCorrection(text: $0) }
         NavigationStack {
-            StorySoFarList(page: StorySoFar.page(notes: guest.notes, lore: guest.state?.lore ?? []), table: true,
-                           waiting: sent, waitingTitle: "You told the DM",
+            StorySoFarList(page: StorySoFar.page(notes: guest.notes, world: guest.world), table: true,
+                           waiting: waiting, waitingTitle: "You told the DM",
                            emptyText: guest.notes.isEmpty ? "The host's phone hasn't sent the story so far yet." : nil) { correcting = true }
                 .navigationTitle("Story so far")
                 .navigationBarTitleDisplayMode(.inline)
@@ -43,9 +44,8 @@ struct GuestStorySoFarView: View {
         .window(isPresented: $correcting) {
             StoryCorrectionSheet(table: true) { raw in
                 guard let text = StorySoFar.cleanCorrection(raw) else { return }
-                guest.send(.ask(question: StorySoFar.correctionQuestion(text), term: nil))
+                guest.send(.correct(text))
                 guest.notice = "Sent. The host can see it, and the DM gets it with the next turn."
-                sent.append(StoryCorrection(text: text))
             }
         }
     }
@@ -82,7 +82,7 @@ struct StorySoFarList: View {
             lines("Where things stand", page.now)
             names("People you've met", page.people)
             names("Places", page.places)
-            names("Other names", page.otherNames)
+            ForEach(page.others) { g in names(g.title, g.names) }
             lines("Still open", page.threads)
             if !waiting.isEmpty {
                 Section {
@@ -130,6 +130,7 @@ struct StorySoFarList: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(items[i].name).font(.headline)
                         if !items[i].about.isEmpty { Text(items[i].about) }
+                        if items[i].claim { ClaimMark() }
                     }
                 }
             }

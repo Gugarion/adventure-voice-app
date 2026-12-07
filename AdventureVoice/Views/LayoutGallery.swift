@@ -8,7 +8,7 @@ import UIKit
 struct LayoutGallery: View {
     enum Screen: String, CaseIterable {
         case pictures, vote, summary, moments, lobby, settings, faces, faceEditor, faceSection, optionReactions, tips, looks, sheetFix
-        case tableRules
+        case tableRules, world
         case lookWindows, rowWindows      // the window tests (WindowStaysOpenUITests), not the layout pictures
     }
 
@@ -35,6 +35,14 @@ struct LayoutGallery: View {
             } else if screen == .tableRules {
                 // The first page of the table rules wizard, with words typed in its box.
                 TableRulesWizard(rules: Self.tableRules, save: { _ in })
+            } else if screen == .world {
+                // The host's World screen: entries they know (a claim, a spoiler they chose), hidden ones by count.
+                NavigationStack {
+                    WorldList(seen: Self.worldSeen, hidden: Self.worldHidden, unlocked: ["salt-gate"], openWorld: false,
+                              setOpenWorld: { _ in }, reveal: { _ in })
+                        .navigationTitle("World")
+                        .navigationBarTitleDisplayMode(.inline)
+                }
             } else if screen == .faceEditor {
                 FaceEditor(start: Self.faces[Self.ben] ?? FaceRecipe(), done: { _ in })
             } else if screen == .faceSection {
@@ -180,7 +188,7 @@ struct LayoutGallery: View {
             Label("B) Bluff your way past the guards with the stolen badge.", systemImage: "checkmark")
                 .font(.callout).foregroundStyle(.secondary)
             PastOptionReactions(all: Self.leftReactions, turn: 3, names: Self.names, face: { Self.face($0) })
-        case .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .lookWindows, .rowWindows, .tableRules:
+        case .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .lookWindows, .rowWindows, .tableRules, .world:
             EmptyView()
         }
     }
@@ -195,6 +203,20 @@ struct LayoutGallery: View {
         r.setNote("We like heists and long cons, and a rival crew that keeps turning up at the worst moment.", for: .story)
         return r
     }()
+
+    /// Made-up world entries as the host sees them, and two they haven't learned yet.
+    private static let worldSeen: [WorldRules.Seen] = [
+        WorldRules.Seen(id: "mira", kind: .person, name: "Mira of the Fens", text: "A ferry pilot who knows every channel of the marsh and owes the harbour master a great deal of money.",
+                        secret: nil, claim: false, status: .active, links: []),
+        WorldRules.Seen(id: "salt-gate", kind: .place, name: "The Salt Gate", text: "A sea wall of black stone.",
+                        secret: "The portcullis chain was cut through and only looks whole.", claim: false, status: .active, links: []),
+        WorldRules.Seen(id: "uncle-bram", kind: .person, name: "Lord Bram", text: "The knight's uncle, a lord of the coast.",
+                        secret: nil, claim: true, status: .active, links: []),
+    ]
+    private static let worldHidden: [WorldEntry] = [
+        WorldEntry(id: "lantern-guild", kind: .faction, name: "The Lantern Guild", revealed: true),
+        WorldEntry(id: "drowned-bell", kind: .item, name: "The Drowned Bell"),
+    ]
 
     /// A made-up story with a character, a shared design he shows and a place. Kept in memory only.
     @MainActor private static let session: GameSession = {

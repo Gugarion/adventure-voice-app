@@ -56,7 +56,13 @@ struct TableRules: Codable, Hashable {
 
     var stops: [String: Int] = [:]      // dial id -> stop; missing means the dial's standard
     var notes: [String: String] = [:]   // page -> the table's own words for it
+    /// Open world: every player (and the host) sees what the players could learn about every world entry, not
+    /// only what their own character knows. Secrets stay with the DM either way. Not a dial: it changes what the
+    /// app shows, not how the DM tells the story, so the DM's rules note doesn't mention it.
+    var openWorld: Bool? = nil
     var updated = Date()
+
+    var isOpenWorld: Bool { openWorld == true }
 
     static func dial(_ id: String) -> Dial? { dials.first { $0.id == id } }
 
