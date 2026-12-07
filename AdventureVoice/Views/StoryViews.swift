@@ -660,7 +660,7 @@ private struct StyleEditor: View {
                         QuickTipRows(text: style, field: .style)
                     }
                 } footer: {
-                    Text("Only how pictures are painted: medium, palette, lighting and mood, in 10 to 25 words. Anything else named here shows up in every picture. New pictures use it, the reference sheets are painted again in it, and you can choose to paint the old pictures again.")
+                    Text("Only how pictures are painted: medium, lighting and mood, in 10 to 25 words. Anything else named here shows up in every picture, and named colours get painted into everyone's clothes. New pictures use it, the reference sheets are painted again in it, and you can choose to paint the old pictures again.")
                 }
                 if hasTips, let review {
                     DescriptionTipsSection(review: review, use: { style = $0; save(checked: true) }, keep: {

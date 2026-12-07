@@ -54,19 +54,18 @@ enum SheetBackground {
         }
         guard edge.filter({ d[$0] <= near }).count * 100 >= edge.count * 85 else { return false }
 
-        // Up to 4 neighbours of a pixel; -1 where there's none.
-        func neighbours(_ i: Int) -> [Int] {
-            let x = i % w
-            return [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i >= w ? i - w : -1, i + w < n ? i + w : -1]
-        }
+        // Grows `region` from `seeds` through 4-connected pixels within `limit` of the background colour. No
+        // arrays per pixel: a sheet is about a million pixels and this runs on the phone as each one is kept.
         func flood(_ seeds: [Int], within limit: Int, _ region: inout [Bool]) {
             var stack = seeds.filter { d[$0] <= limit }
+            stack.reserveCapacity(n / 2)
             for s in stack { region[s] = true }
             while let i = stack.popLast() {
-                for j in neighbours(i) where j >= 0 && !region[j] && d[j] <= limit {
-                    region[j] = true
-                    stack.append(j)
-                }
+                let x = i % w
+                if x > 0, !region[i - 1], d[i - 1] <= limit { region[i - 1] = true; stack.append(i - 1) }
+                if x < w - 1, !region[i + 1], d[i + 1] <= limit { region[i + 1] = true; stack.append(i + 1) }
+                if i >= w, !region[i - w], d[i - w] <= limit { region[i - w] = true; stack.append(i - w) }
+                if i + w < n, !region[i + w], d[i + w] <= limit { region[i + w] = true; stack.append(i + w) }
             }
         }
         var core = [Bool](repeating: false, count: n)
@@ -86,13 +85,14 @@ enum SheetBackground {
         var steps = [UInt8](repeating: 255, count: n)
         var layer = coreList
         for i in layer { steps[i] = 0 }
-        for k in 1...5 {
+        for k in UInt8(1)...5 {
             var next: [Int] = []
             for i in layer {
-                for j in neighbours(i) where j >= 0 && steps[j] == 255 {
-                    steps[j] = UInt8(k)
-                    next.append(j)
-                }
+                let x = i % w
+                if x > 0, steps[i - 1] == 255 { steps[i - 1] = k; next.append(i - 1) }
+                if x < w - 1, steps[i + 1] == 255 { steps[i + 1] = k; next.append(i + 1) }
+                if i >= w, steps[i - w] == 255 { steps[i - w] = k; next.append(i - w) }
+                if i + w < n, steps[i + w] == 255 { steps[i + w] = k; next.append(i + w) }
             }
             layer = next
         }

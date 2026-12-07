@@ -27,7 +27,7 @@ enum DMTools {
             "input_schema": [
                 "type": "object",
                 "properties": [
-                    "style": ["type": "string", "description": "One fixed art direction for the whole story: medium, palette, lighting, mood. 10 to 25 words. Only how pictures are painted, never things to show (houses, banners, symbols), which would appear in every picture."],
+                    "style": ["type": "string", "description": "One fixed art direction for the whole story: medium, lighting, mood. 10 to 25 words. No colour lists: colours named here get painted into every garment; each character's colours go in their look. Only how pictures are painted, never things to show (houses, banners, symbols), which would appear in every picture."],
                     "entries": [
                         "type": "array",
                         "items": [
