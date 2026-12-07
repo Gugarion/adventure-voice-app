@@ -461,6 +461,7 @@ final class GameSession: ObservableObject {
                 onMessages: { messages = $0 },
                 onToolRound: { store.saveMessages(messages, for: story, chapter: story.chapter) })
             checkContextSize()
+            UsageStore.shared.count(.turn)
             autoRetried = false
             retryOnReturn = false
             store.saveMessages(messages, for: story, chapter: story.chapter)

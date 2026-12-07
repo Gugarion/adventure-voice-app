@@ -158,8 +158,11 @@ struct PhonePainter: ImageBackend {
             let image = try Self.paint(prompt: prompt, folder: folder, width: size.width, height: size.height, references: refs, seed: seed, steps: steps)
             return touchUp ? try Self.touchUpFaces(image, who: who, folder: folder, seed: seed, limit: faceLimit) : image
         }
+        let started = Date()
         let image = try await withTaskCancellationHandler { try await job.value } onCancel: { job.cancel() }
         d.removeObject(forKey: Self.interruptedKey)
+        // Timed for Settings > On this phone: only full-size scenes, so every time compares the same work.
+        if p.kind == .scene && !small { ThisPhone.record(.pictures, Date().timeIntervalSince(started)) }
         return image
     }
 

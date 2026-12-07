@@ -46,6 +46,7 @@ struct SettingsView: View {
                     Picker("Appearance", selection: $appearance) {
                         ForEach(AppAppearance.allCases) { Text($0.label).tag($0.rawValue) }
                     }
+                    NavigationLink("On this phone") { ThisPhoneView() }
                     NavigationLink("Storage") { StorageView() }
                     NavigationLink("About") { AboutView() }
                 }
@@ -175,6 +176,10 @@ struct SettingsView: View {
             }
             if s.backendKind == .phone {
                 PictureModelRow()
+                if !ThisPhone.mayRun(.pictures) {
+                    Text("This phone doesn't paint pictures itself right now. See On this phone, below.")
+                        .font(.caption).foregroundStyle(.orange)
+                }
             }
             if s.backendKind.isAutomatic {
                 Toggle("Paint every turn", isOn: $s.autoIllustrate)

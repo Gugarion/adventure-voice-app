@@ -462,7 +462,8 @@ actor TTSHost {
     /// `attempt` above 0 is a second try at a line whose audio came out wrong: steady voices use a new seed.
     func synthesize(_ text: String, profile: VoiceProfile, mood: String?, repo: String,
                     wait: Bool = false, evict: Bool = true, attempt: Int = 0) async -> Audio? {
-        guard profile.engine.isNeural, !Self.isDisabled(profile.engine) else { return nil }
+        // Not made on a phone that can't (Settings > On this phone): skipped like any line that fails.
+        guard profile.engine.isNeural, !Self.isDisabled(profile.engine), ThisPhone.mayRun(.neuralVoices) else { return nil }
         if !wait && (loadingNow || models[repo] == nil) { return nil }
         // MLX models aren't safe to run twice at once. Actor calls can interleave at each await
         // (a voice preview starting while the last line is still generating), so loading and
@@ -477,6 +478,18 @@ actor TTSHost {
             guard (try? await load(profile.engine, repo: repo, evict: evict)) != nil else { return nil }
         }
         guard let model = models[repo] else { return nil }
+        let started = Date()
+        let audio = await speak(text, profile: profile, mood: mood, model: model, attempt: attempt)
+        // Timed for Settings > On this phone. Very short lines are mostly start-up, so they aren't counted.
+        if let audio, audio.sampleRate > 0 {
+            let seconds = Double(audio.samples.count) / Double(audio.sampleRate)
+            if seconds >= 1 { ThisPhone.record(.neuralVoices, Date().timeIntervalSince(started) / seconds) }
+        }
+        return audio
+    }
+
+    /// Makes one line's audio with a loaded model. Call while holding the model gate.
+    private func speak(_ text: String, profile: VoiceProfile, mood: String?, model: SpeechGenerationModel, attempt: Int) async -> Audio? {
         if profile.engine == .custom {
             return await speakInCustomVoice(text, voiceID: profile.voice, model: model, attempt: attempt)
         }

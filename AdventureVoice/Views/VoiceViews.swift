@@ -50,6 +50,10 @@ struct VoiceEditor: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
+        if profile.engine.isNeural, !ThisPhone.mayRun(.neuralVoices) {
+            Text("This phone doesn't make these voices itself right now, so their lines are shown but not read. See Settings > On this phone.")
+                .font(.caption).foregroundStyle(.orange)
+        }
         if TTSHost.isDisabled(profile.engine) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("This engine is switched off because the app ran out of memory loading it. Its lines are skipped (the text still shows).")

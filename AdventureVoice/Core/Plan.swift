@@ -5,6 +5,11 @@ enum HostingChoice: String, Codable, CaseIterable {
     case weRunIt, mixed, iRunIt
 }
 
+extension HostingChoice {
+    /// Only the host running everything exists today; the others are shown as coming later.
+    var isAvailable: Bool { self == .iRunIt }
+}
+
 /// The parts that can be run in different places.
 enum HostedPart: String, Codable, CaseIterable {
     case dm, pictures, voices
