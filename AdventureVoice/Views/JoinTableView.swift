@@ -262,6 +262,7 @@ private struct GuestPlayView: View {
     @State private var showSecret = false
     @State private var showPlayers = false
     @State private var showRules = false
+    @State private var showTableRules = false
     @State private var showMyCharacter = false
     @State private var confirmTakeBack = false
     @Environment(\.windows) private var windows
@@ -320,7 +321,7 @@ private struct GuestPlayView: View {
                                     if let url = pictureURL(for: e.id) {
                                         StoredImage(url: url, fit: true, viewable: true, description: "Picture of this scene").frame(height: 240)
                                     }
-                                    ReadingText(text: e.text, lore: state.lore ?? [], narrator: guest.narrator,
+                                    ReadingText(text: e.text, links: WorldWire.nameLinks(guest.world), narrator: guest.narrator,
                                                 active: e.id == state.entries.last(where: \.dm)?.id)
                                         .contextMenu {
                                             Button("Ask about this", systemImage: "questionmark.bubble") { asking = AskRequest(about: e.text) }
@@ -462,6 +463,7 @@ private struct GuestPlayView: View {
                            setHandsFree: { settings.handsFree = $0; if !$0 { talk.cancelAutoListen() } },
                            ask: { asking = AskRequest() }, guide: { showGuide = true }, pictures: { showPictures = true },
                            takeBack: { confirmTakeBack = true }, players: { showPlayers = true }, rules: { showRules = true },
+                           tableRules: { showTableRules = true },
                            myCharacter: { showMyCharacter = true }, inbox: { showInbox = true }, secret: { showSecret = true },
                            confess: { showConfess = true }, skip: { windows.ask(SkipConfirmation.question { guest.send(.skip) }) }, commands: { showCommands = true },
                            voices: { showVoices = true }, settings: { showSettings = true }, storySoFar: { showStorySoFar = true })
@@ -477,6 +479,7 @@ private struct GuestPlayView: View {
         .window(item: $loreShown) { GuestLoreView(guest: guest, open: $0.id) }
         .window(isPresented: $showPlayers) { GuestPlayersView(seats: state.seats, me: me?.id) }
         .window(isPresented: $showRules) { GuestTableRulesView(state: state) { guest.send(.proposeStyle($0.rawValue)) } }
+        .window(isPresented: $showTableRules) { GuestStoryRulesView(rules: state.tableRules) }
         .window(isPresented: $showMyCharacter) { GuestMyCharacterView(guest: guest) }
         .confirmationDialog("Take back your last move?", isPresented: $confirmTakeBack, titleVisibility: .visible) {
             Button("Take it back", role: .destructive) { guest.send(.takeBack) }
@@ -1044,7 +1047,7 @@ private struct GuestStoryMenu: View, Equatable {
     let handsFree: Bool
     let canTakeBack: Bool
     let setHandsFree: (Bool) -> Void
-    let ask, guide, pictures, takeBack, players, rules, myCharacter, inbox, secret: () -> Void
+    let ask, guide, pictures, takeBack, players, rules, tableRules, myCharacter, inbox, secret: () -> Void
     let confess, skip, commands, voices, settings, storySoFar: () -> Void
 
     static func == (a: GuestStoryMenu, b: GuestStoryMenu) -> Bool {
@@ -1070,6 +1073,7 @@ private struct GuestStoryMenu: View, Equatable {
             Section("Table") {
                 Button("Players", systemImage: "person.3", action: players)
                 Button("Turns and votes", systemImage: "list.bullet.rectangle", action: rules)
+                Button("Table rules", systemImage: "slider.horizontal.below.rectangle", action: tableRules)
                 Button("My character", systemImage: "person.crop.square", action: myCharacter)
                 Button(unread > 0 ? "Private messages (\(unread))" : "Private messages", systemImage: "lock", action: inbox)
                 Button("Secret move", systemImage: "eye.slash", action: secret)

@@ -6,7 +6,8 @@ import Foundation
 /// lore glossary, the visual guide's designs and the prose bible's cast and world sections, which the DM
 /// rewrote in full on every save and which quietly lost facts that way. The DM changes it with small patches
 /// (WorldRules.apply), and the context builder sends the DM only the part a scene needs.
-/// Spike: nothing in the app reads this yet; the 2.0 rework wires it in and migrates old stories.
+/// Kept as world.json with each story (Engine/WorldStore.swift, which also moves an older story's lore over);
+/// joined phones get only their own part of it (Core/WorldWire.swift).
 struct WorldEntry: Codable, Identifiable, Hashable {
     /// A short stable slug ("house-vane"), unique in the story.
     var id: String

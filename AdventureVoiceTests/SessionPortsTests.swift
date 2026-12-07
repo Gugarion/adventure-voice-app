@@ -236,3 +236,77 @@ final class SessionPortsTests: XCTestCase {
         XCTAssertFalse(listener.isListening)
     }
 }
+
+// MARK: The world record in a session
+
+extension SessionPortsTests {
+    func testTheDMsWorldToolSavesAndEachPlayerSeesTheirOwnPart() throws {
+        let session = makeSession()
+        var party = Party()
+        party.players = [PartyPlayer(name: "Host", character: "Kit", characterKey: "kit"),
+                         PartyPlayer(name: "Sam", character: "Mira Fen", characterKey: "mira")]
+        session.party = party
+        let sam = party.players[1].id
+        let call: JSON = ["id": "t1", "name": "update_world", "input": ["entries": [
+            ["id": "ferry", "kind": "vehicle", "name": "The Ferry", "known": "An old ferry.", "secret": "Its hull is cracked.",
+             "revealed": true],
+            ["id": "vow", "kind": "event", "name": "The vow", "known": "A promise at the ford.",
+             "knownBy": [["character": "Mira", "version": "Mira swore to return."]]],
+            ["id": "nowhere", "addLinks": [["rel": "part of", "to": "ferry"]]],
+        ]]]
+        let result = session.runTool(call, invalid: [], truncated: false)
+        XCTAssertEqual(result["is_error"]?.boolValue, false)
+        XCTAssertTrue(result["content"]?.stringValue?.contains("No entry nowhere") ?? false)
+        XCTAssertEqual(store.world(for: session.story).entries.map(\.id), ["ferry", "vow"])
+        // "Mira" in the known-by list reached Sam's character.
+        XCTAssertEqual(session.world.entry("vow")?.knownBy.first?.character, "mira")
+        XCTAssertEqual(session.worldCards(for: sam).first { $0.id == "vow" }?.text, "Mira swore to return.")
+        XCTAssertNil(session.hostWorldCards.first { $0.id == "vow" })            // the host's Kit doesn't know it
+        XCTAssertEqual(session.hiddenFromHost.map(\.id), ["vow"])
+        XCTAssertFalse("\(session.worldCards(for: sam))".contains("cracked"))
+        // The host may choose to see it, secrets and all, on this phone only.
+        session.revealToHost("vow")
+        XCTAssertEqual(session.hostWorldView.first { $0.id == "vow" }?.text, "A promise at the ford.")
+        XCTAssertEqual(store.worldSpoilers(for: session.story), ["vow"])
+        XCTAssertNil(session.worldCards(for: nil).first { $0.id == "vow" })      // never to the table
+        // Open world, a table setting: everyone gets the known text, still no secret.
+        session.setOpenWorld(true)
+        XCTAssertEqual(session.worldCards(for: nil).first { $0.id == "vow" }?.text, "A promise at the ford.")
+        XCTAssertTrue(store.tableRules(for: session.story)?.isOpenWorld ?? false)
+        // Story so far on the host's phone reads the host's own view.
+        XCTAssertEqual(session.storySoFar.others.flatMap(\.names).map(\.name).sorted(), ["The Ferry", "The vow"])
+    }
+
+    func testAFailedTurnPutsTheWorldBack() {
+        let session = makeSession()
+        let before = session.takeSnapshot()
+        session.updateWorld([WorldRules.Patch(id: "ferry", kind: .vehicle, name: "The Ferry")], by: .dm)
+        XCTAssertEqual(store.world(for: session.story).entries.count, 1)
+        session.restore(before)
+        XCTAssertTrue(session.world.entries.isEmpty)
+        XCTAssertTrue(store.world(for: session.story).entries.isEmpty)
+    }
+
+    func testTheDMReadsTheWorldWithTheBibleAndAnEmptyWorldAddsNothing() throws {
+        let plain = makeSession()
+        XCTAssertFalse("\(plain.system)".contains("# World"))
+        let story = store.createStory(title: "The Salt Gate", bible: "# The Salt Gate\n\nA sea wall.")
+        var w = World()
+        w.entries = [WorldEntry(id: "gate", kind: .place, name: "The Salt Gate", known: "A sea wall.", secret: "The chain is cut.")]
+        store.saveWorld(w, for: story)
+        let session = GameSession(story: story, settings: settings, narrator: narrator, listener: listener, table: table,
+                                  cloud: cloud, platform: platform, pictures: pictures, store: store)
+        XCTAssertTrue("\(session.system)".contains("The chain is cut."))
+    }
+
+    func testCorrectionsWaitForTheirSenderToSee() {
+        let session = makeSession()
+        var party = Party()
+        party.players = [PartyPlayer(name: "Host"), PartyPlayer(name: "Sam")]
+        session.party = party
+        let sam = party.players[1].id
+        XCTAssertTrue(session.perform(TableMoveRules.action(for: .correct("Kit has the lantern"), player: sam, live: true, party: party)))
+        XCTAssertEqual(session.waitingCorrections(by: sam), ["Kit has the lantern"])
+        XCTAssertEqual(session.waitingCorrections(by: party.players[0].id), [])
+    }
+}

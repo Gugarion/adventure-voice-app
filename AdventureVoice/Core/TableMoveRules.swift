@@ -29,6 +29,7 @@ enum TableMove: Equatable {
     case takeBack                               // take back their last move (the undo consent flow asks the others)
     case wantPicture(Int)                       // ask the host's phone to paint this turn (TableEntry id)
     case pronounce(String)                      // how their character's name is said
+    case correct(String)                        // "That's not right" on the Story so far page
 }
 
 /// What the host's phone does with a move.
@@ -107,12 +108,8 @@ enum TableMoveRules {
             return party.ownTimeSkips.contains(id.uuidString) ? .none : .ownTimeSkip(id)
         case .skipVote(let yes): return live ? .voteSkip(id, yes) : .ownTimeSkipVote(id, yes)
         case .readInbox: return .markRead(id)
-        case .ask(let q, let term):
-            // A Story so far correction rides on a question (StorySoFar.correctionTag), so it needs nothing new on the wire.
-            if term == nil, q.hasPrefix(StorySoFar.correctionTag) {
-                return StorySoFar.correction(inQuestion: q).map { .correct(id, $0) } ?? .none
-            }
-            return .ask(id, question: q, term: term)
+        case .ask(let q, let term): return .ask(id, question: q, term: term)
+        case .correct(let raw): return StorySoFar.cleanCorrection(raw).map { .correct(id, $0) } ?? .none
         case .present(let here): return live ? .setPresent(id, here) : .setOwnTime(id, here)
         case .limits(let dials, let hardLines, let autopilot):
             return .limits(id, dials: dials, hardLines: hardLines, autopilot: autopilot)

@@ -23,6 +23,10 @@ struct SharedSeat: Codable {
     /// The open Party choice as this player may see it: their own Meanwhile move, help or hinder, and their own
     /// vote when votes are hidden. The table's copy, which everyone can read, has none of those.
     var choice: PartyChoice? = nil
+    /// The world as this player's character knows it (the table's copy has only what everyone knows), and their
+    /// "That's not right" notes still waiting for the DM.
+    var world: WorldUpdate? = nil
+    var corrections: [String]? = nil
 }
 
 struct SharedMove: Codable {
@@ -148,7 +152,10 @@ final class CloudHost: ObservableObject {
         for p in s.party.players {
             guard let phone = p.deviceID else { continue }
             let move = s.declarations[p.id] ?? s.party.ownTimeMoves[p.id.uuidString]
-            if let seat = TableCodec.encode(SharedSeat(player: p, move: move, choice: s.party.choice?.visible(to: p.id))),
+            let waiting = s.waitingCorrections(by: p.id)
+            if let seat = TableCodec.encode(SharedSeat(player: p, move: move, choice: s.party.choice?.visible(to: p.id),
+                                                       world: WorldUpdate(full: true, cards: s.worldCards(for: p.id)),
+                                                       corrections: waiting.isEmpty ? nil : waiting)),
                let sealed = TableIdentity.seal(seat, for: phone) {
                 await iCloud.write("\(story)/players/\(p.id.uuidString).json", sealed)
             }
@@ -438,6 +445,8 @@ extension TableGuest {
             s.you = seat.player
             s.yourMove = seat.move ?? (state?.you?.id == mine ? state?.yourMove : nil)
             if let c = seat.choice, c.turn == s.choice?.turn { s.choice = c }
+            if let w = seat.world { s.world = w }
+            s.corrections = seat.corrections
             // This phone's own choice moves still on their way stay shown on top of the host's copy.
             if outbox.forget(hostUpdated: table.updated) { saveOutbox(story) }
             if let c = s.choice { s.choice = outbox.overlay(c, by: mine) }
@@ -445,6 +454,8 @@ extension TableGuest {
         } else if state?.you != nil {
             s.you = state?.you                 // keep showing them until the host's file catches up
             s.yourMove = state?.yourMove
+            s.world = nil                      // and their own world cards
+            s.corrections = state?.corrections
         }
         if !cloudLive { s.busy = false }        // moves on own time are collected, never refused
         applyState(s)

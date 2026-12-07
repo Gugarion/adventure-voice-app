@@ -18,11 +18,9 @@ final class TableWireTests: XCTestCase {
         XCTAssertNil(TableWire.decode(Data()))
     }
 
-    func testVoiceAndLoreDataKeepTheirShape() throws {
+    func testVoiceDataKeepsItsShape() throws {
         let voice = VoiceProfile(engine: .kokoro, voice: "af_heart", speed: 1.1, pitch: 0.9, style: "")
         let set = TableVoiceSet(locked: true, narrator: voice, characters: ["mara": voice], names: ["mara": "Mara"], clips: [])
         XCTAssertEqual(try JSONDecoder().decode(TableVoiceSet.self, from: JSONEncoder().encode(set)), set)
-        let lore = LoreEntry(term: "The Marsh", aliases: ["the Lantern Marsh"], description: "A made-up place.")
-        XCTAssertEqual(lore.names, ["the Lantern Marsh", "The Marsh"])
     }
 }

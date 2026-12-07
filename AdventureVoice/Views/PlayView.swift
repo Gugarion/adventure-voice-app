@@ -37,7 +37,7 @@ struct PlayView: View {
     /// Other phones are at this story's table (nearby, or over iCloud).
     private var tableOpen: Bool { session.table.isOpen || session.cloud.isConnected }
 
-    struct LoreLink: Identifiable { let id: UUID }
+    struct LoreLink: Identifiable { let id: String }      // a world entry opened from a name in the story
     struct ArcTarget: Identifiable { let id: UUID }
 
     var body: some View {
@@ -446,7 +446,7 @@ private struct EntryView: View {
             VStack(alignment: .leading, spacing: 10) {
                 if let turn = entry.dmTurn { IllustrationStrip(session: session, entry: entry, turn: turn) }
                 let passage = entry.parsed?.body ?? entry.text
-                ReadingText(text: passage, lore: session.lore, narrator: session.phoneNarrator,
+                ReadingText(text: passage, links: session.worldLinks, narrator: session.phoneNarrator,
                             active: isLatest && !session.streaming)
                     .contextMenu {
                         Button("Ask about this", systemImage: "questionmark.bubble") { ask(passage) }
@@ -853,7 +853,7 @@ private struct LiveTurnText: View {
 
     var body: some View {
         ReadingText(text: TurnParser.parse(Self.withoutPartialTag(live.text.components(separatedBy: "[[")[0])).body,
-                    lore: [], narrator: narrator, active: true)
+                    links: [], narrator: narrator, active: true)
     }
 
     /// Hides a speaker tag that is still streaming in, like "{mi".

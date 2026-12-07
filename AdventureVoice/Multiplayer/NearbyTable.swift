@@ -17,6 +17,7 @@ final class TableHost: NSObject, ObservableObject {
     struct Phone: Identifiable {
         let peer: MCPeerID
         var playerID: UUID?
+        var display = false              // the room's shared screen: no player, the table's public view only
         var id: String { peer.displayName + "\(peer.hash)" }
     }
 
@@ -36,6 +37,8 @@ final class TableHost: NSObject, ObservableObject {
     private var awayTimers: [UUID: Task<Void, Never>] = [:]
     private var foreground: NSObjectProtocol?
     fileprivate var toldMismatch: Set<MCPeerID> = []
+    /// The world cards each phone has (id -> revision), so a state carries only the cards that changed.
+    private var worldSent: [MCPeerID: [String: Int]] = [:]
 
     override init() {
         super.init()
@@ -85,6 +88,7 @@ final class TableHost: NSObject, ObservableObject {
             let peer = phones[i].peer
             var state = s.tableState(for: nil, taken: { _ in true })
             state.removed = true
+            state.world = nil
             send(.state(state), to: peer)
             phones[i].playerID = nil
             Task { @MainActor [weak self] in
@@ -154,8 +158,19 @@ final class TableHost: NSObject, ObservableObject {
     private func push(to phone: Phone) {
         guard let s = session else { return }
         let others = phones.filter { $0.peer != phone.peer }.compactMap(\.playerID)
-        var state = s.tableState(for: phone.playerID, taken: { others.contains($0) })
-        state.rejoinToken = phone.playerID.map { token(for: $0) }
+        var state: TableState
+        if phone.display {
+            let base = s.tableState(for: nil, taken: { others.contains($0) })
+            state = TableWire.forDisplay(base, world: base.world)
+        } else {
+            state = s.tableState(for: phone.playerID, taken: { others.contains($0) })
+            state.rejoinToken = phone.playerID.map { token(for: $0) }
+        }
+        // Only the world cards this phone doesn't have yet, or that changed, and the ones it may no longer see.
+        let (world, sent) = WorldWire.update(state.world?.cards ?? [], since: worldSent[phone.peer])
+        state.world = world
+        worldSent[phone.peer] = sent
+        if phones.contains(where: \.display) { state.screenPlaysSound = true }
         send(.state(state), to: phone.peer)
     }
 
@@ -184,6 +199,7 @@ final class TableHost: NSObject, ObservableObject {
                 tell("Someone else is already playing them.")
             } else {
                 phones[i].playerID = id
+                phones[i].display = false
                 s.setPresent(id, true)
                 s.presenceArrived(id)
             }
@@ -196,11 +212,17 @@ final class TableHost: NSObject, ObservableObject {
                 let p = PartyPlayer(name: n)
                 s.addPlayer(p)
                 phones[i].playerID = p.id
+                phones[i].display = false
                 s.presenceArrived(p.id)
             }
         case .leave:
             if let pid { s.setPresent(pid, false); s.presenceDeparted(pid, .left) }
             phones[i].playerID = nil
+        case .display:
+            // The room's shared screen: it gives up any seat and plays no one.
+            if let pid { s.setPresent(pid, false); s.presenceDeparted(pid, .left) }
+            phones[i].playerID = nil
+            phones[i].display = true
         case .wantPictures(let ids):
             // Pictures go only to a phone at the table, and only ones this table shows.
             for id in ids.prefix(6) {
@@ -227,6 +249,7 @@ final class TableHost: NSObject, ObservableObject {
 
     private func connected(_ peer: MCPeerID) {
         if !phones.contains(where: { $0.peer == peer }) { phones.append(Phone(peer: peer)) }
+        worldSent[peer] = nil                      // a phone (re)joining gets every card
         if let id = rejoining.removeValue(forKey: peer), let i = phones.firstIndex(where: { $0.peer == peer }),
            !phones.contains(where: { $0.playerID == id }) {
             phones[i].playerID = id
@@ -250,6 +273,7 @@ final class TableHost: NSObject, ObservableObject {
             }
         }
         phones.removeAll { $0.peer == peer }
+        worldSent[peer] = nil
         for r in requests where r.peer == peer { JoinAlerts.shared.clear(r.id) }
         requests.removeAll { $0.peer == peer }
         session?.objectWillChange.send()
@@ -327,6 +351,7 @@ final class TableGuest: NSObject, ObservableObject {
     /// This phone's reactions on options that the host doesn't have yet (it may not be open): shown here meanwhile.
     @Published var waitingTaps: [(turn: Int, letter: String, emoji: String)] = []
     @Published private(set) var notes = ""               // the story notes, kept from the last state that had them
+    @Published private(set) var world: [WorldCard] = []  // the world as this player knows it, kept between updates
     @Published var notice: String?
     // Playing over iCloud instead (see CloudHost.swift)
     var iCloud: (any TableDrop)?
@@ -452,7 +477,8 @@ final class TableGuest: NSObject, ObservableObject {
             StayActive.alert(s.title, body, id: "table-turn", link: s.storyID.map { RejoinLink(table: $0, mode: rejoinMode).url })
         }
         lastAlerted = s.entries.last?.id ?? lastAlerted
-        if s.storyID != state?.storyID { notes = "" }       // another table's notes never stay
+        if s.storyID != state?.storyID { notes = ""; world = [] }    // another table's notes and world never stay
+        if let w = s.world { world = WorldWire.merge(w, into: world) }
         if let story = s.storyID, story != state?.storyID { removePaintedFaces(story: story) }
         if let n = s.notes, n != notes { notes = n }
         state = s
@@ -538,6 +564,7 @@ final class TableGuest: NSObject, ObservableObject {
         reconnecting = false
         lastRejoin = nil
         state = nil
+        world = []
         status = .ended(RejoinRules.removed)
         browser?.stopBrowsingForPeers()
         mc?.disconnect()
@@ -580,6 +607,7 @@ final class TableGuest: NSObject, ObservableObject {
         host = nil
         found = []
         state = nil
+        world = []
         status = .idle
         rejoin = nil
         pictureTries = FetchTries()
@@ -700,8 +728,12 @@ extension GameSession {
                           you: party.player(playerID),
                           yourMove: playerID.flatMap { declarations[$0] ?? party.ownTimeMoves[$0.uuidString] },
                           skipVote: party.skipVote)
-        state.pictures = tablePictures(for: Array(entries.suffix(40)))
-        state.lore = lore.isEmpty ? nil : lore
+        let cards = worldCards(for: playerID)          // nil: what the whole table knows
+        state.world = WorldUpdate(full: true, cards: cards)   // TableHost sends only the changes
+        state.pictures = tablePictures(for: Array(entries.suffix(40)), cards: cards)
+        state.tableRules = tableRules
+        let waiting = waitingCorrections(by: playerID)
+        state.corrections = waiting.isEmpty ? nil : waiting
         state.voices = tableVoices
         state.pronunciations = pronunciations.isEmpty ? nil : Pronunciation.effective(pronunciations)
         state.version = TableWire.version

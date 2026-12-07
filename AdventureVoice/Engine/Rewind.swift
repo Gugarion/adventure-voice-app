@@ -5,6 +5,9 @@ import Foundation
 /// remembers how many messages there were and a fingerprint of the last one. Bibles are stored once per
 /// version, by fingerprint, in the story's rewind folder.
 struct RestorePoint: Codable, Identifiable {
+    /// The world to put back: the point's own, or an older point's lore moved over the way a story's is.
+    var worldToRestore: World? { world ?? lore.map { WorldRules.migrate(lore: $0, guide: guide.entries) } }
+
     var id = UUID()
     var created = Date()
     var label: String               // "Sam (Mira): We go into the room to unlock the cabinet"
@@ -19,7 +22,8 @@ struct RestorePoint: Codable, Identifiable {
     var universeBible: String?
     var party: Party
     var guide: VisualGuide
-    var lore: [LoreEntry]
+    var world: World? = nil         // nil in points saved before the world record
+    var lore: [LoreEntry]? = nil    // only in those older points: moved over when one is restored
     var pronunciations: [Pronunciation]
     var illustrations: [Illustration]
     var hostNotes: [String]

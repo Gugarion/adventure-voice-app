@@ -71,10 +71,15 @@ enum TablePictures {
     }
 }
 
+extension TablePictures {
+    /// The key a world entry's own picture goes by at the table.
+    static func worldKey(_ id: String) -> String { "world:" + id }
+}
+
 extension GameSession {
     /// The pictures other phones should have: each shown scene's chosen picture, every reference picture
-    /// in the visual guide and lore pictures.
-    func tablePictures(for entries: [Entry]) -> [TablePicture] {
+    /// in the visual guide and the pictures of the world entries that phone may see (`cards`).
+    func tablePictures(for entries: [Entry], cards: [WorldCard]) -> [TablePicture] {
         var out: [TablePicture] = []
         for e in entries where e.role == .dm {
             guard let turn = e.dmTurn else { continue }
@@ -86,8 +91,9 @@ extension GameSession {
         for v in visualGuide.entries {
             if let file = v.referenceImage { out.append(TablePicture(id: Self.pictureID(file), key: v.key, name: v.name)) }
         }
-        for l in lore {
-            if let file = l.picture { out.append(TablePicture(id: Self.pictureID(file), key: "lore:" + l.id.uuidString, name: l.term)) }
+        for c in cards {
+            guard let file = c.picture, !out.contains(where: { $0.id == Self.pictureID(file) }) else { continue }
+            out.append(TablePicture(id: Self.pictureID(file), key: TablePictures.worldKey(c.id), name: c.name))
         }
         return out
     }
@@ -97,7 +103,7 @@ extension GameSession {
     /// The JPEG to send for a picture id, or nil when it isn't one of this table's pictures.
     func tablePictureData(_ id: String) -> Data? {
         var files = illustrations.map(\.file) + visualGuide.entries.compactMap(\.referenceImage)
-        files += lore.compactMap(\.picture)
+        files += world.entries.compactMap(\.picture)
         guard let file = files.first(where: { Self.pictureID($0) == id }) else { return nil }
         if let cached = jpegCache[id] { return cached }
         let data = TablePictures.jpeg(from: imageURL(file: file))

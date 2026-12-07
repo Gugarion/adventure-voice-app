@@ -13,25 +13,6 @@ enum DMToolRules {
         old.count > 2000 && new.count < old.count * 2 / 5
     }
 
-    struct LoreItem: Equatable {
-        var term: String
-        var description: String
-        var aliases: [String]?
-        var key: String?
-    }
-
-    /// The usable entries of a save_lore call (key lower-cased; checked against the visual guide by the caller).
-    static func loreItems(_ input: JSON) -> [LoreItem]? {
-        guard let raw = input["entries"]?.arrayValue else { return nil }
-        return raw.compactMap { e in
-            guard let term = e["term"]?.stringValue?.trimmingCharacters(in: .whitespaces), !term.isEmpty,
-                  let text = e["description"]?.stringValue, !text.isEmpty else { return nil }
-            let aliases = (e["aliases"]?.arrayValue ?? []).compactMap(\.stringValue).filter { !$0.isEmpty }
-            return LoreItem(term: term, description: text, aliases: aliases.isEmpty ? nil : aliases,
-                            key: e["key"]?.stringValue?.lowercased())
-        }
-    }
-
     /// A save_pronunciations call merged into the list: same term and scope updates, otherwise it's added.
     /// Invented names go to the universe when there is one. Returns nil when `entries` is missing.
     static func mergePronunciations(_ input: JSON, into list: [Pronunciation], inUniverse: Bool) -> (list: [Pronunciation], saved: Int)? {

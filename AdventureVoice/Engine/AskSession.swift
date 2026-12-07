@@ -1,10 +1,10 @@
 import Foundation
 
-// MARK: Ask the DM (read only), the host's changes and the lore glossary
+// MARK: Ask the DM (read only) and the host's changes
 
 extension GameSession {
     /// Rules for the question-answering DM. It gets only what the players can already read (the story so far,
-    /// the story notes without the DM Vault, the visual guide and the glossary) and no tools, so it can't
+    /// the story notes without the DM Vault, the visual guide and the world as the asker knows it) and no tools, so it can't
     /// give away secrets it doesn't have, and can't change anything.
     static let askRules = """
     You answer out-of-game questions about a story for one of its players, inside the Adventure Together app. You are read only: nothing you say changes the story or goes into it.
@@ -27,8 +27,10 @@ extension GameSession {
         if !visualGuide.entries.isEmpty {
             parts.append("# Visual guide\n\n" + visualGuide.entries.map { "- \($0.name) (\($0.kind)): \($0.look)" }.joined(separator: "\n"))
         }
-        if !lore.isEmpty {
-            parts.append("# Lore glossary\n\n" + lore.map { "- \($0.term): \($0.description)" }.joined(separator: "\n"))
+        // The world as the asker's character knows it (the host's character when the host asks); never a secret.
+        let cards = asker.flatMap { party.player($0) != nil ? worldCards(for: $0) : nil } ?? hostWorldCards
+        if !cards.isEmpty {
+            parts.append("# Lore glossary\n\n" + cards.map { "- \($0.name): \($0.text)" }.joined(separator: "\n"))
         }
         if let id = asker, let p = party.player(id) {
             let mine = p.inbox.filter { $0.question == nil }.suffix(12)
@@ -65,7 +67,7 @@ extension GameSession {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard let term else { return text.isEmpty ? "The DM has nothing to add." : text }
         if text.isEmpty || text.uppercased().hasPrefix("UNKNOWN") { return "The story hasn't told you about \(term) yet." }
-        keepLore(term: term, description: text)
+        keepLookedUp(term: term, text: text)
         return text
     }
 
@@ -107,33 +109,5 @@ extension GameSession {
     func removeHostNote(_ text: String) {
         hostNotes.removeAll { $0 == text }
         store.saveHostNotes(hostNotes, for: story)
-    }
-
-    // MARK: Lore
-
-    func keepLore(term: String, description: String, aliases: [String]? = nil, key: String? = nil) {
-        if let i = lore.firstIndex(where: { $0.term.caseInsensitiveCompare(term) == .orderedSame }) {
-            lore[i].description = description
-            if let aliases { lore[i].aliases = aliases }
-            if let key { lore[i].key = key }
-            lore[i].updated = Date()
-        } else {
-            lore.append(LoreEntry(term: term, aliases: aliases, description: description, key: key))
-        }
-        store.saveLore(lore, for: story)
-    }
-
-    func removeLore(_ id: UUID) {
-        if let file = lore.first(where: { $0.id == id })?.picture {
-            try? FileManager.default.removeItem(at: store.imageURL(file, story: story))
-        }
-        lore.removeAll { $0.id == id }
-        store.saveLore(lore, for: story)
-    }
-
-    /// The picture for a lore entry: its own painted one, else its visual guide entry's reference picture.
-    func lorePictureURL(_ l: LoreEntry) -> URL? {
-        let file = l.picture ?? l.key.flatMap { visualGuide.entry($0)?.referenceImage }
-        return file.map { store.imageURL($0, story: story) }
     }
 }

@@ -1,0 +1,114 @@
+import Foundation
+
+// MARK: The world record in the open story (the rules are Core/WorldRules.swift, what travels is Core/WorldWire.swift)
+
+extension GameSession {
+    /// The table setting Open world (kept with the table rules): every entry's known text for everyone.
+    var openWorld: Bool { tableRules?.isOpenWorld ?? false }
+
+    func setOpenWorld(_ on: Bool) {
+        var r = tableRules ?? TableRules()
+        r.openWorld = on ? true : nil
+        saveTableRules(r)
+        objectWillChange.send()
+    }
+
+    /// The reference pictures of the visual guide by key, which is also the id of the world entry it shows.
+    var guidePictures: [String: String] {
+        Dictionary(visualGuide.entries.compactMap { e in e.referenceImage.map { (e.key, $0) } }, uniquingKeysWith: { a, _ in a })
+    }
+
+    /// The host's own character, by the id known-by lists use: the host's seat, or the story's main character.
+    var hostCharacterID: String? {
+        if let p = party.player(party.hostID) { return WorldWire.characterID(key: p.characterKey, name: p.character) }
+        return mainCharacter.flatMap { WorldWire.characterID(key: $0.key, name: $0.name) }
+    }
+
+    /// Every way the DM may name a player character in a known-by list (name, character name, key), folded, to
+    /// the id that character goes by.
+    var worldCharacterIDs: [String: String] {
+        var out: [String: String] = [:]
+        var people = party.players.map { (key: $0.characterKey, name: $0.character) }
+        if let main = mainCharacter { people.append((key: main.key, name: main.name)) }
+        for p in people {
+            guard let id = WorldWire.characterID(key: p.key, name: p.name) else { continue }
+            for n in [p.key, p.name, p.name.split(separator: " ").first.map(String.init) ?? ""] where !n.isEmpty {
+                out[WorldRules.fold(n)] = out[WorldRules.fold(n)] ?? id
+            }
+        }
+        return out
+    }
+
+    /// What one player at the table may see of the world (nil: what the whole table knows, for a shared screen
+    /// and the table's copy in iCloud).
+    func worldCards(for playerID: UUID?) -> [WorldCard] {
+        let reader = playerID.map { WorldWire.reader(for: party.player($0)) } ?? .table
+        return WorldWire.cards(world, for: reader, openWorld: openWorld, pictures: guidePictures)
+    }
+
+    /// The cards for this phone's own screens (Story so far, the story's links): the host's character's view.
+    var hostWorldCards: [WorldCard] {
+        let reader: WorldWire.Reader = hostCharacterID.map { .player(character: $0) } ?? .table
+        return WorldWire.cards(world, for: reader, openWorld: openWorld, pictures: guidePictures)
+    }
+
+    /// Names in the story text that open an entry on this phone.
+    var worldLinks: [NameLink] { WorldWire.nameLinks(hostWorldCards) }
+
+    // MARK: The host's World screen
+
+    /// What the host may see: their own character's view plus the entries they unlocked with Spoilers (secrets
+    /// included for those). Designs stay with the visual guide.
+    var hostWorldView: [WorldRules.Seen] {
+        WorldRules.view(world, for: .host(character: hostCharacterID, spoilers: worldSpoilers), openWorld: openWorld)
+            .filter { $0.kind != .design }
+    }
+
+    /// Entries the host can't see yet: listed only as there, with the name only once the story showed it.
+    var hiddenFromHost: [WorldEntry] {
+        let seen = Set(hostWorldView.map(\.id))
+        return world.entries.filter { !$0.isRetired && $0.kind != .design && !seen.contains($0.id) }
+    }
+
+    /// "Reveal to me (spoiler)": the host chose to see one entry in full, secret included. Only on this phone.
+    func revealToHost(_ id: String) {
+        guard world.entry(id) != nil else { return }
+        worldSpoilers.insert(id)
+        store.saveWorldSpoilers(worldSpoilers, for: story)
+    }
+
+    /// Hides an unlocked entry from the host again.
+    func hideFromHost(_ id: String) {
+        worldSpoilers.remove(id)
+        store.saveWorldSpoilers(worldSpoilers, for: story)
+    }
+
+    // MARK: Changes
+
+    /// Applies patches (WorldRules.apply) and saves. Returns what couldn't be done, for the DM's tool result.
+    @discardableResult
+    func updateWorld(_ patches: [WorldRules.Patch], by source: WorldEntry.Source) -> [WorldRules.Issue] {
+        let (w, issues) = WorldRules.apply(patches, to: world, by: source, chapter: story.chapter)
+        if w != world {
+            world = w
+            store.saveWorld(w, for: story)
+        }
+        return issues
+    }
+
+    /// A name a player looked up (Ask the DM's look-up), answered only from what the players have seen: a new
+    /// entry the whole table can read. A name the world already has is left as the DM wrote it.
+    func keepLookedUp(term: String, text: String) {
+        guard world.find(term) == nil else { return }
+        var id = WorldRules.slug(term)
+        var n = 2
+        while world.entry(id) != nil { id = WorldRules.slug(term) + "-\(n)"; n += 1 }
+        updateWorld([WorldRules.Patch(id: id, kind: .custom, name: term, known: text, revealed: true)], by: .keeper)
+    }
+
+    /// The picture of an entry on this phone: its own painted one, else its visual guide entry's reference picture.
+    func worldPictureURL(_ id: String) -> URL? {
+        let file = world.entry(id)?.picture ?? visualGuide.entry(id)?.referenceImage
+        return file.map { store.imageURL($0, story: story) }
+    }
+}

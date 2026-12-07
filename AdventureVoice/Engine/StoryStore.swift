@@ -81,8 +81,8 @@ struct PendingArt: Codable, Hashable, Identifiable {
     // Or a reference sheet
     var key: String?
     var look: String?
-    // Or the picture for a lore entry (`scene` holds its term)
-    var lore: UUID? = nil
+    // Or the picture for a world entry, by its id (`scene` holds its name)
+    var world: String? = nil
     /// True when it redraws an older picture after a look or the art style changed.
     var redraw: Bool? = nil
     // A sheet the host compares before it's used (SheetFixes.swift): the edit and the picture it starts from
@@ -94,7 +94,7 @@ struct PendingArt: Codable, Hashable, Identifiable {
     var newLook: String? = nil
 
     var label: String {
-        return key != nil ? (fix != nil ? "Sheet fix" : "Reference sheet") : lore != nil ? "Lore: \(scene ?? "")" : (scene.map(SceneShotRules.plain) ?? "A scene")
+        return key != nil ? (fix != nil ? "Sheet fix" : "Reference sheet") : world != nil ? "Lore: \(scene ?? "")" : (scene.map(SceneShotRules.plain) ?? "A scene")
     }
 
     /// A scene's picture to paint.
@@ -423,15 +423,7 @@ final class StoryStore {
         write(g, dir(s).appendingPathComponent("visual.json"))
     }
 
-    // MARK: Lore glossary (no spoilers) and the host's notes for the DM
-
-    func lore(for s: StoryMeta) -> [LoreEntry] {
-        loadList(LoreEntry.self, dir(s).appendingPathComponent("lore.json")) ?? []
-    }
-
-    func saveLore(_ l: [LoreEntry], for s: StoryMeta) {
-        write(l, dir(s).appendingPathComponent("lore.json"))
-    }
+    // MARK: The host's notes for the DM (the world record is in WorldStore.swift)
 
     /// Every pronunciation that applies to a story: its own, its universe's, and the ones for every story,
     /// each marked with where it's kept.
@@ -619,21 +611,6 @@ extension StoryMeta {
         openingNote = try c.decodeIfPresent(String.self, forKey: .openingNote)
         contextTokens = try c.decodeIfPresent(Int.self, forKey: .contextTokens)
         narratorVoice = try? c.decodeIfPresent(VoiceProfile.self, forKey: .narratorVoice)
-    }
-}
-
-extension LoreEntry {
-    enum CodingKeys: String, CodingKey { case id, term, aliases, description, key, picture, updated }
-
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
-        term = try c.decode(String.self, forKey: .term)
-        aliases = try c.decodeIfPresent([String].self, forKey: .aliases)
-        description = try c.decodeIfPresent(String.self, forKey: .description) ?? ""
-        key = try c.decodeIfPresent(String.self, forKey: .key)
-        picture = try c.decodeIfPresent(String.self, forKey: .picture)
-        updated = try c.decodeIfPresent(Date.self, forKey: .updated) ?? Date()
     }
 }
 

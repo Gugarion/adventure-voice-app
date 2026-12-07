@@ -119,126 +119,6 @@ struct AskDMView: View {
     }
 }
 
-/// Every lore entry in the story, with a look-up for anything not in it yet.
-struct LoreListView: View {
-    @ObservedObject var session: GameSession
-    @Environment(\.dismiss) private var dismiss
-    @State private var search = ""
-    @State private var lookingUp = false
-    @State private var lookupAnswer: String?
-
-    var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    HStack {
-                        TextField("Look up a name or term", text: $search)
-                            .autocorrectionDisabled()
-                            .onSubmit(lookUp)
-                        if lookingUp { ProgressView() }
-                        else {
-                            Button("Look up", action: lookUp)
-                                .disabled(search.trimmingCharacters(in: .whitespaces).isEmpty)
-                        }
-                    }
-                    if let lookupAnswer { Text(lookupAnswer).font(.callout) }
-                } footer: {
-                    Text("The DM explains it from what you've seen, and adds it here. Names in the story with a dotted underline open their entry.")
-                }
-                let shown = filtered
-                if session.lore.isEmpty {
-                    Text("No lore yet. The DM adds names and places here as you meet them.").foregroundStyle(.secondary)
-                }
-                ForEach(shown) { l in
-                    NavigationLink { LoreCardView(session: session, id: l.id) } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(l.term).font(.headline)
-                            Text(l.description).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                        }
-                    }
-                    .swipeActions { Button("Delete", role: .destructive) { session.removeLore(l.id) } }
-                }
-            }
-            .navigationTitle("Lore")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Done") { dismiss() } }
-        }
-    }
-
-    private var filtered: [LoreEntry] {
-        let q = search.trimmingCharacters(in: .whitespaces)
-        let all = session.lore.sorted { $0.term.localizedCaseInsensitiveCompare($1.term) == .orderedAscending }
-        guard !q.isEmpty else { return all }
-        return all.filter { l in l.names.contains { $0.localizedCaseInsensitiveContains(q) } || l.description.localizedCaseInsensitiveContains(q) }
-    }
-
-    private func lookUp() {
-        let term = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !term.isEmpty, !lookingUp else { return }
-        lookingUp = true
-        lookupAnswer = nil
-        Task {
-            do { lookupAnswer = try await session.askDM("", term: term) }
-            catch { lookupAnswer = error.localizedDescription }
-            lookingUp = false
-        }
-    }
-}
-
-/// One lore entry: what it is, and its picture (painted on request).
-struct LoreCardView: View {
-    @ObservedObject var session: GameSession
-    let id: UUID
-
-    var body: some View {
-        if let l = session.lore.first(where: { $0.id == id }) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    if let url = session.lorePictureURL(l), FileManager.default.fileExists(atPath: url.path) {
-                        StoredImage(url: url, fit: true, viewable: true).frame(height: 260)
-                    }
-                    Text(l.description)
-                    if let aliases = l.aliases, !aliases.isEmpty {
-                        Text("Also called " + aliases.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary)
-                    }
-                    if session.lorePainting.contains(l.id) {
-                        HStack { ProgressView().controlSize(.small); Text("Painting...").font(.caption) }
-                    } else if session.canPaintLore {
-                        Button(l.picture == nil ? "Paint it" : "Paint again", systemImage: "paintbrush") { session.paintLore(l.id) }
-                            .pill()
-                    }
-                    NavigationLink {
-                        AskDMView(session: session, request: AskRequest(question: "Tell me more about \(l.term)."))
-                    } label: {
-                        Label("Ask the DM about this", systemImage: "questionmark.bubble")
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding()
-            }
-            .navigationTitle(l.term)
-            .navigationBarTitleDisplayMode(.inline)
-        } else {
-            Text("This entry was removed.").foregroundStyle(.secondary)
-        }
-    }
-}
-
-/// A lore entry opened from a link in the story.
-struct LoreSheet: View {
-    @ObservedObject var session: GameSession
-    let id: UUID
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            LoreCardView(session: session, id: id)
-                .toolbar { Button("Done") { dismiss() } }
-        }
-        .presentationDetents([.medium, .large])
-    }
-}
-
 // MARK: Joined phones
 
 /// "Ask the DM" on a joined phone: the question goes to the host's phone, and the answer comes back to this
@@ -291,16 +171,16 @@ struct GuestAskView: View {
     }
 }
 
-/// The story's lore on a joined phone, from the host, with look-ups.
+/// The story's lore on a joined phone: the world as this player's character knows it, from the host, with look-ups.
 struct GuestLoreView: View {
     @ObservedObject var guest: TableGuest
-    var open: UUID? = nil
+    var open: String? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var search = ""
     @State private var sent: String?
 
     var body: some View {
-        let lore = (guest.state?.lore ?? []).sorted { $0.term.localizedCaseInsensitiveCompare($1.term) == .orderedAscending }
+        let lore = guest.world.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         NavigationStack {
             Group {
                 if let open {
@@ -324,12 +204,9 @@ struct GuestLoreView: View {
                             }
                         }
                         if lore.isEmpty { Text("No lore yet. The DM adds names and places here as you meet them.").foregroundStyle(.secondary) }
-                        ForEach(lore.filter { search.isEmpty || $0.term.localizedCaseInsensitiveContains(search) }) { l in
-                            NavigationLink { GuestLoreCard(guest: guest, id: l.id) } label: {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(l.term).font(.headline)
-                                    Text(l.description).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                                }
+                        ForEach(lore.filter { c in search.isEmpty || ([c.name] + (c.aliases ?? [])).contains { $0.localizedCaseInsensitiveContains(search) } }) { c in
+                            NavigationLink { GuestLoreCard(guest: guest, id: c.id) } label: {
+                                WorldRow(name: c.name, text: c.text, claim: c.isClaim)
                             }
                         }
                     }
@@ -345,15 +222,16 @@ struct GuestLoreView: View {
 
 private struct GuestLoreCard: View {
     @ObservedObject var guest: TableGuest
-    let id: UUID
+    let id: String
 
     var body: some View {
-        if let l = guest.state?.lore?.first(where: { $0.id == id }) {
+        if let c = guest.world.first(where: { $0.id == id }) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    if let url = pictureURL(l) { StoredImage(url: url, fit: true, viewable: true).frame(height: 260) }
-                    Text(l.description)
-                    if let aliases = l.aliases, !aliases.isEmpty {
+                    if let url = pictureURL(c) { StoredImage(url: url, fit: true, viewable: true).frame(height: 260) }
+                    if c.isClaim { ClaimMark() }
+                    Text(c.text)
+                    if let aliases = c.aliases, !aliases.isEmpty {
                         Text("Also called " + aliases.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -361,17 +239,16 @@ private struct GuestLoreCard: View {
                 .padding()
                 .id(guest.pictureTick)
             }
-            .navigationTitle(l.term)
+            .navigationTitle(c.name)
         } else {
             Text("This entry isn't here any more.").foregroundStyle(.secondary)
         }
     }
 
     /// Its own picture, or its character's or place's reference picture, once it has arrived from the host.
-    private func pictureURL(_ l: LoreEntry) -> URL? {
+    private func pictureURL(_ c: WorldCard) -> URL? {
         guard let state = guest.state, let story = state.storyID else { return nil }
-        let match = state.pictures.first { $0.key == "lore:" + l.id.uuidString }
-            ?? l.key.flatMap { k in state.pictures.first { $0.key == k } }
+        let match = state.pictures.first { $0.key == TablePictures.worldKey(c.id) } ?? state.pictures.first { $0.key == c.id }
         guard let p = match, TablePictures.has(p.id, story: story) else { return nil }
         return TablePictures.url(p.id, story: story)
     }
@@ -495,7 +372,7 @@ struct GuestVoicesView: View {
 }
 
 /// The Story guide on a joined phone, with the same tabs as the host's: the story notes (nothing from the
-/// DM Vault), the lore, and the pronunciation guide (the host keeps it, so it's read-only here).
+/// DM Vault), the world as their character knows it, and the pronunciation guide (the host keeps it, so it's read-only here).
 struct GuestStoryGuide: View {
     @ObservedObject var guest: TableGuest
     @Environment(\.dismiss) private var dismiss

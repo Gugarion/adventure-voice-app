@@ -65,7 +65,8 @@ final class GameSession: ObservableObject {
     @Published var pendingSend: String?         // a spoken reply waiting a moment before it goes
     @Published var pendingSecondsLeft = 0
     @Published var listenSoon = false            // automatic listening is about to start
-    @Published var lore: [LoreEntry]             // the glossary of names and terms the player has met
+    @Published var world: World                  // every person, place and thing of the story (WorldSession.swift)
+    @Published var worldSpoilers: Set<String>    // world entries the host unlocked for themself (never sent to a table)
     @Published var hostNotes: [String]           // the host's changes, going to the DM with the next turn
     @Published var lookTips: [String: DescriptionCheck.Checked] = [:]   // "Check every look": tips by visual guide key
     @Published var checkingLooks = false
@@ -135,7 +136,8 @@ final class GameSession: ObservableObject {
         self.illustrations = store.illustrations(for: story)
         self.voices = store.voices(for: story)
         self.party = store.party(for: story)
-        self.lore = store.lore(for: story)
+        self.world = store.world(for: story)          // moves an older story's lore over the first time
+        self.worldSpoilers = store.worldSpoilers(for: story)
         self.hostNotes = store.hostNotes(for: story)
         store.moveOldPronunciations(for: story)
         self.pronunciations = store.pronunciations(for: story)
@@ -243,8 +245,12 @@ final class GameSession: ObservableObject {
         let universe: String? = story.universeID == nil ? nil
             : frozen("universe") { store.universeContext(for: story) ?? "" }
         let rules = StoryStore.resource("app-instructions", "md") ?? ""
+        // The world as the DM sees it, frozen with the bible; nothing for a story with no world entries.
+        let worldText = frozen("world") { WorldWire.digest(world) ?? "" }
         system = ClaudeClient.systemBlocks(appRules: rules, framework: store.framework(),
-                                           universe: (universe?.isEmpty ?? true) ? nil : universe, bible: bible)
+                                           universe: (universe?.isEmpty ?? true) ? nil : universe,
+                                           bible: worldText.isEmpty || bible.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                               ? bible : bible + "\n\n" + worldText)
         rebuildEntries()
     }
 
@@ -680,7 +686,7 @@ extension GameSession {
         var bible: String
         var universeBible: String?
         var guide: VisualGuide
-        var lore: [LoreEntry]
+        var world: World
         var pronunciations: [Pronunciation]
         var frameworkNotes: String?
         var tableRules: TableRules?
@@ -689,7 +695,7 @@ extension GameSession {
     func takeSnapshot() -> TurnSnapshot {
         let u = store.universe(story.universeID)
         return TurnSnapshot(story: story, bible: store.bible(for: story), universeBible: u.map { store.universeBible($0) },
-                            guide: visualGuide, lore: lore, pronunciations: pronunciations,
+                            guide: visualGuide, world: world, pronunciations: pronunciations,
                             frameworkNotes: try? String(contentsOf: store.frameworkNotesURL, encoding: .utf8),
                             tableRules: store.tableRules(for: story))
     }
@@ -701,7 +707,7 @@ extension GameSession {
             store.saveUniverseBible(text, for: u)
         }
         if visualGuide != s.guide { visualGuide = s.guide; store.saveVisualGuide(s.guide, for: s.story) }
-        if lore != s.lore { lore = s.lore; store.saveLore(s.lore, for: s.story) }
+        if world != s.world { world = s.world; store.saveWorld(s.world, for: s.story) }
         if pronunciations != s.pronunciations { pronunciations = s.pronunciations; store.savePronunciations(s.pronunciations, for: s.story) }
         let notes = try? String(contentsOf: store.frameworkNotesURL, encoding: .utf8)
         if notes != s.frameworkNotes {
