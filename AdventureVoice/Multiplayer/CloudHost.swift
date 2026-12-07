@@ -66,7 +66,7 @@ final class CloudHost: ObservableObject {
     @Published private(set) var problem: String?
     weak var session: GameSession?
 
-    private var iCloud: CloudDrop?
+    private var iCloud: (any TableDrop)?
     private var loop: Task<Void, Never>?
     private var writeScheduled = false
     private var checking = false
@@ -80,7 +80,7 @@ final class CloudHost: ObservableObject {
     private let interval: UInt64 = 6_000_000_000
     private var story: String? { session?.story.id.uuidString }
 
-    func connect(_ iCloud: CloudDrop, name: String) {
+    func connect(_ iCloud: any TableDrop, name: String) {
         disconnect()
         self.iCloud = iCloud
         self.name = name
@@ -159,7 +159,7 @@ final class CloudHost: ObservableObject {
     }
 
     /// Puts the voice clips the table's voices use in iCloud, one at a time, and removes ones no longer used.
-    private func shareVoices(_ clips: [String], iCloud: CloudDrop, story: String, session s: GameSession) async {
+    private func shareVoices(_ clips: [String], iCloud: any TableDrop, story: String, session s: GameSession) async {
         if sharedVoices == nil {
             sharedVoices = Set(await iCloud.list("\(story)/voices").map { ($0 as NSString).deletingPathExtension })
         }
@@ -179,7 +179,7 @@ final class CloudHost: ObservableObject {
     }
 
     /// Puts the table's pictures in iCloud (a few each time, so moves keep flowing) and removes old ones.
-    private func sharePictures(_ pictures: [TablePicture], iCloud: CloudDrop, story: String, session s: GameSession) async {
+    private func sharePictures(_ pictures: [TablePicture], iCloud: any TableDrop, story: String, session s: GameSession) async {
         if sharedPictures == nil {
             sharedPictures = Set(await iCloud.list("\(story)/images").map { GameSession.pictureID($0) })
         }
@@ -383,7 +383,7 @@ extension TableGuest {
 
 extension TableGuest {
     /// Goes to a story's table shared over iCloud.
-    func open(_ d: CloudDrop, live: Bool, story: String) {
+    func open(_ d: any TableDrop, live: Bool, story: String) {
         stop()
         status = .rejoining("the table")
         // Files can take a little while to reach iCloud, so keep asking for longer than nearby.
@@ -461,7 +461,7 @@ extension TableGuest {
         }
     }
 
-    func sendThroughCloud(_ m: TableMessage, iCloud: CloudDrop, story: String) {
+    func sendThroughCloud(_ m: TableMessage, iCloud: any TableDrop, story: String) {
         var move = SharedMove(phone: TableCodec.phoneID, name: Self.savedName.isEmpty ? "Player" : Self.savedName, message: m)
         move.ownTime = !cloudLive
         let file = "\(TableCodec.phoneID)-\(Int(Date().timeIntervalSince1970 * 1000)).json"

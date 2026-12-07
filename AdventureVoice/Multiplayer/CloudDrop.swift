@@ -37,7 +37,7 @@ enum CloudItem {
 /// A shared table in iCloud: the host's phone and players' phones read and write the same files
 /// (CloudHost.swift), as records in the table's zone. The host's copy is in their private
 /// database; players reach it through their shared database once they've accepted the invite.
-actor CloudDrop {
+actor CloudDrop: TableDrop {
     let db: CKDatabase
     let zone: CKRecordZone.ID
     private var token: CKServerChangeToken?

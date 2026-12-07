@@ -329,7 +329,7 @@ final class TableGuest: NSObject, ObservableObject {
     @Published private(set) var notes = ""               // the story notes, kept from the last state that had them
     @Published var notice: String?
     // Playing over iCloud instead (see CloudHost.swift)
-    var iCloud: CloudDrop?
+    var iCloud: (any TableDrop)?
     var cloudStory: String?
     var cloudLive = false
     var cloudTask: Task<Void, Never>?
