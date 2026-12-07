@@ -54,7 +54,7 @@ struct GuestTableRulesView: View {
                     LabeledContent("Votes", value: state.hiddenVotes == true ? "Hidden until everyone has voted" : "Shown as they come in")
                     LabeledContent("Table mood line", value: state.tableMood == true ? "On" : "Off")
                     LabeledContent("Your call", value: state.yourCall == false ? "Off" : "On")
-                } header: { Text("Table rules") } footer: {
+                } header: { Text("Turns and votes") } footer: {
                     Text("Only the host changes these. You can ask the table to change the style.")
                 }
                 let limits = state.ceiling ?? [:]
@@ -68,7 +68,7 @@ struct GuestTableRulesView: View {
                     }
                 }
             }
-            .navigationTitle("Table rules")
+            .navigationTitle("Turns and votes")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .window(isPresented: $picking) { StylePicker(current: state.style ?? .party, propose: propose) }

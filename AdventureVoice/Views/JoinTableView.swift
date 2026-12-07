@@ -1069,7 +1069,7 @@ private struct GuestStoryMenu: View, Equatable {
             }
             Section("Table") {
                 Button("Players", systemImage: "person.3", action: players)
-                Button("Table rules", systemImage: "list.bullet.rectangle", action: rules)
+                Button("Turns and votes", systemImage: "list.bullet.rectangle", action: rules)
                 Button("My character", systemImage: "person.crop.square", action: myCharacter)
                 Button(unread > 0 ? "Private messages (\(unread))" : "Private messages", systemImage: "lock", action: inbox)
                 Button("Secret move", systemImage: "eye.slash", action: secret)

@@ -108,7 +108,7 @@ enum DMTools {
                         "items": [
                             "type": "object",
                             "properties": [
-                                "term": ["type": "string", "description": "The name exactly as the story writes it, like Mercy of Tolland."],
+                                "term": ["type": "string", "description": "The name exactly as the story writes it, like Harrowgate Keep."],
                                 "description": ["type": "string", "description": "What the player knows about it, 1 to 3 plain sentences, in-world."],
                                 "aliases": ["type": "array", "items": ["type": "string"], "description": "Other names the story uses for it, if any."],
                                 "key": ["type": "string", "description": "Its visual guide key, if it has one."],

@@ -3,7 +3,7 @@ import AVFoundation
 #endif
 import Foundation
 
-/// How to say a word or name from the story: "Tolland" as "toll-and", or the noun "the Combine" as
+/// How to say a word or name from the story: "Harrow" as "ha-roh", or the noun "the Combine" as
 /// "kom-byne". It changes only what the voices say; the text on screen stays as written.
 struct Pronunciation: Codable, Hashable, Identifiable {
     var id = UUID()
