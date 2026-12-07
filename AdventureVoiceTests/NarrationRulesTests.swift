@@ -18,7 +18,11 @@ final class NarrationRulesTests: XCTestCase {
     }
 
     private func tone(seconds: Double, rate: Int = 24000, amplitude: Float = 0.3) -> [Float] {
-        (0..<Int(seconds * Double(rate))).map { amplitude * sin(Float($0) * 0.05) }
+        let count = Int(seconds * Double(rate))
+        return (0..<count).map { (i: Int) -> Float in
+            let angle: Float = Float(i) * 0.05
+            return amplitude * sin(angle)
+        }
     }
 
     func testClipChecks() {
