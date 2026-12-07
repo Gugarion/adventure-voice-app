@@ -261,6 +261,9 @@ struct PlayView: View {
             }
         }
         .storyThemed(story: session.story.id, table: tableTheme)   // this screen and its windows (ThemeChoice)
+        .onReceive(NotificationCenter.default.publisher(for: GameSession.themeChanged)) { n in
+            if n.object as? UUID == session.story.id { tableTheme = session.tableTheme }
+        }
         .onAppear {
             tableTheme = session.tableTheme
             UIApplication.shared.isIdleTimerDisabled = true   // keep the screen on while playing

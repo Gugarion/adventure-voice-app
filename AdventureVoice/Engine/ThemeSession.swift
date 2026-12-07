@@ -11,5 +11,9 @@ extension GameSession {
     func saveTableTheme(_ t: TableTheme?) {
         store.saveTableTheme(t, for: story)
         objectWillChange.send()
+        NotificationCenter.default.post(name: Self.themeChanged, object: story.id)
     }
+
+    /// The story's theme changed (the host, or the DM's suggest_theme): the host's screen reads it again.
+    static let themeChanged = Notification.Name("GameSession.themeChanged")
 }

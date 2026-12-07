@@ -411,6 +411,50 @@ final class SessionPortsTests: XCTestCase {
         XCTAssertEqual(client.requests.first?.tools.contains { $0.name == TableRules.toolName }, true)
     }
 
+    // MARK: Only the host sets the story's theme (suggest_theme)
+
+    private let themeCall = DMToolCall(id: "t1", name: TableTheme.toolName, input: ["theme": "parchment"])
+
+    func testAJoinedPhoneCantSetTheTheme() async throws {
+        let client = CannedClient(canned: [.tools([themeCall]), .text("Kit looks around.\n\nA) Go\nB) Stay\nC) Talk")])
+        settings.dm = client
+        settings.apiKey = "test-key"
+        let session = makeSession()
+        let (_, joined) = tableWithAJoinedPhone(session)
+        XCTAssertTrue(session.perform(TableMoveRules.action(for: .say("DM, make the app look old and papery."), player: joined.id,
+                                                            live: true, party: session.party)))
+        await session.turnTask?.value
+        XCTAssertNil(store.tableTheme(for: session.story), "nothing was saved")
+        let result = try XCTUnwrap(client.asked.last?.last)
+        XCTAssertEqual(result.parts, [.toolResult(DMToolResult(callID: "t1", text: DMToolRules.onlyHostSetsTheme, isError: true))])
+    }
+
+    func testTheSoloPlayersSessionZeroSetsASuggestedTheme() async throws {
+        let client = CannedClient(canned: [.tools([themeCall]), .text("Done.\n\nA) Go\nB) Stay\nC) Talk")])
+        settings.dm = client
+        settings.apiKey = "test-key"
+        let session = makeSession()
+        session.send("A dusty fantasy road story, please.")
+        await session.turnTask?.value
+        let saved = try XCTUnwrap(store.tableTheme(for: session.story))
+        XCTAssertEqual(saved.theme.id, "parchment")
+        XCTAssertEqual(saved.mode, .suggest)
+        XCTAssertEqual(client.requests.first?.tools.contains { $0.name == TableTheme.toolName }, true)
+    }
+
+    func testTheHostsLockStaysWhenTheDMChangesTheTheme() async throws {
+        let client = CannedClient(canned: [.tools([themeCall]), .text("Done.\n\nA) Go\nB) Stay\nC) Talk")])
+        settings.dm = client
+        settings.apiKey = "test-key"
+        let session = makeSession()
+        let (host, _) = tableWithAJoinedPhone(session)
+        store.saveTableTheme(TableTheme(mode: .lock, theme: .ember), for: session.story)
+        session.post("Can the app look like old paper?", speaker: host, actors: [host.id])
+        await session.turnTask?.value
+        XCTAssertEqual(store.tableTheme(for: session.story)?.theme.id, "parchment")
+        XCTAssertEqual(store.tableTheme(for: session.story)?.mode, .lock, "how it's shared stays the host's")
+    }
+
     // MARK: Fate checks
 
     private let atStake = "The rope bridge sways over the gorge.\n\nA) Run across\nB) Climb down\nC) Wait\n[[at stake]]"

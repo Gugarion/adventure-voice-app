@@ -225,4 +225,48 @@ final class ThemeTests: XCTestCase {
         s.setPick("nope", story: UUID())
         XCTAssertTrue(s.shelf.stories.isEmpty)
     }
+
+    // MARK: The DM's suggest_theme
+
+    func testTheDMCanPickABuiltInTheme() {
+        let s = DMToolRules.applyThemeSuggestion(["theme": " Abyss "], to: nil)
+        XCTAssertEqual(s.theme?.theme, abyss)
+        XCTAssertEqual(s.theme?.mode, .suggest)
+    }
+
+    func testTheDMsOwnStoryThemeReadsInBothVersions() throws {
+        let s = DMToolRules.applyThemeSuggestion(["name": "Ashen Court", "accent": "#7A1F1F", "background": "#14100E", "type": "storybook"],
+                                                 to: TableTheme(mode: .lock, theme: .ember, sharedScreenLight: true), newID: { "story-x" })
+        let t = try XCTUnwrap(s.theme)
+        XCTAssertEqual(t.mode, .lock)
+        XCTAssertEqual(t.sharedScreenLight, true)
+        XCTAssertEqual(t.theme.id, "story-x")
+        XCTAssertEqual(t.theme.name, "Ashen Court")
+        XCTAssertEqual(t.theme.type, .storybook)
+        XCTAssertTrue(t.theme.dark.isDark)
+        XCTAssertFalse(t.theme.light.isDark)
+        XCTAssertTrue(ThemeRules.problems(t.theme.dark).isEmpty)
+        XCTAssertTrue(ThemeRules.problems(t.theme.light).isEmpty)
+    }
+
+    func testALightBackgroundBecomesTheLightVersion() throws {
+        let t = try XCTUnwrap(DMToolRules.applyThemeSuggestion(["accent": "#2E5E10", "background": "#F0F5EC"], to: nil).theme)
+        XCTAssertEqual(t.theme.light.background, "#F0F5EC")
+        XCTAssertTrue(t.theme.dark.isDark)
+    }
+
+    func testABadSuggestionSavesNothing() {
+        XCTAssertNil(DMToolRules.applyThemeSuggestion(["theme": "sparkles"], to: nil).theme)
+        XCTAssertNil(DMToolRules.applyThemeSuggestion(["accent": "red", "background": "#000000"], to: nil).theme)
+        XCTAssertNil(DMToolRules.applyThemeSuggestion([:], to: nil).theme)
+    }
+
+    func testTheToolIsOfferedAtEveryTable() {
+        XCTAssertEqual(TableTheme.tool["name"]?.stringValue, TableTheme.toolName)
+        let ids = TableTheme.tool["input_schema"]?["properties"]?["theme"]?["enum"]?.arrayValue?.compactMap(\.stringValue)
+        XCTAssertEqual(ids, Theme.defaults.map(\.id))
+        for multiplayer in [false, true] {
+            XCTAssertTrue(DMTools.tools(multiplayer: multiplayer).map(\.name).contains(TableTheme.toolName))
+        }
+    }
 }
