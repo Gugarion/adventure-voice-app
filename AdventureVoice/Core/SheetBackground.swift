@@ -108,12 +108,19 @@ enum SheetBackground {
                 }
             }
             guard inside > 0 else { continue }
-            let v = (0..<3).map { Double(sum[$0]) / Double(inside) - Double(bg[$0]) }
-            let length = v.reduce(0) { $0 + $1 * $1 }
+            let v: [Double] = (0..<3).map { (c: Int) -> Double in Double(sum[c]) / Double(inside) - Double(bg[c]) }
+            let length: Double = v[0] * v[0] + v[1] * v[1] + v[2] * v[2]
             guard length >= 100 else { continue }
-            let along = (0..<3).reduce(0.0) { $0 + (Double(p[i * 4 + $1]) - Double(bg[$1])) * v[$1] } / length
-            let figure = min(1, max(0, along))
-            for c in 0..<3 { out[i * 4 + c] = Int(p[i * 4 + c]) + Int((Double(shift[c]) * (1 - figure)).rounded()) }
+            var dot = 0.0
+            for c in 0..<3 {
+                let fromBackground: Double = Double(p[i * 4 + c]) - Double(bg[c])
+                dot += fromBackground * v[c]
+            }
+            let figure: Double = min(1, max(0, dot / length))
+            for c in 0..<3 {
+                let moved: Double = (Double(shift[c]) * (1 - figure)).rounded()
+                out[i * 4 + c] = Int(p[i * 4 + c]) + Int(moved)
+            }
         }
         for i in coreList { for c in 0..<3 { out[i * 4 + c] = Int(grey) } }
         for k in 0..<(n * 4) where k % 4 != 3 { p[k] = UInt8(min(255, max(0, out[k]))) }
