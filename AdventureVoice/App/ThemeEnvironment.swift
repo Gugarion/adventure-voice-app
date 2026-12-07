@@ -100,7 +100,7 @@ struct ThemeSurface: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .tint(.theme(.accent))
+            .tint(ThemeStyle.theme(.accent))
             .foregroundStyle(.theme(.text))
             .fontDesign(theme.type.design)
             .scrollContentBackground(.hidden)

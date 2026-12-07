@@ -254,11 +254,11 @@ struct LibraryView: View {
             }
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            Button("Delete", systemImage: "trash") { pendingDelete = s }.tint(.theme(.alert))
-            Button("Back up", systemImage: "square.and.arrow.up") { export(s) }.tint(.theme(.quietText))
+            Button("Delete", systemImage: "trash") { pendingDelete = s }.tint(ThemeStyle.theme(.alert))
+            Button("Back up", systemImage: "square.and.arrow.up") { export(s) }.tint(ThemeStyle.theme(.quietText))
         }
         .swipeActions(edge: .leading) {
-            Button("Rename", systemImage: "pencil") { renameText = s.title; renamingStory = s }.tint(.theme(.accent))
+            Button("Rename", systemImage: "pencil") { renameText = s.title; renamingStory = s }.tint(ThemeStyle.theme(.accent))
         }
         .contextMenu {
             Button("Rename", systemImage: "pencil") { renameText = s.title; renamingStory = s }

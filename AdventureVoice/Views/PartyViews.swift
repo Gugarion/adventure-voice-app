@@ -95,13 +95,13 @@ struct PartyView: View {
 
     /// Step away or come back, make host, remove from the table: from the row's "..." button, a swipe or a long press.
     @ViewBuilder private func actions(_ p: PartyPlayer) -> some View {
-        Button(p.present ? "Step away" : "I'm back", systemImage: "figure.walk") { session.setPresent(p.id, !p.present) }.tint(.theme(.accent))
+        Button(p.present ? "Step away" : "I'm back", systemImage: "figure.walk") { session.setPresent(p.id, !p.present) }.tint(ThemeStyle.theme(.accent))
         if p.id != session.party.hostID {
-            Button("Make host", systemImage: "crown") { session.makeHost(p.id, withMainCharacter: false) }.tint(.theme(.quietText))
+            Button("Make host", systemImage: "crown") { session.makeHost(p.id, withMainCharacter: false) }.tint(ThemeStyle.theme(.quietText))
         }
         if session.playsOnOwnPhone(p) {
             // No destructive role: in a swipe that would slide the row away before the confirmation.
-            Button("Remove from table", systemImage: "person.crop.circle.badge.xmark") { removing = p }.tint(.theme(.alert))
+            Button("Remove from table", systemImage: "person.crop.circle.badge.xmark") { removing = p }.tint(ThemeStyle.theme(.alert))
         }
     }
 
@@ -524,9 +524,9 @@ struct SkipVoteCard: View {
                     Text(p.name)
                     Spacer()
                     Button(mine == true ? "Skip ✓" : "Skip") { cast(p.id, true) }
-                        .tint(mine == true ? .theme(.accent) : .theme(.quietText))
+                        .tint(mine == true ? ThemeStyle.theme(.accent) : ThemeStyle.theme(.quietText))
                     Button(mine == false ? "Keep going ✓" : "Keep going") { cast(p.id, false) }
-                        .tint(mine == false ? .theme(.accent) : .theme(.quietText))
+                        .tint(mine == false ? ThemeStyle.theme(.accent) : ThemeStyle.theme(.quietText))
                 }
                 .pill()
             }
@@ -557,7 +557,7 @@ struct ReactionCard: View {
                         // The pick shows by a tick as well as by colour.
                         Button(["Go along", "Object", "Something else"][i] + (picked ? " ✓" : "")) { answer(p.id, reply) }
                             .pill()
-                            .tint(picked ? .theme(.accent) : .theme(.quietText))
+                            .tint(picked ? ThemeStyle.theme(.accent) : ThemeStyle.theme(.quietText))
                     }
                 }
             }

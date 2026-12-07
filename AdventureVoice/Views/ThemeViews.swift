@@ -35,16 +35,16 @@ struct ThemeSettingsView: View {
             Section("My themes") {
                 ForEach(themes.shelf.custom) { t in
                     NavigationLink {
-                        ThemeEditor(start: t) { themes.save($0) }
+                        ThemeEditor(start: t) { _ = themes.save($0) }
                     } label: {
                         ThemeLabel(theme: t)
                     }
                     .swipeActions {
-                        Button("Delete", systemImage: "trash") { confirmDelete(t) }.tint(.theme(.alert))
+                        Button("Delete", systemImage: "trash") { confirmDelete(t) }.tint(ThemeStyle.theme(.alert))
                     }
                 }
                 NavigationLink {
-                    ThemeEditor(start: newTheme) { themes.save($0) }
+                    ThemeEditor(start: newTheme) { _ = themes.save($0) }
                 } label: {
                     Label("New theme", systemImage: "plus")
                 }
@@ -343,7 +343,7 @@ struct StoryThemeView: View {
                                 set(TableTheme(mode: t.mode, theme: e, sharedScreenLight: t.sharedScreenLight))
                             }
                         }
-                        Button("Save to my themes", systemImage: "square.and.arrow.down") { themes.keepCopy(t.theme) }
+                        Button("Save to my themes", systemImage: "square.and.arrow.down") { _ = themes.keepCopy(t.theme) }
                             .disabled(t.theme.builtIn)
                     }
                     if multiplayer {

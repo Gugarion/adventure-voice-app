@@ -694,10 +694,10 @@ private struct GuestPlayView: View {
                     ButtonRow {
                         // The vote shows by a tick as well as by colour.
                         Button(mine == true ? "Skip ✓" : "Skip") { guest.send(.skipVote(true)) }
-                            .tint(mine == true ? .theme(.accent) : .theme(.quietText))
+                            .tint(mine == true ? ThemeStyle.theme(.accent) : ThemeStyle.theme(.quietText))
                             .accessibilityValue(mine == true ? "Your vote" : "")
                         Button(mine == false ? "Keep going ✓" : "Keep going") { guest.send(.skipVote(false)) }
-                            .tint(mine == false ? .theme(.accent) : .theme(.quietText))
+                            .tint(mine == false ? ThemeStyle.theme(.accent) : ThemeStyle.theme(.quietText))
                             .accessibilityValue(mine == false ? "Your vote" : "")
                     }
                     .pill()
@@ -715,7 +715,7 @@ private struct GuestPlayView: View {
                         let answer = GameSession.reactionAnswers[i]
                         Button(["Go along", "Object", "Something else"][i]) { guest.send(.react(answer)) }
                             .pill()
-                            .tint(r.answers[me.id.uuidString] == answer ? .theme(.accent) : .theme(.quietText))
+                            .tint(r.answers[me.id.uuidString] == answer ? ThemeStyle.theme(.accent) : ThemeStyle.theme(.quietText))
                     }
                 }
             }
