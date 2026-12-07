@@ -36,6 +36,7 @@ struct GuestPlayersView: View {
 /// The table's rules as the host set them. Only the style can be changed from here, by asking the table.
 struct GuestTableRulesView: View {
     let state: TableState
+    @Binding var inRoom: Bool                // this phone's "I'm in the room with the screen"
     let propose: (TableStyle) -> Void
     @State private var picking = false
     @Environment(\.dismiss) private var dismiss
@@ -56,6 +57,14 @@ struct GuestTableRulesView: View {
                     LabeledContent("Your call", value: state.yourCall == false ? "Off" : "On")
                 } header: { Text("Turns and votes") } footer: {
                     Text("Only the host changes these. You can ask the table to change the style.")
+                }
+                if state.screenPlaysSound == true {
+                    Section {
+                        Toggle("I'm in the room with the screen", isOn: $inRoom)
+                    } header: { Text("Sound") } footer: {
+                        Text(inRoom ? "The shared screen plays the sound, so this phone stays quiet. You still feel a tap when it's your turn."
+                                    : "Playing from somewhere else: this phone reads the story aloud as usual.")
+                    }
                 }
                 let limits = state.ceiling ?? [:]
                 if !limits.isEmpty {
@@ -85,7 +94,16 @@ struct GuestStoryRulesView: View {
         NavigationStack {
             Form {
                 if let rules {
-                    ForEach(TableRules.Page.allCases) { page in
+                    Section(TableRules.Page.rules.title) {
+                        LabeledContent("Rules", value: rules.choice.title)
+                        if rules.choice == .fateChecks, let d = TableRules.dial("fate") {
+                            LabeledContent("How often", value: d.stops[rules.stop(d.id)])
+                        }
+                        if rules.choice == .houseRules, !rules.houseRulesText.isEmpty {
+                            Text(rules.houseRulesText).font(.callout)
+                        }
+                    }
+                    ForEach(TableRules.Page.allCases.filter { $0 != .rules }) { page in
                         let dials = TableRules.dials.filter { $0.page == page }
                         if !dials.isEmpty || !rules.note(page).isEmpty {
                             Section(page.title) {

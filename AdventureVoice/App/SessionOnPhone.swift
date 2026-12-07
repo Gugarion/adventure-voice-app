@@ -74,7 +74,11 @@ final class PhonePlatform: PlatformPort {
         }
     }
 
-    func playListenTone() { AudioServicesPlaySystemSound(1113) }     // the system's "begin recording" tone
+    /// The system's "begin recording" tone; none while a shared screen plays the sound (the phone stays silent).
+    func playListenTone() {
+        guard session?.phoneNarrator.quiet != true else { return }
+        AudioServicesPlaySystemSound(1113)
+    }
 
     func refreshTableActivity() { session?.refreshTableActivity() }
     func resumeCloud() { session?.resumeCloud() }

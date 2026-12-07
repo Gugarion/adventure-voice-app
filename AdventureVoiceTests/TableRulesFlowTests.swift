@@ -80,7 +80,9 @@ final class TableRulesFlowTests: XCTestCase {
             XCTAssertEqual(props[d.id]?["enum"]?.arrayValue?.compactMap(\.stringValue), d.stops, d.id)
         }
         let pages = try XCTUnwrap(props["notes"]?["properties"]?.objectValue)
-        XCTAssertEqual(Set(pages.keys), Set(TableRules.Page.allCases.map(\.rawValue)))
+        XCTAssertEqual(Set(pages.keys), Set(TableRules.notePages.map(\.rawValue)), "the Rules page's words are the house rules")
+        XCTAssertEqual(props[TableRules.systemKey]?["enum"]?.arrayValue?.compactMap(\.stringValue), ["Story only", "Fate checks", "House rules"])
+        XCTAssertNotNil(props[TableRules.houseRulesKey])
         for multiplayer in [false, true] {
             let names = DMTools.tools(multiplayer: multiplayer).map(\.name)
             XCTAssertTrue(names.contains(TableRules.toolName), "offered at every table")
@@ -126,5 +128,79 @@ final class TableRulesFlowTests: XCTestCase {
         XCTAssertTrue(none.summary.hasPrefix("Nothing was saved."))
         XCTAssertNil(DMToolRules.applyTableRules([:], to: nil).rules)
         XCTAssertNil(DMToolRules.applyTableRules(["notes": ["epilogue": "x"]], to: nil).rules, "no such page")
+    }
+
+    // MARK: The Rules page
+
+    func testANewTableIsStoryOnly() {
+        let r = TableRules()
+        XCTAssertEqual(r.choice, .storyOnly, "today's behaviour")
+        XCTAssertEqual(r.stop("fate"), 0, "no fate checks unless the table chooses them")
+        XCTAssertTrue(r.forDM.contains("Rules: Story only."))
+        XCTAssertTrue(r.forDM.contains("No fate checks."))
+    }
+
+    func testFateChecksAreOneControl() {
+        var r = TableRules()
+        r.choose(.fateChecks)
+        XCTAssertEqual(r.stop("fate"), 1, "Big moments to start with")
+        XCTAssertTrue(r.forDM.contains("Rules: Fate checks. Fate checks: Big moments."))
+        r.set("fate", to: 2)
+        XCTAssertEqual(r.stop("fate"), 2)
+        r.choose(.storyOnly)
+        XCTAssertEqual(r.stop("fate"), 0, "the Rules page turns them off")
+        r.choose(.fateChecks)
+        XCTAssertEqual(r.stop("fate"), 2, "back to how often they were")
+        r.set("fate", to: 0)
+        XCTAssertEqual(r.choice, .storyOnly, "turning the dial off is choosing Story only")
+        r.set("fate", to: 1)
+        XCTAssertEqual(r.choice, .fateChecks)
+    }
+
+    func testRulesSavedBeforeThePageStillLoad() throws {
+        let often = try JSONDecoder().decode(TableRules.self, from: Data(#"{"stops":{"fate":2,"tone":4},"notes":{},"updated":0}"#.utf8))
+        XCTAssertEqual(often.choice, .fateChecks)
+        XCTAssertEqual(often.stop("fate"), 2)
+        XCTAssertEqual(often.stop("tone"), 4)
+        let off = try JSONDecoder().decode(TableRules.self, from: Data(#"{"stops":{"fate":0},"notes":{},"updated":0}"#.utf8))
+        XCTAssertEqual(off.choice, .storyOnly)
+        let future = try JSONDecoder().decode(TableRules.self, from: Data(#"{"stops":{},"notes":{},"system":"aFutureRulesPack","updated":0}"#.utf8))
+        XCTAssertEqual(future.choice, .storyOnly, "a choice this build doesn't know plays as Story only")
+    }
+
+    func testHouseRulesAreFollowedAndNeverCut() throws {
+        var r = TableRules()
+        r.choose(.houseRules)
+        XCTAssertTrue(r.forDM.contains("Rules: Story only."), "no house rules written yet")
+        XCTAssertTrue(r.setHouseRules("  Anyone may spend their lucky coin once a session.  "))
+        XCTAssertEqual(r.houseRulesText, "Anyone may spend their lucky coin once a session.")
+        XCTAssertTrue(r.forDM.contains("Rules: House rules. Play by the table's house rules, in their words: Anyone may spend their lucky coin once a session."))
+        XCTAssertEqual(r.stop("fate"), 0)
+        XCTAssertTrue(r.setHouseRules(String(repeating: "a", count: TableRules.maxHouseRulesLength)))
+        XCTAssertFalse(r.setHouseRules(String(repeating: "b", count: TableRules.maxHouseRulesLength + 1)), "too long is refused")
+        XCTAssertEqual(r.houseRulesText.count, TableRules.maxHouseRulesLength, "and the old ones stay, whole")
+        r.setNote("words", for: .rules)
+        XCTAssertEqual(r.note(.rules), "", "the Rules page has the house rules instead")
+        let back = try JSONDecoder().decode(TableRules.self, from: JSONEncoder().encode(r))
+        XCTAssertEqual(back.choice, .houseRules)
+        XCTAssertEqual(back.houseRulesText, r.houseRulesText)
+    }
+
+    func testTheDMSetsTheRulesPage() throws {
+        let update = DMToolRules.applyTableRules(["rules": "house rules", "house_rules": "No one dies without their player agreeing."], to: nil)
+        let rules = try XCTUnwrap(update.rules)
+        XCTAssertEqual(rules.choice, .houseRules)
+        XCTAssertEqual(rules.houseRulesText, "No one dies without their player agreeing.")
+        XCTAssertTrue(update.summary.contains("Rules House rules"))
+
+        let fate = try XCTUnwrap(DMToolRules.applyTableRules(["rules": "Fate checks", "fate": "Often"], to: nil).rules)
+        XCTAssertEqual(fate.choice, .fateChecks)
+        XCTAssertEqual(fate.stop("fate"), 2)
+
+        let long = DMToolRules.applyTableRules(["house_rules": .string(String(repeating: "x", count: 1600)), "tone": "Grim"], to: nil)
+        XCTAssertEqual(long.rules?.houseRulesText, "", "too long is never cut to fit")
+        XCTAssertTrue(long.summary.contains("house_rules are at most 1500 characters"))
+        XCTAssertTrue(DMToolRules.applyTableRules(["rules": "Dice"], to: nil).summary.contains("rules is one of Story only, Fate checks, House rules"))
+        XCTAssertNil(DMToolRules.applyTableRules(["notes": ["rules": "x"]], to: nil).rules, "no words box on the Rules page")
     }
 }

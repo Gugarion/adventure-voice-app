@@ -24,6 +24,8 @@ final class TalkInput: ObservableObject {
     var beforeListening: (() -> Void)?
     /// Whether automatic listening may start now (nothing on its way, no sheet up...).
     var mayListen: () -> Bool = { true }
+    /// Party mode: a shared screen plays the sound, so the mic opens without its tone (SharedScreen).
+    var quietTone = false
 
     private var pendingAction: (() -> Void)?
     private var pendingDraft = ""
@@ -111,7 +113,7 @@ final class TalkInput: ObservableObject {
             guard let self, !Task.isCancelled, self.listenSoon else { return }
             self.listenSoon = false
             guard self.pendingSend == nil, !self.listening, self.mayListen() else { return }
-            AudioServicesPlaySystemSound(1113)     // the system's "begin recording" tone
+            if !self.quietTone { AudioServicesPlaySystemSound(1113) }     // the system's "begin recording" tone; none in party mode
             try? await Task.sleep(nanoseconds: 350_000_000)
             guard !Task.isCancelled, self.mayListen() else { return }
             self.open(auto: true)

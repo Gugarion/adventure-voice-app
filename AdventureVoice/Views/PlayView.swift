@@ -181,7 +181,7 @@ struct PlayView: View {
         .onAppear { if session.awaitingNextChapter { askAboutStats() } }
         // A chime and a tap when something new waits on a player on this phone (WaitingCue).
         .onChange(of: session.waitingHere) { old, new in
-            if WaitingCue.shouldCue(before: old, now: new) { TableCue.play(reading: session.phase == .speaking) }
+            if WaitingCue.shouldCue(before: old, now: new) { TableCue.play(reading: session.phase == .speaking, quiet: session.phoneNarrator.quiet) }
         }
         .window(isPresented: $showRewind) { RewindListView(session: session) }
         .alert(confirmLast?.redo == true ? "Ask the DM for a new reply?" : "Undo the last turn?",

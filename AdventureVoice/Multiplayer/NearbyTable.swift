@@ -39,6 +39,11 @@ final class TableHost: NSObject, ObservableObject {
     fileprivate var toldMismatch: Set<MCPeerID> = []
     /// The world cards each phone has (id -> revision), so a state carries only the cards that changed.
     private var worldSent: [MCPeerID: [String: Int]] = [:]
+    /// Each shared screen's token, so it comes straight back after a dropped connection (kept while the table is
+    /// open: a screen has no seat to keep with the story).
+    private var screenTokens: Set<String> = []
+    private var screenTokenByPhone: [String: String] = [:]
+    private var rejoiningScreens: Set<MCPeerID> = []
 
     override init() {
         super.init()
@@ -63,6 +68,16 @@ final class TableHost: NSObject, ObservableObject {
         return t
     }
 
+    /// A shared screen's token: the same one each time it's sent, made when the screen first needs one.
+    private func screenToken(for phone: Phone) -> String {
+        let key = phone.id
+        if let t = screenTokenByPhone[key] { return t }
+        let t = "screen-" + UUID().uuidString + UUID().uuidString
+        screenTokenByPhone[key] = t
+        screenTokens.insert(t)
+        return t
+    }
+
     /// Tokens are kept with the story, so a phone that has had a seat is let straight back in any time,
     /// even after either app was closed, until the host removes it.
     private static func tokensKey(_ story: UUID) -> String { "table.tokens.\(story.uuidString)" }
@@ -77,6 +92,24 @@ final class TableHost: NSObject, ObservableObject {
     }
 
     func hasPhone(_ playerID: UUID) -> Bool { phones.contains { $0.playerID == playerID } }
+
+    /// A shared screen is at the table now (SharedScreen).
+    var hasScreen: Bool { phones.contains(where: \.display) }
+
+    /// Takes a shared screen off the table: it's told, then disconnected, and has to ask to join again.
+    func removeScreen(_ phoneID: String) {
+        guard let s = session, let phone = phones.first(where: { $0.id == phoneID && $0.display }) else { return }
+        var state = TableWire.forDisplay(s.tableState(for: nil, taken: { _ in true }), world: nil)
+        state.removed = true
+        send(.state(state), to: phone.peer)
+        if let i = phones.firstIndex(where: { $0.id == phoneID }) { phones[i].display = false }
+        let peer = phone.peer
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            self?.mc?.cancelConnectPeer(peer)
+        }
+        updateSound()
+    }
 
     /// Takes a player's phone off the table: its token stops working and its connection is dropped.
     func remove(_ id: UUID) {
@@ -130,6 +163,10 @@ final class TableHost: NSObject, ObservableObject {
         for t in awayTimers.values { t.cancel() }
         awayTimers = [:]
         rejoining = [:]
+        screenTokens = []
+        screenTokenByPhone = [:]
+        rejoiningScreens = []
+        updateSound()
         StayActive.shared.release("host")
     }
 
@@ -142,6 +179,7 @@ final class TableHost: NSObject, ObservableObject {
 
     /// Called whenever the story changes. Sends are bunched up so a streaming reply doesn't flood the phones.
     func storyChanged() {
+        updateSound()
         guard isOpen, !phones.isEmpty, !pushScheduled else { return }
         pushScheduled = true
         Task { @MainActor in
@@ -162,6 +200,7 @@ final class TableHost: NSObject, ObservableObject {
         if phone.display {
             let base = s.tableState(for: nil, taken: { others.contains($0) })
             state = TableWire.forDisplay(base, world: base.world)
+            state.rejoinToken = screenToken(for: phone)      // the screen's own way back, not a seat
         } else {
             state = s.tableState(for: phone.playerID, taken: { others.contains($0) })
             state.rejoinToken = phone.playerID.map { token(for: $0) }
@@ -170,7 +209,6 @@ final class TableHost: NSObject, ObservableObject {
         let (world, sent) = WorldWire.update(state.world?.cards ?? [], since: worldSent[phone.peer])
         state.world = world
         worldSent[phone.peer] = sent
-        if phones.contains(where: \.display) { state.screenPlaysSound = true }
         send(.state(state), to: phone.peer)
     }
 
@@ -223,6 +261,7 @@ final class TableHost: NSObject, ObservableObject {
             if let pid { s.setPresent(pid, false); s.presenceDeparted(pid, .left) }
             phones[i].playerID = nil
             phones[i].display = true
+            updateSound()
         case .wantPictures(let ids):
             // Pictures go only to a phone at the table, and only ones this table shows.
             for id in ids.prefix(6) {
@@ -250,6 +289,10 @@ final class TableHost: NSObject, ObservableObject {
     private func connected(_ peer: MCPeerID) {
         if !phones.contains(where: { $0.peer == peer }) { phones.append(Phone(peer: peer)) }
         worldSent[peer] = nil                      // a phone (re)joining gets every card
+        if rejoiningScreens.remove(peer) != nil, let i = phones.firstIndex(where: { $0.peer == peer }) {
+            phones[i].display = true               // a shared screen coming back
+            updateSound()
+        }
         if let id = rejoining.removeValue(forKey: peer), let i = phones.firstIndex(where: { $0.peer == peer }),
            !phones.contains(where: { $0.playerID == id }) {
             phones[i].playerID = id
@@ -274,6 +317,7 @@ final class TableHost: NSObject, ObservableObject {
         }
         phones.removeAll { $0.peer == peer }
         worldSent[peer] = nil
+        updateSound()
         for r in requests where r.peer == peer { JoinAlerts.shared.clear(r.id) }
         requests.removeAll { $0.peer == peer }
         session?.objectWillChange.send()
@@ -288,6 +332,11 @@ extension TableHost: MCNearbyServiceAdvertiserDelegate, MCSessionDelegate {
             guard let mc = self.mc else { invitationHandler(false, nil); return }
             if let token, let id = self.tokens[token] {
                 self.rejoining[peerID] = id          // a phone that was already seated, coming back
+                invitationHandler(true, mc)
+                return
+            }
+            if let token, self.screenTokens.contains(token) {
+                self.rejoiningScreens.insert(peerID) // a shared screen coming back
                 invitationHandler(true, mc)
                 return
             }
@@ -363,6 +412,9 @@ final class TableGuest: NSObject, ObservableObject {
     var outboxAttempt = 0
     var flushingOutbox = false
     @Published var waitingToBeAdded = false
+    /// This device joins as the room's shared screen (SharedScreen): no player, the table's public view only.
+    @Published var asScreen = false
+    var screenAsked = false
     // Coming back from a turn alert, and the joins and leaves the host tells every phone (GuestRejoin.swift)
     @Published var tableNotice: String?
     @Published var hostAway = false                       // over iCloud: the host's app has stopped updating the table
@@ -470,9 +522,14 @@ final class TableGuest: NSObject, ObservableObject {
         }
         if let t = s.rejoinToken, let h = host {
             rejoin = (h.displayName, t)
-            if let story = s.storyID { Self.saveSeat(story, host: h.displayName, token: t) }
+            // A screen's token only brings it back while the table stays open: it's no seat to keep.
+            if let story = s.storyID, s.display != true { Self.saveSeat(story, host: h.displayName, token: t) }
         }
-        if let last = s.entries.last, last.dm, last.id > lastAlerted, state != nil {
+        if asScreen && s.display != true && !screenAsked && !usesCloud {
+            screenAsked = true
+            send(.display)
+        }
+        if let last = s.entries.last, last.dm, last.id > lastAlerted, state != nil, s.display != true {
             let body = last.text.split(separator: "\n").first.map(String.init) ?? last.text
             StayActive.alert(s.title, body, id: "table-turn", link: s.storyID.map { RejoinLink(table: $0, mode: rejoinMode).url })
         }
@@ -482,6 +539,7 @@ final class TableGuest: NSObject, ObservableObject {
         if let story = s.storyID, story != state?.storyID { removePaintedFaces(story: story) }
         if let n = s.notes, n != notes { notes = n }
         state = s
+        updateQuiet()
         showNotices(s)
         refreshActivity()
         if !usesCloud { askForPictures(); askForVoices() }
@@ -511,9 +569,11 @@ final class TableGuest: NSObject, ObservableObject {
         if !usesCloud { askForPictures() }
     }
 
-    func browse(as name: String) {
+    /// Looks for tables nearby, shown to the host as `name`. `remember`: it's this player's name, kept for next
+    /// time (a shared screen's isn't).
+    func browse(as name: String, remember: Bool = true) {
         stop()
-        Self.savedName = name
+        if remember { Self.savedName = name }
         let me = MCPeerID(displayName: String(name.prefix(60)))
         let mc = MCSession(peer: me, securityIdentity: nil, encryptionPreference: .required)
         mc.delegate = self
@@ -600,6 +660,7 @@ final class TableGuest: NSObject, ObservableObject {
         cloudStory = nil
         cloudLive = false
         waitingToBeAdded = false
+        screenAsked = false
         browser?.stopBrowsingForPeers()
         browser = nil
         mc?.disconnect()
@@ -711,11 +772,7 @@ extension GameSession {
     func tableState(for playerID: UUID?, taken: (UUID) -> Bool) -> TableState {
         let latest = latestDMTurn?.id
         let keys = party.player(playerID)?.optionKeys ?? []      // this phone's player's own options, when there are some
-        let shown = entries.suffix(40).map { e in
-            TableEntry(id: e.id, dm: e.role == .dm, text: e.role == .dm ? (e.parsed?.body ?? e.text) : e.text,
-                       options: e.id == latest ? (e.parsed?.options(for: keys) ?? []).map { TableOption(letter: $0.letter, text: $0.text) } : [],
-                       spoken: e.id == latest ? e.text : nil, result: e.result)
-        }
+        let shown = Self.tableEntries(entries, latest: latest, keys: keys)
         let seats = party.players.map { p in
             TableSeat(id: p.id, name: p.name, character: p.character, present: p.present || p.ownTime,
                       active: p.id == party.active?.id,
@@ -730,11 +787,12 @@ extension GameSession {
                           skipVote: party.skipVote)
         let cards = worldCards(for: playerID)          // nil: what the whole table knows
         state.world = WorldUpdate(full: true, cards: cards)   // TableHost sends only the changes
-        state.pictures = tablePictures(for: Array(entries.suffix(40)), cards: cards)
+        state.pictures = tablePictures(for: Array(entries.suffix(Self.tableEntryCount)), cards: cards)
         state.tableRules = tableRules
         let waiting = waitingCorrections(by: playerID)
         state.corrections = waiting.isEmpty ? nil : waiting
         state.voices = tableVoices
+        state.screenPlaysSound = SharedScreen.soundFlag(hostWants: party.screenSound, screenAtTable: phoneTable.hasScreen)
         state.pronunciations = pronunciations.isEmpty ? nil : Pronunciation.effective(pronunciations)
         state.version = TableWire.version
         state.planSpan = party.planSpan
@@ -747,7 +805,7 @@ extension GameSession {
             TableCall(player: c.player.id, name: c.player.name, character: c.player.character, text: c.check.text,
                       alternatives: c.check.alternatives.map { TableOption(letter: $0.letter, text: $0.text) })
         }
-        let revised = entries.suffix(40).filter(isRetouched).map(\.id)
+        let revised = entries.suffix(Self.tableEntryCount).filter(isRetouched).map(\.id)
         state.retouched = revised.isEmpty ? nil : revised
         state.outcomeEntry = latestDMTurn.flatMap { canChangeOutcome($0) ? $0.id : nil }
         state.snapFor = snapPlayer

@@ -1,20 +1,28 @@
 import SwiftUI
 
-/// The table rules a page at a time: a slider for each rule, stopping only on its named stops, and a box on every
-/// page for anything else in the player's own words. Offered (never required) when a new story is set up, and
-/// opened again from the story's menu. Nothing is kept until Save; Cancel leaves the rules as they were.
+/// The table rules a page at a time: first what decides outcomes (story only, fate checks or house rules), then a
+/// slider for each rule, stopping only on its named stops, and a box on every page for anything else in the
+/// player's own words. Offered (never required) when a new story is set up, and opened again from the story's
+/// menu. Nothing is kept until Save; Cancel leaves the rules as they were.
 /// Only the host's phone has it: a joined phone doesn't run the story, so it has nothing to change.
 struct TableRulesWizard: View {
     let save: (TableRules) -> Void
     @State private var rules: TableRules
     @State private var words: [TableRules.Page: String]     // typed freely; tidied when saved
     @State private var page = 0
+    @State private var houseRules: String                    // typed freely; never cut, Save waits until it fits
     @Environment(\.dismiss) private var dismiss
 
     init(rules: TableRules, save: @escaping (TableRules) -> Void) {
         self.save = save
         _rules = State(initialValue: rules)
-        _words = State(initialValue: Dictionary(uniqueKeysWithValues: TableRules.Page.allCases.map { ($0, rules.note($0)) }))
+        _words = State(initialValue: Dictionary(uniqueKeysWithValues: TableRules.notePages.map { ($0, rules.note($0)) }))
+        _houseRules = State(initialValue: rules.houseRulesText)
+    }
+
+    /// The house rules are too long to keep, so Save waits until they're shortened.
+    private var houseRulesTooLong: Bool {
+        rules.choice == .houseRules && houseRules.trimmingCharacters(in: .whitespacesAndNewlines).count > TableRules.maxHouseRulesLength
     }
 
     private let pages = TableRules.Page.allCases
@@ -23,34 +31,77 @@ struct TableRulesWizard: View {
     var body: some View {
         NavigationStack {
             Form {
-                let dials = TableRules.dials.filter { $0.page == current }
-                if !dials.isEmpty {
-                    Section {
-                        ForEach(dials) { d in
-                            DialSlider(dial: d, stop: Binding(get: { rules.stop(d.id) }, set: { rules.set(d.id, to: $0) }))
-                        }
-                    } footer: {
-                        Text(Self.about(current))
-                    }
-                }
-                Section {
-                    TextField("Anything else, in your own words", text: Binding(
-                        get: { words[current] ?? "" },
-                        set: { words[current] = String($0.prefix(TableRules.maxNoteLength)) }), axis: .vertical)
-                        .lineLimit(3...8)
-                } header: {
-                    Text("In your words")
-                } footer: {
-                    if dials.isEmpty { Text(Self.about(current)) }
-                }
+                if current == .rules { rulesPage } else { dialsPage }
             }
             .navigationTitle(current.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Save", action: finish) }
+                ToolbarItem(placement: .confirmationAction) { Button("Save", action: finish).disabled(houseRulesTooLong) }
             }
             .safeAreaInset(edge: .bottom) { pager }
+        }
+    }
+
+    /// The Rules page: one choice, then what that choice needs (how often fate is drawn, or the house rules).
+    @ViewBuilder private var rulesPage: some View {
+        Section {
+            Picker("Rules", selection: Binding(get: { rules.choice }, set: { rules.choose($0) })) {
+                ForEach(TableRules.System.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+        } header: {
+            Text("What decides how things turn out")
+        } footer: {
+            Text(rules.choice.about)
+        }
+        if rules.choice == .fateChecks, let fate = TableRules.dial("fate") {
+            Section {
+                Picker("How often", selection: Binding(get: { rules.stop(fate.id) }, set: { rules.set(fate.id, to: $0) })) {
+                    ForEach(1..<fate.stops.count, id: \.self) { Text(fate.stops[$0]).tag($0) }
+                }
+                .pickerStyle(.segmented)
+            } header: {
+                Text("How often")
+            } footer: {
+                Text("Big moments: only when a lot is at stake. Often: whenever the outcome is in doubt. Everyone sees what was drawn under the move.")
+            }
+        }
+        if rules.choice == .houseRules {
+            Section {
+                TextField("e.g. Anyone can spend a token once a session to change one detail of a scene.", text: $houseRules, axis: .vertical)
+                    .lineLimit(4...12)
+                HouseRulesCounter(count: houseRules.trimmingCharacters(in: .whitespacesAndNewlines).count)
+            } header: {
+                Text("Your house rules")
+            } footer: {
+                Text("The DM follows these with every turn.")
+            }
+        }
+    }
+
+    /// Any other page: its sliders and a box for the table's own words.
+    @ViewBuilder private var dialsPage: some View {
+        let dials = TableRules.dials.filter { $0.page == current }
+        if !dials.isEmpty {
+            Section {
+                ForEach(dials) { d in
+                    DialSlider(dial: d, stop: Binding(get: { rules.stop(d.id) }, set: { rules.set(d.id, to: $0) }))
+                }
+            } footer: {
+                Text(Self.about(current))
+            }
+        }
+        Section {
+            TextField("Anything else, in your own words", text: Binding(
+                get: { words[current] ?? "" },
+                set: { words[current] = String($0.prefix(TableRules.maxNoteLength)) }), axis: .vertical)
+                .lineLimit(3...8)
+        } header: {
+            Text("In your words")
+        } footer: {
+            if dials.isEmpty { Text(Self.about(current)) }
         }
     }
 
@@ -67,7 +118,7 @@ struct TableRulesWizard: View {
             if page < pages.count - 1 {
                 Button("Next") { page += 1 }.pill(prominent: true)
             } else {
-                Button("Save", action: finish).pill(prominent: true)
+                Button("Save", action: finish).pill(prominent: true).disabled(houseRulesTooLong)
             }
         }
         .padding(.horizontal)
@@ -77,7 +128,9 @@ struct TableRulesWizard: View {
 
     private func finish() {
         var r = rules
-        for p in pages { r.setNote(words[p] ?? "", for: p) }
+        for p in TableRules.notePages { r.setNote(words[p] ?? "", for: p) }
+        // Too long: with House rules chosen, Save is off until they're shortened; otherwise the saved ones stay.
+        if !r.setHouseRules(houseRules) && r.choice == .houseRules { return }
         save(r)
         dismiss()
     }
@@ -85,12 +138,27 @@ struct TableRulesWizard: View {
     /// What each page is about, in a line.
     static func about(_ page: TableRules.Page) -> String {
         switch page {
+        case .rules: "What decides how things turn out."
         case .story: "How the story moves and feels, and who steers it."
         case .challenge: "How hard things are, and what going wrong costs."
         case .content: "Anything to keep out of the story, or to handle gently. Each player's own limits are under My character."
         case .table: "How the DM plays a table of several players."
         case .narration: "How the DM writes each turn."
         }
+    }
+}
+
+/// How long the house rules are, out of how long they may be; past that, how much to cut. Nothing is cut for them.
+private struct HouseRulesCounter: View {
+    let count: Int
+
+    var body: some View {
+        let over = count - TableRules.maxHouseRulesLength
+        Text(over > 0 ? "\(over.formatted()) characters too long: shorten them to save."
+                      : "\(count.formatted()) of \(TableRules.maxHouseRulesLength.formatted()) characters")
+            .font(.caption)
+            .foregroundStyle(over > 0 ? Color.red : Color.secondary)
+            .frame(maxWidth: .infinity, alignment: .trailing)
     }
 }
 
