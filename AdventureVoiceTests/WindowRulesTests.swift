@@ -1,4 +1,8 @@
+import Foundation
 import XCTest
+#if canImport(AdventureCore)
+@testable import AdventureCore
+#endif
 
 /// Windows and questions never close by themselves (Views/WindowHost.swift says why they did). The app can't be
 /// drawn in these tests, so they read its source:
