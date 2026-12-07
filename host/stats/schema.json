@@ -1,0 +1,290 @@
+{
+  "events" : {
+    "dmTurn" : {
+      "effort" : [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+        "other"
+      ],
+      "firstWords" : [
+        "0-5s",
+        "5-10s",
+        "10-20s",
+        "20-40s",
+        "40-80s",
+        "80-160s",
+        "160s+"
+      ],
+      "length" : [
+        "short",
+        "medium",
+        "long"
+      ],
+      "model" : [
+        "opus",
+        "sonnet",
+        "haiku",
+        "fable",
+        "otherClaude",
+        "other"
+      ],
+      "outcome" : [
+        "ok",
+        "cancelled",
+        "timeout",
+        "unreachable",
+        "overloaded",
+        "rateLimited",
+        "network",
+        "keyRejected",
+        "outOfMemory",
+        "failed"
+      ],
+      "retries" : [
+        "0",
+        "1",
+        "2+"
+      ],
+      "total" : [
+        "0-5s",
+        "5-10s",
+        "10-20s",
+        "20-40s",
+        "40-80s",
+        "80-160s",
+        "160s+"
+      ]
+    },
+    "feature" : {
+      "name" : [
+        "redoPicture",
+        "fixDetail",
+        "rewind",
+        "storySoFar",
+        "fateCheck",
+        "reviewLore",
+        "linkJoin",
+        "listenCancelled",
+        "narrationSkipped"
+      ]
+    },
+    "picture" : {
+      "backend" : [
+        "pc",
+        "onPhone",
+        "apple",
+        "none"
+      ],
+      "kind" : [
+        "scene",
+        "sheet",
+        "face",
+        "design",
+        "place",
+        "other"
+      ],
+      "model" : [
+        "qwenImageEdit",
+        "flux2Klein",
+        "apple",
+        "custom",
+        "other"
+      ],
+      "outcome" : [
+        "ok",
+        "cancelled",
+        "timeout",
+        "unreachable",
+        "overloaded",
+        "rateLimited",
+        "network",
+        "keyRejected",
+        "outOfMemory",
+        "failed"
+      ],
+      "paint" : [
+        "0-5s",
+        "5-10s",
+        "10-20s",
+        "20-40s",
+        "40-80s",
+        "80-160s",
+        "160s+"
+      ],
+      "redo" : [
+        "on",
+        "off"
+      ],
+      "size" : [
+        "small",
+        "standard",
+        "large"
+      ],
+      "steps" : [
+        "1-4",
+        "5-8",
+        "9-20",
+        "21+"
+      ],
+      "wait" : [
+        "0-5s",
+        "5-10s",
+        "10-20s",
+        "20-40s",
+        "40-80s",
+        "80-160s",
+        "160s+"
+      ]
+    },
+    "tableSettings" : {
+      "autoPictures" : [
+        "on",
+        "off"
+      ],
+      "autoSheets" : [
+        "on",
+        "off"
+      ],
+      "characterVoices" : [
+        "kokoro",
+        "apple",
+        "qwen3",
+        "custom",
+        "design"
+      ],
+      "designCards" : [
+        "onRequest",
+        "auto",
+        "off"
+      ],
+      "dmModel" : [
+        "opus",
+        "sonnet",
+        "haiku",
+        "fable",
+        "otherClaude",
+        "other"
+      ],
+      "effort" : [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+        "other"
+      ],
+      "fastMode" : [
+        "on",
+        "off"
+      ],
+      "handsFree" : [
+        "on",
+        "off"
+      ],
+      "hosting" : [
+        "weRunIt",
+        "mixed",
+        "iRunIt"
+      ],
+      "loreReview" : [
+        "off",
+        "list",
+        "auto"
+      ],
+      "narrator" : [
+        "kokoro",
+        "apple",
+        "qwen3",
+        "custom",
+        "design"
+      ],
+      "pcPreset" : [
+        "qwenEdit",
+        "custom"
+      ],
+      "pictureBackend" : [
+        "pc",
+        "onPhone",
+        "apple",
+        "none"
+      ],
+      "playStyle" : [
+        "live",
+        "ownTime",
+        "mixed"
+      ],
+      "players" : [
+        "1",
+        "2-3",
+        "4-5",
+        "6+"
+      ],
+      "readOptions" : [
+        "on",
+        "off"
+      ],
+      "sendMode" : [
+        "now",
+        "hold",
+        "review"
+      ],
+      "voteLimit" : [
+        "none",
+        "under1h",
+        "1-6h",
+        "6-24h",
+        "over24h"
+      ]
+    },
+    "voice" : {
+      "engine" : [
+        "kokoro",
+        "apple",
+        "qwen3",
+        "custom",
+        "design"
+      ],
+      "outcome" : [
+        "ok",
+        "cancelled",
+        "timeout",
+        "unreachable",
+        "overloaded",
+        "rateLimited",
+        "network",
+        "keyRejected",
+        "outOfMemory",
+        "failed"
+      ],
+      "ready" : [
+        "0-5s",
+        "5-10s",
+        "10-20s",
+        "20-40s",
+        "40-80s",
+        "80-160s",
+        "160s+"
+      ]
+    }
+  },
+  "platforms" : [
+    "ios",
+    "ipados",
+    "macos",
+    "android",
+    "windows",
+    "linux",
+    "web"
+  ],
+  "tiers" : [
+    "runsWell",
+    "runsSlowly",
+    "notOnThisDevice",
+    "needsTrial",
+    "unknown"
+  ],
+  "version" : 1
+}

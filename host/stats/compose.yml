@@ -1,0 +1,23 @@
+# Adventure Together stats collector. Start: docker compose -f stats/compose.yml up -d (from the host folder)
+# Reachable from this computer only (127.0.0.1). See stats/README.md before changing that.
+# When the host box merges this, the service below moves into host/docker-compose.yml beside table-service.
+name: adventure-stats
+
+services:
+  stats:
+    build: .
+    image: adventure-stats:local      # built here; never pushed anywhere
+    pull_policy: build
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8791:8791"         # upload: POST /stats and /health only
+      - "127.0.0.1:8792:8792"         # the Stats page: never make this public
+    volumes:
+      - stats-data:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  stats-data:

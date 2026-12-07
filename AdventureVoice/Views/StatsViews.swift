@@ -1,0 +1,173 @@
+import SwiftUI
+
+// The anonymous stats screens: the one-time question, Settings > Privacy, "See what's shared" and the host's
+// Table stats. What is counted and sent is in Core/TelemetryEvents.swift and Engine/Telemetry.swift.
+// Each phone answers for itself. The question is asked once, after the player's first chapter, and never again
+// on its own; saying no changes nothing else in the app.
+
+/// Keeps the screens in step with the stats file.
+@MainActor
+final class StatsModel: ObservableObject {
+    let stats: LocalTelemetry
+    @Published private(set) var consent: StatsConsent
+
+    init(stats: LocalTelemetry) {
+        self.stats = stats
+        consent = stats.consent
+    }
+
+    var sharing: Bool {
+        get { consent == .sharing }
+        set { answer(newValue ? .sharing : .notSharing) }
+    }
+
+    func answer(_ c: StatsConsent) {
+        stats.setConsent(c)
+        consent = c
+    }
+
+    func deleteLocal() {
+        stats.deleteLocal()
+        objectWillChange.send()
+    }
+}
+
+/// The one-time question. Two equal buttons; it closes only when the player answers.
+struct StatsQuestionView: View {
+    @ObservedObject var model: StatsModel
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("Help tune Adventure Together?")
+                        .font(.title2.bold())
+                    Text("Share anonymous stats, like how long pictures take and which settings you use. Never your story, names or pictures, and nothing that says who you are.")
+                    Text("You can change this any time in Settings > Privacy.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    NavigationLink("See what's shared") { SharedStatsView(model: model) }
+                    ButtonRow {
+                        // The same size and look for both: neither answer is the "right" one.
+                        Button { choose(.sharing) } label: { Text("Share stats").frame(maxWidth: .infinity) }
+                            .pill()
+                        Button { choose(.notSharing) } label: { Text("Don't share").frame(maxWidth: .infinity) }
+                            .pill()
+                    }
+                }
+                .padding()
+            }
+            .interactiveDismissDisabled()
+        }
+    }
+
+    private func choose(_ c: StatsConsent) {
+        model.answer(c)
+        dismiss()
+    }
+}
+
+/// Settings > Privacy.
+struct PrivacySettingsView: View {
+    @ObservedObject var model: StatsModel
+    @Environment(\.windows) private var windows
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Share anonymous stats", isOn: Binding(get: { model.sharing }, set: { model.sharing = $0 }))
+                NavigationLink("See what's shared") { SharedStatsView(model: model) }
+            } footer: {
+                Text("Counts and rough timings only: which settings are used, how long pictures, replies and voices take, and what fails. Never your story, names, pictures or voice, and no ID. Turning this off deletes anything still waiting to be sent. Stats already sent can't be traced back to you, so they can't be picked out and deleted.")
+            }
+            Section {
+                Button("Delete local stats", role: .destructive) {
+                    windows.ask(Question(title: "Delete this phone's stats?",
+                                         message: "Table stats start again from zero. Your answer about sharing stays.",
+                                         choices: [.init(title: "Delete", role: .destructive) { model.deleteLocal() }, .cancel()]))
+                }
+            } footer: {
+                Text("This phone keeps its own counts for 90 days, for Table stats.")
+            }
+        }
+        .navigationTitle("Privacy")
+    }
+}
+
+/// Exactly what was last sent, or what today would send so far.
+struct SharedStatsView: View {
+    @ObservedObject var model: StatsModel
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(intro)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                Text(shown)
+                    .font(.system(.footnote, design: .monospaced))
+                    .textSelection(.enabled)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding()
+        }
+        .navigationTitle("What's shared")
+    }
+
+    private var intro: String {
+        switch model.consent {
+        case .sharing: return "The last day this phone sent, word for word. One summary is sent per day."
+        case .notAsked, .notSharing: return "Nothing is sent from this phone. This is what a day would look like if you shared."
+        }
+    }
+
+    private var shown: String {
+        guard let batch = model.stats.shownAsShared() else { return "Nothing counted yet." }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        return (try? encoder.encode(batch)).flatMap { String(data: $0, encoding: .utf8) } ?? ""
+    }
+}
+
+/// The host's own numbers from this phone, last 30 days. Shown whether or not the phone shares.
+struct TableStatsView: View {
+    @ObservedObject var model: StatsModel
+
+    /// What each table shows, in plain words.
+    static let shown: [(title: String, event: StatsEvent, field: String)] = [
+        ("Picture time", .picture, "paint"),
+        ("Waiting for the picture queue", .picture, "wait"),
+        ("Pictures by kind", .picture, "kind"),
+        ("How pictures ended", .picture, "outcome"),
+        ("Time to the DM's first words", .dmTurn, "firstWords"),
+        ("Whole DM reply", .dmTurn, "total"),
+        ("How DM replies ended", .dmTurn, "outcome"),
+        ("Voice ready in", .voice, "ready"),
+        ("How voices loaded", .voice, "outcome"),
+        ("Features used", .feature, "name"),
+    ]
+
+    var body: some View {
+        List {
+            ForEach(Self.shown.indices, id: \.self) { i in
+                let item = Self.shown[i]
+                let rows = model.stats.breakdown(item.event, item.field)
+                if !rows.isEmpty {
+                    Section(item.title) {
+                        ForEach(rows, id: \.value) { row in
+                            LabeledContent(row.value, value: "\(row.count)")
+                        }
+                    }
+                }
+            }
+        }
+        .overlay {
+            if Self.shown.allSatisfy({ model.stats.breakdown($0.event, $0.field).isEmpty }) {
+                Text("Nothing counted in the last 30 days.")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .navigationTitle("Table stats")
+    }
+}
