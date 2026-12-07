@@ -102,17 +102,31 @@ extension GameSession {
     /// Claude's description of the person in the photo, as the character's look. Nil without an API key
     /// or when it couldn't say.
     func lookFromPhoto(_ jpeg: Data, name: String, currentLook: String, kind: String? = nil) async -> String? {
+        await describePicture(jpeg, system: "You describe people in photos so an illustrator can draw them as story characters.",
+                              prompt: CharacterPhotoRules.describePrompt(name: name, currentLook: currentLook, kind: kind))
+    }
+
+    /// Claude's description of a shared design from a picture the player picked (a sigil, a uniform, a building).
+    /// Only the words are kept; the picture isn't stored anywhere.
+    func designLookFromPicture(_ jpeg: Data, name: String, form: SharedDesignRules.Form, currentLook: String) async -> String? {
+        await describePicture(jpeg, system: "You describe designs in pictures so an illustrator can paint them the same way every time.",
+                              prompt: SharedDesignRules.describePrompt(form: form, name: name, currentLook: currentLook))
+    }
+
+    /// One picture and one question to Claude; the reply cleaned into one line. Nil without an API key, on a
+    /// refusal, or when the reply was empty.
+    private func describePicture(_ jpeg: Data, system text: String, prompt: String) async -> String? {
         guard !settings.apiKey.isEmpty else { return nil }
         let content: JSON = [
             ["type": "image", "source": ["type": "base64", "media_type": "image/jpeg", "data": .string(jpeg.base64EncodedString())]],
-            ["type": "text", "text": .string(CharacterPhotoRules.describePrompt(name: name, currentLook: currentLook, kind: kind))],
+            ["type": "text", "text": .string(prompt)],
         ]
-        let system: JSON = [["type": "text", "text": "You describe people in photos so an illustrator can draw them as story characters."]]
+        let system: JSON = [["type": "text", "text": .string(text)]]
         let messages: [JSON] = [["role": "user", "content": content]]
         guard let reply = try? await settings.askClient.stream(system: system, messages: messages, tools: [], maxTokens: 1500, onText: { _ in }),
               reply.stopReason != "refusal" else { return nil }
-        let text = reply.content.filter { $0["type"]?.stringValue == "text" }.compactMap { $0["text"]?.stringValue }.joined()
-        let look = CharacterPhotoRules.cleanLook(text)
+        let words = reply.content.filter { $0["type"]?.stringValue == "text" }.compactMap { $0["text"]?.stringValue }.joined()
+        let look = CharacterPhotoRules.cleanLook(words)
         return look.isEmpty ? nil : look
     }
 

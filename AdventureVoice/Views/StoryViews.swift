@@ -216,6 +216,7 @@ struct NewDesignSheet: View {
                 } footer: {
                     Text(form.hint + " Leave it empty and the DM writes it to match the story.")
                 }
+                DesignFromPictureSection(session: session, name: name, form: form, look: $look)
             }
             .navigationTitle("New shared design")
             .navigationBarTitleDisplayMode(.inline)
@@ -324,7 +325,13 @@ private struct LookEditor: View {
                 }
                 if entry.kind == KindRules.kind { kindPictureSection(current) }
                 if entry.kind == "character" { kindSection(current) }
-                if entry.kind == SharedDesignRules.kind { designFormSection(current); designUsersSection() } else { designsSection(current) }
+                if entry.kind == SharedDesignRules.kind {
+                    DesignFromPictureSection(session: session, name: entry.name, form: SharedDesignRules.Form(current?.form), look: $look)
+                    designFormSection(current)
+                    designUsersSection()
+                } else {
+                    designsSection(current)
+                }
                 if entry.kind != SharedDesignRules.kind, let draft = session.sheetDrafts[entry.key] {
                     SheetDraftSection(session: session, entry: entry, draft: draft, current: current?.referenceImage,
                                       fixAnother: { fixWords = ""; askingFix = true })

@@ -105,4 +105,17 @@ final class SharedDesignRulesTests: XCTestCase {
         XCTAssertTrue(problems("a blue banner with a silver crescent").contains("what it's on"))
         XCTAssertEqual(DescriptionCheck.Field.look(kind: SharedDesignRules.kind), .design)
     }
+
+    func testDescribePromptAsksOnlyForTheDesign() {
+        let emblem = SharedDesignRules.describePrompt(form: .emblem, name: "Silver Wing", currentLook: "")
+        XCTAssertTrue(emblem.contains("Silver Wing"))
+        XCTAssertTrue(emblem.contains("emblem or sigil"))
+        XCTAssertTrue(emblem.contains("Never mention letters"))
+        XCTAssertFalse(emblem.contains("current description"))
+        let uniform = SharedDesignRules.describePrompt(form: .clothing, name: "", currentLook: "a grey coat")
+        XCTAssertTrue(uniform.contains("a shared design"))
+        XCTAssertTrue(uniform.contains("each garment"))
+        XCTAssertTrue(uniform.contains("Its current description, to replace: a grey coat"))
+        XCTAssertTrue(SharedDesignRules.describePrompt(form: .building, name: "x", currentLook: "").contains("roofs"))
+    }
 }
