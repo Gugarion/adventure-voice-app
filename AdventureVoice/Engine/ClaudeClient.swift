@@ -16,7 +16,7 @@ struct ClaudeClient: DMProvider {
     static let endpoint = URL(string: "https://api.anthropic.com/v1/messages")!
 
     var info: DMModelInfo {
-        DMModelInfo(provider: ClaudeWire.provider, model: model, contextLimit: 200_000, replyLimit: 32000)
+        DMModelInfo(provider: ClaudeWire.provider, model: model, contextLimit: 1_000_000, replyLimit: 32000)
     }
 
     struct APIError: LocalizedError {
@@ -48,11 +48,12 @@ struct ClaudeClient: DMProvider {
             "max_tokens": .number(Double(request.maxReply)),
             "stream": true,
             "system": ClaudeWire.system(request.instructions),
-            "messages": .array(ClaudeWire.messages(request.messages)),
+            "messages": .array(ClaudeWire.messages(request)),
             "output_config": ["effort": .string(effort)],
-            // Automatic caching of the growing conversation (5 minute TTL, after the 1h system breakpoint).
-            "cache_control": ["type": "ephemeral"],
         ]
+        // Automatic caching of the growing conversation (5 minute TTL, after the 1h system breakpoint). With a
+        // standing block, the breakpoints go before it instead (ClaudeWire.messages), so it is never cached.
+        if request.standing.isEmpty { b["cache_control"] = ["type": "ephemeral"] }
         if !request.tools.isEmpty {                     // no tools: a plain answer
             b["tools"] = ClaudeWire.tools(request.tools)
             if !request.toolsAllowed { b["tool_choice"] = ["type": "none"] }      // the turn's last request: write it now
@@ -234,6 +235,56 @@ enum ClaudeWire {
     }
 
     static func messages(_ list: [DMMessage]) -> [JSON] { list.map(message) }
+
+    /// A request's messages. Without a standing block, as they are. With one (the table rules, kept out of the
+    /// saved conversation), placed so that nothing Claude has read changes between requests, which its
+    /// preserved thinking checks (a changed prefix drops the reasoning, or answers with an error) and its
+    /// prompt cache relies on:
+    /// - the block goes after the parts of the turn's opening message and stays there for the turn's tool rounds;
+    /// - earlier turns go without their thinking blocks: they were thought with a standing block that is no
+    ///   longer there, and thinking may be left out from the front of a conversation, never from the middle;
+    /// - cache breakpoints mark the end of the message before the turn, the opening message's own parts (just
+    ///   before the block) and, on a tool round, the last message, so the block is never written to the cache
+    ///   and the next turn reads everything up to its own opening message from it.
+    static func messages(_ request: DMRequest) -> [JSON] {
+        guard !request.standing.isEmpty, let start = request.turnStart, request.messages.indices.contains(start) else {
+            return messages(request.messages)
+        }
+        let list = request.messages
+        // The system prompt holds the other breakpoints (4 at most in all).
+        var slots = 4 - request.instructions.sections.filter { $0.reuse != .none }.count
+        var marked = Set<Int>()
+        for i in [list.count - 1, start, start - 1] where i >= 0 && slots > 0 && !marked.contains(i) {
+            marked.insert(i); slots -= 1
+        }
+        return list.enumerated().map { i, m in
+            var parts = m.parts
+            if i < start && m.role == .dm {
+                let thought = parts.filter { !isThinking($0) }
+                if !thought.isEmpty { parts = thought }
+            }
+            var blocks = parts.compactMap(block)
+            if marked.contains(i), let j = blocks.lastIndex(where: cacheable) { blocks[j] = cached(blocks[j]) }
+            if i == start { blocks += request.standing.compactMap(block) }
+            return ["role": m.role == .dm ? "assistant" : "user", "content": .array(blocks)]
+        }
+    }
+
+    private static func isThinking(_ part: DMPart) -> Bool {
+        guard case .kept(let k) = part, k.provider == provider else { return false }
+        return ["thinking", "redacted_thinking"].contains(k.data["type"]?.stringValue ?? "")
+    }
+
+    /// Blocks a cache breakpoint may sit on (not thinking, nor a provider marker).
+    private static func cacheable(_ block: JSON) -> Bool {
+        ["text", "tool_use", "tool_result", "image"].contains(block["type"]?.stringValue ?? "")
+    }
+
+    private static func cached(_ block: JSON) -> JSON {
+        guard var o = block.objectValue else { return block }
+        o["cache_control"] = ["type": "ephemeral"]
+        return .object(o)
+    }
 
     /// One message. A table message of a single text goes as a plain string, as the app always sent it.
     static func message(_ m: DMMessage) -> JSON {

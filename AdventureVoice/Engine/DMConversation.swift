@@ -133,6 +133,23 @@ struct DMRequest {
     /// False: the DM may not call a tool this time (it has to write the turn).
     var toolsAllowed = true
     var maxReply = 32000
+    /// Context for this turn only, never kept in the conversation (the table rules): it goes once, right after
+    /// the parts of the turn's opening message, `messages[turnStart]`. On a turn's first request that is the
+    /// very end of the request. On its tool rounds it stays where the DM read it, unchanged, because a provider
+    /// may check that nothing it already read has changed (Claude does, for its hidden reasoning).
+    var standing: [DMPart] = []
+    /// Where this turn begins: the index of the message that opened it. Messages before it are earlier turns,
+    /// which were read with their own standing block; a provider that ties its replies' reasoning to exactly
+    /// what it read leaves that reasoning out for them (ClaudeWire).
+    var turnStart: Int? = nil
+
+    /// The messages as a provider sends them: the standing block placed after the turn's opening message.
+    var sent: [DMMessage] {
+        guard !standing.isEmpty, let i = turnStart, messages.indices.contains(i) else { return messages }
+        var out = messages
+        out[i].parts += standing
+        return out
+    }
 }
 
 /// Why a reply ended.

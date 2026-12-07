@@ -6,6 +6,8 @@ import Foundation
 /// Party choice then opened again on the turn before, with the story stuck. (An answer to a secret move may be
 /// private beats only, so it doesn't require any.) It knows nothing about the screen or the saves: the caller
 /// is told about each step, and on a thrown error (or cancellation) the caller rolls back.
+/// `standing` (ContextBuilder.standing: the table rules) goes with every request of the turn, after the turn's
+/// opening message (the last of `messages` as given), and is never added to the conversation it returns.
 @MainActor
 struct TurnEngine {
     var provider: DMProvider
@@ -21,6 +23,7 @@ struct TurnEngine {
     /// - `onMessages`: the conversation each time it grows, so it can be saved after a tool round.
     /// - `onToolRound`: called after each round of tool results is added.
     func run(instructions: DMInstructions, messages start: [DMMessage], tools: () -> [DMToolSpec], requireNarration: Bool = false,
+             standing: [DMPart] = [],
              onText: @escaping @MainActor (String) -> Void,
              onReply: (DMReply) -> Void = { _ in },
              runTool: (DMToolCall, Set<String>, Bool) -> DMToolResult,
@@ -28,10 +31,12 @@ struct TurnEngine {
              onToolRound: () -> Void = {}) async throws -> [DMMessage] {
         var messages = start
         var rounds = 0
+        let turnStart = start.isEmpty ? nil : start.count - 1
         while true {
             rounds += 1
             let last = rounds >= maxRounds
-            let request = DMRequest(instructions: instructions, messages: messages, tools: tools(), toolsAllowed: !last)
+            let request = DMRequest(instructions: instructions, messages: ContextBuilder.history(messages), tools: tools(),
+                                    toolsAllowed: !last, standing: standing, turnStart: turnStart)
             let reply = try await provider.stream(request, onText: onText)
             try Task.checkCancellation()
             if reply.stop == .refused { throw DMError(message: Self.refusal) }

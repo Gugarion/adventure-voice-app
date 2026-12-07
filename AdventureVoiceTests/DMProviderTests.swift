@@ -54,6 +54,42 @@ final class DMProviderTests: XCTestCase {
         XCTAssertEqual(image["source"]?["media_type"], "image/jpeg")
     }
 
+    func testTheStandingBlockGoesAfterTheTurnsOpeningAndNothingReadChanges() throws {
+        let thought = DMPart.kept(DMKeptPart(provider: "Anthropic", data: ["type": "thinking", "thinking": "", "signature": "s"]))
+        let fallback = DMPart.kept(DMKeptPart(provider: "Anthropic", data: ["type": "fallback"]))
+        let rules = DMPart.text("[[table rules]]\nTone: Grim.")
+        let call = DMToolCall(id: "t1", name: "save_lore", input: [:])
+        let request = DMRequest(
+            instructions: DMInstructions([.init(text: "Rules"), .init(text: "Bible", reuse: .hour)]),
+            messages: [.table("Begin Chapter 1."),
+                       DMMessage(.dm, [thought, fallback, .text("The gate creaks.")]),
+                       DMMessage(.table, [.said("I open it.", by: nil)]),
+                       DMMessage(.dm, [thought, .toolCall(call)]),
+                       DMMessage(.table, [.toolResult(DMToolResult(callID: "t1", text: "Saved."))])],
+            standing: [rules], turnStart: 2)
+        let body = claude.body(request)
+        XCTAssertNil(body["cache_control"], "the marks are placed by hand, before the standing block")
+        let m = try XCTUnwrap(body["messages"]?.arrayValue)
+        func types(_ i: Int) -> [String] { (m[i]["content"]?.arrayValue ?? []).compactMap { $0["type"]?.stringValue } }
+        XCTAssertEqual(types(1), ["fallback", "text"], "an earlier turn goes without its thinking")
+        XCTAssertEqual(types(3), ["thinking", "tool_use"], "this turn's thinking goes back as it came")
+        let opening = try XCTUnwrap(m[2]["content"]?.arrayValue)
+        XCTAssertEqual(opening.map { $0["text"]?.stringValue ?? "" }, [TypedText.marked("I open it.", by: nil), "[[table rules]]\nTone: Grim."])
+        XCTAssertEqual(opening[0]["cache_control"], ["type": "ephemeral"])
+        XCTAssertNil(opening[1]["cache_control"], "the standing block is never cached")
+        XCTAssertNotNil(m[1]["content"]?.arrayValue?.last?["cache_control"], "the end of the turn before")
+        XCTAssertNotNil(m[4]["content"]?.arrayValue?.last?["cache_control"], "the tool round's end")
+        let marks = "\(body)".components(separatedBy: "ephemeral").count - 1
+        XCTAssertLessThanOrEqual(marks, 4)
+        XCTAssertEqual(request.sent[2].parts, [.said("I open it.", by: nil), rules])
+
+        // Without a standing block the request is exactly as before.
+        var plain = request
+        plain.standing = []
+        XCTAssertEqual(claude.body(plain)["messages"], .array(ClaudeWire.messages(request.messages)))
+        XCTAssertEqual(claude.body(plain)["cache_control"], ["type": "ephemeral"])
+    }
+
     func testAPlainAnswerHasNoToolsAndHaikuNoFallback() {
         let haiku = ClaudeClient(apiKey: "k", model: "claude-haiku-5-5", effort: "low", fastMode: true)
         let body = haiku.body(DMRequest(instructions: DMInstructions("Answer."), messages: [.table("Who is Mira?")]))
@@ -63,7 +99,7 @@ final class DMProviderTests: XCTestCase {
         XCTAssertNil(body["speed"], "fast mode is Opus only")
         XCTAssertEqual(haiku.info.model, "claude-haiku-5-5")
         XCTAssertEqual(haiku.info.provider, "Anthropic")
-        XCTAssertGreaterThan(haiku.info.contextLimit, 185_000, "past the point where a chapter is closed")
+        XCTAssertGreaterThan(haiku.info.contextLimit, ContextBuilder().budget.hardStop, "past the point where a chapter is closed")
     }
 
     func testDMToolsBecomeNeutralSpecs() {

@@ -113,6 +113,10 @@ final class GameSession: ObservableObject {
     let store: StoryStore
     var messages: [DMMessage] = []
     var instructions = DMInstructions.none
+    /// Builds what the DM reads each turn within budgets, and says how full the chapter is.
+    let context = ContextBuilder()
+    /// The chapter's world as frozen into its instructions (the entries it holds in full aren't recalled).
+    private(set) var frozenWorld = ""
     /// The message the DM is answering now came from the host's phone (or a solo story): only then may it
     /// change the table rules (DMToolRunner).
     var turnFromHost = true
@@ -251,8 +255,10 @@ final class GameSession: ObservableObject {
         let universe: String? = story.universeID == nil ? nil
             : frozen("universe") { store.universeContext(for: story) ?? "" }
         let rules = StoryStore.resource("app-instructions", "md") ?? ""
-        // The world as the DM sees it, frozen with the bible; nothing for a story with no world entries.
-        let worldText = frozen("world") { WorldWire.digest(world) ?? "" }
+        // The world as the DM sees it, planned within budget and frozen with the bible (a chapter frozen by an
+        // older build keeps its copy); nothing for a story with no world entries.
+        let worldText = frozen("world") { context.frozenWorld(world, party: partyEntries, chapter: story.chapter) }
+        frozenWorld = worldText
         instructions = DMInstructions.story(appRules: rules, framework: store.framework(),
                                             universe: (universe?.isEmpty ?? true) ? nil : universe,
                                             bible: worldText.isEmpty || bible.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -435,7 +441,9 @@ final class GameSession: ObservableObject {
         // "That's not right" from the Story so far page. (StorySoFarSession still hands its note over as a content
         // block; it moves to DMPart once the world-record work there is merged.)
         let corrections = ClaudeWire.parts(takeCorrections())
-        let noteBlocks = hostBlocks + corrections + contextNote() + soloNotes() + tableRulesNote() + pictureNote() + fateNote(for: text, by: speaker)
+        // The table rules no longer ride here: they go with the turn as its standing block (runTurn).
+        let noteBlocks = hostBlocks + corrections + contextNote() + soloNotes() + pictureNote() + worldNote(for: text)
+            + fateNote(for: text, by: speaker)
         // A player's own words go marked as theirs; the app's own messages (chapter starts, rounds, votes, a
         // check-in's answer) go as they always did.
         let named = party.isMultiplayer ? speaker?.label : nil
@@ -501,6 +509,7 @@ final class GameSession: ObservableObject {
             messages = try await engine.run(
                 instructions: instructions, messages: messages,
                 tools: { DMTools.tools(multiplayer: party.isMultiplayer) }, requireNarration: requireNarration,
+                standing: standingBlock(),
                 onText: { [weak self] delta in
                     guard let self else { return }
                     if firstWords == nil { firstWords = Date() }
@@ -647,7 +656,7 @@ final class GameSession: ObservableObject {
         for (index, m) in messages.enumerated() {
             var text = m.texts
                 .filter { !$0.hasPrefix("[[party]]") && !$0.hasPrefix("[[host note]]") && !$0.hasPrefix("[[app]]") && !TableRules.isNote($0)
-                          && !FateCheck.isNote($0) }   // hidden notes
+                          && !FateCheck.isNote($0) && !$0.hasPrefix(ContextBuilder.recallTag) }   // hidden notes
                 .joined(separator: "\n")
             if m.role == .table {
                 let result = text.hasPrefix("[[party choice]]")
@@ -739,22 +748,20 @@ extension GameSession {
     }
 }
 
-// MARK: How full the chapter's conversation is
+// MARK: How full the chapter's conversation is, and what the DM reads with each turn
 
 extension GameSession {
-    /// The conversation's size, in tokens, when the DM should start wrapping up the chapter, and when it must.
-    /// The whole chapter goes with every turn, so past these it gets slow, costly and, at the limit, fails.
-    static let contextWrapUp = 140_000
-    static let contextMustEnd = 170_000
-    static let contextHardStop = 185_000
-
-    /// A hidden note for the DM when the chapter is getting long.
+    /// A hidden note for the DM when the chapter is getting long (ContextBuilder.chapterState: wrap up from 140k
+    /// tokens, end it from 170k). The whole chapter goes with every turn, so past these it gets slow and costly.
     func contextNote() -> [DMPart] {
-        guard let used = story.contextTokens, used >= Self.contextWrapUp, !story.chapterComplete else { return [] }
-        let text = used >= Self.contextMustEnd
-            ? "[[app]] This chapter's conversation is full. End the chapter with this turn: bring the scene to a resting point, then call save_bible with the complete bible and chapter_complete true."
-            : "[[app]] This chapter's conversation is getting long. Steer toward a natural end of the chapter within the next two or three turns, then call save_bible with the complete bible and chapter_complete true."
-        return [.text(text)]
+        guard let used = story.contextTokens, !story.chapterComplete else { return [] }
+        switch context.chapterState(conversationTokens: used) {
+        case .ok: return []
+        case .wrapUp:
+            return [.text("[[app]] This chapter's conversation is getting long. Steer toward a natural end of the chapter within the next two or three turns, then call save_bible with the complete bible and chapter_complete true.")]
+        case .mustEnd, .full:
+            return [.text("[[app]] This chapter's conversation is full. End the chapter with this turn: bring the scene to a resting point, then call save_bible with the complete bible and chapter_complete true.")]
+        }
     }
 
     /// A hidden note when the DM's last scene line named a group of people without describing them, which
@@ -765,16 +772,45 @@ extension GameSession {
         return [.text(note)]
     }
 
-    /// After a turn: tell the host when the chapter is nearly full, and close it if it's past the limit.
+    /// After a turn: tell the host when the chapter is nearly full, and close it at the hard stop (300k tokens).
+    /// The turn that crossed it is already shown, saved and narrated, and it went with the "end the chapter
+    /// with this turn" note, as every turn past 170k does; if the DM still didn't end the chapter, the app
+    /// ends it here and says so. The next chapter starts from the story notes as they are.
     func checkContextSize() {
         guard let used = story.contextTokens, !story.chapterComplete else { return }
-        if used >= Self.contextHardStop {
+        switch context.chapterState(conversationTokens: used) {
+        case .full:
             story.chapterComplete = true
             notice = "This chapter's conversation is full, so it ends here. The next chapter carries on from the latest story notes."
-        } else if used >= Self.contextWrapUp, !contextWarned {
-            contextWarned = true
-            notice = "This chapter is getting long, so the DM will bring it to a close in the next few turns."
+        case .wrapUp, .mustEnd:
+            if !contextWarned {
+                contextWarned = true
+                notice = "This chapter is getting long, so the DM will bring it to a close in the next few turns."
+            }
+        case .ok:
+            break
         }
+    }
+
+    /// The player characters' world entries, which the frozen world always holds in full.
+    var partyEntries: [String] {
+        party.players.compactMap { WorldWire.characterID(key: $0.characterKey, name: $0.character) }
+    }
+
+    /// Full entries for what this move and the latest narration name and the DM doesn't have in full yet
+    /// (ContextBuilder.recall, at most 2k tokens). The note is kept with the move, so it's sent once.
+    func worldNote(for text: String) -> [DMPart] {
+        guard !world.entries.isEmpty else { return [] }
+        let recent = messages.filter { $0.role == .dm }.suffix(2).map(\.text)
+        let already = ContextBuilder.fullEntries(in: frozenWorld, world: world).union(ContextBuilder.recalled(in: messages))
+        guard let note = context.recall([text] + recent.reversed(), world: world, already: already).note else { return [] }
+        return [.text(note)]
+    }
+
+    /// What goes with every request of a turn and is never kept in the chapter: the table rules, as one block.
+    func standingBlock() -> [DMPart] {
+        let rules = tableRulesNote().compactMap { part -> String? in if case .text(let t) = part { return t }; return nil }
+        return ContextBuilder.standing(rules).map { [.text($0)] } ?? []
     }
 }
 

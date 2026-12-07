@@ -6,8 +6,10 @@ extension TableRules {
     /// How the rules note starts, so the app can keep it out of the story text.
     static let noteTag = "[[table rules]]"
 
-    /// The hidden note that goes with every message to the DM, so it always plays by the current rules.
-    /// Nothing when the story has no rules yet (the DM then asks about them in session zero).
+    /// The hidden note that goes with every turn to the DM, so it always plays by the current rules: the turn's
+    /// standing block (GameSession.standingBlock), never kept in the chapter. Older builds kept it in every
+    /// message; ContextBuilder.history leaves those copies out. Nothing when the story has no rules yet (the DM
+    /// then asks about them in session zero).
     static func turnNote(_ rules: TableRules?) -> [DMPart] {
         guard let rules else { return [] }
         return [.text(rules.forDM)]

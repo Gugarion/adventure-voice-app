@@ -103,6 +103,10 @@ final class ContextBuilderTests: XCTestCase {
         XCTAssertEqual(b.chapterState(conversationTokens: 180_000), .mustEnd)
         XCTAssertEqual(b.chapterState(conversationTokens: 190_000), .mustEnd)
         XCTAssertEqual(b.chapterState(conversationTokens: 300_000), .full)
+        XCTAssertEqual(b.chapterState(conversationTokens: 139_999), .ok)
+        XCTAssertEqual(b.chapterState(conversationTokens: 140_000), .wrapUp)
+        XCTAssertEqual(b.chapterState(conversationTokens: 170_000), .mustEnd)
+        XCTAssertEqual(b.chapterState(conversationTokens: 299_999), .mustEnd)
     }
 
     func testClipEndsAtASentence() {
@@ -110,5 +114,69 @@ final class ContextBuilderTests: XCTestCase {
         let c = ContextBuilder.clip(s, 100)
         XCTAssertTrue(c.hasSuffix("."))
         XCTAssertLessThanOrEqual(ContextBuilder.tokens(c), 100)
+    }
+
+    // MARK: Wired into the turn
+
+    func testTheRulesPackSlotIsEmptyAndBudgeted() {
+        let b = ContextBuilder()
+        XCTAssertEqual(b.budget.rulesPack, 1_500)
+        let none = b.plan(input(world(extra: 0)))
+        XCTAssertEqual(none.tokens(.rulesPack), 0, "no pack exists yet: nothing is added")
+        var withPack = input(world(extra: 0))
+        withPack.rulesPack = String(repeating: "A rule of the pack. ", count: 1_000)
+        let plan = b.plan(withPack)
+        XCTAssertGreaterThan(plan.tokens(.rulesPack), 0)
+        XCTAssertLessThanOrEqual(plan.tokens(.rulesPack), b.budget.rulesPack)
+        XCTAssertEqual(plan.blocks.map(\.part).prefix(2), [.rules, .rulesPack])
+        XCTAssertEqual(b.frozenWorld(World(), party: [], chapter: 1), "", "no world and no pack: nothing at all")
+    }
+
+    func testAWorldOf300EntriesStaysWithinBudget() {
+        let b = ContextBuilder()
+        let w = world(extra: 295)
+        let text = b.frozenWorld(w, party: ["knight"], place: "galeford", chapter: 10)
+        XCTAssertLessThanOrEqual(ContextBuilder.tokens(text), b.budget.digest + b.budget.index + 5)
+        XCTAssertTrue(text.contains("Ser Rowan"))
+        XCTAssertTrue(text.contains(ContextBuilder.indexHead))
+        let full = ContextBuilder.fullEntries(in: text, world: w)
+        XCTAssertTrue(full.contains("knight"))
+        let plan = b.plan(ContextBuilder.Input(rules: "", world: w, party: ["knight"], place: "galeford", chapter: 10))
+        XCTAssertEqual(full, Set(plan.digest), "the index lines don't count as held in full")
+    }
+
+    func testAChapterFrozenByAnOlderBuildStillTellsWhatItHolds() {
+        let w = world(extra: 0)
+        let old = "# World (as of the start of this chapter; change it with update_world)\n- knight (person, shown to the table): Ser Rowan. The player's knight.\nMore entries (id: name): mill: Galeford mill"
+        XCTAssertEqual(ContextBuilder.fullEntries(in: old, world: w), ["knight"])
+    }
+
+    func testRecallTakesThePlayersWordsFirstAndKeepsToItsCap() {
+        var w = World()
+        let long = String(repeating: "A long and winding history of the place. ", count: 30)    // about 550 tokens each
+        w.entries = (0..<8).map { WorldEntry(id: "hall-\($0)", kind: .place, name: "Hall \(["Ash", "Birch", "Cedar", "Elm", "Fir", "Hazel", "Larch", "Oak"][$0])", known: long) }
+        let b = ContextBuilder()
+        let r = b.recall(["We go to Oak Hall... no, Hall Oak.", "Hall Ash, Hall Birch, Hall Cedar, Hall Elm and Hall Fir stand empty."],
+                         world: w, already: [])
+        XCTAssertEqual(r.ids.first, "hall-7", "the player's own words come first")
+        XCTAssertLessThanOrEqual(ContextBuilder.tokens(r.note ?? ""), b.budget.recall)
+        XCTAssertLessThan(r.ids.count, 6, "the rest wait for a later move")
+        // Recalled ids are read back from the note kept in the history, so they aren't sent again.
+        let kept = [DMMessage(.table, [.text(r.note!), .said("We go.", by: nil)])]
+        XCTAssertEqual(ContextBuilder.recalled(in: kept), Set(r.ids))
+        // One entry bigger than the whole cap still comes, cut short.
+        var huge = World()
+        huge.entries = [WorldEntry(id: "keep", kind: .place, name: "The Keep", known: String(repeating: "Old stones. ", count: 2_000))]
+        let one = b.recall("The Keep looms.", world: huge, already: [])
+        XCTAssertEqual(one.ids, ["keep"])
+        XCTAssertLessThanOrEqual(ContextBuilder.tokens(one.note ?? ""), b.budget.recall)
+    }
+
+    func testOldRulesNotesInTheHistoryAreLeftOut() {
+        let note = "[[table rules]]\nTone. Grim."
+        let saved = [DMMessage(.table, [.text(note), .said("I wait.", by: nil)]), DMMessage(.dm, [.text("You wait.")])]
+        let sent = ContextBuilder.history(saved)
+        XCTAssertEqual(sent[0].parts, [.said("I wait.", by: nil)])
+        XCTAssertEqual(sent[1], saved[1])
     }
 }

@@ -215,17 +215,18 @@ final class WorldWireTests: XCTestCase {
 
     // MARK: What the DM reads
 
-    func testTheDigestHasEverythingForTheDMAndNothingForAnEmptyWorld() throws {
-        XCTAssertNil(WorldWire.digest(World()))
-        let d = try XCTUnwrap(WorldWire.digest(world()))
+    func testTheDMsWorldHasEverythingForTheDMAndNothingForAnEmptyWorld() throws {
+        let b = ContextBuilder()
+        XCTAssertEqual(b.frozenWorld(World(), party: [], chapter: 1), "")
+        let d = b.frozenWorld(world(), party: [], chapter: 1)
         XCTAssertTrue(d.contains(Self.secret))
         XCTAssertTrue(d.contains("mira (believes: Poisoned, she believes.)"))
         XCTAssertTrue(d.contains("hidden-king"))
         XCTAssertFalse(d.contains("burned-mill"))                    // retired
         var big = World()
         big.entries = (0..<400).map { WorldEntry(id: "e\($0)", kind: .place, name: "Place \($0)", known: String(repeating: "x", count: 100)) }
-        let capped = try XCTUnwrap(WorldWire.digest(big, limit: 4_000))
-        XCTAssertLessThan(capped.count, 4_000 * 2 + 100)
-        XCTAssertTrue(capped.contains("more entries not listed") || capped.contains("More entries"))
+        let capped = b.frozenWorld(big, party: [], chapter: 1)
+        XCTAssertLessThanOrEqual(ContextBuilder.tokens(capped), b.budget.digest + b.budget.index + 10)
+        XCTAssertTrue(capped.contains(ContextBuilder.indexHead))
     }
 }
