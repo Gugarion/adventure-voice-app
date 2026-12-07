@@ -1,0 +1,339 @@
+import Foundation
+
+/// The rules of the world record (WorldRecord.swift): which shared designs an entry shows by following its
+/// links, what each person at the table may see, how the DM's patches are checked and applied, the free checks
+/// run after every turn, and turning an old story's lore and visual guide into entries. Plain rules, under test.
+enum WorldRules {
+
+    // MARK: Names
+
+    /// A name folded for matching: lower case, no accents, single spaces, no leading "the".
+    static func fold(_ s: String) -> String {
+        var t = s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        t = t.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        if t.hasPrefix("the ") { t.removeFirst(4) }
+        return t
+    }
+
+    // MARK: Designs by link
+
+    /// A design an entry shows, and where (nil: the design's usual place).
+    struct DesignUse: Hashable {
+        var design: String
+        var on: String?
+    }
+
+    /// The shared designs a picture of this entry shows: its own design links first, then those of what it
+    /// serves, belongs to or is part of, up to `hops` steps away. The nearest design of each form wins, so a
+    /// guard wears their house's uniform rather than the realm's everyday clothing, and only one emblem shows.
+    static func designs(for id: String, in world: World, hops: Int = 2) -> [DesignUse] {
+        var out: [DesignUse] = []
+        var formsTaken = Set<String>()
+        var seen: Set<String> = [id]
+        var frontier = [id]
+        for depth in 0...max(0, hops) {
+            var next: [String] = []
+            for eid in frontier {
+                guard let e = world.entry(eid), !e.isRetired else { continue }
+                for link in e.links where link.rel.isDesign {
+                    guard let d = world.entry(link.to), d.kind == .design, !d.isRetired else { continue }
+                    let form = SharedDesignRules.Form(d.form).rawValue
+                    guard !formsTaken.contains(form) else { continue }
+                    formsTaken.insert(form)
+                    // A placement belongs to the entry that wrote it; inherited designs go in their usual place.
+                    out.append(DesignUse(design: d.id, on: depth == 0 ? link.on : nil))
+                }
+                for link in e.links where link.rel.passesDesigns && !seen.contains(link.to) {
+                    seen.insert(link.to)
+                    next.append(link.to)
+                }
+            }
+            frontier = next
+            if frontier.isEmpty { break }
+        }
+        return out
+    }
+
+    // MARK: Who sees what
+
+    /// Who is looking.
+    enum Viewer: Hashable {
+        /// The DM sees everything, secrets included.
+        case dm
+        /// A player sees what their character knows.
+        case player(character: String)
+        /// The host sees what their own character knows, plus any entries they unlocked with Spoilers.
+        case host(character: String?, spoilers: Set<String>)
+    }
+
+    /// One entry as a viewer sees it.
+    struct Seen: Hashable {
+        var id: String
+        var kind: WorldEntry.Kind
+        var name: String
+        var text: String
+        var secret: String?
+        var claim: Bool
+        var status: WorldEntry.Status
+        var links: [WorldLink]
+    }
+
+    /// True when this character knows the entry: common knowledge, on its known-by list, or revealed to the
+    /// whole table with no known-by list.
+    static func knows(_ character: String, _ e: WorldEntry) -> Bool {
+        if e.common { return true }
+        if e.knownBy.contains(where: { $0.character == character }) { return true }
+        return e.revealed && e.knownBy.isEmpty
+    }
+
+    /// What a viewer may see. `openWorld` is the table setting that shows every entry's known text to everyone.
+    static func view(_ world: World, for viewer: Viewer, openWorld: Bool = false) -> [Seen] {
+        var visible: [Seen] = []
+        let ids = Set(world.entries.filter { !$0.isRetired }.map(\.id))
+        func seen(_ e: WorldEntry, text: String, secret: String?) -> Seen {
+            Seen(id: e.id, kind: e.kind, name: e.name, text: text, secret: secret, claim: e.tier == .claim,
+                 status: e.status, links: e.links.filter { ids.contains($0.to) })
+        }
+        for e in world.entries where !e.isRetired {
+            switch viewer {
+            case .dm:
+                visible.append(seen(e, text: e.known, secret: e.secret))
+            case .player(let c):
+                if let t = text(of: e, for: c, openWorld: openWorld) { visible.append(seen(e, text: t, secret: nil)) }
+            case .host(let c, let spoilers):
+                if spoilers.contains(e.id) {
+                    visible.append(seen(e, text: e.known, secret: e.secret))
+                } else if let c, let t = text(of: e, for: c, openWorld: openWorld) {
+                    visible.append(seen(e, text: t, secret: nil))
+                } else if c == nil, openWorld || e.common || (e.revealed && e.knownBy.isEmpty) {
+                    visible.append(seen(e, text: e.known, secret: nil))
+                }
+            }
+        }
+        // Links only to what this viewer can see, so a link never names a hidden entry.
+        let shown = Set(visible.map(\.id))
+        return visible.map { s in var s = s; s.links = s.links.filter { shown.contains($0.to) }; return s }
+    }
+
+    /// The entry's text for one character: their own version if they have one, else the known text.
+    static func text(of e: WorldEntry, for character: String, openWorld: Bool) -> String? {
+        if let mine = e.knownBy.first(where: { $0.character == character }) { return mine.version ?? e.known }
+        return openWorld || knows(character, e) ? e.known : nil
+    }
+
+    // MARK: Patches
+
+    /// A change to one entry: only the fields given change. An unknown id with a name and kind makes a new entry.
+    struct Patch: Codable, Hashable {
+        var id: String
+        var kind: WorldEntry.Kind? = nil
+        var name: String? = nil
+        var aliases: [String]? = nil
+        var known: String? = nil
+        var secret: String? = nil
+        var common: Bool? = nil
+        var revealed: Bool? = nil
+        var knownBy: [WorldEntry.Knowing]? = nil
+        var addLinks: [WorldLink]? = nil
+        var removeLinks: [WorldLink]? = nil
+        var status: WorldEntry.Status? = nil
+        var look: String? = nil
+        var form: String? = nil
+        /// Retires the entry (it leaves the DM's digest but is never deleted). A reason is required.
+        var retire: String? = nil
+        /// The DM confirms a player's claim, which makes it canon.
+        var confirm: Bool? = nil
+    }
+
+    /// Something a patch couldn't do, or a check found. Goes back to the DM as the tool's result.
+    struct Issue: Hashable {
+        var id: String
+        var message: String
+    }
+
+    /// Applies patches in order. A host ruling (locked entry) can't be changed by the DM; a field can't be
+    /// emptied (retire it with a reason instead); links must point at entries that exist; a design's look, once
+    /// written, isn't reworded (the DM changes it as a new era instead, as visual guide designs work today).
+    /// Statements from a player become claims.
+    static func apply(_ patches: [Patch], to world: World, by source: WorldEntry.Source, chapter: Int)
+        -> (world: World, issues: [Issue]) {
+        var w = world
+        var issues: [Issue] = []
+        for p in patches {
+            let id = p.id.trimmingCharacters(in: .whitespaces)
+            guard !id.isEmpty else { issues.append(Issue(id: "", message: "A patch needs an id.")); continue }
+            var e: WorldEntry
+            let isNew: Bool
+            if let i = w.entries.firstIndex(where: { $0.id == id }) {
+                e = w.entries[i]
+                isNew = false
+                if e.tier == .locked && source != .host {
+                    issues.append(Issue(id: id, message: "\(e.name) is fixed by the host and can't be changed."))
+                    continue
+                }
+            } else {
+                guard let kind = p.kind, let name = p.name?.trimmingCharacters(in: .whitespaces), !name.isEmpty else {
+                    issues.append(Issue(id: id, message: "No entry \(id). A new entry needs a kind and a name."))
+                    continue
+                }
+                e = WorldEntry(id: id, kind: kind, name: name, firstChapter: chapter, lastChapter: chapter)
+                e.source = source
+                isNew = true
+            }
+            var emptied: [String] = []
+            func text(_ new: String?, _ field: String, _ apply: (String) -> Void) {
+                guard let new else { return }
+                let t = new.trimmingCharacters(in: .whitespacesAndNewlines)
+                if t.isEmpty { emptied.append(field) } else { apply(t) }
+            }
+            text(p.name, "name") { e.name = $0 }
+            text(p.known, "known") { e.known = $0 }
+            text(p.secret, "secret") { e.secret = $0 }
+            if let look = p.look {
+                let t = look.trimmingCharacters(in: .whitespacesAndNewlines)
+                if t.isEmpty { emptied.append("look") }
+                else if e.kind == .design, let old = e.look, !old.isEmpty, old != t, !isNew {
+                    issues.append(Issue(id: id, message: "\(e.name)'s look is locked; change it as a new era instead."))
+                } else { e.look = t }
+            }
+            if !emptied.isEmpty {
+                issues.append(Issue(id: id, message: "Can't empty \(emptied.joined(separator: ", ")) of \(e.name): retire it with a reason instead."))
+            }
+            if let a = p.aliases { e.aliases = Array(Set(e.aliases + a.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty })).sorted() }
+            if let k = p.kind, isNew { e.kind = k }
+            if let c = p.common { e.common = c }
+            if let r = p.revealed { e.revealed = r }
+            if let f = p.form { e.form = f }
+            if let s = p.status { e.status = s }
+            if let kb = p.knownBy {
+                for k in kb {
+                    if let j = e.knownBy.firstIndex(where: { $0.character == k.character }) { e.knownBy[j] = k }
+                    else { e.knownBy.append(k) }
+                }
+            }
+            for l in p.removeLinks ?? [] { e.links.removeAll { $0.rel == l.rel && $0.to == l.to } }
+            for l in p.addLinks ?? [] {
+                guard l.to != id, w.entry(l.to) != nil || patches.contains(where: { $0.id == l.to && $0.name != nil }) else {
+                    issues.append(Issue(id: id, message: "Link \(l.rel.rawValue) points at \(l.to), which doesn't exist."))
+                    continue
+                }
+                if !e.links.contains(where: { $0.rel == l.rel && $0.to == l.to }) { e.links.append(l) }
+            }
+            if let why = p.retire {
+                let t = why.trimmingCharacters(in: .whitespacesAndNewlines)
+                if t.isEmpty { issues.append(Issue(id: id, message: "Retiring \(e.name) needs a reason.")) }
+                else { e.status = .retired; e.retiredBecause = t }
+            }
+            if source == .player { e.tier = .claim; e.source = .player }
+            else if source == .host { e.tier = .locked }
+            else if p.confirm == true, e.tier == .claim { e.tier = .canon }
+            e.lastChapter = max(e.lastChapter, chapter)
+            if isNew { w.entries.append(e) } else if let i = w.entries.firstIndex(where: { $0.id == id }) { w.entries[i] = e }
+        }
+        return (w, issues)
+    }
+
+    // MARK: Free checks (no API call)
+
+    /// Problems in the record itself: two entries answering to the same name, and links to missing entries.
+    static func check(_ world: World) -> [Issue] {
+        var issues: [Issue] = []
+        var owner: [String: String] = [:]
+        for e in world.entries where !e.isRetired {
+            for n in Set(e.names.map(fold)) {
+                if let other = owner[n], other != e.id {
+                    issues.append(Issue(id: e.id, message: "\(e.id) and \(other) are both called \"\(n)\"."))
+                } else { owner[n] = e.id }
+            }
+            for l in e.links where world.entry(l.to) == nil {
+                issues.append(Issue(id: e.id, message: "\(e.id) links to \(l.to), which doesn't exist."))
+            }
+        }
+        return issues
+    }
+
+    /// Dead or gone characters named in a stretch of narration: worth a hidden note to the DM, since it may be
+    /// a slip (or a ghost, a memory or a twist, which is the DM's call).
+    static func departedNamed(in text: String, world: World) -> [WorldEntry] {
+        let t = " " + fold(text) + " "
+        return world.entries.filter { e in
+            (e.status == .dead || e.status == .gone) && (e.kind == .person || e.kind == .ruler)
+                && e.names.contains { mentions(t, fold($0)) }
+        }
+    }
+
+    /// Entries named in a text (longest names first, whole words only).
+    static func named(in text: String, world: World) -> [WorldEntry] {
+        let t = " " + fold(text) + " "
+        return world.entries.filter { e in !e.isRetired && e.names.contains { mentions(t, fold($0)) } }
+    }
+
+    private static func mentions(_ padded: String, _ name: String) -> Bool {
+        guard !name.isEmpty else { return false }
+        var from = padded.startIndex
+        while let r = padded.range(of: name, range: from..<padded.endIndex) {
+            let before = padded[padded.index(before: r.lowerBound)]
+            let after = r.upperBound < padded.endIndex ? padded[r.upperBound] : " "
+            if !before.isLetter && !before.isNumber && !after.isLetter && !after.isNumber { return true }
+            from = r.upperBound
+        }
+        return false
+    }
+
+    // MARK: From an old story
+
+    /// Turns an old story's lore glossary and visual guide into entries: visual guide entries keep their key,
+    /// kind and look; designs keep their form and become design links; lore terms join the entry of their
+    /// visual guide key, or become entries of their own. Everything already in the glossary was shown to the
+    /// players, so it's revealed. The prose bible's cast and secrets are left to the 2.0 migration's one-time
+    /// DM call, which reads them into patches.
+    static func migrate(lore: [LoreEntry], guide: [VisualEntry]) -> World {
+        var w = World()
+        func kind(_ k: String) -> WorldEntry.Kind {
+            switch k.lowercased() {
+            case "character": .person
+            case "species": .people
+            case SharedDesignRules.kind: .design
+            default: WorldEntry.Kind(rawValue: k.lowercased()) ?? .place
+            }
+        }
+        for v in guide {
+            var e = WorldEntry(id: v.key, kind: kind(v.kind), name: v.name)
+            e.look = v.look
+            e.form = v.form
+            e.picture = v.referenceImage
+            if let s = v.species { e.links.append(WorldLink(rel: .memberOf, to: s)) }
+            for use in v.shares ?? [] {
+                let form = guide.first { $0.key == use.key }.map { SharedDesignRules.Form($0.form) }
+                let rel: WorldLink.Relation = form == .building ? .builtInStyle : (form == .clothing ? .wears : .flies)
+                e.links.append(WorldLink(rel: rel, to: use.key, on: use.on))
+            }
+            w.entries.append(e)
+        }
+        for l in lore {
+            if let key = l.key, let i = w.entries.firstIndex(where: { $0.id == key }) {
+                w.entries[i].known = l.description
+                w.entries[i].aliases = Array(Set(w.entries[i].aliases + (l.aliases ?? []) + (l.term == w.entries[i].name ? [] : [l.term]))).sorted()
+                w.entries[i].revealed = true
+                if let p = l.picture { w.entries[i].picture = p }
+            } else {
+                var id = slug(l.term)
+                var n = 2
+                while w.entry(id) != nil { id = slug(l.term) + "-\(n)"; n += 1 }
+                var e = WorldEntry(id: id, kind: .custom, name: l.term, aliases: l.aliases ?? [], known: l.description)
+                e.revealed = true
+                e.picture = l.picture
+                w.entries.append(e)
+            }
+        }
+        return w
+    }
+
+    /// A short id from a name: lower case letters and digits joined by dashes.
+    static func slug(_ s: String) -> String {
+        let parts = fold(s).split(whereSeparator: { !$0.isLetter && !$0.isNumber })
+        let joined = parts.joined(separator: "-")
+        return joined.isEmpty ? "entry" : String(joined.prefix(48))
+    }
+}

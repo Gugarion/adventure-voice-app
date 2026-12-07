@@ -1,0 +1,114 @@
+import Foundation
+import XCTest
+#if canImport(AdventureCore)
+@testable import AdventureCore
+#endif
+
+/// The context builder: what the DM reads each turn stays within budget however big the world grows, the
+/// right entries are kept in full, named entries are recalled, and the chapter limits come from the budget.
+/// Every name here is made up.
+final class ContextBuilderTests: XCTestCase {
+    private func world(extra: Int) -> World {
+        var w = World()
+        w.entries = [
+            WorldEntry(id: "knight", kind: .person, name: "Ser Rowan", known: "The player's knight.", revealed: true, lastChapter: 1),
+            WorldEntry(id: "galeford", kind: .settlement, name: "Galeford", known: "A market town.", revealed: true, lastChapter: 1),
+            WorldEntry(id: "mill", kind: .place, name: "Galeford mill", known: "By the river.", revealed: true,
+                       links: [WorldLink(rel: .locatedIn, to: "galeford")], lastChapter: 1),
+            WorldEntry(id: "oath", kind: .thread, name: "The broken oath", known: "Someone forged the king's seal.", lastChapter: 1),
+            WorldEntry(id: "ruling", kind: .custom, name: "Guest right", known: "Hosts may not harm guests.", tier: .locked, lastChapter: 1),
+        ]
+        for i in 0..<extra {
+            w.entries.append(WorldEntry(id: "npc-\(i)", kind: .person, name: "Villager \(i)",
+                                        known: String(repeating: "A local with a long and detailed story to tell. ", count: 4),
+                                        lastChapter: i % 10))
+        }
+        return w
+    }
+
+    private func input(_ w: World, chapter: Int = 10) -> ContextBuilder.Input {
+        ContextBuilder.Input(rules: String(repeating: "rule ", count: 2000), notes: "Premise and current state.", world: w,
+                             party: ["knight"], place: "galeford", chapter: chapter,
+                             recaps: (1..<chapter).map { ContextBuilder.Recap(chapter: $0, text: "Long recap of chapter \($0). " + String(repeating: "Events. ", count: 40), line: "Short line \($0).") },
+                             lastScene: "The gate creaks open.")
+    }
+
+    func testTheRequestStaysWithinBudgetHoweverBigTheWorld() {
+        let b = ContextBuilder()
+        for n in [0, 50, 500, 5000] {
+            let plan = b.plan(input(world(extra: n)))
+            XCTAssertLessThanOrEqual(plan.tokens(.digest), b.budget.digest + 1, "digest at \(n)")
+            XCTAssertLessThanOrEqual(plan.tokens(.index), b.budget.index + 1, "index at \(n)")
+            XCTAssertLessThanOrEqual(plan.tokens(.recaps), b.budget.recaps + 20, "recaps at \(n)")
+            XCTAssertEqual(plan.digest.count + plan.index.count + plan.left.count, n + 5)
+        }
+    }
+
+    func testPartyRulingsThreadsAndThePlaceComeFirst() {
+        let plan = ContextBuilder().plan(input(world(extra: 5000)))
+        XCTAssertEqual(Array(plan.digest.prefix(5)).sorted(), ["galeford", "knight", "mill", "oath", "ruling"])
+    }
+
+    func testRecentEntriesBeatOldOnes() {
+        let plan = ContextBuilder().plan(input(world(extra: 500), chapter: 10))
+        let recent = plan.digest.compactMap { id in world(extra: 500).entry(id) }.filter { $0.id.hasPrefix("npc-") }.prefix(20)
+        XCTAssertFalse(recent.isEmpty)
+        XCTAssertTrue(recent.allSatisfy { $0.lastChapter >= 8 })
+    }
+
+    func testRetiredEntriesAreLeftOut() {
+        var w = world(extra: 0)
+        w.entries[1].status = .retired
+        let plan = ContextBuilder().plan(input(w))
+        XCTAssertFalse(plan.digest.contains("galeford") || plan.index.contains("galeford") || plan.left.contains("galeford"))
+    }
+
+    func testSecretsAndOwnVersionsReachTheDM() {
+        var e = WorldEntry(id: "old-king", kind: .ruler, name: "King Osric", known: "Died of fever.", secret: "Poisoned by his steward.")
+        e.knownBy = [WorldEntry.Knowing(character: "squire", version: "Fell from his horse.")]
+        let text = ContextBuilder.entryText(e, in: World(entries: [e]))
+        XCTAssertTrue(text.contains("SECRET: Poisoned by his steward."))
+        XCTAssertTrue(text.contains("squire (believes: Fell from his horse.)"))
+    }
+
+    func testRecentRecapsInFullOlderOnesAsLines() {
+        let text = ContextBuilder().recapText(input(world(extra: 0), chapter: 6))
+        XCTAssertTrue(text.contains("Long recap of chapter 5"))
+        XCTAssertTrue(text.contains("Long recap of chapter 3"))
+        XCTAssertTrue(text.contains("Short line 2."))
+        XCTAssertFalse(text.contains("Long recap of chapter 2"))
+        XCTAssertTrue(text.contains("The gate creaks open."))
+    }
+
+    func testRecallAddsOnlyEntriesTheDMDoesNotHave() {
+        let w = world(extra: 500)
+        let b = ContextBuilder()
+        let plan = b.plan(input(w))
+        let missing = w.entries.first { !plan.digest.contains($0.id) }!
+        let r = b.recall("Ser Rowan greets \(missing.name) at Galeford.", world: w, already: Set(plan.digest))
+        XCTAssertEqual(r.ids, [missing.id])
+        XCTAssertTrue(r.note?.hasPrefix("[[world]]") ?? false)
+        XCTAssertNil(b.recall("Ser Rowan waits.", world: w, already: Set(plan.digest)).note)
+    }
+
+    func testStandingContextIsOneBlock() {
+        XCTAssertEqual(ContextBuilder.standing(["[[table rules]]\nTone. Grim.", "  "]), "[[table rules]]\nTone. Grim.")
+        XCTAssertNil(ContextBuilder.standing([]))
+    }
+
+    func testChapterLimitsComeFromTheBudget() {
+        let b = ContextBuilder()
+        XCTAssertEqual(b.chapterState(conversationTokens: 100_000), .ok)
+        XCTAssertEqual(b.chapterState(conversationTokens: 150_000), .wrapUp)
+        XCTAssertEqual(b.chapterState(conversationTokens: 180_000), .mustEnd)
+        XCTAssertEqual(b.chapterState(conversationTokens: 190_000), .mustEnd)
+        XCTAssertEqual(b.chapterState(conversationTokens: 300_000), .full)
+    }
+
+    func testClipEndsAtASentence() {
+        let s = String(repeating: "One sentence here. ", count: 100)
+        let c = ContextBuilder.clip(s, 100)
+        XCTAssertTrue(c.hasSuffix("."))
+        XCTAssertLessThanOrEqual(ContextBuilder.tokens(c), 100)
+    }
+}
