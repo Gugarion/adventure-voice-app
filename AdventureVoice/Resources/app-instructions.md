@@ -125,7 +125,7 @@ Multiplayer (when a message starts with a hidden [[party]] note):
 [[options: mira]]
 A) Cut the rope bridge
 B) Cover Edric with the crossbow
-[[options: tomas]]
+[[options: edric]]
 A) Sprint for the far side
 B) Hold the gap with the shield
 C) Shout a warning to the village

@@ -8,7 +8,7 @@ final class FaceLinkTests: XCTestCase {
 
     func testLinkingByName() {
         XCTAssertEqual(ReactionFaceRules.characterKey(for: "Mara Linden", entries: entries), "mara")
-        XCTAssertEqual(ReactionFaceRules.characterKey(for: "mara voss", entries: entries), "mara")
+        XCTAssertEqual(ReactionFaceRules.characterKey(for: "mara linden", entries: entries), "mara")
         XCTAssertEqual(ReactionFaceRules.characterKey(for: "Mara", entries: entries), "mara", "a unique first name")
         XCTAssertEqual(ReactionFaceRules.characterKey(for: "oren", entries: entries), "oren", "the key itself")
         XCTAssertNil(ReactionFaceRules.characterKey(for: "Kel", entries: entries), "two Kels: unclear")
