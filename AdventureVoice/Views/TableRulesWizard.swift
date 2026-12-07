@@ -157,7 +157,7 @@ private struct HouseRulesCounter: View {
         Text(over > 0 ? "\(over.formatted()) characters too long: shorten them to save."
                       : "\(count.formatted()) of \(TableRules.maxHouseRulesLength.formatted()) characters")
             .font(.caption)
-            .foregroundStyle(over > 0 ? Color.red : Color.secondary)
+            .foregroundStyle(over > 0 ? .theme(.alert) : .theme(.quietText))
             .frame(maxWidth: .infinity, alignment: .trailing)
     }
 }

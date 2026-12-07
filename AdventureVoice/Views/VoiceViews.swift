@@ -52,12 +52,12 @@ struct VoiceEditor: View {
         }
         if profile.engine.isNeural, !ThisPhone.mayRun(.neuralVoices) {
             Text("This phone doesn't make these voices itself right now, so their lines are shown but not read. See Settings > On this phone.")
-                .font(.caption).foregroundStyle(.orange)
+                .font(.caption).foregroundStyle(.theme(.alert))
         }
         if TTSHost.isDisabled(profile.engine) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("This engine is switched off because the app ran out of memory loading it. Its lines are skipped (the text still shows).")
-                    .font(.caption).foregroundStyle(.orange)
+                    .font(.caption).foregroundStyle(.theme(.alert))
                 Button("Turn it back on") { TTSHost.reenable(profile.engine); voicesChanged += 1 }
                     .pill()
             }
@@ -296,7 +296,7 @@ struct VoiceEngineTestView: View {
                 LabeledContent("Memory the app can still use", value: "\(freeNow) MB")
                 if let crash = TTSHost.lastCrashStep {
                     LabeledContent("Last unexpected close", value: crash)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(.theme(.alert))
                         .textSelection(.enabled)
                 }
                 Button("Free the voice models from memory") {
@@ -308,7 +308,7 @@ struct VoiceEngineTestView: View {
             ForEach([TTSEngine.kokoro, .qwen3]) { e in
                 Section(e == .kokoro ? "Kokoro" : "Qwen3-TTS") {
                     if disabled.contains(e) {
-                        Text("Switched off after the app ran out of memory loading it.").foregroundStyle(.orange)
+                        Text("Switched off after the app ran out of memory loading it.").foregroundStyle(.theme(.alert))
                         Button("Turn it back on") { TTSHost.reenable(e); disabled.remove(e) }
                     } else {
                         Button(running == e ? "Testing..." : "Download and test") { run(e) }
@@ -323,7 +323,7 @@ struct VoiceEngineTestView: View {
                             LabeledContent("Time to voice the line", value: String(format: "%.1f s", r.speakSeconds))
                             Text(verdict(r)).font(.callout)
                         }
-                        if let err = r.error { Text(err).font(.caption).foregroundStyle(.red) }
+                        if let err = r.error { Text(err).font(.caption).foregroundStyle(.theme(.alert)) }
                     }
                 }
             }
@@ -340,7 +340,7 @@ struct VoiceEngineTestView: View {
                         Text(String(format: "Made in %.1f s · plays %.1f s", e.synthSeconds, e.audioSeconds)
                              + (e.retries > 0 ? " · \(e.retries) retr\(e.retries == 1 ? "y" : "ies")" : "")
                              + (e.outcome == "ok" ? "" : " · \(e.outcome)"))
-                            .font(.caption).foregroundStyle(e.outcome.contains("odd") ? Color.orange : Color.secondary)
+                            .font(.caption).foregroundStyle(e.outcome.contains("odd") ? .theme(.alert) : .theme(.quietText))
                     }
                 }
                 if !log.entries.isEmpty { Button("Clear") { log.clear() } }
@@ -406,7 +406,7 @@ struct DownloadedModelsSection: View {
             }
             if clips.anchors > 0 { LabeledContent("Steady Qwen3 voices", value: ModelStorage.label(clips.anchors)) }
             if clips.mine > 0 { LabeledContent("Voice library clips", value: ModelStorage.label(clips.mine)) }
-            if let problem { Text(problem).font(.caption).foregroundStyle(.red) }
+            if let problem { Text(problem).font(.caption).foregroundStyle(.theme(.alert)) }
         } header: {
             Text("Downloaded models")
         } footer: {

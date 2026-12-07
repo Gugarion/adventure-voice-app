@@ -7,7 +7,7 @@ import XCTest
 /// covers any text (a wide character sheet once spilled over the names in Looks); labels
 /// wrapping onto two lines is ruled out in the source (ButtonLabelRulesTests), and the pictures show the rest.
 final class LayoutGalleryUITests: XCTestCase {
-    static let screens = ["pictures", "vote", "summary", "moments", "lobby", "settings", "faces", "faceEditor", "faceSection", "optionReactions", "tips", "looks", "sheetFix", "tableRules", "world", "privacy", "statsQuestion", "sharedScreen"]
+    static let screens = ["pictures", "vote", "summary", "moments", "lobby", "settings", "faces", "faceEditor", "faceSection", "optionReactions", "tips", "looks", "sheetFix", "tableRules", "world", "privacy", "statsQuestion", "sharedScreen", "themes", "themeEditor", "storyTheme"]
     static let sizes = [
         "UICTContentSizeCategoryL",                     // the default
         "UICTContentSizeCategoryXXXL",                  // the largest before the accessibility sizes
@@ -36,15 +36,23 @@ final class LayoutGalleryUITests: XCTestCase {
     func testPrivacy() throws { try check("privacy") }
     func testStatsQuestion() throws { try check("statsQuestion") }
     func testSharedScreen() throws { try check("sharedScreen") }
+    func testThemes() throws { try check("themes") }
+    func testThemeEditor() throws { try check("themeEditor") }
+    func testStoryTheme() throws { try check("storyTheme") }
+    // The widest type families: Storybook (serif) and Terminal (monospaced).
+    func testVoteInParchment() throws { try check("vote", theme: "parchment") }
+    func testSharedScreenInStarlight() throws { try check("sharedScreen", theme: "starlight") }
+    func testThemesInStarlight() throws { try check("themes", theme: "starlight") }
 
-    private func check(_ screen: String) throws {
+    private func check(_ screen: String, theme: String? = nil) throws {
         for size in Self.sizes {
             let app = XCUIApplication()
             app.launchArguments = ["-layoutGallery", screen, "-UIPreferredContentSizeCategoryName", size]
+                + (theme.map { ["-layoutTheme", $0] } ?? [])
             app.launch()
             XCTAssertTrue(app.descendants(matching: .any)["gallery.\(screen)"].firstMatch.waitForExistence(timeout: 20),
                           "\(screen) didn't open at \(size)")
-            let short = size.replacingOccurrences(of: "UICTContentSizeCategory", with: "")
+            let short = size.replacingOccurrences(of: "UICTContentSizeCategory", with: "") + (theme.map { "-" + $0 } ?? "")
             var last: Data?
             for page in 1...6 {
                 let shot = XCUIScreen.main.screenshot()

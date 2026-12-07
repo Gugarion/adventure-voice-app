@@ -9,10 +9,25 @@ struct LayoutGallery: View {
     enum Screen: String, CaseIterable {
         case pictures, vote, summary, moments, lobby, settings, faces, faceEditor, faceSection, optionReactions, tips, looks, sheetFix
         case tableRules, world, privacy, statsQuestion, sharedScreen
+        case themes, themeEditor, storyTheme
         case lookWindows, rowWindows      // the window tests (WindowStaysOpenUITests), not the layout pictures
     }
 
     let screen: Screen
+
+    /// The theme the screen is drawn in: Ember, or one asked for with `-layoutTheme <id>`, so the widest type
+    /// families (Storybook, Terminal) are checked too.
+    static var theme: Theme {
+        UserDefaults.standard.string(forKey: "layoutTheme").flatMap { id in Theme.defaults.first { $0.id == id } } ?? .ember
+    }
+
+    /// A made-up custom theme with one pair that's hard to read, so the editor shows its suggestion.
+    private static var sampleTheme: Theme {
+        var t = Theme(id: "custom-sample", name: "Lantern Road at Dusk", dark: Theme.defaults[1].dark, light: Theme.defaults[1].light,
+                      type: .storybook)
+        t.dark.quietText = "#4A4038"
+        return t
+    }
 
     /// The screen asked for at launch, if any.
     static var requested: Screen? {
@@ -21,6 +36,7 @@ struct LayoutGallery: View {
 
     // Made-up players.
     private static let ana = UUID(), ben = UUID(), cleo = UUID()
+    private static let storyID = UUID()
     private static let names = [ana: "Anastasia", ben: "Ben", cleo: "Cleo"]
     private static let options = [
         TurnOption(letter: "A", text: "Slip through the maintenance shaft before the patrol comes back around."),
@@ -78,6 +94,15 @@ struct LayoutGallery: View {
                         LobbyCard(players: [(name: "Anastasia", here: true, ownPhone: false)], invite: {}, start: {})
                     }
                 }
+            } else if screen == .themes {
+                NavigationStack { ThemeSettingsView() }
+            } else if screen == .themeEditor {
+                // Every colour shown, with one hard pair and its suggestion.
+                NavigationStack { ThemeEditor(start: Self.sampleTheme, quick: false, save: { _ in }) }
+            } else if screen == .storyTheme {
+                // A host's Theme page with the story theme locked for the table.
+                StoryThemeView(storyID: Self.storyID, multiplayer: true,
+                               table: TableTheme(mode: .lock, theme: Self.sampleTheme), save: { _ in })
             } else if screen == .tips {
                 // A look as the Looks editor shows it: instant hints while typing, then the DM's tips after Save.
                 Form {
@@ -199,7 +224,7 @@ struct LayoutGallery: View {
                 .font(.callout).foregroundStyle(.secondary)
             PastOptionReactions(all: Self.leftReactions, turn: 3, names: Self.names, face: { Self.face($0) })
         case .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .lookWindows, .rowWindows, .tableRules, .world,
-             .privacy, .statsQuestion, .sharedScreen:
+             .privacy, .statsQuestion, .sharedScreen, .themes, .themeEditor, .storyTheme:
             EmptyView()
         }
     }
@@ -297,12 +322,12 @@ struct LayoutGallery: View {
             let format = UIGraphicsImageRendererFormat()
             format.scale = 1
             let png = UIGraphicsImageRenderer(size: size, format: format).pngData { c in
-                UIColor.darkGray.setFill()
+                UIColor.darkGray.setFill()                    // any theme: a sample picture
                 c.fill(CGRect(origin: .zero, size: size))
                 let figures = kind == .sheet ? 3 : 1
                 let w = size.width / CGFloat(figures)
                 for i in 0..<figures {
-                    UIColor.systemOrange.setFill()
+                    UIColor.systemOrange.setFill()            // any theme: a sample picture
                     c.fill(CGRect(x: CGFloat(i) * w + w * 0.3, y: size.height * 0.1, width: w * 0.4, height: size.height * 0.85))
                 }
             }

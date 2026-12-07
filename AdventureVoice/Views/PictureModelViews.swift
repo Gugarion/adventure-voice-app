@@ -67,7 +67,7 @@ struct PictureModelRow: View {
                 Text("Use Wi-Fi. It's downloaded once and stays on this iPhone.").font(.caption).foregroundStyle(.secondary)
             }
             if let problem = model.problem {
-                Text(problem).font(.caption).foregroundStyle(.red)
+                Text(problem).font(.caption).foregroundStyle(.theme(.alert))
             }
         }
         .onAppear { model.refresh() }
@@ -79,7 +79,7 @@ struct PictureModelRow: View {
             Toggle("Smaller pictures", isOn: Binding(get: { smaller }, set: { on in if on { askSmaller() } else { smaller = false } }))
             if PhonePainter.keepsGettingInterrupted && !smaller {
                 Text("Pictures stopped partway twice because the app was closed while painting. If it keeps happening, smaller pictures need less memory.")
-                    .font(.caption).foregroundStyle(.orange)
+                    .font(.caption).foregroundStyle(.theme(.alert))
             }
             Text(smaller ? "Pictures are painted smaller and less detailed, without the face touch-up. Turn this off for full quality."
                          : "Off: every picture is painted at full quality.")

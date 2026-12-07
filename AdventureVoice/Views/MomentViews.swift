@@ -44,7 +44,7 @@ struct SnapBadge: View {
 
     var body: some View {
         Label(mine ? "Snap: your move, no time to talk it over" : "Snap: \(name)'s move alone", systemImage: "bolt.fill")
-            .font(.caption).foregroundStyle(.orange)
+            .font(.caption).foregroundStyle(.theme(.accent))
     }
 }
 
@@ -81,7 +81,7 @@ struct MoodRow: View {
                 Image(systemName: "face.smiling").font(.callout)
                     .padding(.horizontal, 6).padding(.vertical, 3)
                     .frame(minWidth: 44, minHeight: 44)
-                    .background(Color.secondary.opacity(0.1), in: Capsule())
+                    .background(.theme(.quietText, 0.1), in: Capsule())
             }
             .disabled(me == nil || mine.count >= Crawl.moodPerPlayer)
             .accessibilityLabel("React to this turn")
@@ -107,7 +107,7 @@ struct CrawlCard: View {
             }
             .padding()
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.yellow.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
+            .background(.theme(.accent, 0.12), in: RoundedRectangle(cornerRadius: 14))
         }
     }
 }
@@ -137,7 +137,7 @@ struct StyleVoteCard: View {
             .pill()
         }
         .padding(8)
-        .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
+        .background(.theme(.quietText, 0.1), in: RoundedRectangle(cornerRadius: 8))
     }
 }
 

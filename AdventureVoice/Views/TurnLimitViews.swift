@@ -11,7 +11,7 @@ struct TurnLimitCounter: View {
             Text(counter)
                 .font(.caption)
                 .monospacedDigit()
-                .foregroundStyle(TypedText.isOverLimit(text) ? Color.red : Color.secondary)
+                .foregroundStyle(TypedText.isOverLimit(text) ? .theme(.alert) : .theme(.quietText))
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .accessibilityLabel(TypedText.isOverLimit(text) ? TypedText.tooLong : counter)
         }

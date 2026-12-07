@@ -15,9 +15,9 @@ struct AdventureVoiceApp: App {
             if let screen = LayoutGallery.requested {
                 LayoutGallery(screen: screen)
                     .hostsWindows()
+                    .themed(LayoutGallery.theme)        // Ember, or the theme the layout test asks for
                     .environmentObject(settings)
                     .preferredColorScheme(.dark)
-                    .tint(.orange)
             } else {
                 mainView
             }
@@ -38,7 +38,6 @@ struct AdventureVoiceApp: App {
         LibraryView()
             .environmentObject(settings)
             .preferredColorScheme((AppAppearance(rawValue: appearance) ?? .dark).scheme)
-            .tint(.orange)
             .onAppear {
                 StoryStore.shared.onProblem = { problem = $0 }
                 TTSHost.watchAppState()
@@ -56,6 +55,7 @@ struct AdventureVoiceApp: App {
                 Text(problem ?? "")
             }
             .hostsWindows()                         // where windows asked for inside screens open (WindowHost)
+            .appThemed()                            // the player's app theme; story screens set their own
     }
 }
 

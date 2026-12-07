@@ -209,6 +209,7 @@ struct LibraryView: View {
                         Task { await CloudTables.shared.endTable(s.id, phones: phones) }
                     }
                     StoryStore.shared.delete(s)
+                    Themes.shared.forget(story: s.id)        // the player's own theme pick for it goes too
                     pendingDelete = nil
                     refresh()
                 }
@@ -253,11 +254,11 @@ struct LibraryView: View {
             }
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            Button("Delete", systemImage: "trash") { pendingDelete = s }.tint(.red)
-            Button("Back up", systemImage: "square.and.arrow.up") { export(s) }.tint(.blue)
+            Button("Delete", systemImage: "trash") { pendingDelete = s }.tint(ThemeStyle.theme(.alert))
+            Button("Back up", systemImage: "square.and.arrow.up") { export(s) }.tint(ThemeStyle.theme(.quietText))
         }
         .swipeActions(edge: .leading) {
-            Button("Rename", systemImage: "pencil") { renameText = s.title; renamingStory = s }.tint(.orange)
+            Button("Rename", systemImage: "pencil") { renameText = s.title; renamingStory = s }.tint(ThemeStyle.theme(.accent))
         }
         .contextMenu {
             Button("Rename", systemImage: "pencil") { renameText = s.title; renamingStory = s }

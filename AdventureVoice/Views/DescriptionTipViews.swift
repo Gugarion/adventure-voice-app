@@ -46,7 +46,7 @@ struct QuickTipRows: View {
                     if !tip.fix.isEmpty { Text(tip.fix).foregroundStyle(.secondary) }
                 }
             } icon: {
-                Image(systemName: "lightbulb").foregroundStyle(.orange)
+                Image(systemName: "lightbulb").foregroundStyle(.theme(.accent))
             }
             .font(.caption)
         }
@@ -59,6 +59,6 @@ struct TipBadge: View {
 
     var body: some View {
         Label(count == 1 ? "1 tip" : "\(count) tips", systemImage: "lightbulb")
-            .font(.caption2.bold()).foregroundStyle(.orange).oneLine()
+            .font(.caption2.bold()).foregroundStyle(.theme(.accent)).oneLine()
     }
 }

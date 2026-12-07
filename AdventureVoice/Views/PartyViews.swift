@@ -95,13 +95,13 @@ struct PartyView: View {
 
     /// Step away or come back, make host, remove from the table: from the row's "..." button, a swipe or a long press.
     @ViewBuilder private func actions(_ p: PartyPlayer) -> some View {
-        Button(p.present ? "Step away" : "I'm back", systemImage: "figure.walk") { session.setPresent(p.id, !p.present) }.tint(.orange)
+        Button(p.present ? "Step away" : "I'm back", systemImage: "figure.walk") { session.setPresent(p.id, !p.present) }.tint(ThemeStyle.theme(.accent))
         if p.id != session.party.hostID {
-            Button("Make host", systemImage: "crown") { session.makeHost(p.id, withMainCharacter: false) }.tint(.blue)
+            Button("Make host", systemImage: "crown") { session.makeHost(p.id, withMainCharacter: false) }.tint(ThemeStyle.theme(.quietText))
         }
         if session.playsOnOwnPhone(p) {
             // No destructive role: in a swipe that would slide the row away before the confirmation.
-            Button("Remove from table", systemImage: "person.crop.circle.badge.xmark") { removing = p }.tint(.red)
+            Button("Remove from table", systemImage: "person.crop.circle.badge.xmark") { removing = p }.tint(ThemeStyle.theme(.alert))
         }
     }
 
@@ -473,8 +473,8 @@ struct PartyBar: View {
             .font(.callout)
             .oneLine()
             .padding(.horizontal, 12).padding(.vertical, 8)
-            .foregroundStyle(active ? Color.white : Color.primary)
-            .background(active ? Color.accentColor : Color.secondary.opacity(0.12), in: Capsule())
+            .foregroundStyle(active ? .theme(.onAccent) : .theme(.text))
+            .background(active ? .theme(.accent) : .theme(.quietText, 0.12), in: Capsule())
             .opacity(p.present ? 1 : 0.45)
         }
         .buttonStyle(.plain)
@@ -524,9 +524,9 @@ struct SkipVoteCard: View {
                     Text(p.name)
                     Spacer()
                     Button(mine == true ? "Skip ✓" : "Skip") { cast(p.id, true) }
-                        .tint(mine == true ? Color.accentColor : Color.secondary)
+                        .tint(mine == true ? ThemeStyle.theme(.accent) : ThemeStyle.theme(.quietText))
                     Button(mine == false ? "Keep going ✓" : "Keep going") { cast(p.id, false) }
-                        .tint(mine == false ? Color.accentColor : Color.secondary)
+                        .tint(mine == false ? ThemeStyle.theme(.accent) : ThemeStyle.theme(.quietText))
                 }
                 .pill()
             }
@@ -534,7 +534,7 @@ struct SkipVoteCard: View {
                 .pill()
         }
         .padding(8)
-        .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
+        .background(.theme(.quietText, 0.1), in: RoundedRectangle(cornerRadius: 8))
     }
 }
 
@@ -557,14 +557,14 @@ struct ReactionCard: View {
                         // The pick shows by a tick as well as by colour.
                         Button(["Go along", "Object", "Something else"][i] + (picked ? " ✓" : "")) { answer(p.id, reply) }
                             .pill()
-                            .tint(picked ? Color.accentColor : Color.secondary)
+                            .tint(picked ? ThemeStyle.theme(.accent) : ThemeStyle.theme(.quietText))
                     }
                 }
             }
             Text("Carrying on without answering counts as going along.").font(.caption2).foregroundStyle(.secondary)
         }
         .padding(8)
-        .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+        .background(.theme(.accent, 0.12), in: RoundedRectangle(cornerRadius: 10))
     }
 }
 
@@ -656,7 +656,7 @@ private struct NearbyPhonesSection: View {
                     Button("Not now") { table.answer(r, allow: false) }.pill()
                 }
             }
-            if let problem = table.problem { Text(problem).font(.caption).foregroundStyle(.red) }
+            if let problem = table.problem { Text(problem).font(.caption).foregroundStyle(.theme(.alert)) }
             if table.isOpen && table.phones.isEmpty && table.requests.isEmpty {
                 Text("Waiting for phones. Keep this phone on the story, unlocked.").font(.caption).foregroundStyle(.secondary)
             }
@@ -764,7 +764,7 @@ private struct CloudSection: View {
                 }
                 .disabled(working || session.party.players.isEmpty)
             }
-            if let problem { Text(problem).font(.caption).foregroundStyle(.red) }
+            if let problem { Text(problem).font(.caption).foregroundStyle(.theme(.alert)) }
         } header: {
             Text("Anywhere, over iCloud")
         } footer: {

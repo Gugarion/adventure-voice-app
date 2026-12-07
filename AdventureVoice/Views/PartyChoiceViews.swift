@@ -43,7 +43,7 @@ struct PartyChoiceCard: View {
             }
         }
         .padding(10)
-        .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+        .background(.theme(.accent, 0.08), in: RoundedRectangle(cornerRadius: 12))
         .waitingGlow(me.map { WaitingCue.choiceWaits(choice, on: [$0]) } ?? false)
         .animation(.easeInOut(duration: 0.2), value: choice.writing)
         // Leaving with an option half written: the others' dots stop too.
@@ -74,7 +74,7 @@ struct PartyChoiceCard: View {
             // Waiting on this player stands out in the primary colour; waiting on others stays quiet.
             let waitingOnMe = me.map { waiting.contains($0) } ?? false
             Text(waitingLine(waiting))
-                .font(.caption).foregroundStyle(waitingOnMe ? Color.primary : Color.secondary)
+                .font(.caption).foregroundStyle(waitingOnMe ? .theme(.text) : .theme(.quietText))
             if choice.hidden { Text("Votes stay hidden until everyone has voted.").font(.caption).foregroundStyle(.secondary) }
         }
     }
@@ -129,7 +129,7 @@ struct PartyChoiceCard: View {
             Spacer()
         }
         .padding(10)
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.secondary.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.theme(.quietText, 0.5), style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
         .padding(.trailing, me == nil ? 0 : 48)          // lines up with the option rows beside their react button
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Option \(letter): \(name(writer)) is writing it")
@@ -151,10 +151,10 @@ struct PartyChoiceCard: View {
                     }
                 }
                 Spacer()
-                if picked { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor) }
+                if picked { Image(systemName: "checkmark.circle.fill").foregroundStyle(.theme(.accent)) }
             }
             .padding(10)
-            .background(picked ? Color.accentColor.opacity(0.22) : Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 10))
+            .background(picked ? .theme(.accent, 0.22) : .theme(.quietText, 0.15), in: RoundedRectangle(cornerRadius: 10))
         }
         .buttonStyle(.plain)
         .disabled(me == nil || busy)
@@ -304,7 +304,7 @@ struct TypingDots: View {
             }
         }
         .padding(.horizontal, 11).padding(.vertical, 8)
-        .background(Color.secondary.opacity(0.18), in: Capsule())
+        .background(.theme(.quietText, 0.18), in: Capsule())
         .accessibilityHidden(true)
     }
 
@@ -344,7 +344,7 @@ struct ChoiceResultCard: View {
             Text(result.outcome).font(.callout).bold()
         }
         .padding(10)
-        .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+        .background(.theme(.accent, 0.08), in: RoundedRectangle(cornerRadius: 12))
         .accessibilityElement(children: .combine)
     }
 
@@ -362,7 +362,7 @@ struct ChoiceResultCard: View {
                 if !dynamicType.isAccessibilitySize { marks(row) }
             }
             .padding(10)
-            .background(row.won ? Color.accentColor.opacity(0.22) : Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 10))
+            .background(row.won ? .theme(.accent, 0.22) : .theme(.quietText, 0.15), in: RoundedRectangle(cornerRadius: 10))
             .opacity(row.won || !row.voters.isEmpty ? 1 : 0.6)
             if row.full != nil { WholeTextToggle(expanded: $expanded, id: row.id) }
             if !row.voters.isEmpty || !row.reactions.isEmpty {
@@ -389,10 +389,10 @@ extension ChoiceResultCard {
                     .font(.caption.bold().monospacedDigit())
                     .oneLine()
                     .padding(.horizontal, 7).padding(.vertical, 2)
-                    .background(Color.secondary.opacity(0.2), in: Capsule())
+                    .background(.theme(.quietText, 0.2), in: Capsule())
                     .accessibilityLabel("\(row.voters.count) vote\(row.voters.count == 1 ? "" : "s")")
             }
-            if row.won { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor) }
+            if row.won { Image(systemName: "checkmark.circle.fill").foregroundStyle(.theme(.accent)) }
         }
     }
 }

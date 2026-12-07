@@ -789,6 +789,7 @@ extension GameSession {
         state.world = WorldUpdate(full: true, cards: cards)   // TableHost sends only the changes
         state.pictures = tablePictures(for: Array(entries.suffix(Self.tableEntryCount)), cards: cards)
         state.tableRules = tableRules
+        state.theme = tableTheme
         let waiting = waitingCorrections(by: playerID)
         state.corrections = waiting.isEmpty ? nil : waiting
         state.voices = tableVoices

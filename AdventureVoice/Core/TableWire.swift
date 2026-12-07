@@ -114,6 +114,7 @@ struct TableState: Codable {
     var corrections: [String]? = nil             // this player's "That's not right" notes still waiting for the DM
     var display: Bool? = nil                     // this device is the room's shared screen (TableWire.forDisplay)
     var screenPlaysSound: Bool? = nil            // a shared screen in the room plays every sound: phones in the room stay silent (SharedScreen)
+    var theme: TableTheme? = nil                 // the story's theme and whether the host suggests or locks it (ThemeChoice)
 }
 
 extension TableWire {

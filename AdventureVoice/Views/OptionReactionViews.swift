@@ -23,7 +23,7 @@ struct ReactableOption: View {
                         Spacer()
                     }
                     .padding(10)
-                    .background(Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 10))
+                    .background(.theme(.quietText, 0.15), in: RoundedRectangle(cornerRadius: 10))
                 }
                 .buttonStyle(.plain)
                 .disabled(disabled)

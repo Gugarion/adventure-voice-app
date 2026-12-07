@@ -14,6 +14,8 @@ struct PlayView: View {
     @State private var showMyCharacter = false
     @State private var showStoryRules = false
     @State private var showRulesWizard = false
+    @State private var showTheme = false
+    @State private var tableTheme: TableTheme?         // the story's theme, read when the story opens and kept here
     @State private var asking: AskRequest?
     @State private var guideTab: StoryGuideView.Tab?
     @State private var showSettings = false
@@ -158,7 +160,7 @@ struct PlayView: View {
                       commands: { showCommands = true }, myCharacter: { showMyCharacter = true },
                       voices: { showVoices = true }, looks: { picturesTab = .looks }, storyRules: { showStoryRules = true },
                       settings: { showSettings = true }, storySoFar: { PhoneStats.used(.storySoFar); showStorySoFar = true },
-                      rulesWizard: { showRulesWizard = true })
+                      rulesWizard: { showRulesWizard = true }, theme: { showTheme = true })
                 .equatable()
         }
         // Leaving the story closes a table other phones are playing at, so ask first.
@@ -252,7 +254,15 @@ struct PlayView: View {
         .window(isPresented: $showCommands) { CommandsSheet(showHost: true) }
         .window(isPresented: $showStorySoFar) { StorySoFarView(session: session) }
         .modifier(AppleImageSheet(session: session))
+        .window(isPresented: $showTheme) {
+            StoryThemeView(storyID: session.story.id, multiplayer: session.party.isMultiplayer, table: tableTheme) {
+                tableTheme = $0
+                session.saveTableTheme($0)
+            }
+        }
+        .storyThemed(story: session.story.id, table: tableTheme)   // this screen and its windows (ThemeChoice)
         .onAppear {
+            tableTheme = session.tableTheme
             UIApplication.shared.isIdleTimerDisabled = true   // keep the screen on while playing
             StorySync.openStory = session.story.id
             session.start()
@@ -469,7 +479,7 @@ private struct EntryView: View {
                 } else {
                     Text(entry.text)
                         .padding(10)
-                        .background(Color.orange.opacity(0.18), in: RoundedRectangle(cornerRadius: 12))
+                        .background(.theme(.accent, 0.18), in: RoundedRectangle(cornerRadius: 12))
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
                 // The fate check drawn for this move, before the DM wrote what happened.
@@ -508,7 +518,7 @@ private struct EntryView: View {
                     }
                 }
                 if isLatest, let clock = entry.parsed?.clock {
-                    Label(clock, systemImage: "hourglass").font(.caption).foregroundStyle(.orange)
+                    Label(clock, systemImage: "hourglass").font(.caption).foregroundStyle(.theme(.accent))
                 }
                 if isLatest, let rc = session.pendingReconcile {
                     Label("Settling a clash: " + rc.players.map(\.name).joined(separator: " and ") + " answer", systemImage: "arrow.triangle.merge")
@@ -703,7 +713,7 @@ struct StoredImage: View {
         } else {
             // Said plainly, so a missing file never looks like a picture still loading.
             ZStack {
-                Color.secondary.opacity(0.2)
+                Rectangle().fill(.theme(.quietText, 0.2))
                 Image(systemName: "photo.badge.exclamationmark").font(.title3).foregroundStyle(.secondary)
             }
             .clipShape(RoundedRectangle(cornerRadius: 12))
@@ -766,7 +776,7 @@ struct PictureViewer: View {
                         }
                     }
             }
-            .background(Color.black.ignoresSafeArea())
+            .background(Color.black.ignoresSafeArea())            // any theme: a picture is shown on black
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
                 ToolbarItem(placement: .primaryAction) {
@@ -774,10 +784,10 @@ struct PictureViewer: View {
                     ShareLink(item: picture, preview: SharePreview("Story picture", image: picture))
                 }
             }
-            .toolbarBackground(.black, for: .navigationBar)
+            .toolbarBackground(.black, for: .navigationBar)       // any theme: a picture is shown on black
         }
         .presentationDetents([.large])
-        .presentationBackground(.black)
+        .presentationBackground(.black)                         // any theme: a picture is shown on black
     }
 
     private func reset() {
@@ -872,7 +882,7 @@ private struct PCThumbnail: View {
 
     var body: some View {
         // The tile's size comes from the frame it's given; the picture fills it.
-        Color.secondary.opacity(0.2).overlay {
+        Rectangle().fill(.theme(.quietText, 0.2)).overlay {
             if let image {
                 Image(uiImage: image).resizable().scaledToFill()
             } else if failed {
@@ -989,6 +999,7 @@ private struct StoryMenu: View, Equatable {
     let privateMessages, secret: (UUID) -> Void
     let askFirst, confess, skip, commands, myCharacter, voices, looks, storyRules, settings, storySoFar: () -> Void
     let rulesWizard: () -> Void    // the story's table rules (pace, tone, difficulty...); this menu is on the host's phone only
+    let theme: () -> Void          // the story's theme and how the table shares it
 
     static func == (a: StoryMenu, b: StoryMenu) -> Bool {
         a.chapter == b.chapter && a.unread == b.unread && a.handsFree == b.handsFree && a.canStepBack == b.canStepBack && a.canUndo == b.canUndo
@@ -1034,6 +1045,7 @@ private struct StoryMenu: View, Equatable {
             Section("This story") {
                 Button("Voices", systemImage: "person.wave.2", action: voices)
                 Button("Looks", systemImage: "paintpalette", action: looks)
+                Button("Theme", systemImage: "swatchpalette", action: theme)
                 Button("Table rules", systemImage: "slider.horizontal.below.rectangle", action: rulesWizard)
                 Button("Story rules", systemImage: "checklist", action: storyRules)
                 Button("App settings", systemImage: "gearshape", action: settings)
@@ -1041,7 +1053,7 @@ private struct StoryMenu: View, Equatable {
         } label: {
             Image(systemName: "ellipsis.circle")
                 .overlay(alignment: .topTrailing) {
-                    if unread > 0 { Circle().fill(.orange).frame(width: 9, height: 9).offset(x: 3, y: -3) }
+                    if unread > 0 { Circle().fill(.theme(.accent)).frame(width: 9, height: 9).offset(x: 3, y: -3) }
                 }
                 .accessibilityLabel(unread > 0 ? "Story menu, private messages waiting" : "Story menu")
         }

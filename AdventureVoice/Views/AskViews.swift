@@ -56,7 +56,7 @@ struct AskDMView: View {
                     DescriptionTipsSection(review: review, keepTitle: "Give it to the DM anyway", keep: { giveToDM(question) })
                 }
                 if asking { Section { ProgressView("The DM is thinking...") } }
-                if let problem { Section { Text(problem).foregroundStyle(.red) } }
+                if let problem { Section { Text(problem).foregroundStyle(.theme(.alert)) } }
                 ForEach(Array(answers.enumerated().reversed()), id: \.offset) { _, qa in
                     Section {
                         Text(qa.q).font(.callout.bold())

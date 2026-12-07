@@ -21,7 +21,12 @@ struct JoinTableView: View {
                     if let state = guest.state {
                         if guest.asScreen && !guest.usesCloud {
                             // The shared screen: no player to pick, just the story for the room.
-                            if state.display == true { SharedScreenView(guest: guest, state: state) }
+                            if state.display == true {
+                                let shown = ThemeChoice.sharedScreen(state.theme)
+                                SharedScreenView(guest: guest, state: state)
+                                    .themed(shown.theme)                  // the table's theme: the screen has no player
+                                    .environment(\.colorScheme, shown.dark ? .dark : .light)
+                            }
                             else { ProgressView("Setting up the shared screen...") }
                         } else if state.you == nil && guest.waitingToBeAdded {
                             VStack(spacing: 12) {
@@ -31,7 +36,7 @@ struct JoinTableView: View {
                             }
                             .padding()
                         } else if state.you == nil { SeatPicker(guest: guest, state: state, name: name) }
-                        else { GuestPlayView(guest: guest, state: state) }
+                        else { GuestPlayView(guest: guest, state: state).storyThemed(story: state.storyID, table: state.theme) }
                     } else {
                         ProgressView(guest.usesCloud ? "Reading the table from iCloud..." : "Joining...")
                     }
@@ -207,7 +212,7 @@ struct JoinTableView: View {
                 .onSubmit(openPasted)
             Button(openingLink ? "Opening..." : "Open link", systemImage: "link") { openPasted() }
                 .disabled(openingLink || pasted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            if let linkProblem { Text(linkProblem).font(.caption).foregroundStyle(.red) }
+            if let linkProblem { Text(linkProblem).font(.caption).foregroundStyle(.theme(.alert)) }
             Button("Tables shared with me", systemImage: "icloud") { guest.findCloudTables() }
             ForEach(guest.cloudTables) { f in
                 Button(f.title) { choosingCloud = f.story }
@@ -306,6 +311,7 @@ private struct GuestPlayView: View {
     @State private var showPlayers = false
     @State private var showRules = false
     @State private var showTableRules = false
+    @State private var showTheme = false
     @State private var showMyCharacter = false
     @State private var confirmTakeBack = false
     @Environment(\.windows) private var windows
@@ -356,7 +362,7 @@ private struct GuestPlayView: View {
                         ForEach(state.entries) { e in
                             if let seen = lastSeen, e.id == seen + 1 {
                                 Label("New since you last looked", systemImage: "sparkles")
-                                    .font(.caption).foregroundStyle(.orange)
+                                    .font(.caption).foregroundStyle(.theme(.accent))
                                     .frame(maxWidth: .infinity)
                                     .id("new")
                             }
@@ -390,7 +396,7 @@ private struct GuestPlayView: View {
                                                 face: { guest.faceRecipe(player: $0) }) { guest.send(.mood($0)) }
                                     }
                                     if let clock = state.clock, e.id == state.entries.last?.id {
-                                        Label(clock, systemImage: "hourglass").font(.caption).foregroundStyle(.orange)
+                                        Label(clock, systemImage: "hourglass").font(.caption).foregroundStyle(.theme(.accent))
                                     }
                                     if let rc = state.reconciling, e.id == state.entries.last?.id {
                                         let names = rc.compactMap { id in state.seats.first { $0.id == id }?.name }
@@ -439,7 +445,7 @@ private struct GuestPlayView: View {
                                     } else {
                                         Text(e.text)
                                             .padding(10)
-                                            .background(Color.orange.opacity(0.18), in: RoundedRectangle(cornerRadius: 12))
+                                            .background(.theme(.accent, 0.18), in: RoundedRectangle(cornerRadius: 12))
                                             .frame(maxWidth: .infinity, alignment: .trailing)
                                     }
                                     // The fate check the host's phone drew for this move, as the host sees it.
@@ -522,7 +528,8 @@ private struct GuestPlayView: View {
                            tableRules: { showTableRules = true },
                            myCharacter: { showMyCharacter = true }, inbox: { showInbox = true }, secret: { showSecret = true },
                            confess: { showConfess = true }, skip: { windows.ask(SkipConfirmation.question { guest.send(.skip) }) }, commands: { showCommands = true },
-                           voices: { showVoices = true }, settings: { showSettings = true }, storySoFar: { PhoneStats.used(.storySoFar); showStorySoFar = true })
+                           voices: { showVoices = true }, settings: { showSettings = true }, storySoFar: { PhoneStats.used(.storySoFar); showStorySoFar = true },
+                           theme: { showTheme = true })
                 .equatable()
         }
         .window(isPresented: $showInbox) { GuestInbox(guest: guest, player: me) }
@@ -540,6 +547,7 @@ private struct GuestPlayView: View {
             }
         }
         .window(isPresented: $showTableRules) { GuestStoryRulesView(rules: state.tableRules) }
+        .window(isPresented: $showTheme) { GuestThemeView(storyID: state.storyID, table: state.theme) }
         .window(isPresented: $showMyCharacter) { GuestMyCharacterView(guest: guest) }
         .confirmationDialog("Take back your last move?", isPresented: $confirmTakeBack, titleVisibility: .visible) {
             Button("Take it back", role: .destructive) { guest.send(.takeBack) }
@@ -687,10 +695,10 @@ private struct GuestPlayView: View {
                     ButtonRow {
                         // The vote shows by a tick as well as by colour.
                         Button(mine == true ? "Skip ✓" : "Skip") { guest.send(.skipVote(true)) }
-                            .tint(mine == true ? Color.accentColor : Color.secondary)
+                            .tint(mine == true ? ThemeStyle.theme(.accent) : ThemeStyle.theme(.quietText))
                             .accessibilityValue(mine == true ? "Your vote" : "")
                         Button(mine == false ? "Keep going ✓" : "Keep going") { guest.send(.skipVote(false)) }
-                            .tint(mine == false ? Color.accentColor : Color.secondary)
+                            .tint(mine == false ? ThemeStyle.theme(.accent) : ThemeStyle.theme(.quietText))
                             .accessibilityValue(mine == false ? "Your vote" : "")
                     }
                     .pill()
@@ -698,7 +706,7 @@ private struct GuestPlayView: View {
             }
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
+            .background(.theme(.quietText, 0.1), in: RoundedRectangle(cornerRadius: 10))
         }
         if let r = state.reaction, let me, r.players.contains(me.id) {
             VStack(alignment: .leading, spacing: 6) {
@@ -708,12 +716,12 @@ private struct GuestPlayView: View {
                         let answer = GameSession.reactionAnswers[i]
                         Button(["Go along", "Object", "Something else"][i]) { guest.send(.react(answer)) }
                             .pill()
-                            .tint(r.answers[me.id.uuidString] == answer ? Color.accentColor : Color.secondary)
+                            .tint(r.answers[me.id.uuidString] == answer ? ThemeStyle.theme(.accent) : ThemeStyle.theme(.quietText))
                     }
                 }
             }
             .padding(10)
-            .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
+            .background(.theme(.quietText, 0.1), in: RoundedRectangle(cornerRadius: 10))
         }
     }
 
@@ -955,7 +963,7 @@ struct GuestLookView: View {
             Form {
                 Section {
                     CharacterPhotoButtons(hasPhoto: sentPhoto) { jpeg in picked = jpeg }
-                    if sentPhoto { Label("Sent to the host", systemImage: "checkmark.circle").foregroundStyle(.green) }
+                    if sentPhoto { Label("Sent to the host", systemImage: "checkmark.circle").foregroundStyle(.theme(.success)) }
                 } header: {
                     Text("Painted from a photo")
                 } footer: {
@@ -982,7 +990,7 @@ struct GuestLookView: View {
                         sentChange = true
                     }
                     .disabled(change.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    if sentChange { Label("The DM adds it with the next turn", systemImage: "checkmark.circle").foregroundStyle(.green) }
+                    if sentChange { Label("The DM adds it with the next turn", systemImage: "checkmark.circle").foregroundStyle(.theme(.success)) }
                 } header: {
                     Text(character.isEmpty ? "How your character looks now" : "How \(character) looks now")
                 } footer: {
@@ -1127,7 +1135,7 @@ private struct GuestStoryMenu: View, Equatable {
     let canTakeBack: Bool
     let setHandsFree: (Bool) -> Void
     let ask, guide, pictures, takeBack, players, rules, tableRules, myCharacter, inbox, secret: () -> Void
-    let confess, skip, commands, voices, settings, storySoFar: () -> Void
+    let confess, skip, commands, voices, settings, storySoFar, theme: () -> Void
 
     static func == (a: GuestStoryMenu, b: GuestStoryMenu) -> Bool {
         a.chapter == b.chapter && a.unread == b.unread && a.handsFree == b.handsFree && a.canTakeBack == b.canTakeBack
@@ -1159,12 +1167,13 @@ private struct GuestStoryMenu: View, Equatable {
             }
             Section("This story") {
                 Button("Voices", systemImage: "person.wave.2", action: voices)
+                Button("Theme", systemImage: "swatchpalette", action: theme)
                 Button("App settings", systemImage: "gearshape", action: settings)
             }
         } label: {
             Image(systemName: "ellipsis.circle")
                 .overlay(alignment: .topTrailing) {
-                    if unread > 0 { Circle().fill(.orange).frame(width: 9, height: 9).offset(x: 3, y: -3) }
+                    if unread > 0 { Circle().fill(.theme(.accent)).frame(width: 9, height: 9).offset(x: 3, y: -3) }
                 }
                 .accessibilityLabel(unread > 0 ? "Story menu, private messages waiting" : "Story menu")
         }
