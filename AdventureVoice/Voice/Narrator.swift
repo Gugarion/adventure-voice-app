@@ -69,6 +69,11 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     private var skippingOptions = false        // inside another player's options block, on a joined phone
     /// Short, readable messages, such as "Downloading the Kokoro voice".
     var onNotice: ((String) -> Void)?
+    /// Party mode: a shared screen in the room reads the story, so this phone says nothing (SharedScreen). Turns
+    /// still "finish" at once, so hands-free listening and everything waiting on the narration goes on as usual.
+    /// Voice previews, which the player asks for on this phone, still play. Turned on mid-turn, the rest of the turn
+    /// streaming in stays unspoken too.
+    var quiet = false { didSet { if quiet { muted = true } } }
 
     var narratorProfile = VoiceProfile(engine: .apple, voice: "")
     /// Returns the voice for a character key from a `{key|mood}` tag.
@@ -220,7 +225,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         lastPlayed = nil
         turnStart = Date()
         // With VoiceOver on and "Let VoiceOver read the story" chosen, the narrator stays quiet.
-        muted = Self.voiceOverReads
+        muted = Self.voiceOverReads || quiet
         if !muted { warm(narratorProfile) }
     }
 
@@ -329,6 +334,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     /// A short spoken notice ("Sending.", an error) in the Apple narrator voice, apart from the story:
     /// no highlighting, and it doesn't count as the narration finishing.
     func sayBrief(_ text: String) {
+        guard !quiet else { return }
         let u = AVSpeechUtterance(string: text)
         u.voice = AVSpeechSynthesisVoice(identifier: voiceIdentifier ?? "") ?? Self.bestDefaultVoice()
         u.rate = min(max(rate, AVSpeechUtteranceMinimumSpeechRate), AVSpeechUtteranceMaximumSpeechRate)

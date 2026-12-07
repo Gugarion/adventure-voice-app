@@ -44,6 +44,8 @@ struct PartyView: View {
                     Text("Add everyone sharing this phone here; friends on their own phones join through Invite. Above the text box, a tick means their move is in, a phone that they play on their own phone, and a lock that private messages wait.")
                 }
 
+                SharedScreensSection(table: session.phoneTable)
+
                 if let main = session.mainCharacter, !session.party.players.contains(where: { $0.character == main.name }) {
                     Section {
                         LabeledContent("Main character", value: main.name)
@@ -171,6 +173,7 @@ struct TableRulesView: View {
                 } footer: {
                     Text("A new style is put to the players here first. You can always go on without anyone who hasn't voted.")
                 }
+                ScreenSoundSection(table: session.phoneTable, session: session)
             }
             .navigationTitle("Turns and votes")
             .navigationBarTitleDisplayMode(.inline)
@@ -659,7 +662,7 @@ private struct NearbyPhonesSection: View {
             }
             ForEach(table.phones) { phone in
                 LabeledContent(phone.peer.displayName,
-                               value: session.party.player(phone.playerID)?.name ?? "choosing a player")
+                               value: phone.display ? "Shared screen" : session.party.player(phone.playerID)?.name ?? "choosing a player")
             }
         } header: {
             Text("Same room")
@@ -667,6 +670,58 @@ private struct NearbyPhonesSection: View {
             Text(session.party.players.isEmpty
                  ? "Add yourself as a player first."
                  : "Friends nearby open Adventure Together and tap Join a friend's game, and you let them in. Keep the app open on this story.")
+        }
+    }
+}
+
+/// The room's shared screens, in the players list but not as players: they never take turns, vote or keep the
+/// table waiting. The host can take one off the table; it has to ask to join again.
+private struct SharedScreensSection: View {
+    @ObservedObject var table: TableHost
+
+    var body: some View {
+        let screens = table.phones.filter(\.display)
+        if !screens.isEmpty {
+            Section {
+                ForEach(screens) { phone in
+                    HStack {
+                        Label(phone.peer.displayName, systemImage: "tv")
+                        Spacer()
+                        Button("Remove", role: .destructive) { table.removeScreen(phone.id) }
+                            .pill()
+                    }
+                }
+            } header: {
+                Text("Shared screen")
+            } footer: {
+                Text("Shows the story to the whole room. It isn't a player: it never takes a turn or votes, and it's never sent anything private.")
+            }
+        }
+    }
+}
+
+/// "The screen plays the sound": shown once a shared screen has joined. With it on, the screen reads the story and
+/// the phones in the room stay silent (taps you feel stay); a player somewhere else turns off "I'm in the room with
+/// the screen" on their own phone, and the host's phone has the same switch here.
+private struct ScreenSoundSection: View {
+    @ObservedObject var table: TableHost
+    @ObservedObject var session: GameSession
+
+    var body: some View {
+        if table.hasScreen {
+            Section {
+                Toggle("The screen plays the sound", isOn: Binding(get: { session.party.screenSound }, set: { session.setScreenSound($0) }))
+                if session.party.screenSound {
+                    Toggle("I'm in the room with the screen", isOn: Binding(get: { session.hostInRoomWithScreen },
+                                                                            set: { session.hostInRoomWithScreen = $0 }))
+                }
+            } header: {
+                Text("Shared screen")
+            } footer: {
+                Text(session.party.screenSound
+                     ? "The screen reads the story aloud. Phones in the room stay quiet, with a tap when it's someone's turn. Players somewhere else turn off \"I'm in the room\" on their phone to keep their sound."
+                     : "Every phone reads the story aloud, as usual. Turn this on so all the sound comes from the screen.")
+            }
         }
     }
 }

@@ -7,7 +7,7 @@ import XCTest
 /// covers any text (a wide character sheet once spilled over the names in Looks); labels
 /// wrapping onto two lines is ruled out in the source (ButtonLabelRulesTests), and the pictures show the rest.
 final class LayoutGalleryUITests: XCTestCase {
-    static let screens = ["pictures", "vote", "summary", "moments", "lobby", "settings", "faces", "faceEditor", "faceSection", "optionReactions", "tips", "looks", "sheetFix", "tableRules", "world", "privacy", "statsQuestion"]
+    static let screens = ["pictures", "vote", "summary", "moments", "lobby", "settings", "faces", "faceEditor", "faceSection", "optionReactions", "tips", "looks", "sheetFix", "tableRules", "world", "privacy", "statsQuestion", "sharedScreen"]
     static let sizes = [
         "UICTContentSizeCategoryL",                     // the default
         "UICTContentSizeCategoryXXXL",                  // the largest before the accessibility sizes
@@ -35,6 +35,7 @@ final class LayoutGalleryUITests: XCTestCase {
     func testWorld() throws { try check("world") }
     func testPrivacy() throws { try check("privacy") }
     func testStatsQuestion() throws { try check("statsQuestion") }
+    func testSharedScreen() throws { try check("sharedScreen") }
 
     private func check(_ screen: String) throws {
         for size in Self.sizes {

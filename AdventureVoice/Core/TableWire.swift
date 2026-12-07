@@ -112,14 +112,14 @@ struct TableState: Codable {
     var tableRules: TableRules? = nil            // the story's table rules, Open world included (read-only here)
     var corrections: [String]? = nil             // this player's "That's not right" notes still waiting for the DM
     var display: Bool? = nil                     // this device is the room's shared screen (TableWire.forDisplay)
-    var screenPlaysSound: Bool? = nil            // a shared screen in the room plays every sound: phones stay silent
+    var screenPlaysSound: Bool? = nil            // a shared screen in the room plays every sound: phones in the room stay silent (SharedScreen)
 }
 
 extension TableWire {
     /// The state for a shared screen (the display role): a device in the room with no player of its own that shows
     /// the story to everyone. It keeps the public story, pictures, whose turn it is, the options and votes, and
     /// the world as the whole table knows it; everything that belongs to one player is taken out, whatever the
-    /// state was built with.
+    /// state was built with. Whether it plays the sound is the host's choice (`screenPlaysSound`, SharedScreen).
     static func forDisplay(_ s: TableState, world: WorldUpdate?) -> TableState {
         var d = s
         d.you = nil
@@ -136,7 +136,6 @@ extension TableWire {
         d.choice = s.choice?.visible(to: nil)
         d.world = world
         d.display = true
-        d.screenPlaysSound = true
         return d
     }
 }

@@ -8,7 +8,7 @@ import UIKit
 struct LayoutGallery: View {
     enum Screen: String, CaseIterable {
         case pictures, vote, summary, moments, lobby, settings, faces, faceEditor, faceSection, optionReactions, tips, looks, sheetFix
-        case tableRules, world, privacy, statsQuestion
+        case tableRules, world, privacy, statsQuestion, sharedScreen
         case lookWindows, rowWindows      // the window tests (WindowStaysOpenUITests), not the layout pictures
     }
 
@@ -38,8 +38,13 @@ struct LayoutGallery: View {
             } else if screen == .statsQuestion {
                 StatsQuestionView(model: Self.stats)
             } else if screen == .tableRules {
-                // The first page of the table rules wizard, with words typed in its box.
+                // The first page of the table rules wizard: house rules chosen, with words typed in their box.
                 TableRulesWizard(rules: Self.tableRules, save: { _ in })
+            } else if screen == .sharedScreen {
+                // The room's shared screen mid-vote: the scene's picture, the story, a move with its fate check,
+                // whose turn it is and the options with live votes.
+                SharedScreenBoard(view: SharedScreen.view(Self.screenState), picture: Self.sample(.sheet),
+                                  joinCode: Invite(.nearby).qrImage())
             } else if screen == .world {
                 // The host's World screen: entries they know (a claim, a spoiler they chose), hidden ones by count.
                 NavigationStack {
@@ -194,7 +199,7 @@ struct LayoutGallery: View {
                 .font(.callout).foregroundStyle(.secondary)
             PastOptionReactions(all: Self.leftReactions, turn: 3, names: Self.names, face: { Self.face($0) })
         case .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .lookWindows, .rowWindows, .tableRules, .world,
-             .privacy, .statsQuestion:
+             .privacy, .statsQuestion, .sharedScreen:
             EmptyView()
         }
     }
@@ -220,8 +225,31 @@ struct LayoutGallery: View {
         r.set("tone", to: 4)
         r.set("freedom", to: 2)
         r.setNote("We like heists and long cons, and a rival crew that keeps turning up at the worst moment.", for: .story)
+        r.choose(.houseRules)
+        r.setHouseRules("Once a session, anyone can spend their lucky coin to change one detail of a scene. Nobody's character dies without their player agreeing first.")
         return r
     }()
+
+    /// A made-up table as the shared screen gets it: a vote under way after a move with a fate check.
+    private static var screenState: TableState {
+        let seats = [ana, ben, cleo].map { id in
+            TableSeat(id: id, name: names[id] ?? "", character: "", present: true, active: id == ana, declared: false, taken: true)
+        }
+        var s = TableState(storyID: UUID(), title: "The Lantern Road", chapter: 3,
+                           entries: [TableEntry(id: 1, dm: true, text: "The patrol passes."),
+                                     TableEntry(id: 2, dm: false, text: "Anastasia: I climb the outer wall.", fate: .successAtCost),
+                                     TableEntry(id: 3, dm: true, text: "You reach the top, but your satchel tears open and a lantern rolls into the dark below. Somewhere inside, a dog starts barking. The guards will check the yard soon.",
+                                                options: options.map { TableOption(letter: $0.letter, text: $0.text) })],
+                           live: "", busy: false, seats: seats, mode: .narrative, spotlight: nil, reaction: nil,
+                           you: nil, yourMove: nil, skipVote: nil)
+        var c = PartyChoice.start(turn: 3, options: options, voters: [ana, ben, cleo], limitMinutes: nil, hidden: false)
+        c.apply(.vote("A"), by: ben)
+        c.apply(.vote("A"), by: cleo)
+        s.choice = c
+        s.display = true
+        s.pictures = [TablePicture(id: "gallery-scene", entry: 3, key: nil, name: nil)]
+        return s
+    }
 
     /// Made-up world entries as the host sees them, and two they haven't learned yet.
     private static let worldSeen: [WorldRules.Seen] = [

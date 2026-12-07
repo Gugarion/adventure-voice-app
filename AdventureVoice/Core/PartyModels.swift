@@ -155,6 +155,9 @@ struct Party: Codable, Hashable {
     var skipVote: SkipVote?               // a live vote to skip, while it's open
     /// Joined phones use the host's voices (locked), or each player may pick their own.
     var voicesLocked = true
+    /// The host's "The screen plays the sound": with a shared screen at the table, it reads the story aloud and the
+    /// phones in the room stay silent (SharedScreen).
+    var screenSound = false
     /// Phones the host took off the table: their claims and moves over iCloud are ignored.
     var removedPhones: [String] = []
     /// The iCloud invite link while the table is shared over iCloud.
@@ -339,6 +342,7 @@ extension Party {
         ownTimeSkips = try c.decodeIfPresent([String].self, forKey: .ownTimeSkips) ?? []
         skipVote = try? c.decodeIfPresent(SkipVote.self, forKey: .skipVote)
         voicesLocked = try c.decodeIfPresent(Bool.self, forKey: .voicesLocked) ?? true
+        screenSound = try c.decodeIfPresent(Bool.self, forKey: .screenSound) ?? false
         removedPhones = try c.decodeIfPresent([String].self, forKey: .removedPhones) ?? []
         cloudShareURL = try c.decodeIfPresent(String.self, forKey: .cloudShareURL)
         choiceResults = (try? c.decodeIfPresent([String: ChoiceResult].self, forKey: .choiceResults)) ?? [:]

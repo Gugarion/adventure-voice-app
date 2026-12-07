@@ -91,6 +91,7 @@ enum RewindRules {
         p.ceiling = current.ceiling
         p.turnHours = current.turnHours
         p.voicesLocked = current.voicesLocked
+        p.screenSound = current.screenSound
         p.voteLimit = current.voteLimit
         p.hiddenVotes = current.hiddenVotes
         p.yourCall = current.yourCall

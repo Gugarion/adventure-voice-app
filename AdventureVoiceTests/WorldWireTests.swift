@@ -128,7 +128,7 @@ final class WorldWireTests: XCTestCase {
         let tableCards = WorldWire.cards(world(), for: .table, openWorld: false)
         let d = TableWire.forDisplay(s, world: WorldUpdate(full: true, cards: tableCards))
         XCTAssertEqual(d.display, true)
-        XCTAssertEqual(d.screenPlaysSound, true)
+        XCTAssertNil(d.screenPlaysSound, "the screen plays the sound only when the host chooses it")
         XCTAssertEqual(d.entries.first?.options.count, 1)          // the options and the story stay
         XCTAssertEqual(d.entries.first?.fate, .successAtCost)
         let text = String(decoding: try XCTUnwrap(TableWire.encode(.state(d))), as: UTF8.self)

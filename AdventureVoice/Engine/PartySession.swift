@@ -236,6 +236,9 @@ extension GameSession {
 
     func setHiddenVotes(_ on: Bool) { updateParty { $0.hiddenVotes = on } }
 
+    /// "The screen plays the sound", for a table with a shared screen in the room (SharedScreen).
+    func setScreenSound(_ on: Bool) { updateParty { $0.screenSound = on } }
+
     func stopPlanTimer() {
         planTimer?.cancel()
         planTimer = nil

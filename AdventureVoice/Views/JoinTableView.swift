@@ -11,6 +11,7 @@ struct JoinTableView: View {
     @State private var pasted = ""                     // "Paste a link"
     @State private var openingLink = false             // asking iCloud about an invite
     @State private var linkProblem: String?
+    @AppStorage("table.joinAsScreen") private var joinAsScreen = false   // this device is the room's shared screen
 
     var body: some View {
         NavigationStack {
@@ -18,7 +19,11 @@ struct JoinTableView: View {
                 switch guest.status {
                 case .connected:
                     if let state = guest.state {
-                        if state.you == nil && guest.waitingToBeAdded {
+                        if guest.asScreen && !guest.usesCloud {
+                            // The shared screen: no player to pick, just the story for the room.
+                            if state.display == true { SharedScreenView(guest: guest, state: state) }
+                            else { ProgressView("Setting up the shared screen...") }
+                        } else if state.you == nil && guest.waitingToBeAdded {
                             VStack(spacing: 12) {
                                 ProgressView()
                                 Text("Waiting for the host's phone to add you. It does this the next time it has the story open.")
@@ -81,7 +86,7 @@ struct JoinTableView: View {
             Text("Live, your moves go to the story as you make them. On your own time, they're collected and the story moves on when everyone has moved.")
         }
         .onDisappear { guest.leave() }
-        .onAppear { findAutomatically() }
+        .onAppear { guest.asScreen = joinAsScreen; findAutomatically() }
         // A link opened while this screen was already open (a turn alert tapped, an iCloud invite accepted).
         .onChange(of: invite) { _, new in
             if let new { follow(new.target) }
@@ -98,10 +103,26 @@ struct JoinTableView: View {
     }
 
     private func lookNearby() {
+        if joinAsScreen {
+            guard guest.status == .idle else { return }
+            guest.browse(as: Self.screenName, remember: false)
+            return
+        }
         let n = name.trimmingCharacters(in: .whitespaces)
         guard guest.status == .idle, !n.isEmpty else { return }
         TableGuest.savedName = n
         guest.browse(as: n)
+    }
+
+    /// What the host sees asking to join, for a shared screen.
+    static let screenName = "Shared screen"
+
+    /// Switching between joining as a player and as the shared screen starts the search again under the right name.
+    private func setJoinAsScreen(_ on: Bool) {
+        joinAsScreen = on
+        guest.asScreen = on
+        guest.stop()
+        lookNearby()
     }
 
     /// Joins and leaves at the table, and a word when the host's app isn't open over iCloud.
@@ -129,10 +150,19 @@ struct JoinTableView: View {
     private var finder: some View {
         Form {
             Section {
-                TextField("Your name", text: $name)
-                    .onSubmit { findAutomatically() }
+                Toggle("Join as the shared screen", isOn: Binding(get: { joinAsScreen }, set: setJoinAsScreen))
             } footer: {
-                Text("Friends at the table see this name.")
+                Text(joinAsScreen
+                     ? "This device shows the story to the whole room, on its own or mirrored to a TV with AirPlay. Nobody plays on it and nothing private shows here; everyone plays on their own phone."
+                     : "For an iPad or iPhone that shows the story to the whole room, with no character of its own.")
+            }
+            if !joinAsScreen {
+                Section {
+                    TextField("Your name", text: $name)
+                        .onSubmit { findAutomatically() }
+                } footer: {
+                    Text("Friends at the table see this name.")
+                }
             }
             Section {
                 if guest.status == .browsing {
@@ -150,6 +180,8 @@ struct JoinTableView: View {
                             }
                         }
                     }
+                } else if joinAsScreen {
+                    Button("Look for tables nearby") { lookNearby() }
                 } else {
                     Button("Look for tables nearby") { guest.browse(as: name.trimmingCharacters(in: .whitespaces)) }
                         .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -161,24 +193,29 @@ struct JoinTableView: View {
                      ? "The host opens their story, taps Invite, then Let phones nearby join. Not showing up? On both phones, check Wi-Fi and Bluetooth are on, and iPhone Settings > Privacy & Security > Local Network > Adventure Together."
                      : "The host opens their story, taps Invite, then Let phones nearby join.")
             }
-            Section {
-                TextField("Paste a link", text: $pasted)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .keyboardType(.URL)
-                    .onSubmit(openPasted)
-                Button(openingLink ? "Opening..." : "Open link", systemImage: "link") { openPasted() }
-                    .disabled(openingLink || pasted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                if let linkProblem { Text(linkProblem).font(.caption).foregroundStyle(.red) }
-                Button("Tables shared with me", systemImage: "icloud") { guest.findCloudTables() }
-                ForEach(guest.cloudTables) { f in
-                    Button(f.title) { choosingCloud = f.story }
-                }
-            } header: {
-                Text("Have an invite link?")
-            } footer: {
-                Text("Tap the host's invite link on this iPhone, or paste it here; the table opens by itself. Your phone tells you when the story needs you, even with the app closed.")
+            if !joinAsScreen { inviteSection }
+        }
+    }
+
+    /// An invite link or a table shared over iCloud. A shared screen joins only in the same room, so it has none.
+    private var inviteSection: some View {
+        Section {
+            TextField("Paste a link", text: $pasted)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .keyboardType(.URL)
+                .onSubmit(openPasted)
+            Button(openingLink ? "Opening..." : "Open link", systemImage: "link") { openPasted() }
+                .disabled(openingLink || pasted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            if let linkProblem { Text(linkProblem).font(.caption).foregroundStyle(.red) }
+            Button("Tables shared with me", systemImage: "icloud") { guest.findCloudTables() }
+            ForEach(guest.cloudTables) { f in
+                Button(f.title) { choosingCloud = f.story }
             }
+        } header: {
+            Text("Have an invite link?")
+        } footer: {
+            Text("Tap the host's invite link on this iPhone, or paste it here; the table opens by itself. Your phone tells you when the story needs you, even with the app closed.")
         }
     }
 
@@ -186,6 +223,11 @@ struct JoinTableView: View {
     private func follow(_ target: JoinTarget) {
         linkProblem = nil
         if case .rejoin = target {} else { PhoneStats.used(.linkJoin) }     // an invite, not a way back to a seat
+        if target != .nearby, joinAsScreen {
+            // A seat to go back to, or an iCloud invite, is a player's: a shared screen joins nearby only.
+            joinAsScreen = false
+            guest.asScreen = false
+        }
         switch target {
         case .nearby:
             if guest.status == .idle { lookNearby() }
@@ -389,14 +431,25 @@ private struct GuestPlayView: View {
                                 }
                                 .id(e.id)
                                 .accessibilityFocused($focusedTurn, equals: e.id)
-                            } else if let result = e.result {
-                                ChoiceResultCard(result: result).id(e.id)
                             } else {
-                                Text(e.text)
-                                    .padding(10)
-                                    .background(Color.orange.opacity(0.18), in: RoundedRectangle(cornerRadius: 12))
-                                    .frame(maxWidth: .infinity, alignment: .trailing)
-                                    .id(e.id)
+                                VStack(alignment: .trailing, spacing: 4) {
+                                    if let result = e.result {
+                                        ChoiceResultCard(result: result)
+                                    } else {
+                                        Text(e.text)
+                                            .padding(10)
+                                            .background(Color.orange.opacity(0.18), in: RoundedRectangle(cornerRadius: 12))
+                                            .frame(maxWidth: .infinity, alignment: .trailing)
+                                    }
+                                    // The fate check the host's phone drew for this move, as the host sees it.
+                                    if let fate = e.fate {
+                                        Text(FateCheck.shown(fate))
+                                            .font(.footnote)
+                                            .foregroundStyle(.secondary)
+                                            .frame(maxWidth: .infinity, alignment: .trailing)
+                                    }
+                                }
+                                .id(e.id)
                             }
                         }
                         if let crawl = state.crawl { CrawlCard(chapter: state.chapter, awards: crawl) }
@@ -480,7 +533,11 @@ private struct GuestPlayView: View {
         .window(isPresented: $showStorySoFar) { GuestStorySoFarView(guest: guest) }
         .window(item: $loreShown) { GuestLoreView(guest: guest, open: $0.id) }
         .window(isPresented: $showPlayers) { GuestPlayersView(seats: state.seats, me: me?.id) }
-        .window(isPresented: $showRules) { GuestTableRulesView(state: state) { guest.send(.proposeStyle($0.rawValue)) } }
+        .window(isPresented: $showRules) {
+            GuestTableRulesView(state: state, inRoom: Binding(get: { guest.inRoomWithScreen }, set: { guest.inRoomWithScreen = $0 })) {
+                guest.send(.proposeStyle($0.rawValue))
+            }
+        }
         .window(isPresented: $showTableRules) { GuestStoryRulesView(rules: state.tableRules) }
         .window(isPresented: $showMyCharacter) { GuestMyCharacterView(guest: guest) }
         .confirmationDialog("Take back your last move?", isPresented: $confirmTakeBack, titleVisibility: .visible) {
@@ -513,7 +570,7 @@ private struct GuestPlayView: View {
         .window(isPresented: $showCommands) { CommandsSheet(showHost: false) }
         // A chime and a tap when something new waits on this player (felt in a pocket, hands-free).
         .onChange(of: state.waiting(on: me?.id)) { old, new in
-            if WaitingCue.shouldCue(before: old, now: new) { TableCue.play(reading: guest.narrator.isSpeaking) }
+            if WaitingCue.shouldCue(before: old, now: new) { TableCue.play(reading: guest.narrator.isSpeaking, quiet: guest.narrator.quiet) }
         }
         // A joined phone is asked about anonymous stats for itself, once, after its player's first chapter ends.
         .onChange(of: state.crawl != nil) { _, ended in if ended { askAboutStats() } }
@@ -682,6 +739,12 @@ private struct GuestPlayView: View {
         }
         if let u = state.undo { out.append(undoLine(u)) }
         if let round = roundLine { out.append(round) }
+        if guest.narrator.quiet {
+            // Why this phone is silent, and the way out for a player who isn't in the room after all.
+            out.append(StatusLine(id: "screen-sound", rank: .narration, icon: "tv", text: "The screen plays the sound",
+                                  detail: "This phone stays quiet.",
+                                  actions: [.init(title: "Not in the room") { guest.inRoomWithScreen = false }]))
+        }
         return out
     }
 

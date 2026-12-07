@@ -28,8 +28,9 @@ extension TableRules {
             properties[d.id] = ["type": "string", "enum": .array(d.stops.map { .string($0) }),
                                 "description": .string("\(d.title) (\(d.page.title) page).")]
         }
+        properties.merge(systemToolProperties) { dial, _ in dial }
         var notes: [String: JSON] = [:]
-        for p in Page.allCases { notes[p.rawValue] = ["type": "string"] }
+        for p in notePages { notes[p.rawValue] = ["type": "string"] }
         properties["notes"] = [
             "type": "object",
             "description": .string("Anything else the players said about a page, in their own words, one short paragraph each (at most \(maxNoteLength) characters). Content: hard lines and wishes about what the story shows. An empty string clears that page's words."),
@@ -38,7 +39,7 @@ extension TableRules {
         ]
         return [
             "name": .string(toolName),
-            "description": "Record the table rules: how the story is told (pace, tone, who steers, difficulty, fate checks, consequences, secrets between players, turn length, description), plus anything the players said about them in their own words. Call it at the end of session zero with what was agreed, and later only when the host (or the player, in a one-player story) asks for a change. Send only the rules that were discussed; the rest keep their current setting. The players can also change these in the app, and you get the current rules with every message.",
+            "description": "Record the table rules: what decides outcomes (story only, fate checks or house rules), how the story is told (pace, tone, who steers, difficulty, fate checks, consequences, secrets between players, turn length, description), plus anything the players said about them in their own words. Call it at the end of session zero with what was agreed, and later only when the host (or the player, in a one-player story) asks for a change. Send only the rules that were discussed; the rest keep their current setting. The players can also change these in the app, and you get the current rules with every message.",
             "input_schema": [
                 "type": "object",
                 "properties": .object(properties),
@@ -60,6 +61,7 @@ extension DMToolRules {
         var rules = current ?? TableRules()
         var done: [String] = [], wrong: [String] = []
         for (key, value) in (input.objectValue ?? [:]).sorted(by: { $0.key < $1.key }) where key != "notes" {
+            if let r = rules.applySystemInput(key, value, now: now) { done += [r.done].compactMap { $0 }; wrong += [r.wrong].compactMap { $0 }; continue }
             guard let d = TableRules.dial(key) else { wrong.append("there is no rule called \(key)"); continue }
             let said = value.stringValue?.trimmingCharacters(in: .whitespaces).lowercased() ?? ""
             guard let i = d.stops.firstIndex(where: { $0.lowercased() == said }) else {
@@ -70,8 +72,8 @@ extension DMToolRules {
             done.append("\(d.title) \(d.stops[i])")
         }
         for (key, value) in (input["notes"]?.objectValue ?? [:]).sorted(by: { $0.key < $1.key }) {
-            guard let page = TableRules.Page(rawValue: key), let text = value.stringValue else {
-                wrong.append("notes are for the pages " + TableRules.Page.allCases.map(\.rawValue).joined(separator: ", "))
+            guard let page = TableRules.Page(rawValue: key), page != .rules, let text = value.stringValue else {
+                wrong.append("notes are for the pages " + TableRules.notePages.map(\.rawValue).joined(separator: ", "))
                 continue
             }
             rules.setNote(text, for: page, now: now)

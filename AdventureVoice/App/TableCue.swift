@@ -3,7 +3,7 @@ import Foundation
 
 /// The chime and tap when the table starts waiting on this phone's players (WaitingCue). Once per new thing,
 /// never repeated. The chime can be switched off in Settings; it isn't played over the story being read aloud
-/// (the voice is already the cue), but the tap always comes.
+/// (the voice is already the cue), nor on a phone kept silent for a shared screen (SharedScreen), but the tap always comes.
 enum TableCue {
     static let chimeKey = "cue.chime"
     static var chimes: Bool { UserDefaults.standard.object(forKey: chimeKey) as? Bool ?? true }     // Settings > Playing with friends
@@ -11,9 +11,9 @@ enum TableCue {
     /// The system's "Chime" text tone: soft, short and familiar.
     private static let chimeSound: SystemSoundID = 1008
 
-    @MainActor static func play(reading: Bool) {
+    @MainActor static func play(reading: Bool, quiet: Bool) {
         Haptics.needsYou()
-        if chimes && !reading { AudioServicesPlaySystemSound(chimeSound) }
+        if chimes && !reading && !quiet { AudioServicesPlaySystemSound(chimeSound) }
     }
 }
 
