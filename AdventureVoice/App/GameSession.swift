@@ -162,7 +162,6 @@ final class GameSession: ObservableObject {
         clearStaleWriting()
         recoverOnReturn()
     }
-    }
 
     /// Who narrates this story: its own narrator if one was picked under Customize > Voices, else the default.
     var narratorProfile: VoiceProfile { story.narratorVoice ?? settings.narratorProfile }
