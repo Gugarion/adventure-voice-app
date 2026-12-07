@@ -8,6 +8,7 @@ import UIKit
 struct LayoutGallery: View {
     enum Screen: String, CaseIterable {
         case pictures, vote, summary, moments, lobby, settings, faces, faceEditor, faceSection, optionReactions, tips, looks, sheetFix
+        case lookWindows, rowWindows      // the window tests (WindowStaysOpenUITests), not the layout pictures
     }
 
     let screen: Screen
@@ -37,6 +38,23 @@ struct LayoutGallery: View {
                 Form {
                     FaceEditorSection(face: Self.faces[Self.ben], isOwn: true, ofPlayer: true, about: "",
                                       choose: { _, _ in }, save: { _ in })
+                }
+            } else if screen == .lookWindows {
+                // A story's Looks, with a character showing a shared design: the look editor, New shared design
+                // and Where on... open from here.
+                VisualGuideView(session: Self.session)
+            } else if screen == .rowWindows {
+                // Pieces that open a window or ask from inside a form's rows.
+                Form {
+                    Section("Picture") {
+                        StoredImage(url: Self.sample(.sheet), fit: true, viewable: true, description: "Sample sheet").frame(height: 160)
+                    }
+                    Section("Photo") {
+                        CharacterPhotoButtons(hasPhoto: false) { _ in }
+                    }
+                    Section {
+                        LobbyCard(players: [(name: "Anastasia", here: true, ownPhone: false)], invite: {}, start: {})
+                    }
                 }
             } else if screen == .tips {
                 // A look as the Looks editor shows it: instant hints while typing, then the DM's tips after Save.
@@ -158,12 +176,25 @@ struct LayoutGallery: View {
             Label("B) Bluff your way past the guards with the stolen badge.", systemImage: "checkmark")
                 .font(.callout).foregroundStyle(.secondary)
             PastOptionReactions(all: Self.leftReactions, turn: 3, names: Self.names, face: { Self.face($0) })
-        case .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix:
+        case .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .lookWindows, .rowWindows:
             EmptyView()
         }
     }
 
     private static func name(_ id: UUID) -> String { names[id] ?? "A player" }
+
+    /// A made-up story with a character, a shared design he shows and a place. Kept in memory only.
+    @MainActor private static let session: GameSession = {
+        let s = GameSession(story: StoryMeta(title: "Sample story"), settings: AppSettings())
+        s.visualGuide = VisualGuide(style: "Painterly fantasy art", entries: [
+            VisualEntry(key: "aldous", kind: "character", name: "Ser Aldous Venn", look: longLook,
+                        shares: [SharedUse(key: "varn")]),
+            VisualEntry(key: "varn", kind: SharedDesignRules.kind, name: "House Varn sigil",
+                        look: "A large silver crescent moon above three wavy black lines, on a deep blue field.", form: "emblem"),
+            VisualEntry(key: "gate", kind: "place", name: "The Salt Gate", look: "A sea wall of black stone with a rusted portcullis."),
+        ])
+        return s
+    }()
 
     // Made-up reference pictures, painted here and saved as files the way a story keeps them.
     private enum Sample: String { case sheet, tall, square, missing }

@@ -151,13 +151,13 @@ struct LibraryView: View {
                 }
                 Button("Cancel", role: .cancel) { renamingUniverse = nil }
             }
-            .sheet(isPresented: $showSettings, onDismiss: refresh) { SettingsView() }
-            .fullScreenCover(isPresented: $joiningTable) { JoinTableView(invite: invite) }
+            .window(isPresented: $showSettings, onDismiss: refresh) { SettingsView() }
+            .fullWindow(isPresented: $joiningTable) { JoinTableView(invite: invite) }
             .onOpenURL(perform: openLink)
             .onReceive(DeepLinks.shared.$url.compactMap { $0 }) { openLink($0) }
             .onReceive(NotificationCenter.default.publisher(for: StorySync.changed)) { _ in refresh() }
             .task { refresh() }
-            .fullScreenCover(isPresented: $welcome) {
+            .fullWindow(isPresented: $welcome) {
                 WelcomeView { choice in
                     UserDefaults.standard.set(true, forKey: "welcome.seen")
                     welcome = false
@@ -177,13 +177,13 @@ struct LibraryView: View {
                 if case .failure(let e) = result { backupMessage = "Couldn't save the backup: \(e.localizedDescription)" }
                 else { backupMessage = "Backup saved." }
             }
-            .sheet(item: $newStoryIn) { target in
+            .window(item: $newStoryIn) { target in
                 NewStorySheet(initialUniverse: target.universe, universes: universes) { story in
                     refresh()
                     path.append(story)
                 }
             }
-            .sheet(item: $notesFor) { u in UniverseNotesView(universe: u) }
+            .window(item: $notesFor) { u in UniverseNotesView(universe: u) }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.plainText, UTType(filenameExtension: "md") ?? .plainText]) { result in
                 guard case .success(let url) = result else { return }
                 let ok = url.startAccessingSecurityScopedResource()

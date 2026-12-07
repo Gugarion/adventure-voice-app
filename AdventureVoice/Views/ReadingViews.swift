@@ -117,7 +117,7 @@ struct PronunciationsView: View {
                     }
                 }
             }
-            .sheet(item: $editing, onDismiss: session.restorePronunciations) { p in
+            .window(item: $editing, onDismiss: session.restorePronunciations) { p in
                 PronunciationEditor(session: session, entry: p)
             }
         }

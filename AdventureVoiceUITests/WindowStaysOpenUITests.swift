@@ -1,0 +1,123 @@
+import XCTest
+
+/// The important windows and questions open and stay open until they're closed. Windows used to close again at
+/// once when they were attached inside a screen rather than on its root (Views/WindowHost.swift); WindowRulesTests
+/// rules that out in the source, and these check it on a simulator, on the layout gallery's sample screens.
+final class WindowStaysOpenUITests: XCTestCase {
+    override func setUp() {
+        continueAfterFailure = false
+    }
+
+    private func launch(_ screen: String) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-layoutGallery", screen]
+        app.launch()
+        XCTAssertTrue(app.descendants(matching: .any)["gallery.\(screen)"].firstMatch.waitForExistence(timeout: 20),
+                      "\(screen) didn't open")
+        return app
+    }
+
+    /// `element` appears, and is still there a few seconds later.
+    private func staysOpen(_ element: XCUIElement, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(element.waitForExistence(timeout: 5), "\(what) didn't open", file: file, line: line)
+        sleep(3)
+        XCTAssertTrue(element.exists, "\(what) closed by itself", file: file, line: line)
+    }
+
+    /// Scrolls down until `element` can be tapped.
+    private func scrollTo(_ element: XCUIElement, in app: XCUIApplication) {
+        for _ in 0..<8 where !(element.exists && element.isHittable) { app.swipeUp() }
+        XCTAssertTrue(element.exists && element.isHittable, "couldn't find \(element)")
+    }
+
+    /// "Change this face" on a player's page opens the face editor.
+    func testFaceEditorStaysOpen() throws {
+        let app = launch("faceSection")
+        let change = app.buttons["Change this face"].firstMatch
+        XCTAssertTrue(change.waitForExistence(timeout: 20), "the player's faces didn't open")
+        change.tap()
+        let editor = app.navigationBars["Reaction face"]
+        staysOpen(editor, "the face editor")
+        XCTAssertTrue(app.switches["Animal muzzle"].firstMatch.exists, "the face editor's controls aren't there")
+        editor.buttons["Cancel"].tap()
+        XCTAssertTrue(editor.waitForNonExistence(timeout: 5), "Cancel didn't close the face editor")
+        app.terminate()
+    }
+
+    /// Looks: New shared design; a character's look; Add a shared design > New shared design... inside it (build 47
+    /// closed it at once); and Where on... for a design the character shows.
+    func testLookWindowsStayOpen() throws {
+        let app = launch("lookWindows")
+        let looks = app.navigationBars["Looks"]
+        XCTAssertTrue(looks.waitForExistence(timeout: 10), "Looks didn't open")
+
+        let newDesign = app.buttons["New shared design"].firstMatch
+        scrollTo(newDesign, in: app)
+        newDesign.tap()
+        let designSheet = app.navigationBars["New shared design"]
+        staysOpen(designSheet, "New shared design from Looks")
+        designSheet.buttons["Cancel"].tap()
+        XCTAssertTrue(designSheet.waitForNonExistence(timeout: 5), "Cancel didn't close New shared design")
+        XCTAssertTrue(looks.exists, "Looks closed too")
+
+        for _ in 0..<4 { app.swipeDown() }
+        let aldous = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Ser Aldous Venn'")).firstMatch
+        scrollTo(aldous, in: app)
+        aldous.tap()
+        let editor = app.navigationBars["Ser Aldous Venn"]
+        staysOpen(editor, "the look editor")
+
+        let add = app.buttons["Add a shared design"].firstMatch
+        scrollTo(add, in: app)
+        add.tap()
+        let fromMenu = app.buttons["New shared design..."].firstMatch
+        XCTAssertTrue(fromMenu.waitForExistence(timeout: 5), "the Add a shared design menu didn't open")
+        fromMenu.tap()
+        staysOpen(designSheet, "New shared design from a look")
+        designSheet.buttons["Cancel"].tap()
+        XCTAssertTrue(designSheet.waitForNonExistence(timeout: 5), "Cancel didn't close New shared design")
+        sleep(1)
+        XCTAssertTrue(editor.exists, "the look editor closed too")
+
+        let design = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'House Varn sigil'")).firstMatch
+        scrollTo(design, in: app)
+        design.tap()
+        let whereOn = app.alerts["Where on Ser Aldous Venn?"]
+        staysOpen(whereOn, "Where on...")
+        whereOn.buttons["Cancel"].tap()
+        XCTAssertTrue(whereOn.waitForNonExistence(timeout: 5), "Cancel didn't close Where on...")
+        XCTAssertTrue(editor.exists, "the look editor closed with the question")
+        app.terminate()
+    }
+
+    /// A picture, the photo buttons and the lobby card, each inside a form's rows, open their window or question.
+    func testRowWindowsStayOpen() throws {
+        let app = launch("rowWindows")
+
+        let picture = app.images["storedPicture"].firstMatch
+        XCTAssertTrue(picture.waitForExistence(timeout: 10), "the sample picture isn't there")
+        picture.tap()
+        let done = app.navigationBars.buttons["Done"].firstMatch
+        staysOpen(done, "the picture viewer")
+        done.tap()
+        XCTAssertTrue(done.waitForNonExistence(timeout: 5), "Done didn't close the picture viewer")
+
+        let usePhoto = app.buttons["Use a photo"].firstMatch
+        if usePhoto.waitForExistence(timeout: 3) {         // asked once per phone, until it's allowed
+            usePhoto.tap()
+            let consent = app.alerts["Send photos to Anthropic?"]
+            staysOpen(consent, "the photo question")
+            consent.buttons["Cancel"].tap()
+            XCTAssertTrue(consent.waitForNonExistence(timeout: 5), "Cancel didn't close the photo question")
+        }
+
+        let start = app.buttons["Start the story"].firstMatch
+        scrollTo(start, in: app)
+        start.tap()
+        let question = app.staticTexts["Nobody has joined yet. Start anyway?"].firstMatch
+        staysOpen(question, "Start anyway?")
+        app.buttons["Wait for friends"].firstMatch.tap()
+        XCTAssertTrue(question.waitForNonExistence(timeout: 5), "Wait for friends didn't close the question")
+        app.terminate()
+    }
+}

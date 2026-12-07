@@ -63,10 +63,19 @@ struct JoinTableView: View {
                     Button(guest.status == .connected ? "Leave" : "Close") { guest.leave(); dismiss() }
                 }
             }
-            // At the table, notices show in the status strip; before that (finding a game), as an alert.
-            .alert("From the host", isPresented: Binding(get: { guest.notice != nil && !atTable }, set: { if !$0 { guest.notice = nil } })) {
-                Button("OK") { guest.notice = nil }
-            } message: { Text(guest.notice ?? "") }
+        }
+        // On the root (WindowHost): the screens inside come and go with the connection.
+        // At the table, notices show in the status strip; before that (finding a game), as an alert.
+        .alert("From the host", isPresented: Binding(get: { guest.notice != nil && !atTable }, set: { if !$0 { guest.notice = nil } })) {
+            Button("OK") { guest.notice = nil }
+        } message: { Text(guest.notice ?? "") }
+        .confirmationDialog("How will you play?", isPresented: Binding(get: { choosingCloud != nil }, set: { if !$0 { choosingCloud = nil } }),
+                            titleVisibility: .visible) {
+            Button("Live, with the others") { openCloud(ownTime: false) }
+            Button("On my own time") { openCloud(ownTime: true) }
+            Button("Cancel", role: .cancel) { choosingCloud = nil }
+        } message: {
+            Text("Live, your moves go to the story as you make them. On your own time, they're collected and the story moves on when everyone has moved.")
         }
         .onDisappear { guest.leave() }
         .onAppear { findAutomatically() }
@@ -156,14 +165,6 @@ struct JoinTableView: View {
                 Text("Open the host's invite link on this iPhone and accept it; the table opens by itself. Your phone tells you when the story needs you, even with the app closed.")
             }
         }
-        .confirmationDialog("How will you play?", isPresented: Binding(get: { choosingCloud != nil }, set: { if !$0 { choosingCloud = nil } }),
-                            titleVisibility: .visible) {
-            Button("Live, with the others") { openCloud(ownTime: false) }
-            Button("On my own time") { openCloud(ownTime: true) }
-            Button("Cancel", role: .cancel) { choosingCloud = nil }
-        } message: {
-            Text("Live, your moves go to the story as you make them. On your own time, they're collected and the story moves on when everyone has moved.")
-        }
     }
 
     private func openCloud(ownTime: Bool) {
@@ -217,7 +218,7 @@ private struct GuestPlayView: View {
     @State private var showRules = false
     @State private var showMyCharacter = false
     @State private var confirmTakeBack = false
-    @State private var confirmSkip = false
+    @Environment(\.windows) private var windows
     @State private var showCommands = false
     @AccessibilityFocusState private var focusedTurn: Int?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -415,49 +416,48 @@ private struct GuestPlayView: View {
                            ask: { asking = AskRequest() }, guide: { showGuide = true }, pictures: { showPictures = true },
                            takeBack: { confirmTakeBack = true }, players: { showPlayers = true }, rules: { showRules = true },
                            myCharacter: { showMyCharacter = true }, inbox: { showInbox = true }, secret: { showSecret = true },
-                           confess: { showConfess = true }, skip: { confirmSkip = true }, commands: { showCommands = true },
+                           confess: { showConfess = true }, skip: { windows.ask(SkipConfirmation.question { guest.send(.skip) }) }, commands: { showCommands = true },
                            voices: { showVoices = true }, settings: { showSettings = true })
                 .equatable()
         }
-        .sheet(isPresented: $showInbox) { GuestInbox(guest: guest, player: me) }
-        .sheet(isPresented: $showSecret) { SecretMove(guest: guest) }
-        .sheet(item: $asking) { GuestAskView(guest: guest, request: $0) }
-        .sheet(isPresented: $showVoices) { GuestVoicesView(guest: guest) }
-        .sheet(isPresented: $showSettings) { SettingsView(inStory: true, joined: true).environmentObject(settings) }
-        .sheet(isPresented: $showGuide) { GuestStoryGuide(guest: guest) }
-        .sheet(item: $loreShown) { GuestLoreView(guest: guest, open: $0.id) }
-        .sheet(isPresented: $showPlayers) { GuestPlayersView(seats: state.seats, me: me?.id) }
-        .sheet(isPresented: $showRules) { GuestTableRulesView(state: state) { guest.send(.proposeStyle($0.rawValue)) } }
-        .sheet(isPresented: $showMyCharacter) { GuestMyCharacterView(guest: guest) }
+        .window(isPresented: $showInbox) { GuestInbox(guest: guest, player: me) }
+        .window(isPresented: $showSecret) { SecretMove(guest: guest) }
+        .window(item: $asking) { GuestAskView(guest: guest, request: $0) }
+        .window(isPresented: $showVoices) { GuestVoicesView(guest: guest) }
+        .window(isPresented: $showSettings) { SettingsView(inStory: true, joined: true).environmentObject(settings) }
+        .window(isPresented: $showGuide) { GuestStoryGuide(guest: guest) }
+        .window(item: $loreShown) { GuestLoreView(guest: guest, open: $0.id) }
+        .window(isPresented: $showPlayers) { GuestPlayersView(seats: state.seats, me: me?.id) }
+        .window(isPresented: $showRules) { GuestTableRulesView(state: state) { guest.send(.proposeStyle($0.rawValue)) } }
+        .window(isPresented: $showMyCharacter) { GuestMyCharacterView(guest: guest) }
         .confirmationDialog("Take back your last move?", isPresented: $confirmTakeBack, titleVisibility: .visible) {
             Button("Take it back", role: .destructive) { guest.send(.takeBack) }
         } message: {
             Text("The host, and anyone whose turn it would undo, are asked first.")
         }
         // Offered from the status strip, never opened by itself.
-        .sheet(isPresented: $showArc) {
+        .window(isPresented: $showArc) {
             if let me {
                 ArcCardEditor(character: myCharacter,
                               others: state.seats.filter { $0.id != me.id }.map { (id: $0.id, name: $0.character.isEmpty ? $0.name : $0.character) },
                               card: me.arc ?? (me.arcOffered ? ArcCard() : nil), suggested: state.arcSuggestion) { arcSent = true; guest.send(.arc($0)) }
             }
         }
-        .sheet(isPresented: $showConfess) {
+        .window(isPresented: $showConfess) {
             ConfessionalSheet(character: myCharacter, earlier: state.confessions ?? []) {
                 guest.send(.confess($0))
                 guest.notice = "The DM has it. Only the DM knows."
             }
         }
-        .sheet(item: $retouching) { t in
+        .window(item: $retouching) { t in
             RetouchSheet(character: myCharacter, canChangeOutcome: state.outcomeEntry == t.id) { fix, outcome in
                 guest.send(.retouch(entry: t.id, fix: fix, outcome: outcome))
             }
         }
-        .sheet(isPresented: $showPictures) {
+        .window(isPresented: $showPictures) {
             if let story = state.storyID { GuestPicturesView(story: story, tick: guest.pictureTick) }
         }
-        .modifier(SkipConfirmation(isPresented: $confirmSkip) { guest.send(.skip) })
-        .sheet(isPresented: $showCommands) { CommandsSheet(showHost: false) }
+        .window(isPresented: $showCommands) { CommandsSheet(showHost: false) }
         // A chime and a tap when something new waits on this player (felt in a pocket, hands-free).
         .onChange(of: state.waiting(on: me?.id)) { old, new in
             if WaitingCue.shouldCue(before: old, now: new) { TableCue.play(reading: guest.narrator.isSpeaking) }
@@ -542,7 +542,7 @@ private struct GuestPlayView: View {
         var stop: (() -> Void)? = nil
         if latest && guest.narrator.isSpeaking { stop = { guest.narrator.stop() } }
         var skip: (() -> Void)? = nil
-        if latest && state.skipVote == nil { skip = { confirmSkip = true } }
+        if latest && state.skipVote == nil { skip = { windows.ask(SkipConfirmation.question { guest.send(.skip) }) } }
         return TurnActionsMenu(ask: { asking = AskRequest(about: e.text) }, copy: { UIPasteboard.general.string = e.text },
                                revise: revise, picture: picture,
                                readAgain: { guest.prepareNarrator(); guest.narrator.speakAll(e.spoken ?? e.text) },

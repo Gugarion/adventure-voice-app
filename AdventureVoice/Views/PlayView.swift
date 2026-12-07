@@ -26,7 +26,7 @@ struct PlayView: View {
     @State private var retouching: GameSession.Entry?
     @State private var showConfess = false
     @State private var editingArc: ArcTarget?
-    @State private var confirmSkip = false
+    @Environment(\.windows) private var windows
     @State private var showCommands = false
     @AccessibilityFocusState private var focusedTurn: Int?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -53,7 +53,7 @@ struct PlayView: View {
                             EntryView(entry: entry, session: session,
                                       isLatest: entry.id == session.latestDMTurn?.id,
                                       ask: { asking = AskRequest(about: $0) },
-                                      retouch: { retouching = $0 }, skip: { confirmSkip = true })
+                                      retouch: { retouching = $0 }, skip: { windows.ask(SkipConfirmation.question { session.requestSkip(by: session.party.active?.id) }) })
                                 .id(entry.id)
                                 .accessibilityFocused($focusedTurn, equals: entry.id)
                         }
@@ -151,7 +151,7 @@ struct PlayView: View {
                       invite: { showInvite = true }, tableRules: { showTableRules = true },
                       privateMessages: { id in session.privateScreen = GameSession.PrivateScreen(playerID: id) },
                       secret: { id in session.openSecret(for: id) }, askFirst: { session.askEveryoneFirst() },
-                      confess: { showConfess = true }, skip: { confirmSkip = true },
+                      confess: { showConfess = true }, skip: { windows.ask(SkipConfirmation.question { session.requestSkip(by: session.party.active?.id) }) },
                       commands: { showCommands = true }, myCharacter: { showMyCharacter = true },
                       voices: { showVoices = true }, looks: { picturesTab = .looks }, storyRules: { showStoryRules = true },
                       settings: { showSettings = true })
@@ -176,7 +176,7 @@ struct PlayView: View {
         .onChange(of: session.waitingHere) { old, new in
             if WaitingCue.shouldCue(before: old, now: new) { TableCue.play(reading: session.phase == .speaking) }
         }
-        .sheet(isPresented: $showRewind) { RewindListView(session: session) }
+        .window(isPresented: $showRewind) { RewindListView(session: session) }
         .alert(confirmLast?.redo == true ? "Ask the DM for a new reply?" : "Undo the last turn?",
                isPresented: Binding(get: { confirmLast != nil }, set: { if !$0 { confirmLast = nil } })) {
             TextField("Why? (optional, helps the DM)", text: $undoReason)
@@ -204,39 +204,38 @@ struct PlayView: View {
         } message: {
             Text("Players on other phones are connected. Leaving closes the table for them until you open the story again.")
         }
-        .sheet(item: $asking) { AskDMView(session: session, request: $0) }
-        .sheet(item: $guideTab) { StoryGuideView(session: session, tab: $0) }
-        .sheet(isPresented: $showSettings, onDismiss: session.settingsChanged) { SettingsView(inStory: true).environmentObject(settings) }
-        .sheet(item: $loreShown) { LoreSheet(session: session, id: $0.id) }
-        .sheet(item: $picturesTab) { PicturesView(session: session, tab: $0) }
-        .sheet(isPresented: $showVoices) { CastVoicesView(session: session) }
-        .sheet(isPresented: $showParty, onDismiss: reofferPrivateScreen) { PartyView(session: session) }
-        .sheet(isPresented: $showMyCharacter) { MyCharacterSheet(session: session) }
-        .sheet(isPresented: $showStoryRules) { StoryRulesView(session: session) }
-        .sheet(isPresented: $showInvite) { InviteSheet(session: session) }
-        .sheet(isPresented: $showTableRules) { TableRulesView(session: session) }
-        .sheet(item: $session.privateScreen) { PrivateScreenView(session: session, screen: $0).presentationDetents([.large]) }
-        .sheet(isPresented: $showConfess) {
+        .window(item: $asking) { AskDMView(session: session, request: $0) }
+        .window(item: $guideTab) { StoryGuideView(session: session, tab: $0) }
+        .window(isPresented: $showSettings, onDismiss: session.settingsChanged) { SettingsView(inStory: true).environmentObject(settings) }
+        .window(item: $loreShown) { LoreSheet(session: session, id: $0.id) }
+        .window(item: $picturesTab) { PicturesView(session: session, tab: $0) }
+        .window(isPresented: $showVoices) { CastVoicesView(session: session) }
+        .window(isPresented: $showParty, onDismiss: reofferPrivateScreen) { PartyView(session: session) }
+        .window(isPresented: $showMyCharacter) { MyCharacterSheet(session: session) }
+        .window(isPresented: $showStoryRules) { StoryRulesView(session: session) }
+        .window(isPresented: $showInvite) { InviteSheet(session: session) }
+        .window(isPresented: $showTableRules) { TableRulesView(session: session) }
+        .window(item: $session.privateScreen) { PrivateScreenView(session: session, screen: $0).presentationDetents([.large]) }
+        .window(isPresented: $showConfess) {
             ConfessionalSheet(character: session.retoucher.map { $0.character.isEmpty ? $0.name : $0.character } ?? "your character",
                               earlier: session.confessionals(by: session.retoucher?.id)) {
                 session.confess($0, by: session.retoucher?.id)
             }
         }
-        .sheet(item: $retouching) { e in
+        .window(item: $retouching) { e in
             RetouchSheet(character: session.retoucher.map { $0.character.isEmpty ? $0.name : $0.character } ?? "your character",
                          canChangeOutcome: session.canChangeOutcome(e)) { fix, outcome in
                 session.retouch(e.id, fix: fix, outcome: outcome, by: session.retoucher?.id)
             }
         }
         // Offered from the status strip, never opened by itself.
-        .sheet(item: $editingArc) { t in
+        .window(item: $editingArc) { t in
             if let p = session.party.player(t.id) {
                 ArcCardEditor(character: p.character, others: session.arcOthers(for: p.id), card: p.arc,
                               suggested: session.suggestedArc(for: p.id)) { session.setArc($0, for: p.id) }
             }
         }
-        .modifier(SkipConfirmation(isPresented: $confirmSkip) { session.requestSkip(by: session.party.active?.id) })
-        .sheet(isPresented: $showCommands) { CommandsSheet(showHost: true) }
+        .window(isPresented: $showCommands) { CommandsSheet(showHost: true) }
         .modifier(AppleImageSheet(session: session))
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true   // keep the screen on while playing
@@ -558,7 +557,7 @@ private struct IllustrationStrip: View {
     @ObservedObject var session: GameSession
     let entry: GameSession.Entry
     let turn: Int
-    @State private var pickingFromPC = false
+    @Environment(\.windows) private var windows
 
     var body: some View {
         let pics = session.pictures(chapter: session.story.chapter, turn: turn)
@@ -579,8 +578,8 @@ private struct IllustrationStrip: View {
                 PictureButtons(painting: session.illustrating.contains(turn)
                                    ? session.paintStatus(chapter: session.story.chapter, turn: turn) : nil,
                                painted: !pics.isEmpty, fromPC: session.picturesFromPC, versions: pics.count,
-                               paint: { session.illustrate(entry) }, pickFromPC: { pickingFromPC = true })
-                .sheet(isPresented: $pickingFromPC) { PCPicturesView(session: session, entry: entry) }
+                               paint: { session.illustrate(entry) },
+                               pickFromPC: { windows.show { PCPicturesView(session: session, entry: entry) } })
             }
         }
     }
@@ -635,7 +634,7 @@ struct StoredImage: View {
     var viewable = false
     /// What it shows, for VoiceOver (a scene's description, or a character's name).
     var description: String? = nil
-    @State private var viewing = false
+    @Environment(\.windows) private var windows
 
     var body: some View {
         if let ui = UIImage(contentsOfFile: url.path) {
@@ -646,9 +645,9 @@ struct StoredImage: View {
             if viewable {
                 picture
                     .contentShape(Rectangle())
-                    .onTapGesture { viewing = true }
-                    // A sheet rather than a full-screen cover: a cover can end the play screen's narration.
-                    .sheet(isPresented: $viewing) { PictureViewer(image: ui) }
+                    // A sheet rather than a full-screen cover: a cover can end the play screen's narration. It opens
+                    // from the screen's root: a picture sits in rows and carousel pages, which come and go (WindowHost).
+                    .onTapGesture { windows.show { PictureViewer(image: ui) } }
                     .accessibilityAddTraits(.isButton)
                     .accessibilityHint("Opens the picture full screen")
             } else {

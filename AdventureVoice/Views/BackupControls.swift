@@ -5,29 +5,23 @@ import UniformTypeIdentifiers
 struct BackupControls: View {
     var canBackUp = true
     var onRestore: () -> Void = {}
-    @State private var exportDoc: BackupDocument?
-    @State private var exportName = ""
-    @State private var importing = false
     @State private var message: String?
+    @Environment(\.windows) private var windows
 
     var body: some View {
         Button("Back up all stories", systemImage: "externaldrive") {
             do {
-                exportName = StoryBackup.filename(for: nil)
-                exportDoc = BackupDocument(data: try StoryBackup.export())
+                windows.exportFile(BackupDocument(data: try StoryBackup.export()), name: StoryBackup.filename(for: nil)) { result in
+                    if case .failure(let e) = result { message = "Couldn't save the backup: \(e.localizedDescription)" }
+                    else { message = "Backup saved." }
+                }
             } catch {
                 message = error.localizedDescription
             }
         }
         .disabled(!canBackUp)
-        .fileExporter(isPresented: Binding(get: { exportDoc != nil }, set: { if !$0 { exportDoc = nil } }),
-                      document: exportDoc, contentType: .json, defaultFilename: exportName) { result in
-            if case .failure(let e) = result { message = "Couldn't save the backup: \(e.localizedDescription)" }
-            else { message = "Backup saved." }
-        }
-        Button("Import a story backup", systemImage: "arrow.down.doc") { importing = true }
-            .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
-                guard case .success(let url) = result else { return }
+        Button("Import a story backup", systemImage: "arrow.down.doc") {
+            windows.importFile([.json]) { url in
                 let ok = url.startAccessingSecurityScopedResource()
                 defer { if ok { url.stopAccessingSecurityScopedResource() } }
                 do {
@@ -37,6 +31,7 @@ struct BackupControls: View {
                 }
                 onRestore()
             }
+        }
         if let message { Text(message).font(.footnote).foregroundStyle(.secondary) }
     }
 }
