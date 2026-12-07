@@ -43,6 +43,7 @@ struct RewindListView: View {
                     let id = e.id, why = reason
                     reason = ""
                     dismiss()
+                    PhoneStats.used(.rewind)
                     Task { @MainActor in
                         try? await Task.sleep(nanoseconds: 600_000_000)
                         session.requestUndo(to: id, reason: why)

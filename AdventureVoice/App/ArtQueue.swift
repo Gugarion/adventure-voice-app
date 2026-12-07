@@ -227,6 +227,7 @@ extension GameSession {
                 stalled.insert(job.id)
                 retryStalledSoon()
             } else {
+                recordPicture(job, backend: nil, image: nil, outcome: StatsOutcome.of(error))
                 finishArt(job.id)
                 var what = job.key == nil ? "that scene" : job.fix != nil ? "that sheet fix" : "a reference sheet"
                 if job.lore != nil { what = "that lore picture" }
@@ -259,12 +260,14 @@ extension GameSession {
         pcUnreachable = false
         guard let i = artJobs.firstIndex(where: { $0.id == id }) else { return }
         artJobs[i].promptID = promptID
+        if artJobs[i].sent == nil { artJobs[i].sent = Date() }
         if let d = try? JSONEncoder().encode(artJobs) { try? d.write(to: pendingURL, options: .atomic) }
     }
 
     func attach(_ image: CGImage, to job: PendingArt, by: String) {
         defer { finishArt(job.id) }
-        UsageStore.shared.count(.picture)
+        records.usage.count(.picture)
+        recordPicture(job, backend: by, image: image, outcome: .ok)
         if by == "PC" { pcUnreachable = false }
         if let loreID = job.lore {
             do { try keepLorePicture(image, for: loreID) }
@@ -343,6 +346,42 @@ extension GameSession {
         throw PhonePainterError.paused
     }
 
+    /// Counts a picture for the anonymous stats (only once the player said yes; never waits). `backend` is the
+    /// painter's name as `draw` gives it, or nil for a failure, which is put down to the painter picked in Settings.
+    func recordPicture(_ job: PendingArt, backend: String?, image: CGImage?, outcome: StatsOutcome) {
+        let painter: StatsPictureBackend
+        if let backend {
+            painter = backend == "PC" ? .pc : backend == PhonePainter().name ? .onPhone : .web
+        } else {
+            painter = settings.backendKind.stats
+        }
+        let sheet = job.key != nil
+        let model: StatsPictureModel
+        let steps: Int?
+        switch painter {
+        case .onPhone:
+            model = .flux2Klein
+            steps = sheet ? PhonePainter.sheetSteps : PhonePainter.steps
+        case .pc where phoneSettings.comfyPreset == .qwenEdit:
+            model = .qwenImageEdit
+            steps = QwenEditBackend.steps
+        case .pc:
+            model = .custom
+            steps = nil
+        default:
+            model = .other
+            steps = nil
+        }
+        let kind: StatsPictureKind = sheet ? (visualGuide.entry(job.key ?? "")?.kind == "place" ? .place : .sheet)
+            : job.lore != nil ? .other : .scene
+        let now = Date()
+        let sent = artJobs.first { $0.id == job.id }?.sent ?? job.sent ?? job.created
+        records.telemetry.record(.picture(kind: kind, backend: painter, model: model,
+                                          width: image?.width ?? 0, height: image?.height ?? 0, steps: steps,
+                                          waitSeconds: sent.timeIntervalSince(job.created), paintSeconds: now.timeIntervalSince(sent),
+                                          outcome: outcome, redo: job.redraw == true || (job.draft == true && job.fix == nil)))
+    }
+
     func report(_ error: Error, what: String) {
         if error is CancellationError { return }
         if PCReachRules.isUnreachable(error) {
@@ -413,9 +452,14 @@ extension GameSession {
         appleSheet = nil
         guard let image = ImageFiles.cgImage(at: imageURL) else {
             error = "Couldn't read the picture from Image Playground."
+            records.telemetry.record(.picture(kind: .scene, backend: .apple, model: .apple, width: 0, height: 0, steps: nil,
+                                              waitSeconds: 0, paintSeconds: 0, outcome: .failed, redo: false))
             return
         }
-        UsageStore.shared.count(.picture)
+        records.usage.count(.picture)
+        // Apple's sheet is the player's own time, so no wait or painting time is counted.
+        records.telemetry.record(.picture(kind: .scene, backend: .apple, model: .apple, width: image.width, height: image.height,
+                                          steps: nil, waitSeconds: 0, paintSeconds: 0, outcome: .ok, redo: false))
         do { try keepPicture(image, chapter: request.chapter, turn: request.turn, scene: request.scene, backend: "Apple") }
         catch { self.error = "Couldn't save that picture: \(error.localizedDescription)" }
     }

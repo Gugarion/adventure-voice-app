@@ -8,7 +8,8 @@ extension GameSession {
     /// A story run by this iPhone: its voices, listening, nearby and iCloud tables, settings and pictures.
     convenience init(story: StoryMeta, settings: AppSettings) {
         self.init(story: story, settings: settings, narrator: Narrator(), listener: Listener(), table: TableHost(),
-                  cloud: CloudHost(), platform: PhonePlatform(), pictures: PhonePictures())
+                  cloud: CloudHost(), platform: PhonePlatform(), pictures: PhonePictures(),
+                  records: SessionRecords(telemetry: PhoneStats.telemetry))
     }
 
     // The session was made with the phone's objects (above), so these always hold.
@@ -91,6 +92,7 @@ final class PhonePictures: PicturesPort {
     func loadSheetDrafts() { session?.loadSheetDrafts() }
     func dropOrphanDrafts() { session?.dropOrphanDrafts() }
     var canMakeSheets: Bool { session?.canMakeSheets ?? false }
+    var heldHere: Bool { session?.phoneHoldsPictures ?? false }
     func queueSheet(_ key: String) { session?.queueSheet(key) }
     func add(_ job: PendingArt) { session?.addArt(job) }
     func cancel(_ job: PendingArt) { session?.cancelArt(job) }
@@ -131,4 +133,24 @@ extension CloudHost: CloudHostPort {}
 extension AppSettings: SettingsPort {
     var turnClient: ClaudeStreaming { client }
     var hasBackend: Bool { backend != nil }
+
+    var statsSettings: StatsRecord.TableSettings {
+        var s = StatsRecord.TableSettings()
+        // The World record's lore review and design cards don't exist yet: counted as off until they do.
+        s.loreReview = .off
+        s.designCards = .off
+        s.autoPictures = autoIllustrate
+        s.pictureBackend = backendKind.stats
+        s.pcPreset = comfyPreset.rawValue
+        s.autoSheets = autoSheets
+        s.narrator = narratorProfile.engine
+        s.characterVoices = characterEngine
+        s.handsFree = handsFree
+        s.sendMode = sendMode.rawValue
+        s.readOptions = readOptions
+        s.dmModel = model
+        s.effort = effort
+        s.fastMode = fastMode
+        return s
+    }
 }

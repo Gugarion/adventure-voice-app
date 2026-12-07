@@ -30,8 +30,9 @@ struct ThisPhoneView: View {
             Section {
                 LabeledContent("Turns from the DM", value: "\(usage.turns)")
                 LabeledContent("Pictures painted", value: "\(usage.pictures)")
+                NavigationLink("Table stats") { TableStatsView(model: PhoneStats.model) }
             } header: { Text("This month") } footer: {
-                Text("Counted on this phone, for your own information. Nothing is limited.")
+                Text("Counted on this phone, for your own information. Nothing is limited. Table stats has more, while you share stats (Settings > Privacy).")
             }
         }
         .navigationTitle("On this phone")
@@ -152,5 +153,28 @@ struct ThisPhoneView: View {
         case .mixed: "Your own equipment runs some parts and the app's service the rest. Coming later."
         case .iRunIt: "Your own key, this phone, and your PC or host box if you have one. How the app works today."
         }
+    }
+}
+
+/// Settings > On this phone in a window of its own, for a notice that says something isn't made on this phone.
+struct ThisPhoneWindow: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ThisPhoneView()
+                .toolbar { Button("Done") { dismiss() } }
+        }
+    }
+}
+
+extension Windows {
+    /// A tap asked for something this phone doesn't make right now (on-phone pictures, a natural voice): says so in
+    /// a short notice, with a way to Settings > On this phone. The story goes on behind it. Automatic pictures and
+    /// voices never come here: they stay silent.
+    @MainActor func explainHeld(_ feature: OnDeviceFeature) {
+        ask(Question(title: "Not on this phone", message: feature.heldNotice,
+                     choices: [.init(title: "Open On this phone") { show { ThisPhoneWindow() } }, .cancel("OK")],
+                     alert: true))
     }
 }

@@ -1,5 +1,6 @@
-# Adventure Together table service. Start: docker compose up -d   Stop: docker compose down
-# Reachable from this computer only (127.0.0.1). See README.md before changing that.
+# Adventure Together host box: the table service and the stats collector.
+# Start: docker compose up -d   Stop: docker compose down
+# Reachable from this computer only (127.0.0.1). See README.md and stats/README.md before changing that.
 name: adventure-table
 
 services:
@@ -20,5 +21,22 @@ services:
     security_opt:
       - no-new-privileges:true
 
+  # Anonymous stats that phones send when their player chose "Share stats" (stats/README.md).
+  stats:
+    build: ./stats
+    image: adventure-stats:local            # built here; never pushed anywhere
+    pull_policy: build
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8791:8791"               # upload: POST /stats and /health only
+      - "127.0.0.1:8792:8792"               # the Stats page: never make this public
+    volumes:
+      - stats-data:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
 volumes:
   table-data:
+  stats-data:

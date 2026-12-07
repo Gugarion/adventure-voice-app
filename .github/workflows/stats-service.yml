@@ -3,8 +3,9 @@
 name: Stats collector
 on:
   push:
-    paths: ["host/stats/**", "AdventureVoice/Core/TelemetryEvents.swift", "AdventureVoice/Engine/Telemetry.swift",
-            "AdventureVoiceTests/TelemetryTests.swift", ".github/workflows/stats-service.yml"]
+    paths: ["host/stats/**", "host/docker-compose.yml", "AdventureVoice/Core/TelemetryEvents.swift",
+            "AdventureVoice/Engine/Telemetry.swift", "AdventureVoiceTests/TelemetryTests.swift",
+            ".github/workflows/stats-service.yml"]
   workflow_dispatch:
 jobs:
   stats:

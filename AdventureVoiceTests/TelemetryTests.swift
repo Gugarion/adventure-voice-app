@@ -7,7 +7,7 @@ import XCTest
 import FoundationNetworking
 #endif
 
-/// Anonymous stats: only listed values are counted, times become bands, nothing is queued to send unless the
+/// Anonymous stats: only listed values are counted, times become bands, nothing is recorded or sent unless the
 /// player said yes, saying no empties the queue, old data goes away by itself, and the collector's list of fields
 /// is the app's own.
 final class TelemetryTests: XCTestCase {
@@ -103,16 +103,51 @@ final class TelemetryTests: XCTestCase {
 
     // MARK: Consent
 
-    func testNothingIsQueuedBeforeYes() {
+    func testNothingIsRecordedBeforeYes() {
         let clock = Clock("2026-12-07")
         let store = makeStore(clock)
         XCTAssertEqual(store.consent, .notAsked)
         store.record(picture)
+        store.recordSettings(.init(players: 3))
         clock.advance(days: 1)
         store.rollUp()
         XCTAssertTrue(store.outbox.isEmpty)
-        // Still counted for the host's own page.
+        XCTAssertTrue(store.breakdown(.picture, "kind").isEmpty, "not even for the phone's own page")
+        XCTAssertNil(store.shownAsShared())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: store.file.url.path), "not a byte written")
+        // A no is the same.
+        store.setConsent(.notSharing)
+        store.record(picture)
+        XCTAssertTrue(store.file.read().local.isEmpty)
+    }
+
+    func testTurningSharingOffStopsCountingAndKeepsThePhonesOwnPage() {
+        let clock = Clock("2026-12-07")
+        let store = makeStore(clock)
+        store.setConsent(.sharing)
+        store.record(picture)
+        store.setConsent(.notSharing)
+        store.record(picture)
         XCTAssertEqual(store.breakdown(.picture, "kind").first?.count, 1)
+        XCTAssertTrue(store.file.read().pending.isEmpty)
+    }
+
+    func testTheUploadAddressIsASettingWithNoDefault() async {
+        XCTAssertNil(AddressedTelemetry.base(""))
+        XCTAssertNil(AddressedTelemetry.base("   "))
+        XCTAssertNil(AddressedTelemetry.base("stats box"))
+        XCTAssertNil(AddressedTelemetry.base("ftp://192.168.1.20:8791"))
+        XCTAssertEqual(AddressedTelemetry.base(" http://100.64.0.7:8791 ")?.absoluteString, "http://100.64.0.7:8791")
+        // With no address, a finished day waits on the phone and nothing is sent.
+        let clock = Clock("2026-12-07")
+        let local = makeStore(clock)
+        let stats = AddressedTelemetry(local: local) { "" }
+        stats.setConsent(.sharing)
+        stats.record(picture)
+        clock.advance(days: 1)
+        await stats.flush()
+        XCTAssertEqual(local.outbox.count, 1)
+        XCTAssertNil(local.file.read().lastSent)
     }
 
     func testSharingQueuesOneBatchPerFinishedDay() {
@@ -167,6 +202,7 @@ final class TelemetryTests: XCTestCase {
     func testSettingsAtMostWeekly() {
         let clock = Clock("2026-12-07")
         let store = makeStore(clock)
+        store.setConsent(.sharing)
         store.recordSettings(.init(players: 3))
         store.recordSettings(.init(players: 3))
         clock.advance(days: 3)
@@ -186,6 +222,12 @@ final class TelemetryTests: XCTestCase {
         XCTAssertEqual(store.consent, .sharing)
         XCTAssertNil(store.shownAsShared())
         XCTAssertTrue(store.breakdown(.picture, "kind").isEmpty)
+    }
+
+    func testTheSampleDayIsValid() {
+        let store = makeStore(Clock("2026-12-07"))
+        XCTAssertTrue(store.sample().isValid)
+        XCTAssertEqual(store.sample().day, "2026-12-07")
     }
 
     func testOffKeepsNothing() {

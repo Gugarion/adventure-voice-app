@@ -63,6 +63,10 @@ final class AppSettings: ObservableObject {
     @Published var autoSheets: Bool { didSet { d.set(autoSheets, forKey: "autoSheets") } }
     /// When the PC can't be reached, draw with the free web generator instead of skipping the picture.
     @Published var comfyFallbackWeb: Bool { didSet { d.set(comfyFallbackWeb, forKey: "comfyFallbackWeb") } }
+    /// Where anonymous stats are sent once the player chose to share them (Settings > Privacy). Empty, the default:
+    /// they stay on this phone. Testers set it by hand to the stats service on the host box.
+    @Published var statsAddress: String { didSet { d.set(statsAddress, forKey: Self.statsAddressKey) } }
+    nonisolated static let statsAddressKey = "statsAddress"
 
     private let d = UserDefaults.standard
     private var handsFreeSink: AnyCancellable?
@@ -106,6 +110,7 @@ final class AppSettings: ObservableObject {
         comfyPreset = ComfyPreset(rawValue: d.string(forKey: "comfyPreset") ?? "") ?? .qwenEdit
         autoSheets = d.object(forKey: "autoSheets") as? Bool ?? true
         comfyFallbackWeb = d.bool(forKey: "comfyFallbackWeb")
+        statsAddress = d.string(forKey: Self.statsAddressKey) ?? ""
         // A joined phone's "go quiet" voice command turns hands-free off; keep this switch the same.
         handsFreeSink = NotificationCenter.default.publisher(for: .handsFreeChanged)
             .receive(on: RunLoop.main)

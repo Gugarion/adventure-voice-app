@@ -143,6 +143,7 @@ struct ComfyUIBackend: ImageBackend {
 struct QwenEditBackend: ImageBackend {
     var baseURL: URL
     var name: String { "PC" }
+    static let steps = 5
 
     func generate(_ p: ImagePrompt) async throws -> CGImage {
         let comfy = ComfyClient(baseURL: baseURL)
@@ -194,7 +195,7 @@ struct QwenEditBackend: ImageBackend {
                                                   "batch_size": 1])
         let sampler = node("KSampler", [
             "model": out(norm), "positive": out(pos), "negative": out(neg), "latent_image": out(latent),
-            "seed": .number(Double(Int.random(in: 0..<2_000_000_000))), "steps": 5, "cfg": .number(1.0),
+            "seed": .number(Double(Int.random(in: 0..<2_000_000_000))), "steps": .number(Double(Self.steps)), "cfg": .number(1.0),
             "sampler_name": "euler", "scheduler": "simple", "denoise": .number(1.0),
         ])
         let decoded = node("VAEDecode", ["samples": out(sampler), "vae": out(vae)])

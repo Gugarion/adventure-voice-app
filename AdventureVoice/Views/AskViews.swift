@@ -189,6 +189,7 @@ struct LoreListView: View {
 struct LoreCardView: View {
     @ObservedObject var session: GameSession
     let id: UUID
+    @Environment(\.windows) private var windows
 
     var body: some View {
         if let l = session.lore.first(where: { $0.id == id }) {
@@ -204,7 +205,10 @@ struct LoreCardView: View {
                     if session.lorePainting.contains(l.id) {
                         HStack { ProgressView().controlSize(.small); Text("Painting...").font(.caption) }
                     } else if session.canPaintLore {
-                        Button(l.picture == nil ? "Paint it" : "Paint again", systemImage: "paintbrush") { session.paintLore(l.id) }
+                        Button(l.picture == nil ? "Paint it" : "Paint again", systemImage: "paintbrush") {
+                            if session.phoneHoldsPictures { return windows.explainHeld(.pictures) }
+                            session.paintLore(l.id)
+                        }
                             .pill()
                     }
                     NavigationLink {
@@ -383,6 +387,7 @@ private struct GuestLoreCard: View {
 struct GuestVoicesView: View {
     @ObservedObject var guest: TableGuest
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.windows) private var windows
     @AppStorage("table.readAloud") private var readAloud = true
     @State private var mine = VoiceOverrides()
     @AppStorage("highlightReading") private var highlightReading = true
@@ -458,6 +463,7 @@ struct GuestVoicesView: View {
                     Section { VoiceEditor(profile: binding(key)) }
                     Section {
                         Button("Hear it", systemImage: "play.circle") {
+                            if ThisPhone.holds(voice: guest.voice(for: key)) { return windows.explainHeld(.neuralVoices) }
                             guest.prepareNarrator()
                             guest.narrator.preview("The hull groans as the ship turns into the wind.", profile: guest.voice(for: key))
                         }

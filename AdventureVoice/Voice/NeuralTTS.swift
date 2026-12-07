@@ -340,15 +340,23 @@ actor TTSHost {
 
     /// Loads a model without handing it out (for callers outside this actor).
     func prepare(_ e: TTSEngine, repo: String, evict: Bool = false) async throws {
-        // Download first, outside the gate, so lines from models already loaded keep playing meanwhile.
-        if models[repo] == nil, !Self.wasDownloaded(repo), !Self.isDisabled(e) {
-            _ = try await Self.download(e, repo: repo)
+        // A voice already loaded isn't counted again in the anonymous stats; one that loads (or fails to) is.
+        let started = Date(), loaded = models[repo] != nil
+        do {
+            // Download first, outside the gate, so lines from models already loaded keep playing meanwhile.
+            if models[repo] == nil, !Self.wasDownloaded(repo), !Self.isDisabled(e) {
+                _ = try await Self.download(e, repo: repo)
+            }
+            await acquireModel()
+            defer { releaseModel() }
+            loadingNow = true
+            defer { loadingNow = false }
+            _ = try await load(e, repo: repo, evict: evict)
+            if !loaded { PhoneStats.telemetry.record(.voice(engine: e, readySeconds: Date().timeIntervalSince(started), outcome: .ok)) }
+        } catch {
+            PhoneStats.telemetry.record(.voice(engine: e, readySeconds: Date().timeIntervalSince(started), outcome: StatsOutcome.of(error)))
+            throw error
         }
-        await acquireModel()
-        defer { releaseModel() }
-        loadingNow = true
-        defer { loadingNow = false }
-        _ = try await load(e, repo: repo, evict: evict)
     }
 
     struct TestResult: Sendable {

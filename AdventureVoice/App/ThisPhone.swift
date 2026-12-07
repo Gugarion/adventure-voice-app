@@ -51,6 +51,11 @@ enum ThisPhone {
         TrialStore.shared.record(feature, value, on: facts.machine)
     }
 
+    /// A voice that this phone doesn't make right now, so a preview of it would play nothing.
+    static func holds(voice profile: VoiceProfile) -> Bool {
+        profile.engine.isNeural && !mayRun(.neuralVoices)
+    }
+
     static func setTryAnyway(_ feature: OnDeviceFeature, _ on: Bool) {
         TrialStore.shared.setTryAnyway(feature, on, on: facts.machine)
     }

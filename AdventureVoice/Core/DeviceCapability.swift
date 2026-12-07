@@ -7,6 +7,18 @@ enum OnDeviceFeature: String, Codable, CaseIterable, CodingKeyRepresentable {
     case neuralVoices, pictures, descriptionCheck
 }
 
+extension OnDeviceFeature {
+    /// What a player who asked for it (a tap, or "paint that again") is told when this device doesn't make it right
+    /// now, so the request never vanishes without a word. Automatic pictures and voices stay silent.
+    var heldNotice: String {
+        switch self {
+        case .pictures: return "Pictures aren't painted on this phone right now. Settings > On this phone has the details."
+        case .neuralVoices: return "This voice isn't made on this phone right now, so it can't play here. Settings > On this phone has the details."
+        case .descriptionCheck: return "Description tips aren't made on this phone right now. Settings > On this phone has the details."
+        }
+    }
+}
+
 /// What the device reports about itself. The last three are shown to the player and tie measured timings to
 /// this device; the rules don't use them.
 struct DeviceFacts: Codable, Hashable {

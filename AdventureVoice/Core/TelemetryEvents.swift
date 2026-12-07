@@ -20,7 +20,20 @@ enum StatsOutcome: String, Codable, CaseIterable {
 }
 
 enum StatsPictureKind: String, Codable, CaseIterable { case scene, sheet, face, design, place, other }
-enum StatsPictureBackend: String, Codable, CaseIterable { case pc, onPhone, apple, none }
+enum StatsPictureBackend: String, Codable, CaseIterable { case pc, onPhone, apple, web, none }
+
+extension ImageBackendKind {
+    /// How the anonymous stats name it.
+    var stats: StatsPictureBackend {
+        switch self {
+        case .phone: return .onPhone
+        case .apple: return .apple
+        case .web: return .web
+        case .comfyUI: return .pc
+        case .off: return .none
+        }
+    }
+}
 
 /// The family of the picture model, never its file name (a custom workflow's name could say anything).
 enum StatsPictureModel: String, Codable, CaseIterable {
@@ -61,7 +74,7 @@ enum StatsFeature: String, Codable, CaseIterable {
 enum StatsBands {
     static let time = ["0-5s", "5-10s", "10-20s", "20-40s", "40-80s", "80-160s", "160s+"]
     static let players = ["1", "2-3", "4-5", "6+"]
-    static let steps = ["1-4", "5-8", "9-20", "21+"]
+    static let steps = ["1-4", "5-8", "9-20", "21+", "unknown"]
     static let length = ["short", "medium", "long"]
     static let retries = ["0", "1", "2+"]
     static let voteLimit = ["none", "under1h", "1-6h", "6-24h", "over24h"]
@@ -75,7 +88,11 @@ enum StatsBands {
     }
 
     static func players(_ n: Int) -> String { n <= 1 ? "1" : n <= 3 ? "2-3" : n <= 5 ? "4-5" : "6+" }
-    static func steps(_ n: Int) -> String { n <= 4 ? "1-4" : n <= 8 ? "5-8" : n <= 20 ? "9-20" : "21+" }
+    /// A picture's steps; nil when the painter doesn't say (a custom PC workflow, the web service, Apple).
+    static func steps(_ n: Int?) -> String {
+        guard let n else { return "unknown" }
+        return n <= 4 ? "1-4" : n <= 8 ? "5-8" : n <= 20 ? "9-20" : "21+"
+    }
     /// A DM reply's length in characters.
     static func length(_ characters: Int) -> String { characters < 600 ? "short" : characters < 1500 ? "medium" : "long" }
     static func retries(_ n: Int) -> String { n <= 0 ? "0" : n == 1 ? "1" : "2+" }
@@ -200,7 +217,7 @@ struct StatsRecord: Codable, Hashable {
     }
 
     static func picture(kind: StatsPictureKind, backend: StatsPictureBackend, model: StatsPictureModel,
-                        width: Int, height: Int, steps: Int, waitSeconds: Double, paintSeconds: Double,
+                        width: Int, height: Int, steps: Int?, waitSeconds: Double, paintSeconds: Double,
                         outcome: StatsOutcome, redo: Bool) -> StatsRecord {
         StatsRecord(event: .picture, fields: [
             "kind": kind.rawValue, "backend": backend.rawValue, "model": model.rawValue,

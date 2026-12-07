@@ -3,13 +3,15 @@ import AVFoundation
 import UniformTypeIdentifiers
 
 /// App settings, everyday choices first: The DM, Narrator voice, Reading aloud, Hands-free, Pictures, Playing
-/// with friends, Stories and backups, then Storage, About and a closed Developer section. Each control lives in
-/// exactly one place. Reachable from the Library and, as "App settings", from inside a story.
+/// with friends, Stories and backups, then On this phone, Storage, Privacy, About and a closed Developer
+/// section. Each control lives in exactly one place. Reachable from the Library and, as "App settings", from
+/// inside a story.
 struct SettingsView: View {
     var inStory = false
     var joined = false                  // opened from a friend's table
     @EnvironmentObject var s: AppSettings
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.windows) private var windows
     @StateObject private var previewNarrator = Narrator()
     @State private var previewNote: String?
     @State private var stayActive = StayActive.enabled
@@ -48,6 +50,7 @@ struct SettingsView: View {
                     }
                     NavigationLink("On this phone") { ThisPhoneView() }
                     NavigationLink("Storage") { StorageView() }
+                    NavigationLink("Privacy") { PrivacySettingsView(model: PhoneStats.model) }
                     NavigationLink("About") { AboutView() }
                 }
                 Section {
@@ -239,6 +242,7 @@ struct SettingsView: View {
     }
 
     private func preview(_ text: String, _ profile: VoiceProfile) {
+        if ThisPhone.holds(voice: profile) { return windows.explainHeld(.neuralVoices) }
         previewNarrator.repos = s.ttsRepos
         previewNarrator.voiceIdentifier = s.voiceID
         previewNarrator.rate = Float(s.speechRate)
