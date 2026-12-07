@@ -105,7 +105,7 @@ extension GameSession {
     /// A draft came in: it replaces the one waiting (whose files go, unless the new one was made from it).
     func keepDraft(_ image: CGImage, job: PendingArt) throws {
         guard let key = job.key, let e = visualGuide.entry(key) else { return }
-        guard let png = ImageFiles.png(image) else { throw DMError(message: "Couldn't encode the picture.") }
+        guard let png = ImageFiles.png(SheetBackground.snapped(image)) else { throw DMError(message: "Couldn't encode the picture.") }
         let file = SheetFixRules.draftPrefix + UUID().uuidString + ".png"
         try png.write(to: store.imageURL(file, story: story))
         let base = job.base ?? e.referenceImage ?? ""

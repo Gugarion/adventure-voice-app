@@ -408,7 +408,7 @@ extension GameSession {
     }
 
     func keepSheet(_ image: CGImage, key: String, look: String) throws {
-        guard let png = ImageFiles.png(image) else { throw DMError(message: "Couldn't encode the picture.") }
+        guard let png = ImageFiles.png(SheetBackground.snapped(image)) else { throw DMError(message: "Couldn't encode the picture.") }
         let file = "sheet-\(UUID().uuidString).png"
         try png.write(to: store.imageURL(file, story: story))
         guard let i = visualGuide.entries.firstIndex(where: { $0.key == key }) else { return }
