@@ -1,13 +1,16 @@
 import Foundation
 
 /// Builds what the DM reads each turn from budgets, so the stored world can grow without limit while each
-/// request stays capped. The frozen part (rules, universe digest, story notes, world digest, world index,
-/// recaps and the last scene of the previous chapter) is made once at chapter start and cached; entries named
-/// during the chapter that aren't in the digest are appended later as hidden notes (recall), which keeps the
-/// cached history untouched; standing context such as the table rules goes once at the end of each request
-/// instead of riding every message in the history. Token counts are estimates (charsPerToken), measured on
-/// real stories at about 2.2 to 2.5 characters a token, rules and tool calls included.
-/// Spike: nothing in the app calls this yet; the 2.0 rework puts it behind the DM provider port.
+/// request stays capped. The frozen part (rules, a rules pack, universe digest, story notes, world digest, world
+/// index, recaps and the last scene of the previous chapter) is made once at chapter start and cached; entries
+/// named during the chapter that aren't in the digest are appended later as hidden notes (recall), which keeps
+/// the cached history untouched; standing context such as the table rules goes once with each turn instead of
+/// riding every message in the history (DMRequest.standing). Token counts are estimates (charsPerToken),
+/// measured on real stories at about 2.2 to 2.5 characters a token, rules and tool calls included.
+/// The game session uses it for every DM turn: the world part of the frozen instructions (`frozenWorld`), the
+/// recall note with each move, the standing block, what of the saved history is sent (`history`) and the
+/// chapter's limits (`chapterState`). The story's own rules, framework and bible stay as they were
+/// (DMInstructions.story), so their cached copy is unchanged.
 struct ContextBuilder {
 
     struct Budget: Hashable {
@@ -17,6 +20,10 @@ struct ContextBuilder {
         var digest = 12_000
         var index = 6_000
         var recaps = 5_000
+        /// Kept for a rules pack (a game system's rules the DM plays by). No pack exists yet: the slot is empty.
+        var rulesPack = 1_500
+        /// Full entries recalled with one move, at most: the rest come with a later move, when named again.
+        var recall = 2_000
         /// The chapter's own conversation: past `wrapUp` the DM is asked to steer toward a chapter end, past
         /// `mustEnd` to end it this turn, and at `hardStop` the app closes it (raised from 185k: current models
         /// take 1M, so a long scene is never cut off mid-turn, while cost per turn still argues for wrapping up).
@@ -38,6 +45,8 @@ struct ContextBuilder {
 
     struct Input {
         var rules: String
+        /// A rules pack, clipped to its budget. Nil until there is such a thing.
+        var rulesPack: String? = nil
         var universe: String? = nil
         var notes: String = ""
         var world: World
@@ -51,7 +60,7 @@ struct ContextBuilder {
         var lastScene: String? = nil
     }
 
-    enum Part: String, CaseIterable { case rules, universe, notes, digest, index, recaps }
+    enum Part: String, CaseIterable { case rules, rulesPack, universe, notes, digest, index, recaps }
 
     struct Block: Hashable {
         var part: Part
@@ -80,13 +89,14 @@ struct ContextBuilder {
             if !t.isEmpty { blocks.append(Block(part: part, text: t, tokens: Self.tokens(t))) }
         }
         add(.rules, input.rules)                                   // never trimmed
+        if let pack = input.rulesPack { add(.rulesPack, Self.clip(pack, budget.rulesPack)) }
         if let u = input.universe { add(.universe, Self.clip(u, budget.universe)) }
         add(.notes, Self.clip(input.notes, budget.notes))
 
         let ranked = rank(input)
         var digest: [String] = [], index: [String] = [], left: [String] = []
         var digestText: [String] = [], indexText: [String] = []
-        let digestHead = "# World (full entries)", indexHead = "# World index (look_up for more)"
+        let digestHead = Self.digestHead, indexHead = Self.indexHead
         // Each entry is counted with its line break, after the heading, so the joined block stays in budget.
         var used = Self.tokens(digestHead), usedIndex = Self.tokens(indexHead)
         let must = Set(input.party)
@@ -109,6 +119,42 @@ struct ContextBuilder {
         if !indexText.isEmpty { add(.index, indexHead + "\n" + indexText.joined(separator: "\n")) }
         add(.recaps, recapText(input))
         return Plan(blocks: blocks, digest: digest, index: index, left: left)
+    }
+
+    static let digestHead = "# World (full entries, as of the start of this chapter; change it with update_world)"
+    /// The DM has no look-up tool: an entry listed here comes in full with the move after it is named.
+    static let indexHead = "# World index (one line each; the full entry comes when it is named in play)"
+
+    /// The world part of a chapter's frozen instructions: the rules pack slot, then the world digest and index
+    /// within budget. Empty for a story with no world entries and no pack, so such a story reads as before.
+    /// The player characters (`party`, entry ids) always go in full.
+    func frozenWorld(_ world: World, party: [String], place: String? = nil, chapter: Int, rulesPack: String? = nil) -> String {
+        let p = plan(Input(rules: "", rulesPack: rulesPack, world: world, party: party.filter { world.entry($0) != nil },
+                           place: place, chapter: chapter))
+        return p.blocks.map(\.text).joined(separator: "\n\n")
+    }
+
+    /// The entries a chapter's frozen world text holds in full (as opposed to a line in the index). It reads the
+    /// text itself, so it also works for a chapter frozen by an older build ("- id (flags): ..." lines).
+    static func fullEntries(in frozen: String, world: World) -> Set<String> {
+        let full = frozen.components(separatedBy: "\n" + indexHead).first ?? frozen
+        let lines = Set(full.split(separator: "\n").map(String.init))
+        return Set(world.entries.map(\.id).filter { id in
+            lines.contains { $0.hasPrefix("- \(id) ·") || $0.hasPrefix("- \(id) (") }
+        })
+    }
+
+    /// Entries recalled earlier in the chapter: the ids in the [[world]] notes kept in its history.
+    static func recalled(in messages: [DMMessage]) -> Set<String> {
+        var ids = Set<String>()
+        for m in messages where m.role == .table {
+            for t in m.texts where t.hasPrefix(recallTag) {
+                for line in t.split(separator: "\n") where line.hasPrefix("- ") {
+                    if let id = line.dropFirst(2).components(separatedBy: " · ").first { ids.insert(id) }
+                }
+            }
+        }
+        return ids
     }
 
     /// Entries in the order they earn a place in the digest: player characters, host rulings, open threads,
@@ -205,20 +251,65 @@ struct ContextBuilder {
 
     // MARK: During the chapter
 
-    /// Entries named in the latest player message or narration that the DM doesn't have in full yet, as one
-    /// hidden note to append. `already` holds what's in the digest or was recalled earlier this chapter.
-    func recall(_ text: String, world: World, already: Set<String>) -> (ids: [String], note: String?) {
-        let found = WorldRules.named(in: text, world: world).filter { !already.contains($0.id) }
-        guard !found.isEmpty else { return ([], nil) }
-        let body = found.map { Self.entryText($0, in: world) }.joined(separator: "\n")
-        return (found.map(\.id), "[[world]] Entries named just now:\n" + body)
+    static let recallTag = "[[world]]"
+    static let recallHead = recallTag + " Entries named just now:"
+
+    /// Entries named in the latest player message or the recent narration that the DM doesn't have in full yet,
+    /// as one hidden note that goes (and is kept) with the move. `texts` come in order of importance (the
+    /// player's words first): within the recall budget, entries named earlier in that order win; an entry that
+    /// doesn't fit comes with a later move, when it is named again. `already` holds what's in the frozen digest
+    /// or was recalled earlier this chapter.
+    func recall(_ texts: [String], world: World, already: Set<String>) -> (ids: [String], note: String?) {
+        var seen = already
+        var found: [WorldEntry] = []
+        for t in texts {
+            for e in WorldRules.named(in: t, world: world) where !seen.contains(e.id) {
+                seen.insert(e.id)
+                found.append(e)
+            }
+        }
+        var ids: [String] = [], lines: [String] = []
+        var used = Self.tokens(Self.recallHead + "\n")
+        for e in found {
+            var line = Self.entryText(e, in: world)
+            var t = Self.tokens(line + "\n")
+            if used + t > budget.recall {
+                // A single entry longer than the whole budget still comes, cut at a sentence; others wait.
+                guard ids.isEmpty else { continue }
+                line = Self.clip(line, budget.recall - used - 1)
+                t = Self.tokens(line + "\n")
+            }
+            ids.append(e.id); lines.append(line); used += t
+        }
+        guard !ids.isEmpty else { return ([], nil) }
+        return (ids, Self.recallHead + "\n" + lines.joined(separator: "\n"))
     }
 
-    /// Standing context for one request: placed once, last, and not kept in the history. Today the table rules
-    /// note rides every message, about 20k tokens per 100 turns.
+    func recall(_ text: String, world: World, already: Set<String>) -> (ids: [String], note: String?) {
+        recall([text], world: world, already: already)
+    }
+
+    /// Standing context for one turn: one block, sent with the turn and never kept in the history
+    /// (DMRequest.standing). The table rules note used to ride every message, about 20k tokens per 100 turns.
     static func standing(_ notes: [String]) -> String? {
         let t = notes.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         return t.isEmpty ? nil : t.joined(separator: "\n\n")
+    }
+
+    /// The saved history as it goes to the DM. Builds before this one kept the table rules note in every message;
+    /// the standing block carries the rules now, so those copies are left out instead of being sent again. The
+    /// saved chapter itself is not rewritten (restore points fingerprint its messages), and the screen already
+    /// hides the notes.
+    static func history(_ messages: [DMMessage]) -> [DMMessage] {
+        messages.map { m in
+            let kept = m.parts.filter { !isStandingNote($0) }
+            return m.role == .table && !kept.isEmpty && kept.count < m.parts.count ? DMMessage(m.role, kept) : m
+        }
+    }
+
+    private static func isStandingNote(_ part: DMPart) -> Bool {
+        if case .text(let t) = part { return TableRules.isNote(t) }
+        return false
     }
 
     enum ChapterState: Equatable { case ok, wrapUp, mustEnd, full }

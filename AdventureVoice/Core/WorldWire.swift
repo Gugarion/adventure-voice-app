@@ -140,48 +140,4 @@ enum WorldWire {
     static func nameLinks(_ cards: [WorldCard]) -> [NameLink] {
         cards.map { NameLink(id: $0.id, names: $0.names) }.filter { !$0.names.isEmpty }
     }
-
-    // MARK: What the DM reads
-
-    /// The DM's view of the world as plain lines, for the system prompt at the start of a chapter: every entry
-    /// with its secret, who knows it and its links. About `limit` characters at most: past that, entries are listed
-    /// by id and name only, and past twice that only counted. Nil when the world is empty (an old story with no
-    /// entries reads exactly as before).
-    static func digest(_ world: World, limit: Int = 9_000) -> String? {
-        let live = world.entries.filter { !$0.isRetired }
-        guard !live.isEmpty else { return nil }
-        var out = "# World (as of the start of this chapter; change it with update_world)\n"
-        var short: [String] = []
-        var shortLength = 0
-        var left = 0
-        for e in live {
-            let line = digestLine(e)
-            let brief = "\(e.id): \(e.name)"
-            if short.isEmpty && left == 0 && out.count + line.count <= limit { out += line + "\n" }
-            else if out.count + shortLength + brief.count + 2 <= limit * 2 { short.append(brief); shortLength += brief.count + 2 }
-            else { left += 1 }
-        }
-        if !short.isEmpty { out += "More entries (id: name): " + short.joined(separator: "; ") + "\n" }
-        if left > 0 { out += "(\(left) more entries not listed.)\n" }
-        return out.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    static func digestLine(_ e: WorldEntry) -> String {
-        var flags = [e.kind.rawValue]
-        if e.status != .active { flags.append(e.status.rawValue) }
-        if e.tier == .locked { flags.append("fixed by the host") }
-        if e.tier == .claim { flags.append("player's claim, unconfirmed") }
-        flags.append(e.common ? "common knowledge" : e.revealed ? "shown to the table" : "hidden from players")
-        var s = "- \(e.id) (\(flags.joined(separator: ", "))): \(e.name)"
-        if !e.aliases.isEmpty { s += " [also: \(e.aliases.joined(separator: ", "))]" }
-        s += "."
-        if !e.known.isEmpty { s += " \(e.known)" }
-        if let secret = e.secret, !secret.isEmpty { s += " Secret: \(secret)" }
-        if !e.knownBy.isEmpty {
-            s += " Known by: " + e.knownBy.map { k in k.version.map { "\(k.character) (believes: \($0))" } ?? k.character }
-                .joined(separator: ", ") + "."
-        }
-        if !e.links.isEmpty { s += " Links: " + e.links.map { "\($0.rel.rawValue) \($0.to)" }.joined(separator: ", ") + "." }
-        return s
-    }
 }

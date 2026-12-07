@@ -134,6 +134,8 @@ final class CannedClient: DMProvider {
     var replies: [Canned]
     private(set) var asked: [[DMMessage]] = []
     private(set) var requests: [DMRequest] = []
+    /// How full the conversation is, as each reply reports it.
+    var size = 1200
     init(_ replies: [String]) { self.replies = replies.map(Canned.text) }
     init(canned: [Canned]) { self.replies = canned }
 
@@ -146,7 +148,7 @@ final class CannedClient: DMProvider {
         switch replies.removeFirst() {
         case .text(let text):
             await onText(text)
-            return DMReply(message: DMMessage(.dm, [.text(text)]), stop: .finished, conversationSize: 1200)
+            return DMReply(message: DMMessage(.dm, [.text(text)]), stop: .finished, conversationSize: size)
         case .tools(let calls):
             return DMReply(message: DMMessage(.dm, calls.map(DMPart.toolCall)), stop: .toolUse)
         }
@@ -576,5 +578,207 @@ extension SessionPortsTests {
         XCTAssertTrue(session.perform(TableMoveRules.action(for: .correct("Kit has the lantern"), player: sam, live: true, party: party)))
         XCTAssertEqual(session.waitingCorrections(by: sam), ["Kit has the lantern"])
         XCTAssertEqual(session.waitingCorrections(by: party.players[0].id), [])
+    }
+}
+
+// MARK: What the DM reads each turn (ContextBuilder)
+
+extension SessionPortsTests {
+    private static let turnReply = "The road bends.\n\nA) Walk on\nB) Rest\nC) Turn back"
+
+    private func rulesNotes(_ m: [DMMessage]) -> [String] { m.flatMap(\.texts).filter(TableRules.isNote) }
+
+    private func playing(_ replies: [CannedClient.Canned]) -> CannedClient {
+        let client = CannedClient(canned: replies)
+        settings.dm = client
+        settings.apiKey = "test-key"
+        return client
+    }
+
+    /// A story whose world and rules are saved before it opens, so its first chapter freezes them.
+    private func makeSession(world w: World, rules: TableRules? = nil) -> GameSession {
+        let story = store.createStory(title: "The Lantern Road", bible: "# The Lantern Road\n\nKit walks the lantern road at dusk.")
+        store.saveWorld(w, for: story)
+        if let rules { store.saveTableRules(rules, for: story) }
+        return GameSession(story: story, settings: settings, narrator: narrator, listener: listener, table: table,
+                           cloud: cloud, platform: platform, pictures: pictures, store: store)
+    }
+
+    private func grimRules() -> TableRules {
+        var rules = TableRules()
+        rules.set("tone", to: 4)
+        return rules
+    }
+
+    /// A request's messages as Claude gets them, without the cache marks (they move from turn to turn).
+    private func wire(_ r: DMRequest) -> [JSON] {
+        func strip(_ j: JSON) -> JSON {
+            switch j {
+            case .object(let o): return .object(o.filter { $0.key != "cache_control" }.mapValues(strip))
+            case .array(let a): return .array(a.map(strip))
+            default: return j
+            }
+        }
+        return ClaudeWire.messages(r).map(strip)
+    }
+
+    func testTheTableRulesGoOnceAndLastAndAreNeverSaved() async throws {
+        let lore = DMToolCall(id: "l1", name: "save_pronunciations", input: ["entries": [["term": "Caer Wyn", "sounds_like": "kire win"]]])
+        let client = playing([.text(Self.turnReply), .tools([lore]), .text(Self.turnReply)])
+        let session = makeSession()
+        store.saveTableRules(grimRules(), for: session.story)
+        session.send("I walk.")
+        await session.turnTask?.value
+        session.send("I keep walking.")
+        await session.turnTask?.value
+        XCTAssertNil(session.error)
+        XCTAssertEqual(client.requests.count, 3)
+        for r in client.requests {
+            XCTAssertEqual(rulesNotes(r.sent).count, 1, "once in every request")
+            XCTAssertTrue(rulesNotes(r.messages).isEmpty, "not part of the conversation")
+            XCTAssertEqual(r.sent[r.turnStart!].parts.last, r.standing.last, "right after the turn's opening message")
+        }
+        // On a turn's first request it is the very last thing; on its tool round it stays where the DM read it.
+        XCTAssertEqual(client.requests[0].sent.last?.parts.last.flatMap { if case .text(let t) = $0 { return t }; return nil }?
+            .hasPrefix(TableRules.noteTag), true)
+        XCTAssertEqual(client.requests[1].sent.last?.parts.last.flatMap { if case .text(let t) = $0 { return t }; return nil }?
+            .hasPrefix(TableRules.noteTag), true)
+        XCTAssertEqual(client.requests[2].turnStart, client.requests[1].turnStart)
+        XCTAssertEqual(client.requests[2].sent.last?.parts, [.toolResult(DMToolResult(callID: "l1", text: "Saved 1 pronunciations.", isError: false))])
+        // On Claude's wire: one block, last, never cached, and no automatic cache mark.
+        let claude = ClaudeClient(apiKey: "k", model: "claude-opus-5-5", effort: "medium", fastMode: false)
+        let body = claude.body(client.requests[1])
+        XCTAssertNil(body["cache_control"])
+        let last = try XCTUnwrap(body["messages"]?.arrayValue?.last?["content"]?.arrayValue)
+        XCTAssertTrue(last.last?["text"]?.stringValue?.hasPrefix(TableRules.noteTag) ?? false)
+        XCTAssertNil(last.last?["cache_control"])
+        XCTAssertNotNil(last[last.count - 2]["cache_control"], "the mark sits just before the rules")
+        // Never saved, never shown.
+        let saved = store.messages(for: session.story, chapter: 1)
+        XCTAssertTrue(rulesNotes(saved).isEmpty)
+        XCTAssertFalse(session.entries.contains { $0.text.contains("[[") })
+    }
+
+    func testAChapterSavedWithOldPerMessageNotesSendsThemOnce() async throws {
+        let client = playing([.text(Self.turnReply)])
+        let story = store.createStory(title: "The Lantern Road", bible: "# The Lantern Road\n\nKit walks the lantern road at dusk.")
+        store.saveTableRules(grimRules(), for: story)
+        let oldNote = TableRules.turnNote(grimRules())
+        let thought = DMPart.kept(DMKeptPart(provider: "Anthropic", data: ["type": "thinking", "thinking": "", "signature": "s1"]))
+        store.saveMessages([DMMessage(.table, oldNote + [.text("Begin Chapter 1.")]),
+                            DMMessage(.dm, [thought, .text(Self.turnReply)]),
+                            DMMessage(.table, oldNote + [.said("B) Rest", by: nil)]),
+                            DMMessage(.dm, [thought, .text(Self.turnReply)])], for: story, chapter: 1)
+        let session = GameSession(story: story, settings: settings, narrator: narrator, listener: listener, table: table,
+                                  cloud: cloud, platform: platform, pictures: pictures, store: store)
+        XCTAssertFalse(session.entries.contains { $0.text.contains("[[") }, "the old notes stay hidden")
+        session.send("I walk.")
+        await session.turnTask?.value
+        XCTAssertNil(session.error)
+        let r = try XCTUnwrap(client.requests.first)
+        XCTAssertEqual(rulesNotes(r.sent).count, 1, "the old copies are left out; the standing block carries the rules")
+        // The saved chapter keeps its old notes untouched (restore points fingerprint its messages).
+        XCTAssertEqual(rulesNotes(store.messages(for: story, chapter: 1)).count, 2)
+        // Claude gets the earlier turns without their thinking, which was thought with the old notes in place.
+        let wire = ClaudeWire.messages(r)
+        XCTAssertFalse("\(wire)".contains("signature"))
+    }
+
+    func testTheFrozenPartIsTheSameEveryTurnAndTheHistoryOnlyGrows() async throws {
+        let client = playing([.text(Self.turnReply), .text(Self.turnReply), .text(Self.turnReply)])
+        var w = World()
+        w.entries = [WorldEntry(id: "kit", kind: .person, name: "Kit", known: "A lamplighter.", revealed: true),
+                     WorldEntry(id: "bridge", kind: .place, name: "Old Bridge", known: "Stone, mossy.", secret: "It is hollow.")]
+        let session = makeSession(world: w, rules: grimRules())
+        for move in ["I walk.", "I cross the Old Bridge.", "I wait."] {
+            session.send(move)
+            await session.turnTask?.value
+        }
+        XCTAssertNil(session.error)
+        let r = client.requests
+        XCTAssertEqual(r.count, 3)
+        XCTAssertEqual(r[0].instructions, r[1].instructions)
+        XCTAssertEqual(r[1].instructions, r[2].instructions)
+        XCTAssertTrue(r[0].instructions.sections.last?.text.contains("It is hollow.") ?? false, "the world rides with the bible")
+        XCTAssertEqual(r[0].standing, r[2].standing)
+        for (a, b) in [(r[0], r[1]), (r[1], r[2])] {
+            XCTAssertEqual(Array(b.messages.prefix(a.messages.count)), a.messages, "nothing kept changes")
+            let start = a.turnStart!
+            XCTAssertEqual(Array(wire(b).prefix(start)), Array(wire(a).prefix(start)), "what Claude read before the turn is byte-identical")
+        }
+    }
+
+    func testRecallSendsAnEntryThePlayerNamesOnceAndHidesIt() async throws {
+        let client = playing([.text(Self.turnReply), .text(Self.turnReply)])
+        var w = World()
+        for i in 0..<300 {
+            w.entries.append(WorldEntry(id: "stall-\(i)", kind: .place, name: "Stall \(i)",
+                                        known: String(repeating: "A market stall with a long story. ", count: 6), lastChapter: 1))
+        }
+        w.entries.append(WorldEntry(id: "tinker", kind: .person, name: "Odo the Tinker", known: String(repeating: "Mends kettles and pots for the whole market. ", count: 5), secret: "Owes the guild."))
+        let session = makeSession(world: w)
+        let frozen = try XCTUnwrap(session.instructions.sections.last?.text)
+        XCTAssertLessThanOrEqual(ContextBuilder.tokens(session.frozenWorld), session.context.budget.digest + session.context.budget.index + 5,
+                                 "a world of 300 entries stays within budget")
+        XCTAssertFalse(frozen.contains("Owes the guild."), "the tinker is not held in full")
+        session.send("I ask Odo the Tinker about the road.")
+        await session.turnTask?.value
+        let note = try XCTUnwrap(client.requests[0].messages.last?.texts.first { $0.hasPrefix(ContextBuilder.recallTag) })
+        XCTAssertTrue(note.contains("Owes the guild."))
+        XCTAssertLessThanOrEqual(ContextBuilder.tokens(note), session.context.budget.recall)
+        XCTAssertFalse(session.entries.contains { $0.text.contains("[[world]]") }, "hidden from the players")
+        // Named again: already sent, so not again.
+        session.send("Odo the Tinker nods. I nod back.")
+        await session.turnTask?.value
+        XCTAssertNil(client.requests[1].messages.last?.texts.first { $0.hasPrefix(ContextBuilder.recallTag) })
+    }
+
+    func testTheChapterLimitsComeFromTheBuilder() async throws {
+        let client = playing([.text(Self.turnReply), .text(Self.turnReply)])
+        let session = makeSession()
+        func note(_ used: Int) -> String? {
+            session.story.contextTokens = used
+            return session.contextNote().first.flatMap { if case .text(let t) = $0 { return t }; return nil }
+        }
+        XCTAssertNil(note(139_999))
+        XCTAssertTrue(note(140_000)?.contains("getting long") ?? false)
+        XCTAssertTrue(note(170_000)?.contains("End the chapter with this turn") ?? false)
+        XCTAssertTrue(note(300_000)?.contains("End the chapter with this turn") ?? false)
+        // The old 185k stop is gone: the chapter goes on, with the must-end note.
+        client.size = 190_000
+        session.story.contextTokens = 190_000
+        session.send("I walk.")
+        await session.turnTask?.value
+        XCTAssertFalse(session.story.chapterComplete)
+        XCTAssertTrue(client.requests[0].messages.last?.texts.contains { $0.contains("End the chapter with this turn") } ?? false)
+        // At the hard stop the turn is kept and shown, then the chapter closes and the player is told.
+        client.size = 300_000
+        session.send("I keep walking.")
+        await session.turnTask?.value
+        XCTAssertNil(session.error)
+        XCTAssertEqual(session.entries.filter { $0.role == .dm }.count, 2)
+        XCTAssertEqual(store.messages(for: session.story, chapter: 1).count, 4)
+        XCTAssertTrue(session.story.chapterComplete)
+        XCTAssertTrue(session.awaitingNextChapter)
+        XCTAssertEqual(session.notice, "This chapter's conversation is full, so it ends here. The next chapter carries on from the latest story notes.")
+    }
+
+    func testAnOldStoryWithNoWorldAndNoRulesSendsTheSameRequestAsBefore() async throws {
+        let client = playing([.text(Self.turnReply)])
+        let session = makeSession()
+        session.send("I light the lantern.")
+        await session.turnTask?.value
+        let r = try XCTUnwrap(client.requests.first)
+        XCTAssertTrue(r.standing.isEmpty)
+        // The request as the build before this one made it: the story's instructions with the bible alone, and
+        // the conversation as saved.
+        let before = DMRequest(instructions: DMInstructions.story(appRules: StoryStore.resource("app-instructions", "md") ?? "",
+                                                                  framework: store.framework(), universe: nil,
+                                                                  bible: store.bible(for: session.story)),
+                               messages: [DMMessage(.table, [.said("I light the lantern.", by: nil)])],
+                               tools: DMTools.tools(multiplayer: false), toolsAllowed: true)
+        let claude = ClaudeClient(apiKey: "k", model: "claude-opus-5-5", effort: "medium", fastMode: false)
+        XCTAssertEqual(claude.body(r), claude.body(before))
+        XCTAssertEqual(claude.body(r)["cache_control"], ["type": "ephemeral"], "automatic caching, as before")
     }
 }

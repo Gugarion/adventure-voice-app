@@ -9,7 +9,8 @@ extension GameSession {
     /// The host saved the wizard. The DM plays by the new rules from the next message on.
     func saveTableRules(_ r: TableRules) { store.saveTableRules(r, for: story) }
 
-    /// The rules, hidden, with every message to the DM; nothing while the story has none.
+    /// The rules for the DM, sent with each turn as its standing block (never kept in the chapter); nothing
+    /// while the story has none.
     func tableRulesNote() -> [DMPart] { TableRules.turnNote(tableRules) }
 
     /// A failed turn takes back what the DM's save_table_rules did during it.
