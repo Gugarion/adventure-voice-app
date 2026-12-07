@@ -149,9 +149,9 @@ enum StorySoFar {
         case .threads: page.threads.append(line)
         case .chapterLog:
             var text = line
-            if let (n, rest) = chapterPrefix(line) {
-                chapter = n
-                text = rest
+            if let found = chapterPrefix(line) {
+                chapter = found.0
+                text = found.1
             }
             guard !text.isEmpty else { return }       // "Chapter 2" alone heads the lines after it
             if let last = page.chapters.last, last.chapter == chapter {
