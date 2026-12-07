@@ -11,26 +11,12 @@ struct RejoinLink: Equatable, Hashable {
     var table: UUID
     var mode: RejoinMode
 
-    var url: URL {
-        var c = URLComponents()
-        c.scheme = "adventurevoice"
-        c.host = "rejoin"
-        c.queryItems = [URLQueryItem(name: "table", value: table.uuidString), URLQueryItem(name: "mode", value: mode.rawValue)]
-        return c.url ?? URL(string: "adventurevoice://open")!
-    }
+    /// Built by JoinLink, which also reads it back (JoinLink.parse), so there is one set of link rules.
+    var url: URL { JoinLink.appLink(.rejoin(self)) }
 
     init(table: UUID, mode: RejoinMode) {
         self.table = table
         self.mode = mode
-    }
-
-    init?(_ url: URL) {
-        guard url.scheme == "adventurevoice", url.host == "rejoin" else { return nil }
-        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
-        guard let t = items.first(where: { $0.name == "table" })?.value.flatMap(UUID.init(uuidString:)),
-              let m = items.first(where: { $0.name == "mode" })?.value.flatMap(RejoinMode.init(rawValue:)) else { return nil }
-        table = t
-        mode = m
     }
 }
 

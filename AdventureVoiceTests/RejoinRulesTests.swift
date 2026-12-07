@@ -12,12 +12,12 @@ final class RejoinRulesTests: XCTestCase {
             let link = RejoinLink(table: id, mode: mode)
             XCTAssertEqual(link.url.scheme, "adventurevoice")
             XCTAssertEqual(link.url.host, "rejoin")
-            XCTAssertEqual(RejoinLink(link.url), link)
+            XCTAssertEqual(JoinLink.parse(link.url, address: nil), .rejoin(link))
         }
-        XCTAssertNil(RejoinLink(URL(string: "adventurevoice://open")!))
-        XCTAssertNil(RejoinLink(URL(string: "adventurevoice://rejoin?table=nope&mode=cloud")!))
-        XCTAssertNil(RejoinLink(URL(string: "adventurevoice://rejoin?table=\(id.uuidString)&mode=carrier-pigeon")!))
-        XCTAssertNil(RejoinLink(URL(string: "https://rejoin?table=\(id.uuidString)&mode=cloud")!))
+        XCTAssertNil(JoinLink.parse(URL(string: "adventurevoice://open")!, address: nil))
+        XCTAssertNil(JoinLink.parse(URL(string: "adventurevoice://rejoin?table=nope&mode=cloud")!, address: nil))
+        XCTAssertNil(JoinLink.parse(URL(string: "adventurevoice://rejoin?table=\(id.uuidString)&mode=carrier-pigeon")!, address: nil))
+        XCTAssertNil(JoinLink.parse(URL(string: "https://rejoin?table=\(id.uuidString)&mode=cloud")!, address: nil))
     }
 
     func testHostAwayWhenTheTableStopsUpdating() {
