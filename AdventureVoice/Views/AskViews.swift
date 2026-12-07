@@ -49,7 +49,7 @@ struct AskDMView: View {
                     .disabled(asking || question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 } footer: {
                     Text(suggesting
-                         ? "The DM works it in from the next turn, quietly. Nobody else sees it."
+                         ? "The DM works it in from the next move, quietly, or tap Apply now below. Nobody else sees it."
                          : "Answers come only from what you've seen in the story, so nothing gets spoiled. Asking doesn't change the story.")
                 }
                 if suggesting, let review, let reviewed, DescriptionCheck.same(reviewed, question), !review.isEmpty {
@@ -69,7 +69,13 @@ struct AskDMView: View {
                             Text(note).font(.callout)
                                 .swipeActions { Button("Remove", role: .destructive) { session.removeHostNote(note) } }
                         }
-                    } header: { Text("Changes waiting for the next turn") } footer: { Text("Swipe one to take it back.") }
+                        if isHost {
+                            Button { session.applyNow(); dismiss() } label: {
+                                Label("Apply now", systemImage: "paperplane").oneLine()
+                            }
+                            .disabled(session.applyNowBlocked != nil)
+                        }
+                    } header: { Text("Changes waiting for the DM") } footer: { Text(waitingFooter) }
                 }
             }
             .navigationTitle("Ask the DM")
@@ -77,6 +83,14 @@ struct AskDMView: View {
             .toolbar { Button("Done") { dismiss() } }
             .onAppear { if question.isEmpty { question = request.question } }
         }
+    }
+
+    /// When the waiting changes go, said plainly.
+    private var waitingFooter: String {
+        guard isHost else { return "Goes to the DM with the next move. Swipe one to take it back." }
+        var t = "Goes to the DM with the next move, or tap Apply now to send everything waiting at once. The options change only if they need to. Swipe one to take it back."
+        if let why = session.applyNowBlocked { t += "\n" + why }
+        return t
     }
 
     private func giveToDM(_ text: String) {

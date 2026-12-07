@@ -94,6 +94,12 @@ struct SharedScreenBoard: View {
                             .lineSpacing(unit * 0.25)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                    ForEach(Array(view.notes.enumerated()), id: \.offset) { _, note in
+                        Label(note, systemImage: "text.bubble")
+                            .font(.system(size: unit * 0.8))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     if view.phase == .thinking {
                         Label("The DM is thinking...", systemImage: "ellipsis.bubble")
                             .font(.system(size: unit))

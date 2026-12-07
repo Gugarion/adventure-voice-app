@@ -27,6 +27,7 @@ struct RestorePoint: Codable, Identifiable {
     var pronunciations: [Pronunciation]
     var illustrations: [Illustration]
     var hostNotes: [String]
+    var rulesWaiting: Bool? = nil   // an Apply now's point: changed table rules were waiting for the DM too
 }
 
 /// The list shown in "Step back further": newest last on disk, newest first on screen.
@@ -37,6 +38,7 @@ struct RewindEntry: Codable, Identifiable, Hashable {
     var bible: String
     var universeBible: String?
     var speakerID: UUID? = nil      // whose move it was before (nil in stories from before this was kept)
+    var applied: Bool? = nil        // the point before an Apply now (ApplyNow), not before a move
 }
 
 extension StoryStore {
@@ -63,7 +65,7 @@ extension StoryStore {
         }
         store(p, pointURL(p.id, s))
         let entry = RewindEntry(id: p.id, created: p.created, label: p.label, bible: p.bible, universeBible: p.universeBible,
-                                speakerID: p.speakerID)
+                                speakerID: p.speakerID, applied: p.sent == ApplyNow.tag ? true : nil)
         let (kept, dropped) = RewindRules.prune(rewindEntries(for: s) + [entry])
         for d in dropped { try? FileManager.default.removeItem(at: pointURL(d.id, s)) }
         store(kept, rewindIndexURL(s))

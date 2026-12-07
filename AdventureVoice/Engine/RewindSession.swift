@@ -124,6 +124,11 @@ extension GameSession {
             return
         }
         let point = found.point
+        // What Apply now sent after this point goes back to waiting: the corrections and changes were about the story
+        // as it stood, and the DM's saves of them are undone with everything else. (Stepping back to an Apply now's
+        // own point puts back what was waiting then, with the options before it.)
+        let carried = rewindList.drop { $0.id != id }.dropFirst().filter { $0.applied == true }
+            .compactMap { store.restorePoint($0.id, for: story)?.point }
         let chapterMessages = point.story.chapter == story.chapter ? messages : store.messages(for: story, chapter: point.story.chapter)
         guard RewindRules.matches(chapterMessages, count: point.messageCount, lastDigest: point.lastMessage,
                                   older: store.olderMessages(for: story, chapter: point.story.chapter),
@@ -157,6 +162,12 @@ extension GameSession {
         choiceTimer?.cancel()
         choiceTimer = nil
         party = RewindRules.mergeParty(current: party, saved: point.party)
+        for p in carried {
+            party.corrections += p.party.corrections.filter { c in !party.corrections.contains { $0.id == c.id } }
+            hostNotes += p.hostNotes.filter { !hostNotes.contains($0) }
+        }
+        if !carried.isEmpty { store.saveHostNotes(hostNotes, for: story) }
+        rulesWaiting = rulesWaiting || ([point] + carried).contains { $0.rulesWaiting == true }
         saveParty()
         store.dropRestorePoints(from: id, for: story)
         logUndo(to: point.story.chapter, turn: point.messageCount, label: point.label, reason: reason)
@@ -167,7 +178,9 @@ extension GameSession {
         if let reason { addHostNote(RewindRules.reasonNote(reason, label: "\u{201C}\(point.label)\u{201D}", redo: redo)) }
         let who = point.speakerID.flatMap { party.player($0) }
         if redo {
-            if point.sent.hasPrefix("Begin Chapter") && story.chapterComplete {
+            if point.sent == ApplyNow.tag {
+                applyNow()                          // the same waiting items, for a new answer
+            } else if point.sent.hasPrefix("Begin Chapter") && story.chapterComplete {
                 beginNextChapter()
             } else {
                 post(point.sent, speaker: who, actors: point.actors)

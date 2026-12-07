@@ -14,6 +14,7 @@ final class GameSession: ObservableObject {
         var dmTurn: Int?               // 0-based index of this DM turn in the chapter
         var result: ChoiceResult?      // a closed Party choice, shown as its options rather than as text
         var fate: FateOutcome?         // the fate check drawn for this move, shown with it
+        var notes: [String] = []       // the DM's short out-of-turn answers to Apply now, shown under the turn
     }
 
     @Published var story: StoryMeta
@@ -69,6 +70,9 @@ final class GameSession: ObservableObject {
     @Published var world: World                  // every person, place and thing of the story (WorldSession.swift)
     @Published var worldSpoilers: Set<String>    // world entries the host unlocked for themself (never sent to a table)
     @Published var hostNotes: [String]           // the host's changes, going to the DM with the next turn
+    /// The host changed the table rules since the DM last heard from the table (it plays by them from the next
+    /// message either way; this is what Apply now offers to send at once).
+    @Published var rulesWaiting = false
     @Published var lookTips: [String: DescriptionCheck.Checked] = [:]   // "Check every look": tips by visual guide key
     @Published var checkingLooks = false
     /// Every entry that applies here (this story's, its universe's, every story's); the voices use `effective`.
@@ -432,6 +436,8 @@ final class GameSession: ObservableObject {
         logMove(text, by: speaker?.id)               // before the turn, so it reads the options it answers
         let partyBefore = party
         let notesBefore = hostNotes
+        let rulesBefore = rulesWaiting
+        rulesWaiting = false                         // the rules go with every turn as its standing block
         pendingPoint = makeRestorePoint(text: text, speaker: speaker, actors: actors, hostNotes: notesBefore)
         // The host's out-of-game changes ride along, hidden, with whatever goes to the DM next.
         let hostBlocks: [DMPart] = hostNotes.isEmpty ? [] : [.text(
@@ -477,6 +483,7 @@ final class GameSession: ObservableObject {
                 self.hostNotes = notesBefore + self.hostNotes
                 self.store.saveHostNotes(self.hostNotes, for: self.story)
             }
+            self.rulesWaiting = rulesBefore || self.rulesWaiting
             if let onFail {
                 onFail()
             } else if !text.hasPrefix("Begin Chapter") && !text.hasPrefix("[[") {
@@ -653,11 +660,34 @@ final class GameSession: ObservableObject {
     func rebuildEntries() {
         var out: [Entry] = []
         var dmTurn = 0
+        // An Apply now exchange changes the turn it answers instead of making one (Core/ApplyNow.swift): `applying`
+        // holds that turn (nil when there's none), its text and notes before the exchange, and the answer so far.
+        var applying: (target: Int?, text: String, notes: [String], reply: String)?
         for (index, m) in messages.enumerated() {
+            if ApplyNow.isRequest(m) {
+                let target = out.lastIndex { $0.role == .dm }
+                applying = (target, target.map { out[$0].text } ?? "", target.map { out[$0].notes } ?? [], "")
+                continue
+            }
+            if m.role == .table && !m.texts.isEmpty { applying = nil }      // a tool round's results carry on
             var text = m.texts
                 .filter { !$0.hasPrefix("[[party]]") && !$0.hasPrefix("[[host note]]") && !$0.hasPrefix("[[app]]") && !TableRules.isNote($0)
+                          && !$0.hasPrefix("[[player correction]]")
                           && !FateCheck.isNote($0) && !$0.hasPrefix(ContextBuilder.recallTag) }   // hidden notes
                 .joined(separator: "\n")
+            if m.role == .dm, var a = applying {
+                if !text.isEmpty {
+                    a.reply += (a.reply.isEmpty ? "" : "\n") + text
+                    applying = a
+                    if let t = a.target {
+                        out[t].text = ApplyNow.turnText(a.text, answeredBy: a.reply)
+                        out[t].parsed = TurnParser.parse(out[t].text)
+                        let note = ApplyNow.reply(a.reply).note
+                        out[t].notes = a.notes + (note.isEmpty ? [] : [note])
+                    }
+                }
+                continue
+            }
             if m.role == .table {
                 let result = text.hasPrefix("[[party choice]]")
                     ? party.choiceResults[Party.resultKey(chapter: story.chapter, message: index)] : nil
