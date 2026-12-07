@@ -733,7 +733,7 @@ extension GameSession {
         state.voteLimit = party.voteLimit
         state.hiddenVotes = party.hiddenVotes
         state.ceiling = party.ceiling.isEmpty ? nil : party.ceiling
-        state.canPaint = settings.backendKind.isAutomatic && settings.backend != nil
+        state.canPaint = settings.backendKind.isAutomatic && settings.hasBackend
         state.takeBack = playerID.map { canUndo && lastMove(by: $0) != nil }
         state.mood = party.tableMood && !party.mood.isEmpty ? party.mood : nil
         if story.chapterComplete, phase != .thinking { state.crawl = crawlAwards }

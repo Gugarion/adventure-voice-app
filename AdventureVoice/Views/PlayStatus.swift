@@ -10,7 +10,7 @@ struct HostStatusStrip: View {
 
     init(session: GameSession, showPaintQueue: @escaping () -> Void, openArc: @escaping (UUID) -> Void) {
         self._session = ObservedObject(wrappedValue: session)
-        self._narrator = ObservedObject(wrappedValue: session.narrator)
+        self._narrator = ObservedObject(wrappedValue: session.phoneNarrator)
         self.showPaintQueue = showPaintQueue
         self.openArc = openArc
     }

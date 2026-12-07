@@ -72,7 +72,7 @@ final class GameSession: ObservableObject {
     /// Every entry that applies here (this story's, its universe's, every story's); the voices use `effective`.
     @Published private(set) var pronunciations: [Pronunciation] { didSet { narrator.pronunciations = Pronunciation.effective(pronunciations) } }
     var answering: Set<UUID> = []                    // players whose question is being answered now
-    private var voiceSetCache: (set: TableVoiceSet, key: Int)?
+    var voiceSetCache: (set: TableVoiceSet, key: Int)?       // the voices other phones get (TableVoices.swift)
     var pendingAction: (() -> Void)?
     var pendingDraft = ""
     var pendingTask: Task<Void, Never>?
@@ -99,34 +99,46 @@ final class GameSession: ObservableObject {
         var id: String { playerID.uuidString + (composing ? "-secret" : "") }
     }
 
-    let narrator = Narrator()
-    let listener = Listener()
-    let table = TableHost()                                  // other phones in the room, when the host opens the table
+    let narrator: any NarratorPort
+    let listener: any ListenerPort
+    let table: any TableHostPort                             // other phones in the room, when the host opens the table
     let presence = TablePresence()                           // joins and leaves, told on every phone
-    let cloud = CloudHost()                                   // players anywhere, live or on their own time, over iCloud
-    let settings: AppSettings
-    let store = StoryStore.shared
+    let cloud: any CloudHostPort                             // players anywhere, live or on their own time
+    let settings: any SettingsPort
+    let platform: any PlatformPort                           // the rest of what the device does for the story
+    let pictures: any PicturesPort                           // the picture engines and their queue
+    let store: StoryStore
     var messages: [JSON] = []
     var system: JSON = .null
     var turnTask: Task<Void, Never>?
     private var listenerSink: AnyObject?
     private var tableSink: AnyObject?
-    /// Whether the app is in front of the player; the platform's shell supplies the answer (platformSetup).
+    /// Whether the app is in front of the player; the platform's shell supplies the answer (PlatformPort.attach).
     var appPresence: @MainActor () -> AppPresence = { .active }
     var platformHooks: [Any] = []               // whatever the platform's shell needs kept alive with the session
 
-    init(story: StoryMeta, settings: AppSettings) {
+    /// Each platform's shell passes in its own objects for the ports (on iPhone: SessionOnPhone.swift).
+    init(story: StoryMeta, settings: any SettingsPort, narrator: any NarratorPort, listener: any ListenerPort,
+         table: any TableHostPort, cloud: any CloudHostPort, platform: any PlatformPort, pictures: any PicturesPort,
+         store: StoryStore = .shared) {
+        self.narrator = narrator
+        self.listener = listener
+        self.table = table
+        self.cloud = cloud
+        self.platform = platform
+        self.pictures = pictures
+        self.store = store
         self.story = story
         self.settings = settings
         self.handsFreeActive = settings.handsFree
-        self.visualGuide = StoryStore.shared.visualGuide(for: story)
-        self.illustrations = StoryStore.shared.illustrations(for: story)
-        self.voices = StoryStore.shared.voices(for: story)
-        self.party = StoryStore.shared.party(for: story)
-        self.lore = StoryStore.shared.lore(for: story)
-        self.hostNotes = StoryStore.shared.hostNotes(for: story)
-        StoryStore.shared.moveOldPronunciations(for: story)
-        self.pronunciations = StoryStore.shared.pronunciations(for: story)
+        self.visualGuide = store.visualGuide(for: story)
+        self.illustrations = store.illustrations(for: story)
+        self.voices = store.voices(for: story)
+        self.party = store.party(for: story)
+        self.lore = store.lore(for: story)
+        self.hostNotes = store.hostNotes(for: story)
+        store.moveOldPronunciations(for: story)
+        self.pronunciations = store.pronunciations(for: story)
         loadChapter()
 
         narrator.pronunciations = Pronunciation.effective(pronunciations)
@@ -144,20 +156,21 @@ final class GameSession: ObservableObject {
         listener.onFinal = { [weak self] heard in self?.handleHeard(heard) }
         listener.onGaveUp = { [weak self] in self?.heardNothing() }
         // Show the live transcript while listening.
-        listenerSink = ChangeWatch.observe(listener) { [weak self] in self?.objectWillChange.send() }
+        listenerSink = listener.observeChanges { [weak self] in self?.objectWillChange.send() }
         table.session = self
         cloud.session = self
+        pictures.session = self
         tableSink = ChangeWatch.observe(self) { [weak self] in
             self?.table.storyChanged()
             self?.cloud.storyChanged()
-            self?.refreshTableActivity()
+            self?.platform.refreshTableActivity()
         }
-        platformSetup()
+        platform.attach(self)
     }
 
     /// The player came back to the app: collect pictures the PC finished meanwhile, and catch up.
     func returnedToApp() {
-        collectFinishedPictures()
+        pictures.collectFinished()
         cloud.checkNow()                  // moves made while the app was away, at once
         clearStaleWriting()
         recoverOnReturn()
@@ -178,6 +191,16 @@ final class GameSession: ObservableObject {
     var awaitingNextChapter: Bool { story.chapterComplete }
 
     // MARK: Pictures (ArtQueue.swift)
+
+    /// A request for Apple's Image Playground sheet, which PlayView presents.
+    struct AppleSheetRequest: Identifiable {
+        let id = UUID()
+        var chapter: Int
+        var turn: Int
+        var scene: SceneLine
+        var concepts: [String]
+        var referenceURL: URL?
+    }
 
     @Published var appleSheet: AppleSheetRequest?
     @Published var artJobs: [PendingArt] = []     // requested and not in yet, in order
@@ -242,14 +265,14 @@ final class GameSession: ObservableObject {
         }
         listener.silenceTimeout = settings.silenceSeconds
         narrator.readOptions = settings.readOptions
-        collectFinishedPictures()
-        loadSheetDrafts()
-        makeMissingSheets()
+        pictures.collectFinished()
+        pictures.loadSheetDrafts()
+        pictures.makeMissingSheets()
         if party.skipVote != nil { updateParty { $0.skipVote = nil } }   // a vote left open when the story closed
         resumePartyChoice()
         tidyOptionReactions()
-        resumeCloud()
-        AudioSessionSetup.configure()
+        platform.resumeCloud()
+        platform.configureAudio()
         resumeInterviews()
         if story.lobby == true && messages.isEmpty {
             // Started with friends: the lobby waits for the host to start.
@@ -439,12 +462,12 @@ final class GameSession: ObservableObject {
     private func runTurn(rollbackTo rollback: Int, requireNarration: Bool, onFail: @escaping @MainActor () -> Void) async {
         turnRunning = true
         // A quick switch to another app shouldn't cut the DM off mid-turn: ask iOS for time to finish.
-        let background = BackgroundTime.begin("DM turn")
-        defer { turnRunning = false; background.end() }
+        let endBackground = platform.beginBackgroundTime("DM turn")
+        defer { turnRunning = false; endBackground() }
         phase = .thinking
         liveText = ""
         narrator.beginTurn()
-        let engine = TurnEngine(client: settings.client)
+        let engine = TurnEngine(client: settings.turnClient)
         // What the DM's tools may change, so a turn that fails leaves the story exactly as it was.
         let before = takeSnapshot()
         do {
@@ -477,11 +500,11 @@ final class GameSession: ObservableObject {
             if phase == .thinking { phase = .speaking }
             narrator.finishTurn()
             if party.isMultiplayer, let body = latestDMTurn?.parsed?.body {
-                StayActive.alert(story.title, body.split(separator: "\n").first.map(String.init) ?? body, id: "host-turn")
+                platform.alert(story.title, body.split(separator: "\n").first.map(String.init) ?? body, id: "host-turn")
             }
             if let turn = latestDMTurn, settings.autoIllustrate, settings.backendKind.isAutomatic, turn.parsed?.scene != nil,
                !illustrations.contains(where: { $0.chapter == story.chapter && $0.turn == turn.dmTurn }) {
-                illustrate(turn)
+                pictures.illustrate(turn)
             }
         } catch {
             // Undo the half-finished turn so the conversation stays valid, and give the words back.
@@ -525,8 +548,8 @@ final class GameSession: ObservableObject {
         for key in changedSheets { sheetsTried.remove(key); staleSheets.insert(key) }
         visualGuide = guide
         store.saveVisualGuide(guide, for: story)
-        dropOrphanDrafts()
-        makeMissingSheets()
+        pictures.dropOrphanDrafts()
+        pictures.makeMissingSheets()
     }
 
     func clearDeclarations() { declarations = [:] }
@@ -541,27 +564,11 @@ final class GameSession: ObservableObject {
         let description = entry?.voice ?? ""
         var used = Set(voices.values.map(\.voice))
         used.insert(narratorProfile.voice)
-        let profile = VoiceCatalog.cast(key: key, description: description,
+        let profile = narrator.cast(key: key, description: description,
                                         engine: settings.characterEngine, avoid: used)
         voices[key] = profile
         store.saveVoices(voices, for: story)
         return profile
-    }
-
-    /// Between turns, locks the Qwen3 voices this story uses that aren't locked yet (see VoiceAnchors),
-    /// so their next lines already sound like they always will.
-    func prepareLockedVoices() {
-        guard appPresence() != .background else { return }   // no GPU in the background
-        guard VoiceAnchors.enabled, let q = settings.ttsRepos[.qwen3], let c = settings.ttsRepos[.custom],
-              TTSHost.wasDownloaded(q), !TTSHost.isDisabled(.qwen3), !TTSHost.isDisabled(.custom) else { return }
-        var sources = voices.values.filter { $0.engine == .qwen3 }
-        if narratorProfile.engine == .qwen3 { sources.append(narratorProfile) }
-        let todo = sources.filter { !VoiceAnchors.exists($0) }
-        guard !todo.isEmpty else { return }
-        Task {
-            let made = await TTSHost.shared.ensureAnchors(todo, qwenRepo: q, cloneRepo: c)
-            if made > 0 { notice = made == 1 ? "Made a steady Qwen3 voice so it sounds the same every line." : "Made \(made) steady Qwen3 voices so they sound the same every line." }
-        }
     }
 
     func setVoice(_ profile: VoiceProfile, for key: String) {
@@ -578,7 +585,7 @@ final class GameSession: ObservableObject {
         voices[key] = nil
         let entry = visualGuide.entry(key)
         let used = Set(voices.values.map(\.voice)).union([narratorProfile.voice])
-        setVoice(VoiceCatalog.cast(key: key, description: entry?.voice ?? "", engine: engine, avoid: used), for: key)
+        setVoice(narrator.cast(key: key, description: entry?.voice ?? "", engine: engine, avoid: used), for: key)
     }
 
     struct Speaker: Identifiable { var key: String; var name: String; var description: String?; var id: String { key } }
@@ -637,23 +644,6 @@ final class GameSession: ObservableObject {
     }
 }
 
-
-// MARK: Voices for joined phones
-
-extension GameSession {
-    /// The host's voices as other phones get them, worked out again only when something changed
-    /// (or every half minute, to pick up newly locked Qwen3 clips).
-    var tableVoices: TableVoiceSet {
-        var h = Hasher()
-        h.combine(voices); h.combine(narratorProfile); h.combine(party.voicesLocked)
-        h.combine(Int(Date().timeIntervalSince1970 / 30))
-        let key = h.finalize()
-        if let c = voiceSetCache, c.key == key { return c.set }
-        let set = makeTableVoices(narrator: narratorProfile)
-        voiceSetCache = (set, key)
-        return set
-    }
-}
 
 // MARK: Pronunciation guide
 

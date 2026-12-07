@@ -165,7 +165,7 @@ extension GameSession {
             }
             guard let url = share?.url else { return "iCloud didn't make an invite link. Try again in a moment." }
             updateParty { $0.cloudShareURL = url.absoluteString }
-            cloud.connect(CloudDrop(db: db, zone: zone), name: "iCloud")
+            phoneCloud.connect(CloudDrop(db: db, zone: zone), name: "iCloud")
             cloudTables.host = cloud
             await cloudTables.subscribe()
             return nil
@@ -176,7 +176,7 @@ extension GameSession {
 
     /// Stops sharing: the table's zone (and the invite) is deleted from iCloud. The story stays on this phone.
     func stopCloudTable() async {
-        cloud.disconnect()
+        phoneCloud.disconnect()
         updateParty { $0.cloudShareURL = nil }
         await CloudTables.shared.endTable(story.id, phones: party.players.compactMap(\.deviceID))
     }
@@ -184,7 +184,7 @@ extension GameSession {
     /// Picks the shared table back up when the story opens.
     func resumeCloud() {
         guard party.cloudShareURL != nil, !cloud.isConnected else { return }
-        cloud.connect(CloudDrop(db: CloudTables.shared.container.privateCloudDatabase, zone: cloudZone), name: "iCloud")
+        phoneCloud.connect(CloudDrop(db: CloudTables.shared.container.privateCloudDatabase, zone: cloudZone), name: "iCloud")
         CloudTables.shared.host = cloud
         Task { await CloudTables.shared.subscribe() }
     }

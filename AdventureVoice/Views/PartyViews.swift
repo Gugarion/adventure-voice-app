@@ -120,8 +120,8 @@ struct InviteSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                NearbyPhonesSection(table: session.table, session: session)
-                CloudSection(cloud: session.cloud, session: session)
+                NearbyPhonesSection(table: session.phoneTable, session: session)
+                CloudSection(cloud: session.phoneCloud, session: session)
             }
             .navigationTitle("Invite")
             .navigationBarTitleDisplayMode(.inline)

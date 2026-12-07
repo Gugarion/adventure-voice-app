@@ -42,7 +42,7 @@ struct PlayView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            JoinRequestBanner(table: session.table)
+            JoinRequestBanner(table: session.phoneTable)
             RedrawCard(session: session)
             ScrollViewReader { proxy in
                 ScrollView {
@@ -60,7 +60,7 @@ struct PlayView: View {
                                 .accessibilityFocused($focusedTurn, equals: entry.id)
                         }
                         if session.streaming {
-                            LiveTurnText(live: session.live, narrator: session.narrator).id("live")
+                            LiveTurnText(live: session.live, narrator: session.phoneNarrator).id("live")
                         } else if session.phase == .thinking {
                             ProgressView("The DM is thinking...").id("live")
                         }
@@ -249,8 +249,8 @@ struct PlayView: View {
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
             session.stopAll()
-            session.table.close()
-            session.cloud.disconnect()
+            session.phoneTable.close()
+            session.phoneCloud.disconnect()
             TableActivityController.shared.end()
             StorySync.openStory = nil
             Task { await StorySync.shared.sync() }
@@ -297,13 +297,13 @@ struct PlayView: View {
             if session.party.isMultiplayer { PartyBar(session: session) }
             if session.phase == .listening {
                 HStack(alignment: .top) {
-                    Text(session.listener.transcript.isEmpty ? "Listening..." : session.listener.transcript)
+                    Text(session.phoneListener.transcript.isEmpty ? "Listening..." : session.phoneListener.transcript)
                         .font(.callout).foregroundStyle(.secondary).lineLimit(3)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Button("Cancel", role: .cancel) { session.stopListening() }
                         .pill()
-                    if !session.listener.transcript.isEmpty {
-                        Button("Send") { session.listener.finish() }
+                    if !session.phoneListener.transcript.isEmpty {
+                        Button("Send") { session.phoneListener.finish() }
                             .pill(prominent: true)
                     }
                 }
@@ -390,7 +390,7 @@ struct PlayView: View {
 
     private func micTapped() {
         switch session.phase {
-        case .listening: session.listener.finish()
+        case .listening: session.phoneListener.finish()
         case .speaking: session.stopReading()
         default: session.listen()
         }
@@ -446,7 +446,7 @@ private struct EntryView: View {
             VStack(alignment: .leading, spacing: 10) {
                 if let turn = entry.dmTurn { IllustrationStrip(session: session, entry: entry, turn: turn) }
                 let passage = entry.parsed?.body ?? entry.text
-                ReadingText(text: passage, lore: session.lore, narrator: session.narrator,
+                ReadingText(text: passage, lore: session.lore, narrator: session.phoneNarrator,
                             active: isLatest && !session.streaming)
                     .contextMenu {
                         Button("Ask about this", systemImage: "questionmark.bubble") { ask(passage) }

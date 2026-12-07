@@ -1,6 +1,4 @@
-import AudioToolbox
 import Foundation
-import UIKit
 
 // Listening on the host's phone: hands-free listening after narration, hearing again once on silence,
 // voice commands, and a spoken reply held for a moment before it goes. The stored state is in GameSession.swift.
@@ -10,7 +8,7 @@ extension GameSession {
     func narrationFinished() {
         guard phase == .speaking else { return }
         phase = .idle
-        prepareLockedVoices()
+        platform.prepareLockedVoices()
         if skipAfterTurn { skipNow(); return }
         if offerPrivateScreen() { return }
         if handsFreeActive && !story.chapterComplete { listenAutomatically() }
@@ -21,14 +19,14 @@ extension GameSession {
         cancelAutoListen()
         if !retry { relistened = false }
         // Never open the mic by itself while the player is in another app.
-        guard UIApplication.shared.applicationState == .active else { return }
+        guard appPresence() == .active else { return }
         listenSoon = true
         autoListenTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 900_000_000)
             guard let self, !Task.isCancelled, self.listenSoon else { return }
             self.listenSoon = false
             guard self.phase == .idle, self.pendingSend == nil, self.privateScreen == nil else { return }
-            AudioServicesPlaySystemSound(1113)     // the system's "begin recording" tone
+            platform.playListenTone()     // the system's "begin recording" tone
             try? await Task.sleep(nanoseconds: 350_000_000)
             guard !Task.isCancelled, self.phase == .idle else { return }
             self.listen(auto: true)
@@ -59,11 +57,11 @@ extension GameSession {
         cancelPendingSend()
         narrator.stop()
         Task {
-            guard await Listener.requestPermissions() else {
+            guard await listener.requestPermissions() else {
                 error = "Allow the microphone and speech recognition in Settings to talk to the story."
                 return
             }
-            do { try listener.start(); phase = .listening; Haptics.micOpens() }
+            do { try listener.start(); phase = .listening; platform.haptic(.micOpens) }
             catch { self.error = error.localizedDescription; phase = .idle }
         }
     }
@@ -217,16 +215,16 @@ extension GameSession {
         case .dmPicks:
             guard let v = choiceVoter else { return false }
             choose(.vote(PartyChoice.dmPicks), by: v)
-            Haptics.accepted()
+            platform.haptic(.accepted)
         case .meanwhile(let move):
             guard party.choice != nil, let v = choiceVoter else { return false }
             choose(.meanwhile(move), by: v)
             narrator.sayBrief("Meanwhile move noted.")
-            Haptics.accepted()
+            platform.haptic(.accepted)
         case .confess(let thought):
             confess(thought, by: party.active?.id)
             narrator.sayBrief("The DM has it.")
-            Haptics.accepted()
+            platform.haptic(.accepted)
         case .help:
             phase = .speaking
             narrator.speakAll(VoiceCommand.spokenHelp(host: true))      // listens again afterwards in hands-free

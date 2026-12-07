@@ -1,4 +1,3 @@
-import CoreGraphics
 import Foundation
 
 extension VisualEntry {
@@ -32,9 +31,9 @@ extension GameSession {
         if e.kind != SharedDesignRules.kind, hadSheet || e.referenceImage == nil { sheetsTried.remove(key); staleSheets.insert(key) }
         store.saveVisualGuide(visualGuide, for: story)
         addHostNote("\(e.name)'s look changed in the story from chapter \(story.chapter)\(why.isEmpty ? "" : " (\(why))"). Their fixed look is now: \(look). Use exactly this look for \(e.name) whenever you save the visual guide.")
-        if canMakeSheets, e.kind != SharedDesignRules.kind { queueSheet(key) }
+        if pictures.canMakeSheets, e.kind != SharedDesignRules.kind { pictures.queueSheet(key) }
         repaintMembers(of: key)
-        fixUsers(of: key, was: was)
+        pictures.fixUsers(of: key, was: was)
     }
 
     /// The host corrected a look for the whole story (not a change in the story): tell the DM, and offer to
@@ -45,9 +44,9 @@ extension GameSession {
         updateLook(key: key, look: look)
         if e.sheet == true { sheetsTried.remove(key); staleSheets.insert(key) }
         addHostNote("The host reimagined \(e.name). Their fixed look is now: \(look). Use exactly this look for \(e.name) whenever you save the visual guide.")
-        if e.kind == KindRules.kind, canMakeSheets, e.sheet == true { queueSheet(key) }
+        if e.kind == KindRules.kind, pictures.canMakeSheets, e.sheet == true { pictures.queueSheet(key) }
         repaintMembers(of: key)
-        fixUsers(of: key, was: e.look)
+        pictures.fixUsers(of: key, was: e.look)
         offerRedraw(key: key)
     }
 
@@ -59,12 +58,6 @@ extension GameSession {
         visualGuide.entries[i].earlier = list.isEmpty ? nil : list
         if list.isEmpty { visualGuide.entries[i].since = nil }
         store.saveVisualGuide(visualGuide, for: story)
-    }
-
-    /// The sheet of the look before the current one, so a changed look is drawn as clearly the same one.
-    func earlierSheet(_ e: VisualEntry) -> CGImage? {
-        guard e.since != nil, let file = e.earlier?.last?.referenceImage else { return nil }
-        return ImageFiles.cgImage(at: store.imageURL(file, story: story))
     }
 
     // MARK: Art style
@@ -89,7 +82,7 @@ extension GameSession {
         for e in visualGuide.entries where e.sheet == true {
             sheetsTried.remove(e.key)
             staleSheets.insert(e.key)
-            if canMakeSheets { queueSheet(e.key) }
+            if pictures.canMakeSheets { pictures.queueSheet(e.key) }
         }
     }
 
@@ -110,14 +103,14 @@ extension GameSession {
     /// its turn and chosen, and the old one is a swipe away.
     func redraw(_ offer: RedrawOffer, from chapter: Int?) {
         redrawOffer = nil
-        guard settings.backendKind.isAutomatic, settings.backend != nil else {
+        guard settings.backendKind.isAutomatic, settings.hasBackend else {
             error = "Painting again needs pictures that paint by themselves: On this iPhone, My PC or Free web service (Settings > Pictures)."
             return
         }
         if offer.key == nil, !visualGuide.entries.contains(where: { staleSheets.contains($0.key) }) { redrawSheets() }
         let ids = Set(LookRules.redraw(redrawPictures(key: offer.key), from: chapter))
         for p in illustrations where ids.contains(p.id) {
-            addArt(PendingArt(chapter: p.chapter, turn: p.turn, scene: p.sceneLine, redraw: true))
+            pictures.add(PendingArt(chapter: p.chapter, turn: p.turn, scene: p.sceneLine, redraw: true))
         }
         notice = "Painting \(ids.count) picture\(ids.count == 1 ? "" : "s"), \(redrawEstimate(ids.count)). The old ones stay a swipe away."
     }
@@ -126,7 +119,7 @@ extension GameSession {
     var redrawsLeft: Int { artJobs.filter { $0.redraw == true }.count }
 
     func cancelRedraws() {
-        for job in artJobs where job.redraw == true { cancelArt(job) }
+        for job in artJobs where job.redraw == true { pictures.cancel(job) }
     }
 
     /// Whether a picture shows an entry: it's in it, or it's a shared design someone or something in it shows.

@@ -15,7 +15,7 @@ extension GameSession {
     private func presenceRules() -> PresenceNotices {
         if let r = presence.rules { return r }
         let here = party.players.filter { p in table.hasPhone(p.id) || (p.deviceID != nil && p.present && !p.ownTime) }.map(\.id)
-        let known = party.players.filter { $0.deviceID != nil }.map(\.id) + Array(TableHost.savedTokens(story.id).values)
+        let known = party.players.filter { $0.deviceID != nil }.map(\.id) + Array(table.savedTokens(story.id).values)
         return PresenceNotices(here: Set(here), known: Set(known))
     }
 
@@ -73,7 +73,7 @@ extension GameSession {
 
     /// Whether a player plays from a phone of their own, so the host can take it off the table.
     func playsOnOwnPhone(_ p: PartyPlayer) -> Bool {
-        p.id != party.hostID && (table.hasPhone(p.id) || p.deviceID != nil || TableHost.savedTokens(story.id).values.contains(p.id))
+        p.id != party.hostID && (table.hasPhone(p.id) || p.deviceID != nil || table.savedTokens(story.id).values.contains(p.id))
     }
 
     /// Host only: takes a player's phone off the table. It isn't let back in by itself any more, nearby or over

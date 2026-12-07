@@ -1,22 +1,13 @@
 import CoreGraphics
 import UIKit
 import Foundation
+import Vision
 
 // Pictures for the story: scene illustrations, reference sheets, the queue of pictures painting on the PC
 // (kept with the story, so they finish even after the app closes) and pictures picked from the PC.
 // The stored state is in GameSession.swift (extensions can't hold it).
 extension GameSession {
     // MARK: Illustrations
-
-    /// A request for Apple's Image Playground sheet, which PlayView presents.
-    struct AppleSheetRequest: Identifiable {
-        let id = UUID()
-        var chapter: Int
-        var turn: Int
-        var scene: SceneLine
-        var concepts: [String]
-        var referenceURL: URL?
-    }
 
     func illustrate(_ entry: Entry) {
         guard let turn = entry.dmTurn, let scene = entry.parsed?.scene else { return }
@@ -34,7 +25,7 @@ extension GameSession {
             break
         }
         if phoneHoldsPictures { return }             // this phone doesn't paint (Settings > On this phone)
-        guard settings.backend != nil else {
+        guard phoneSettings.backend != nil else {
             error = settings.backendKind == .phone
                 ? PhonePainterError.notDownloaded.localizedDescription
                 : "Add your PC's address in Settings > Pictures > Pictures on my PC first."
@@ -101,22 +92,13 @@ extension GameSession {
     // in order; a scene only waits for reference sheets of its cast that are still being drawn.
 
 
-    var canMakeSheets: Bool { settings.usesReferenceSheets }
-    var onPC: Bool { settings.backendKind == .comfyUI }
-    /// What paints the pictures, for status lines: "your PC", "this iPhone", or the web generator.
-    var painter: String {
-        switch settings.backendKind {
-        case .comfyUI: "your PC"
-        case .phone: "this iPhone"
-        default: "the picture generator"
-        }
+    /// The sheet of the look before the current one, so a changed look is drawn as clearly the same one.
+    func earlierSheet(_ e: VisualEntry) -> CGImage? {
+        guard e.since != nil, let file = e.earlier?.last?.referenceImage else { return nil }
+        return ImageFiles.cgImage(at: store.imageURL(file, story: story))
     }
-    /// The same, to start a sentence: "Your PC", "This iPhone".
-    var painterAtStart: String { painter.prefix(1).uppercased() + painter.dropFirst() }
-    /// Roughly how long redrawing `count` pictures takes with the current painter.
-    func redrawEstimate(_ count: Int) -> String {
-        LookRules.estimate(count, each: settings.backendKind == .phone ? LookRules.minutesOnPhone : LookRules.minutesEach)
-    }
+
+    var canMakeSheets: Bool { phoneSettings.usesReferenceSheets }
     var pendingURL: URL { store.dir(story).appendingPathComponent("pending-pictures.json") }
 
     func queueScene(chapter: Int, turn: Int, scene: SceneLine) {
@@ -144,7 +126,7 @@ extension GameSession {
         if artJobs.isEmpty { pcUnreachable = false }
         illustrating = Set(artJobs.filter { $0.chapter == story.chapter && $0.redraw != true }.compactMap(\.turn))   // redraws keep showing the old picture
         paintingSheets = Set(artJobs.compactMap(\.key))
-        if onPC, !artJobs.isEmpty { Task { await PCHelper.touch("comfy", near: settings.comfyBaseURL) } }
+        if onPC, !artJobs.isEmpty { Task { await PCHelper.touch("comfy", near: phoneSettings.comfyBaseURL) } }
         pumpArt()
     }
 
@@ -190,7 +172,7 @@ extension GameSession {
     }
 
     func runArt(_ job: PendingArt) async {
-        guard let backend = settings.backend else { return }
+        guard let backend = phoneSettings.backend else { return }
         // Asked for before the phone stopped painting: let go quietly, like a picture the PC lost.
         if backend is PhonePainter, phoneHoldsPictures { finishArt(job.id); return }
         do {
@@ -257,7 +239,7 @@ extension GameSession {
     /// through the PC helper after ComfyUI was stopped. nil when the PC has lost it. Throws when the PC can't be
     /// reached, so the job waits instead of being dropped.
     func collect(_ promptID: String, tag: String) async throws -> CGImage? {
-        guard let url = settings.comfyBaseURL else { return nil }
+        guard let url = phoneSettings.comfyBaseURL else { return nil }
         if let image = await PCHelper.picture(tagged: tag, near: url) { return image }
         let comfy = ComfyClient(baseURL: url)
         do {
@@ -308,7 +290,7 @@ extension GameSession {
     /// Takes a picture off the list, and off the PC's queue if it's there.
     func cancelArt(_ job: PendingArt) {
         artTasks.removeValue(forKey: job.id)?.cancel()
-        if let promptID = job.promptID, let url = settings.comfyBaseURL {
+        if let promptID = job.promptID, let url = phoneSettings.comfyBaseURL {
             Task { await ComfyClient(baseURL: url).cancel(promptID) }
         }
         finishArt(job.id)
@@ -333,13 +315,13 @@ extension GameSession {
         if backend is PhonePainter { return (try await drawOnPhone(p, with: backend), backend.name) }
         do {
             if onPC {
-                let up = await PCHelper.wake("comfy", near: settings.comfyBaseURL) { [weak self] in self?.wakingPC = true }
+                let up = await PCHelper.wake("comfy", near: phoneSettings.comfyBaseURL) { [weak self] in self?.wakingPC = true }
                 wakingPC = false
                 // The helper answered but couldn't start ComfyUI: said plainly, since Tailscale isn't the problem.
                 guard up else { throw ImageError(message: "Your PC answered, but ComfyUI didn't start there within two minutes.") }
             }
             return (try await backend.generate(p), backend.name)
-        } catch let e as URLError where PCReachRules.isUnreachable(e) && fallback && onPC && settings.comfyFallbackWeb {
+        } catch let e as URLError where PCReachRules.isUnreachable(e) && fallback && onPC && phoneSettings.comfyFallbackWeb {
             let web = PollinationsBackend()
             return (try await web.generate(p), web.name)
         }
@@ -349,7 +331,7 @@ extension GameSession {
     /// needs to speak meanwhile, the picture stops, and starts again once the reading is over.
     private func drawOnPhone(_ p: ImagePrompt, with backend: ImageBackend) async throws -> CGImage {
         for _ in 0..<8 {
-            while narrator.isSpeaking || narrator.preparing != nil || TTSHost.isPaused {
+            while narrator.isSpeaking || phoneNarrator.preparing != nil || TTSHost.isPaused {
                 try await Task.sleep(nanoseconds: 2_000_000_000)
             }
             do {
@@ -372,19 +354,19 @@ extension GameSession {
 
     // MARK: Pictures on the PC
 
-    var picturesFromPC: Bool { onPC && settings.comfyBaseURL != nil }
+    var picturesFromPC: Bool { onPC && phoneSettings.comfyBaseURL != nil }
 
-    func pcPictures() async -> [PCHelper.PCPicture] { await PCHelper.pictures(near: settings.comfyBaseURL) }
+    func pcPictures() async -> [PCHelper.PCPicture] { await PCHelper.pictures(near: phoneSettings.comfyBaseURL) }
 
     /// A small copy for the list of pictures on the PC (its tiles are about 150 points wide).
     func pcThumbnail(_ name: String) async -> CGImage? {
-        await PCHelper.thumbnail(name, near: settings.comfyBaseURL, side: 400)
+        await PCHelper.thumbnail(name, near: phoneSettings.comfyBaseURL, side: 400)
     }
 
     /// Puts a picture from the PC's output folder on a scene.
     func attachPCPicture(_ name: String, to entry: Entry) async {
         guard let turn = entry.dmTurn, let scene = entry.parsed?.scene else { return }
-        guard let image = await PCHelper.picture(name, near: settings.comfyBaseURL) else {
+        guard let image = await PCHelper.picture(name, near: phoneSettings.comfyBaseURL) else {
             error = "Couldn't get that picture from your PC."
             return
         }
@@ -402,7 +384,7 @@ extension GameSession {
     func makeMissingSheets() {
         adoptPlayerPhotos()
         linkCharacters()
-        guard canMakeSheets, settings.autoSheets else { return }
+        guard canMakeSheets, phoneSettings.autoSheets else { return }
         let figures = visualGuide.entries.filter { $0.kind == "character" || $0.kind == KindRules.kind }
         for key in KindRules.sheetOrder(figures.map { (key: $0.key, kind: $0.kind) }) {
             guard let e = visualGuide.entry(key), e.referenceImage == nil || staleSheets.contains(key), !sheetsTried.contains(key) else { continue }
@@ -473,12 +455,23 @@ extension GameSession {
         repaintMembers(of: key)
     }
 
-    func updateLook(key: String, look: String) {
-        guard let i = visualGuide.entries.firstIndex(where: { $0.key == key }) else { return }
-        visualGuide.entries[i].look = look
-        store.saveVisualGuide(visualGuide, for: story)
-    }
-
     func imageURL(_ p: Illustration) -> URL { store.imageURL(p.file, story: story) }
     func imageURL(file: String) -> URL { store.imageURL(file, story: story) }
+}
+
+extension GameSession {
+    /// The head and shoulders of a kind sheet's front view, scaled up (KindRules.headCrop).
+    nonisolated static func kindHead(_ sheet: CGImage) -> CGImage? {
+        let request = VNDetectFaceRectanglesRequest()
+        try? VNImageRequestHandler(cgImage: sheet, options: [:]).perform([request])
+        let faces = (request.results ?? []).map(\.boundingBox)
+        let square = KindRules.headCrop(width: sheet.width, height: sheet.height, faces: faces)
+        guard let crop = sheet.cropping(to: square) else { return nil }
+        let side = KindRules.headSide
+        guard let ctx = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        ctx.interpolationQuality = .high
+        ctx.draw(crop, in: CGRect(x: 0, y: 0, width: side, height: side))
+        return ctx.makeImage()
+    }
 }

@@ -88,7 +88,7 @@ extension GameSession {
         for u in users where u.sheet == true {
             sheetsTried.remove(u.key)
             staleSheets.insert(u.key)
-            if canMakeSheets { queueSheet(u.key) }
+            if pictures.canMakeSheets { pictures.queueSheet(u.key) }
         }
         addHostNote("The player deleted the shared design \(d.name) (design key \(d.key)). Leave it out of the visual guide and out of every entry's `shares`.")
     }
@@ -101,7 +101,7 @@ extension GameSession {
         for u in users where u.sheet == true {
             sheetsTried.remove(u.key)
             staleSheets.insert(u.key)
-            if canMakeSheets { queueSheet(u.key) }
+            if pictures.canMakeSheets { pictures.queueSheet(u.key) }
         }
         addHostNote("The player set how \(d.name) looks (form \(SharedDesignRules.Form(d.form).rawValue)): \(d.look). Everything that shows it is painted with this. Keep it exactly when you save the visual guide.")
     }
@@ -114,7 +114,7 @@ extension GameSession {
         for a in affected where a.sheet == true || (a.referenceImage == nil && a.kind != SharedDesignRules.kind) {
             sheetsTried.remove(a.key)
             staleSheets.insert(a.key)
-            if canMakeSheets { queueSheet(a.key) }
+            if pictures.canMakeSheets { pictures.queueSheet(a.key) }
         }
     }
 }
