@@ -224,7 +224,7 @@ struct LayoutGallery: View {
                 .font(.callout).foregroundStyle(.secondary)
             PastOptionReactions(all: Self.leftReactions, turn: 3, names: Self.names, face: { Self.face($0) })
         case .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .lookWindows, .rowWindows, .tableRules, .world,
-             .privacy, .statsQuestion, .sharedScreen:
+             .privacy, .statsQuestion, .sharedScreen, .themes, .themeEditor, .storyTheme:
             EmptyView()
         }
     }
