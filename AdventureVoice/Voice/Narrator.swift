@@ -71,8 +71,9 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     var onNotice: ((String) -> Void)?
     /// Party mode: a shared screen in the room reads the story, so this phone says nothing (SharedScreen). Turns
     /// still "finish" at once, so hands-free listening and everything waiting on the narration goes on as usual.
-    /// Voice previews, which the player asks for on this phone, still play.
-    var quiet = false
+    /// Voice previews, which the player asks for on this phone, still play. Turned on mid-turn, the rest of the turn
+    /// streaming in stays unspoken too.
+    var quiet = false { didSet { if quiet { muted = true } } }
 
     var narratorProfile = VoiceProfile(engine: .apple, voice: "")
     /// Returns the voice for a character key from a `{key|mood}` tag.
