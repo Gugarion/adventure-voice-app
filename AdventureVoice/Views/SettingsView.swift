@@ -26,7 +26,6 @@ struct SettingsView: View {
     @AppStorage(TableCue.chimeKey) private var chimeWhenWaited = true
     @AppStorage(StorySync.enabledKey) private var syncStories = true
     @AppStorage(Narrator.voiceOverReadsKey) private var voiceOverReads = false
-    @AppStorage(AppAppearance.key) private var appearance = AppAppearance.dark.rawValue
 
     var body: some View {
         NavigationStack {
@@ -45,9 +44,7 @@ struct SettingsView: View {
                 friends
                 stories
                 Section {
-                    Picker("Appearance", selection: $appearance) {
-                        ForEach(AppAppearance.allCases) { Text($0.label).tag($0.rawValue) }
-                    }
+                    NavigationLink("Theme") { ThemeSettingsView() }
                     NavigationLink("On this phone") { ThisPhoneView() }
                     NavigationLink("Storage") { StorageView() }
                     NavigationLink("Privacy") { PrivacySettingsView(model: PhoneStats.model) }
@@ -66,6 +63,7 @@ struct SettingsView: View {
             .onDisappear { previewNarrator.stop() }
             .toolbar { Button("Done") { dismiss() } }
         }
+        .appThemed()                    // settings are always in the player's own theme, even opened from a story
     }
 
     // MARK: The DM
@@ -181,7 +179,7 @@ struct SettingsView: View {
                 PictureModelRow()
                 if !ThisPhone.mayRun(.pictures) {
                     Text("This phone doesn't paint pictures itself right now. See On this phone, below.")
-                        .font(.caption).foregroundStyle(.orange)
+                        .font(.caption).foregroundStyle(.theme(.alert))
                 }
             }
             if s.backendKind.isAutomatic {

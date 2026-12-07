@@ -15,7 +15,7 @@ struct WorldRow: View {
             Text(name).font(.headline)
             if !text.isEmpty { Text(text).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
             if claim { ClaimMark() }
-            if unlocked { Label("Spoiler: you chose to see this", systemImage: "eye").font(.caption2).foregroundStyle(.orange) }
+            if unlocked { Label("Spoiler: you chose to see this", systemImage: "eye").font(.caption2).foregroundStyle(.theme(.accent)) }
         }
     }
 }

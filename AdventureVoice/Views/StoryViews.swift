@@ -180,7 +180,7 @@ struct LookRow: View {
                         .font(.caption2).foregroundStyle(.secondary)
                 } else if draft {
                     Label("New sheet to compare", systemImage: "square.on.square")
-                        .font(.caption2.bold()).foregroundStyle(.orange)
+                        .font(.caption2.bold()).foregroundStyle(.theme(.accent))
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -485,7 +485,7 @@ extension LookEditor {
                             .frame(width: 110, height: 110)
                             .overlay(alignment: .topTrailing) {
                                 if chosen {
-                                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.orange).padding(4)
+                                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.theme(.accent)).padding(4)
                                 }
                             }
                             .onTapGesture { session.useAsReference(p, for: entry.key) }
@@ -516,7 +516,7 @@ extension LookEditor {
                     }
                     // Swiping alone wasn't found: a design added by mistake seemed impossible to take off.
                     Button { session.removeDesign(use.key, from: entry.key) } label: {
-                        Image(systemName: "minus.circle.fill").foregroundStyle(.red).imageScale(.large)
+                        Image(systemName: "minus.circle.fill").foregroundStyle(.theme(.alert)).imageScale(.large)
                     }
                     .buttonStyle(.borderless)
                     .accessibilityLabel("Take \(name) off \(entry.name)")

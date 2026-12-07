@@ -63,7 +63,7 @@ struct SharedScreenBoard: View {
             .padding(unit)
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
         }
-        .background(Color(.systemBackground))
+        .background(.theme(.background))
     }
 
     // MARK: Pieces
@@ -100,7 +100,7 @@ struct SharedScreenBoard: View {
                             .foregroundStyle(.secondary)
                     }
                     if let clock = view.clock {
-                        Label(clock, systemImage: "hourglass").font(.system(size: unit * 0.9)).foregroundStyle(.orange)
+                        Label(clock, systemImage: "hourglass").font(.system(size: unit * 0.9)).foregroundStyle(.theme(.accent))
                     }
                     if view.chapterEnded {
                         Text("End of chapter \(view.chapter)").font(.system(size: unit * 1.1, weight: .semibold))
@@ -120,7 +120,7 @@ struct SharedScreenBoard: View {
             Text(m.text)
                 .font(.system(size: unit * 0.95))
                 .padding(unit * 0.5)
-                .background(Color.orange.opacity(0.18), in: RoundedRectangle(cornerRadius: unit * 0.5))
+                .background(.theme(.accent, 0.18), in: RoundedRectangle(cornerRadius: unit * 0.5))
             if let fate = m.fate {
                 Text(fate).font(.system(size: unit * 0.85, weight: .semibold)).foregroundStyle(.secondary)
             }
@@ -147,8 +147,8 @@ struct SharedScreenBoard: View {
             Text(o.letter.isEmpty ? "DM" : o.letter)
                 .font(.system(size: unit, weight: .bold))
                 .frame(width: unit * 1.6, height: unit * 1.6)
-                .background(o.leading ? Color.accentColor : Color.secondary.opacity(0.2), in: Circle())
-                .foregroundStyle(o.leading ? Color.white : Color.primary)
+                .background(o.leading ? .theme(.accent) : .theme(.quietText, 0.2), in: Circle())
+                .foregroundStyle(o.leading ? .theme(.onAccent) : .theme(.text))
                 .accessibilityHidden(o.letter.isEmpty)
             VStack(alignment: .leading, spacing: unit * 0.15) {
                 Text(o.text).font(.system(size: unit * 0.95)).fixedSize(horizontal: false, vertical: true)
@@ -164,7 +164,7 @@ struct SharedScreenBoard: View {
             }
         }
         .padding(unit * 0.4)
-        .background(o.leading ? Color.accentColor.opacity(0.12) : Color.clear, in: RoundedRectangle(cornerRadius: unit * 0.5))
+        .background(.theme(.accent, o.leading ? 0.12 : 0), in: RoundedRectangle(cornerRadius: unit * 0.5))
         .accessibilityElement(children: .combine)
     }
 

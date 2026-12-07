@@ -175,7 +175,7 @@ struct VoiceDesignerView: View {
                     Button("Keep this voice", systemImage: "checkmark.circle.fill") { keep() }
                         .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
-                if let error { Text(error).font(.caption).foregroundStyle(.red) }
+                if let error { Text(error).font(.caption).foregroundStyle(.theme(.alert)) }
             } footer: {
                 Text("The designer is a large model (about 2 GB, downloaded once). Other voices are closed while it works, and it's freed when you leave this screen.")
             }
@@ -266,7 +266,7 @@ struct VoiceCloneView: View {
                 Text(Self.script).font(.callout)
                 if recorder.isRecording {
                     Button("Stop (\(Int(recorder.seconds)) s)", systemImage: "stop.circle.fill") { recorder.stop() }
-                        .foregroundStyle(.red)
+                        .foregroundStyle(.theme(.alert))
                 } else {
                     Button(clip == nil ? "Record" : "Record again", systemImage: "record.circle") { record() }
                 }
@@ -307,7 +307,7 @@ struct VoiceCloneView: View {
                 Toggle("This is my voice, or the person whose voice this is has agreed to have it cloned", isOn: $consent)
                 Button("Save voice", systemImage: "checkmark.circle.fill") { save() }
                     .disabled(!canSave)
-                if let error { Text(error).font(.caption).foregroundStyle(.red) }
+                if let error { Text(error).font(.caption).foregroundStyle(.theme(.alert)) }
             } footer: {
                 Text("Only clone your own voice or someone who said yes. The voice stays on this phone and in your backups.")
             }

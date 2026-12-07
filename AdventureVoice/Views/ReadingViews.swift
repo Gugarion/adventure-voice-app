@@ -9,25 +9,26 @@ struct ReadingText: View {
     var active: Bool
     @AppStorage("highlightReading") private var highlight = true
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.themePalette) private var palette
 
     var body: some View {
         // No highlighting under VoiceOver: redrawing the text many times a second makes its focus jump.
         if active && highlight && !voiceOver, let r = narrator.reading {
             // Neural voices with word timings need a quick refresh; Apple voices report each word themselves.
             TimelineView(.periodic(from: .now, by: r.words == nil ? 1 : 0.08)) { context in
-                Text(Self.marked(text, links: links, reading: r, now: context.date))
+                Text(Self.marked(text, links: links, reading: r, now: context.date, light: Color(palette.rgb(.accent))))
             }
         } else {
             Text(GameSession.linked(text, links: links))
         }
     }
 
-    static func marked(_ text: String, links: [NameLink], reading r: Narrator.Reading, now: Date) -> AttributedString {
+    static func marked(_ text: String, links: [NameLink], reading r: Narrator.Reading, now: Date, light: Color) -> AttributedString {
         var a = GameSession.linked(text, links: links)
         guard let line = lineRange(of: r.text, in: text) else { return a }
         let ns = text as NSString
         if let range = Range(line, in: text), let ar = Range<AttributedString.Index>(range, in: a) {
-            a[ar].backgroundColor = Color.yellow.opacity(0.16)
+            a[ar].backgroundColor = light.opacity(0.16)
         }
         // The word, only when it's known: Apple voices say which characters they're on, and neural voices
         // have word timings from speech recognition. Otherwise just the line stays lit.
@@ -38,7 +39,7 @@ struct ReadingText: View {
             guard !shownWords.isEmpty else { return a }
             let k = shownWords.count == times.count ? index : min(shownWords.count - 1, index * shownWords.count / max(times.count, 1))
             if let range = Range(shownWords[k], in: text), let ar = Range<AttributedString.Index>(range, in: a) {
-                a[ar].backgroundColor = Color.yellow.opacity(0.5)
+                a[ar].backgroundColor = light.opacity(0.45)
             }
             return a
         }
@@ -54,7 +55,7 @@ struct ReadingText: View {
         while end < line.location + line.length, isWord(end) { end += 1 }
         if end > start, let range = Range(NSRange(location: start, length: end - start), in: text),
            let ar = Range<AttributedString.Index>(range, in: a) {
-            a[ar].backgroundColor = Color.yellow.opacity(0.5)
+            a[ar].backgroundColor = light.opacity(0.45)
         }
         return a
     }

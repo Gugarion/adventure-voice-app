@@ -29,6 +29,7 @@ final class WindowHost: ObservableObject {
         let id = UUID()
         let content: AnyView
         let onDismiss: (() -> Void)?
+        var theme: Theme? = nil         // the theme of the screen that asked for it, so a story's windows match it
     }
 
     @Published var sheet: Shown?
@@ -46,13 +47,13 @@ final class WindowHost: ObservableObject {
     /// After an alert or dialog, UIKit needs its closing animation to finish before anything else can open.
     static let afterQuestion: UInt64 = 400_000_000
 
-    func show<V: View>(onDismiss: (() -> Void)? = nil, @ViewBuilder _ content: () -> V) {
-        let s = Shown(content: AnyView(content()), onDismiss: onDismiss)
+    func show<V: View>(onDismiss: (() -> Void)? = nil, theme: Theme? = nil, @ViewBuilder _ content: () -> V) {
+        let s = Shown(content: AnyView(content()), onDismiss: onDismiss, theme: theme)
         open { self.closed = onDismiss; self.sheet = s }
     }
 
-    func showFull<V: View>(onDismiss: (() -> Void)? = nil, @ViewBuilder _ content: () -> V) {
-        let s = Shown(content: AnyView(content()), onDismiss: onDismiss)
+    func showFull<V: View>(onDismiss: (() -> Void)? = nil, theme: Theme? = nil, @ViewBuilder _ content: () -> V) {
+        let s = Shown(content: AnyView(content()), onDismiss: onDismiss, theme: theme)
         open { self.closed = onDismiss; self.cover = s }
     }
 
@@ -165,15 +166,17 @@ struct Question: Identifiable {
 /// What a view inside a screen uses to open a window or ask a question: `@Environment(\.windows)`.
 struct Windows {
     fileprivate let host: WindowHost?
+    /// The theme of the screen asking (set by `.themed`), so its windows open in it.
+    var theme: Theme? = nil
 
     @MainActor func show<V: View>(onDismiss: (() -> Void)? = nil, @ViewBuilder _ content: () -> V) {
         guard let host else { return missing() }
-        host.show(onDismiss: onDismiss, content)
+        host.show(onDismiss: onDismiss, theme: theme, content)
     }
 
     @MainActor func showFull<V: View>(onDismiss: (() -> Void)? = nil, @ViewBuilder _ content: () -> V) {
         guard let host else { return missing() }
-        host.showFull(onDismiss: onDismiss, content)
+        host.showFull(onDismiss: onDismiss, theme: theme, content)
     }
 
     @MainActor func ask(_ q: Question) {
@@ -211,12 +214,14 @@ extension EnvironmentValues {
 
 private struct HostsWindows: ViewModifier {
     @StateObject private var host = WindowHost()
+    @Environment(\.theme) private var theme
 
     func body(content: Content) -> some View {
         content
-            .environment(\.windows, Windows(host: host))
-            .sheet(item: $host.sheet, onDismiss: { host.windowClosed() }) { $0.content.hostsWindows() }
-            .fullScreenCover(item: $host.cover, onDismiss: { host.windowClosed() }) { $0.content.hostsWindows() }
+            .environment(\.windows, Windows(host: host, theme: theme))
+            .modifier(ThemeSurface())                   // every window is drawn in the theme it opened in
+            .sheet(item: $host.sheet, onDismiss: { host.windowClosed() }) { $0.content.hostsWindows().environment(\.theme, $0.theme ?? theme) }
+            .fullScreenCover(item: $host.cover, onDismiss: { host.windowClosed() }) { $0.content.hostsWindows().environment(\.theme, $0.theme ?? theme) }
             .confirmationDialog(host.title, isPresented: host.questionShown(alert: false),
                                 titleVisibility: .visible, presenting: host.question) { q in
                 ForEach(q.choices) { c in Button(c.title, role: c.role, action: c.action) }

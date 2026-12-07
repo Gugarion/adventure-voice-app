@@ -164,7 +164,7 @@ struct GuestMyCharacterView: View {
                                 sentSounds = true
                             }
                             .disabled(sounds.trimmingCharacters(in: .whitespaces).isEmpty)
-                            if sentSounds { Label("Every voice says it this way from now on", systemImage: "checkmark.circle").foregroundStyle(.green) }
+                            if sentSounds { Label("Every voice says it this way from now on", systemImage: "checkmark.circle").foregroundStyle(.theme(.success)) }
                         } header: {
                             Text("How \(me.character) is said")
                         } footer: {

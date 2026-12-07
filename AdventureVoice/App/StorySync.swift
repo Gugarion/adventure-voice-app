@@ -22,7 +22,7 @@ actor StorySync {
     }
 
     private let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-    private let folders = ["Stories", "Universes"]
+    private let folders = ["Stories", "Universes", ThemeStore.folder]      // the player's own themes go with their stories
     private var state: State
     private var running = false
     private var zoneReady = false

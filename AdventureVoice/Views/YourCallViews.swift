@@ -30,7 +30,7 @@ struct YourCallCard: View {
                             Spacer()
                         }
                         .padding(10)
-                        .background(Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 10))
+                        .background(.theme(.quietText, 0.15), in: RoundedRectangle(cornerRadius: 10))
                     }
                     .buttonStyle(.plain)
                     .disabled(busy)
@@ -51,7 +51,7 @@ struct YourCallCard: View {
             }
         }
         .padding(10)
-        .background(Color.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+        .background(.theme(.accent, 0.1), in: RoundedRectangle(cornerRadius: 12))
         .waitingGlow(mine && !busy)
     }
 }

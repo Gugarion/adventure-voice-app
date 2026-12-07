@@ -211,11 +211,11 @@ struct MicButton: View {
             Image(systemName: symbol)
                 .font(.system(size: 40))
                 .symbolEffect(.pulse, isActive: state == .listening && !reduceMotion)
-                .foregroundStyle(handsFree ? Color.green : Color.accentColor)
+                .foregroundStyle(handsFree ? .theme(.success) : .theme(.accent))
                 .overlay(alignment: .topTrailing) {
                     if handsFree {
                         Image(systemName: "ear.fill").font(.caption2).padding(3)
-                            .background(.green, in: Circle()).foregroundStyle(.white)
+                            .background(.theme(.success), in: Circle()).foregroundStyle(.theme(.background))
                             .offset(x: 4, y: -4)
                     }
                 }

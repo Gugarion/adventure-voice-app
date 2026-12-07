@@ -32,7 +32,7 @@ struct WelcomeView: View {
     private var choices: some View {
         VStack(spacing: 20) {
             Spacer()
-            Image(systemName: "theatermasks.fill").font(.system(size: 56)).foregroundStyle(.orange)
+            Image(systemName: "theatermasks.fill").font(.system(size: 56)).foregroundStyle(.theme(.accent))
                 .accessibilityHidden(true)
             Text("Adventure Together").font(.largeTitle.bold())
             Text("Stories told aloud by an AI Dungeon Master. Speak or tap your choices.")
@@ -82,7 +82,7 @@ private struct OwnStorySetup: View {
                     HStack { ProgressView(); Text("Checking the key...").foregroundStyle(.secondary) }
                 } else if let keyCheck {
                     Label(keyCheck, systemImage: keyOK ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                        .font(.callout).foregroundStyle(keyOK ? Color.green : Color.orange)
+                        .font(.callout).foregroundStyle(keyOK ? .theme(.success) : .theme(.alert))
                 }
             } header: { Text("1. Your API key") } footer: {
                 VStack(alignment: .leading, spacing: 4) {
@@ -104,7 +104,7 @@ private struct OwnStorySetup: View {
             Section {
                 Toggle("Hands-free", isOn: $s.handsFree)
                     .onChange(of: s.handsFree) { _, on in if on { askForMic() } }
-                if let micNote { Text(micNote).font(.caption).foregroundStyle(.orange) }
+                if let micNote { Text(micNote).font(.caption).foregroundStyle(.theme(.alert)) }
             } header: { Text("3. Play without touching the phone") } footer: {
                 Text("After each turn is read, a tone plays and the mic opens: say A, B or C, or anything you like. Say \"repeat\" to hear it again. Your iPhone asks once for the microphone and speech recognition.")
             }

@@ -18,7 +18,7 @@ struct LobbyCard: View {
             ForEach(players.indices, id: \.self) { i in
                 let p = players[i]
                 HStack {
-                    Circle().fill(p.here ? Color.green : Color.secondary.opacity(0.4)).frame(width: 10, height: 10)
+                    Circle().fill(p.here ? .theme(.success) : .theme(.quietText, 0.4)).frame(width: 10, height: 10)
                         .accessibilityLabel(p.here ? "Ready" : "Not here")
                     Text(p.name)
                     if p.ownPhone { Image(systemName: "iphone").foregroundStyle(.secondary).accessibilityLabel("On their own phone") }
@@ -39,7 +39,7 @@ struct LobbyCard: View {
             }
         }
         .padding()
-        .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
+        .background(.theme(.quietText, 0.1), in: RoundedRectangle(cornerRadius: 14))
     }
 }
 
@@ -72,7 +72,7 @@ struct InterviewPanel: View {
                         let l = lines[i]
                         Text(l.dm ? TurnParser.parse(l.text).body : l.text)
                             .padding(8)
-                            .background(l.dm ? Color.secondary.opacity(0.12) : Color.orange.opacity(0.18), in: RoundedRectangle(cornerRadius: 10))
+                            .background(l.dm ? .theme(.quietText, 0.12) : .theme(.accent, 0.18), in: RoundedRectangle(cornerRadius: 10))
                             .frame(maxWidth: .infinity, alignment: l.dm ? .leading : .trailing)
                     }
                     if thinking { ProgressView().frame(maxWidth: .infinity) }
@@ -95,6 +95,6 @@ struct InterviewPanel: View {
             }
         }
         .padding(10)
-        .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+        .background(.theme(.accent, 0.08), in: RoundedRectangle(cornerRadius: 12))
     }
 }
