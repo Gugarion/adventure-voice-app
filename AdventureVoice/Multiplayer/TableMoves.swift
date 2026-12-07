@@ -125,6 +125,9 @@ extension GameSession {
             paintForTable(entry)
         case .pronounce(let id, let sounds):
             pronounceFromPlayer(id, sounds)
+        case .correct(let id, let text):
+            guard repeats.allow(RepeatGuard.key("correct", player: id, text)) else { break }
+            addCorrection(text, by: id)
         }
         return true
     }

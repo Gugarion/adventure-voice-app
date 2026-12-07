@@ -111,6 +111,7 @@ enum RewindRules {
         if p.mode.isOneShot { p.mode = .narrative }
         if !p.mode.isOneShot { p.planSpan = nil }
         p.notes = saved.notes + current.notes.filter { !saved.notes.contains($0) }
+        p.corrections = saved.corrections + current.corrections.filter { c in !saved.corrections.contains { $0.id == c.id } }
         if p.player(p.activeID)?.present != true { p.activeID = p.present.first?.id ?? p.players.first?.id }
         return p
     }

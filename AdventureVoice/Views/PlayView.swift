@@ -29,6 +29,7 @@ struct PlayView: View {
     @State private var editingArc: ArcTarget?
     @Environment(\.windows) private var windows
     @State private var showCommands = false
+    @State private var showStorySoFar = false
     @AccessibilityFocusState private var focusedTurn: Int?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dismiss) private var dismiss
@@ -155,7 +156,7 @@ struct PlayView: View {
                       confess: { showConfess = true }, skip: { windows.ask(SkipConfirmation.question { session.requestSkip(by: session.party.active?.id) }) },
                       commands: { showCommands = true }, myCharacter: { showMyCharacter = true },
                       voices: { showVoices = true }, looks: { picturesTab = .looks }, storyRules: { showStoryRules = true },
-                      settings: { showSettings = true }, rulesWizard: { showRulesWizard = true })
+                      settings: { showSettings = true }, storySoFar: { showStorySoFar = true }, rulesWizard: { showRulesWizard = true })
                 .equatable()
         }
         // Leaving the story closes a table other phones are playing at, so ask first.
@@ -238,6 +239,7 @@ struct PlayView: View {
             }
         }
         .window(isPresented: $showCommands) { CommandsSheet(showHost: true) }
+        .window(isPresented: $showStorySoFar) { StorySoFarView(session: session) }
         .modifier(AppleImageSheet(session: session))
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true   // keep the screen on while playing
@@ -935,7 +937,7 @@ private struct StoryMenu: View, Equatable {
     let setHandsFree: (Bool) -> Void
     let ask, guide, pictures, undoLast, redoLast, stepBack, players, invite, tableRules: () -> Void
     let privateMessages, secret: (UUID) -> Void
-    let askFirst, confess, skip, commands, myCharacter, voices, looks, storyRules, settings: () -> Void
+    let askFirst, confess, skip, commands, myCharacter, voices, looks, storyRules, settings, storySoFar: () -> Void
     let rulesWizard: () -> Void    // the story's table rules (pace, tone, difficulty...); this menu is on the host's phone only
 
     static func == (a: StoryMenu, b: StoryMenu) -> Bool {
@@ -954,6 +956,7 @@ private struct StoryMenu: View, Equatable {
                 Button("Voice commands", systemImage: "list.bullet.bubble", action: commands)
             }
             Section("Story") {
+                Button("Story so far", systemImage: "text.book.closed", action: storySoFar)
                 Button("Story guide", systemImage: "book", action: guide)
                 Button("Pictures", systemImage: "photo.stack", action: pictures)
                 // Always listed, greyed out until there's something to go back to, so the menu keeps its shape.

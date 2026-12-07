@@ -145,6 +145,7 @@ struct Party: Codable, Hashable {
     var ceiling: [String: Int] = [:]      // the host's limits for the whole table
     var reaction: ReactionBeat?
     var notes: [String] = []              // table changes to tell the DM with the next message
+    var corrections: [StoryCorrection] = []   // "That's not right" from the Story so far page, for the DM's next turn
     // Playing on their own time over iCloud
     var turnHours = 24                    // how long players on their own time get for each round
     var roundStarted: Date?               // when the last DM turn ended
@@ -330,6 +331,7 @@ extension Party {
         ceiling = try c.decodeIfPresent([String: Int].self, forKey: .ceiling) ?? [:]
         reaction = try? c.decodeIfPresent(ReactionBeat.self, forKey: .reaction)
         notes = try c.decodeIfPresent([String].self, forKey: .notes) ?? []
+        corrections = (try? c.decodeIfPresent([StoryCorrection].self, forKey: .corrections)) ?? []
         turnHours = try c.decodeIfPresent(Int.self, forKey: .turnHours) ?? 24
         roundStarted = try c.decodeIfPresent(Date.self, forKey: .roundStarted)
         ownTimeMoves = try c.decodeIfPresent([String: String].self, forKey: .ownTimeMoves) ?? [:]

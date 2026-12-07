@@ -272,6 +272,7 @@ private struct GuestPlayView: View {
     @State private var asking: AskRequest?
     @State private var showVoices = false
     @State private var showGuide = false
+    @State private var showStorySoFar = false
     @State private var loreShown: PlayView.LoreLink?
     @State private var atBottom = true
     @State private var followingTurn = false       // a turn started streaming while the reader was at the latest
@@ -463,7 +464,7 @@ private struct GuestPlayView: View {
                            takeBack: { confirmTakeBack = true }, players: { showPlayers = true }, rules: { showRules = true },
                            myCharacter: { showMyCharacter = true }, inbox: { showInbox = true }, secret: { showSecret = true },
                            confess: { showConfess = true }, skip: { windows.ask(SkipConfirmation.question { guest.send(.skip) }) }, commands: { showCommands = true },
-                           voices: { showVoices = true }, settings: { showSettings = true })
+                           voices: { showVoices = true }, settings: { showSettings = true }, storySoFar: { showStorySoFar = true })
                 .equatable()
         }
         .window(isPresented: $showInbox) { GuestInbox(guest: guest, player: me) }
@@ -472,6 +473,7 @@ private struct GuestPlayView: View {
         .window(isPresented: $showVoices) { GuestVoicesView(guest: guest) }
         .window(isPresented: $showSettings) { SettingsView(inStory: true, joined: true).environmentObject(settings) }
         .window(isPresented: $showGuide) { GuestStoryGuide(guest: guest) }
+        .window(isPresented: $showStorySoFar) { GuestStorySoFarView(guest: guest) }
         .window(item: $loreShown) { GuestLoreView(guest: guest, open: $0.id) }
         .window(isPresented: $showPlayers) { GuestPlayersView(seats: state.seats, me: me?.id) }
         .window(isPresented: $showRules) { GuestTableRulesView(state: state) { guest.send(.proposeStyle($0.rawValue)) } }
@@ -1043,7 +1045,7 @@ private struct GuestStoryMenu: View, Equatable {
     let canTakeBack: Bool
     let setHandsFree: (Bool) -> Void
     let ask, guide, pictures, takeBack, players, rules, myCharacter, inbox, secret: () -> Void
-    let confess, skip, commands, voices, settings: () -> Void
+    let confess, skip, commands, voices, settings, storySoFar: () -> Void
 
     static func == (a: GuestStoryMenu, b: GuestStoryMenu) -> Bool {
         a.chapter == b.chapter && a.unread == b.unread && a.handsFree == b.handsFree && a.canTakeBack == b.canTakeBack
@@ -1060,6 +1062,7 @@ private struct GuestStoryMenu: View, Equatable {
                 Button("Voice commands", systemImage: "list.bullet.bubble", action: commands)
             }
             Section("Story") {
+                Button("Story so far", systemImage: "text.book.closed", action: storySoFar)
                 Button("Story guide", systemImage: "book", action: guide)
                 Button("Pictures", systemImage: "photo.stack", action: pictures)
                 Button("Take back my last move", systemImage: "arrow.uturn.backward", action: takeBack).disabled(!canTakeBack)

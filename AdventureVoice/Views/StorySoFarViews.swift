@@ -1,0 +1,173 @@
+import SwiftUI
+
+/// Story so far on the host's phone (or in a story with one player): what the DM remembers that the players may
+/// see, built by Core/StorySoFar.swift. Never anything from the DM Vault.
+struct StorySoFarView: View {
+    @ObservedObject var session: GameSession
+    @Environment(\.dismiss) private var dismiss
+    @State private var correcting = false
+
+    var body: some View {
+        NavigationStack {
+            StorySoFarList(page: session.storySoFar, table: session.party.isMultiplayer,
+                           waiting: session.party.corrections, remove: { session.removeCorrection($0) }) { correcting = true }
+                .navigationTitle("Story so far")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { Button("Done") { dismiss() } }
+        }
+        .window(isPresented: $correcting) {
+            StoryCorrectionSheet(table: session.party.isMultiplayer) {
+                session.addCorrection($0, by: session.retoucher?.id ?? session.party.hostID)
+            }
+        }
+    }
+}
+
+/// Story so far on a joined phone, from what the host's phone already sends it: the story notes (without the DM
+/// Vault) and the lore. A correction goes to the host's phone, which shows it to the host and passes it to the DM.
+struct GuestStorySoFarView: View {
+    @ObservedObject var guest: TableGuest
+    @Environment(\.dismiss) private var dismiss
+    @State private var correcting = false
+    @State private var sent: [StoryCorrection] = []      // sent from this window, so the player sees it went
+
+    var body: some View {
+        NavigationStack {
+            StorySoFarList(page: StorySoFar.page(notes: guest.notes, lore: guest.state?.lore ?? []), table: true,
+                           waiting: sent, waitingTitle: "You told the DM",
+                           emptyText: guest.notes.isEmpty ? "The host's phone hasn't sent the story so far yet." : nil) { correcting = true }
+                .navigationTitle("Story so far")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { Button("Done") { dismiss() } }
+        }
+        .window(isPresented: $correcting) {
+            StoryCorrectionSheet(table: true) { raw in
+                guard let text = StorySoFar.cleanCorrection(raw) else { return }
+                guest.send(.ask(question: StorySoFar.correctionQuestion(text), term: nil))
+                guest.notice = "Sent. The host can see it, and the DM gets it with the next turn."
+                sent.append(StoryCorrection(text: text))
+            }
+        }
+    }
+}
+
+/// The page itself, the same on every phone. Plain rows in a list, so every line wraps at any text size.
+struct StorySoFarList: View {
+    let page: StorySoFar.Page
+    let table: Bool
+    var waiting: [StoryCorrection] = []
+    var waitingTitle = "Waiting to go to the DM"
+    var remove: ((UUID) -> Void)? = nil
+    var emptyText: String? = nil
+    let correct: () -> Void
+
+    var body: some View {
+        List {
+            if page.isEmpty {
+                Section {
+                    Text(emptyText ?? "Nothing here yet. It fills in as the story goes.").foregroundStyle(.secondary)
+                }
+            }
+            if !page.chapters.isEmpty {
+                Section("What has happened") {
+                    ForEach(page.chapters.indices, id: \.self) { i in
+                        let recap = page.chapters[i]
+                        VStack(alignment: .leading, spacing: 4) {
+                            if let n = recap.chapter { Text("Chapter \(n)").font(.headline) }
+                            ForEach(recap.lines.indices, id: \.self) { j in Text(recap.lines[j]) }
+                        }
+                    }
+                }
+            }
+            lines("Where things stand", page.now)
+            names("People you've met", page.people)
+            names("Places", page.places)
+            names("Other names", page.otherNames)
+            lines("Still open", page.threads)
+            if !waiting.isEmpty {
+                Section {
+                    ForEach(waiting) { c in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(c.text)
+                            if !c.name.isEmpty { Text(c.name).font(.caption).foregroundStyle(.secondary) }
+                        }
+                        .swipeActions {
+                            if let remove { Button("Remove", role: .destructive) { remove(c.id) } }
+                        }
+                    }
+                } header: {
+                    Text(waitingTitle)
+                } footer: {
+                    if remove != nil { Text("Swipe left on a note to take it back before it goes.") }
+                }
+            }
+            Section {
+                Button(action: correct) {
+                    Label("That's not right", systemImage: "exclamationmark.bubble").oneLine()
+                }
+            } footer: {
+                Text(table ? "Something wrong or forgotten? Tell the DM. It goes with the next turn, and the host can see it."
+                           : "Something wrong or forgotten? Tell the DM. It goes with the next turn.")
+            }
+            Section {} footer: {
+                Text("Only what your characters know. The DM's secret plans are never shown here.")
+            }
+        }
+    }
+
+    @ViewBuilder private func lines(_ title: String, _ items: [String]) -> some View {
+        if !items.isEmpty {
+            Section(title) {
+                ForEach(items.indices, id: \.self) { i in Text(items[i]) }
+            }
+        }
+    }
+
+    @ViewBuilder private func names(_ title: String, _ items: [StorySoFar.Name]) -> some View {
+        if !items.isEmpty {
+            Section(title) {
+                ForEach(items.indices, id: \.self) { i in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(items[i].name).font(.headline)
+                        if !items[i].about.isEmpty { Text(items[i].about) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// "That's not right": a short note for the DM on what the story got wrong or forgot.
+struct StoryCorrectionSheet: View {
+    let table: Bool
+    let send: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("What's wrong or missing?", text: $text, axis: .vertical)
+                        .lineLimit(3...8)
+                        .onChange(of: text) { _, new in
+                            if new.count > StorySoFar.maxCorrectionLength { text = String(new.prefix(StorySoFar.maxCorrectionLength)) }
+                        }
+                } footer: {
+                    Text("For example: \u{201C}Kit still has the lantern. She never gave it away.\u{201D} "
+                         + (table ? "The DM gets it with the next turn, and the host can see it." : "The DM gets it with the next turn."))
+                }
+            }
+            .navigationTitle("That's not right")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Send") { send(text); dismiss() }
+                        .disabled(StorySoFar.cleanCorrection(text) == nil)
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}

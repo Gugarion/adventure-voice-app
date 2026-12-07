@@ -386,7 +386,8 @@ final class GameSession: ObservableObject {
             "[[host note]] The host of this game, speaking out of game, asks for these changes. Work them into the story from here on where they fit, without mentioning this note: "
             + hostNotes.map { "- " + $0 }.joined(separator: "\n"))]]
         if !hostNotes.isEmpty { hostNotes = []; store.saveHostNotes([], for: story) }
-        let noteBlocks = hostBlocks + contextNote() + soloNotes() + tableRulesNote() + pictureNote()
+        let corrections = takeCorrections()          // "That's not right" from the Story so far page
+        let noteBlocks = hostBlocks + corrections + contextNote() + soloNotes() + tableRulesNote() + pictureNote()
         if party.isMultiplayer {
             let said = speaker.map { "\($0.label): \(text)" } ?? text
             var blocks: [JSON] = [["type": "text", "text": .string(party.header(speaker: speaker))]]
