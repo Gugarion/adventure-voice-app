@@ -10,11 +10,8 @@ same list; a test fails when the two differ. Regenerate it with
 
 ## Start it
 
-From the `host` folder:
-
-    docker compose -f stats/compose.yml up -d
-
-Or without Docker:
+It is part of the host box: from the `host` folder, `docker compose up -d` starts it beside the table service
+(`docker compose up -d stats` starts it alone). Or without Docker:
 
     python stats/stats_service.py --data ./stats-data
 
@@ -27,7 +24,9 @@ Then open http://127.0.0.1:8792 for the Stats page.
 | 8791 (upload) | `POST /stats`, `GET /health` | Phones. Today over your tailnet; later through a Cloudflare Tunnel that routes only `/stats` |
 | 8792 (page) | `GET /`, `GET /summary.json` | You only: this computer or your tailnet. Never public |
 
-Both listen on 127.0.0.1 by default. Don't forward either port on your router.
+Both listen on 127.0.0.1 by default (in `host/docker-compose.yml` too). Don't forward either port on your router.
+A phone sends only when its player chose "Share stats" and Settings > Privacy > "Send stats to" has this
+collector's address (http://<this computer>:8791); there is no built-in address.
 
 ## What it keeps
 

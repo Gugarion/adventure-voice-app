@@ -30,6 +30,7 @@ struct PlayView: View {
     @Environment(\.windows) private var windows
     @State private var showCommands = false
     @State private var showStorySoFar = false
+    @State private var statsAsked = false
     @AccessibilityFocusState private var focusedTurn: Int?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dismiss) private var dismiss
@@ -156,7 +157,8 @@ struct PlayView: View {
                       confess: { showConfess = true }, skip: { windows.ask(SkipConfirmation.question { session.requestSkip(by: session.party.active?.id) }) },
                       commands: { showCommands = true }, myCharacter: { showMyCharacter = true },
                       voices: { showVoices = true }, looks: { picturesTab = .looks }, storyRules: { showStoryRules = true },
-                      settings: { showSettings = true }, storySoFar: { showStorySoFar = true }, rulesWizard: { showRulesWizard = true })
+                      settings: { showSettings = true }, storySoFar: { PhoneStats.used(.storySoFar); showStorySoFar = true },
+                      rulesWizard: { showRulesWizard = true })
                 .equatable()
         }
         // Leaving the story closes a table other phones are playing at, so ask first.
@@ -174,6 +176,9 @@ struct PlayView: View {
                 }
             }
         }
+        // Each phone is asked once about anonymous stats, after its player's first chapter ends.
+        .onChange(of: session.awaitingNextChapter) { _, done in if done { askAboutStats() } }
+        .onAppear { if session.awaitingNextChapter { askAboutStats() } }
         // A chime and a tap when something new waits on a player on this phone (WaitingCue).
         .onChange(of: session.waitingHere) { old, new in
             if WaitingCue.shouldCue(before: old, now: new) { TableCue.play(reading: session.phase == .speaking) }
@@ -187,6 +192,7 @@ struct PlayView: View {
                     // Let the alert finish closing before the story is rebuilt.
                     let id = c.entry.id, redo = c.redo, reason = undoReason
                     undoReason = ""
+                    PhoneStats.used(.rewind)
                     Task { @MainActor in
                         try? await Task.sleep(nanoseconds: 400_000_000)
                         session.requestUndo(to: id, redo: redo, reason: reason)
@@ -300,7 +306,7 @@ struct PlayView: View {
                     Text(session.phoneListener.transcript.isEmpty ? "Listening..." : session.phoneListener.transcript)
                         .font(.callout).foregroundStyle(.secondary).lineLimit(3)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    Button("Cancel", role: .cancel) { session.stopListening() }
+                    Button("Cancel", role: .cancel) { PhoneStats.used(.listenCancelled); session.stopListening() }
                         .pill()
                     if !session.phoneListener.transcript.isEmpty {
                         Button("Send") { session.phoneListener.finish() }
@@ -387,6 +393,13 @@ struct PlayView: View {
         case .speaking: return .reading
         default: return .idle
         }
+    }
+
+    /// The one-time question about anonymous stats, at the end of a chapter, if this phone hasn't answered yet.
+    private func askAboutStats() {
+        guard !statsAsked, PhoneStats.model.consent == .notAsked else { return }
+        statsAsked = true
+        windows.show { StatsQuestionView(model: PhoneStats.model) }
     }
 
     private func micTapped() {
@@ -592,7 +605,11 @@ private struct IllustrationStrip: View {
                 PictureButtons(painting: session.illustrating.contains(turn)
                                    ? session.paintStatus(chapter: session.story.chapter, turn: turn) : nil,
                                painted: !pics.isEmpty, fromPC: session.picturesFromPC, versions: pics.count,
-                               paint: { session.illustrate(entry) },
+                               paint: {
+                                   if session.phoneHoldsPictures { return windows.explainHeld(.pictures) }
+                                   if !pics.isEmpty { PhoneStats.used(.redoPicture) }
+                                   session.illustrate(entry)
+                               },
                                pickFromPC: { windows.show { PCPicturesView(session: session, entry: entry) } })
             }
         }
@@ -896,6 +913,7 @@ private struct JoinRequestBanner: View {
 /// then how many redraws are still on the way. The host's phone only.
 private struct RedrawCard: View {
     @ObservedObject var session: GameSession
+    @Environment(\.windows) private var windows
 
     var body: some View {
         if let offer = session.redrawOffer {
@@ -906,9 +924,9 @@ private struct RedrawCard: View {
                 Text("Paint them again? That takes \(session.painter) \(session.redrawEstimate(offer.all)) for all of them. The old pictures stay a swipe away.")
                     .font(.caption).foregroundStyle(.secondary)
                 ButtonRow {
-                    Button("All \(offer.all)") { session.redraw(offer, from: nil) }.pill(prominent: true)
+                    Button("All \(offer.all)") { redraw(offer, from: nil) }.pill(prominent: true)
                     if offer.fromCount > 0, offer.fromCount < offer.all {
-                        Button("From ch. \(offer.from) (\(offer.fromCount))") { session.redraw(offer, from: offer.from) }
+                        Button("From ch. \(offer.from) (\(offer.fromCount))") { redraw(offer, from: offer.from) }
                             .pill()
                     }
                     Button("Not now") { session.redrawOffer = nil }.pill()
@@ -929,6 +947,12 @@ private struct RedrawCard: View {
             .padding(.horizontal).padding(.vertical, 6)
             .background(.bar)
         }
+    }
+
+    /// The offer stays up when this phone doesn't paint, so the host can come back to it from Settings.
+    private func redraw(_ offer: RedrawOffer, from chapter: Int?) {
+        if session.phoneHoldsPictures { return windows.explainHeld(.pictures) }
+        session.redraw(offer, from: chapter)
     }
 }
 

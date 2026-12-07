@@ -236,6 +236,7 @@ struct NewDesignSheet: View {
 private struct LookEditor: View {
     @ObservedObject var session: GameSession
     let entry: VisualEntry
+    @Environment(\.windows) private var windows
     @State private var look = ""
     @State private var askKind = false
     @State private var why = ""
@@ -339,6 +340,7 @@ private struct LookEditor: View {
                         } else if session.canMakeSheets {
                             if current?.sheet == true {
                                 Button("Fix a detail", systemImage: "wand.and.stars") {
+                                    if session.phoneHoldsPictures { return windows.explainHeld(.pictures) }
                                     session.updateLook(key: entry.key, look: look)
                                     fixWords = ""
                                     askingFix = true
@@ -346,6 +348,7 @@ private struct LookEditor: View {
                             }
                             Button(current?.sheet == true ? "Paint the reference sheet again" : "Paint a reference sheet",
                                    systemImage: "paintbrush") {
+                                if session.phoneHoldsPictures { return windows.explainHeld(.pictures) }
                                 session.updateLook(key: entry.key, look: look)
                                 session.repaintSheet(entry.key)
                             }
@@ -383,7 +386,7 @@ private struct LookEditor: View {
             }
             .alert("What should change?", isPresented: $askingFix) {
                 TextField("Such as: remove the tabard", text: $fixWords)
-                Button("Paint the fix") { session.fixSheet(entry.key, change: fixWords) }
+                Button("Paint the fix") { PhoneStats.used(.fixDetail); session.fixSheet(entry.key, change: fixWords) }
                     .disabled(fixWords.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 Button("Cancel", role: .cancel) {}
             } message: {

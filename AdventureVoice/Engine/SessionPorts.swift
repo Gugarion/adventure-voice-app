@@ -111,6 +111,9 @@ protocol SettingsPort: AnyObject {
     /// An automatic picture engine is ready (Settings picked one and it can run).
     var hasBackend: Bool { get }
     var autoIllustrate: Bool { get }
+    /// The settings' own values for the weekly anonymous stats; the session fills in the table's (players, play
+    /// style, vote limit, hosting).
+    var statsSettings: StatsRecord.TableSettings { get }
 }
 
 /// A tap the player can feel.
@@ -156,6 +159,9 @@ protocol PicturesPort: AnyObject {
     func dropOrphanDrafts()
     /// The engine draws from reference sheets, so looks get one.
     var canMakeSheets: Bool { get }
+    /// Pictures are set to paint on this device and it doesn't make them right now (Settings > On this phone):
+    /// a player who asks for one is told so instead of nothing happening.
+    var heldHere: Bool { get }
     /// Draws the reference sheet of a visual guide entry.
     func queueSheet(_ key: String)
     func add(_ job: PendingArt)
@@ -164,4 +170,24 @@ protocol PicturesPort: AnyObject {
     func fixUsers(of designKey: String, was: String)
     /// A photo a player sent from their own phone for their character.
     func receivePhoto(_ data: Data, from id: UUID)
+}
+
+/// Notices shown once on this device, such as where the story text goes.
+protocol OnceFlags: AnyObject {
+    func seen(_ key: String) -> Bool
+    func markSeen(_ key: String)
+}
+
+extension UserDefaults: OnceFlags {
+    func seen(_ key: String) -> Bool { bool(forKey: key) }
+    func markSeen(_ key: String) { set(true, forKey: key) }
+}
+
+/// What the session writes about the device rather than the story: the monthly usage meter, the anonymous stats
+/// and the notices shown once. On a phone these are the device's own; a test passes ones in its own folder, so
+/// playing a turn there never touches the real files.
+struct SessionRecords {
+    var usage: UsageStore = .shared
+    var telemetry: TelemetryPort = OffTelemetry()
+    var once: OnceFlags = UserDefaults.standard
 }

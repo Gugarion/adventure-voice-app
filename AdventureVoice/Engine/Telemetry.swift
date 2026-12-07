@@ -3,11 +3,11 @@ import Foundation
 import FoundationNetworking
 #endif
 
-// Anonymous usage stats (Core/TelemetryEvents.swift says what can be counted). Every phone keeps its own counts
-// for the host's Table stats page, whether or not it shares. Only when the player said "Share stats" does a
-// summary of each finished day go into an outbox, and only the HostBox adapter sends it anywhere. Saying no, or
-// turning sharing off later, empties what was waiting. Like the other device records, nothing here ever fails
-// what it counts: a file that can't be written is simply not updated.
+// Anonymous usage stats (Core/TelemetryEvents.swift says what can be counted). Nothing is counted until the player
+// said "Share stats". From then on the phone keeps its counts for its own Table stats page, and a summary of each
+// finished day goes into an outbox, which only the HostBox adapter sends anywhere (and only to an address set in
+// Settings). Saying no, or turning sharing off later, stops the counting and empties what was waiting. Like the
+// other device records, nothing here ever fails what it counts: a file that can't be written is simply not updated.
 
 /// What the player answered when asked. Each phone answers for itself; a host never answers for friends.
 enum StatsConsent: String, Codable {
@@ -37,8 +37,8 @@ final class OffTelemetry: TelemetryPort, @unchecked Sendable {
 /// What one phone keeps.
 struct StatsState: Codable, Hashable {
     var consent = StatsConsent.notAsked
-    var local: [String: [String: Int]] = [:]     // day -> record key -> count; everything, for Table stats
-    var pending: [String: [String: Int]] = [:]   // the same, counted only while sharing was on
+    var local: [String: [String: Int]] = [:]     // day -> record key -> count, kept 90 days for Table stats
+    var pending: [String: [String: Int]] = [:]   // the same, for days not yet rolled into the outbox
     var outbox: [StatsBatch] = []
     var lastSent: StatsBatch?                    // for "See what's shared"
     var lastSettingsDay: String?
@@ -50,7 +50,7 @@ struct StatsValueCount: Hashable {
     let count: Int
 }
 
-/// Counts on the phone. Sends nothing: the outbox fills while sharing is on, for HostBoxTelemetry to send.
+/// Counts on the phone while sharing is on. Sends nothing: the outbox fills for HostBoxTelemetry to send.
 final class LocalTelemetry: TelemetryPort, @unchecked Sendable {
     static let localDays = 90
     static let outboxDays = 14
@@ -78,18 +78,20 @@ final class LocalTelemetry: TelemetryPort, @unchecked Sendable {
         }
     }
 
+    /// Before the player said yes, and after a no, nothing is written at all.
     func record(_ r: StatsRecord) {
-        guard r.isValid else { return }
+        guard r.isValid, consent == .sharing else { return }
         let today = StatsDay.key(now())
         file.change { s in
+            guard s.consent == .sharing else { return }
             s.local[today, default: [:]][r.key, default: 0] += 1
-            if s.consent == .sharing { s.pending[today, default: [:]][r.key, default: 0] += 1 }
+            s.pending[today, default: [:]][r.key, default: 0] += 1
         }
     }
 
     func recordSettings(_ settings: StatsRecord.TableSettings) {
         let r = StatsRecord.tableSettings(settings)
-        guard r.isValid else { return }
+        guard r.isValid, consent == .sharing else { return }
         let today = StatsDay.key(now())
         var due = false
         file.change { s in
@@ -102,6 +104,8 @@ final class LocalTelemetry: TelemetryPort, @unchecked Sendable {
     /// Finished days that were counted while sharing become one batch each; batches waiting too long are dropped,
     /// and so are local counts older than 90 days.
     func rollUp() {
+        let kept = file.read()
+        if kept.pending.isEmpty && kept.outbox.isEmpty && kept.local.isEmpty { return }      // nothing to tidy: no write
         let today = StatsDay.key(now())
         let head = header()
         file.change { s in
@@ -143,6 +147,20 @@ final class LocalTelemetry: TelemetryPort, @unchecked Sendable {
             StatsRecord(key: key).map { StatsBatch.Count(e: $0.event, f: $0.fields, n: n) }
         }.sorted { ($0.e.rawValue, $0.f.description) < ($1.e.rawValue, $1.f.description) }
         return counts.isEmpty ? nil : StatsBatch(nonce: String(repeating: "0", count: 32), day: today, header: header(), counts: counts)
+    }
+
+    /// A made-up day, for "See what's shared" while nothing has been counted: the shape of what would be sent.
+    func sample() -> StatsBatch {
+        let records: [(StatsRecord, Int)] = [
+            (.dmTurn(model: "claude-opus-5-5", effort: "medium", firstWordsSeconds: 3, totalSeconds: 18, characters: 900,
+                     retries: 0, outcome: .ok), 14),
+            (.picture(kind: .scene, backend: .pc, model: .qwenImageEdit, width: 1344, height: 768, steps: 5,
+                      waitSeconds: 2, paintSeconds: 35, outcome: .ok, redo: false), 9),
+            (.voice(engine: .kokoro, readySeconds: 6, outcome: .ok), 1),
+            (.feature(.rewind), 1),
+        ]
+        return StatsBatch(nonce: String(repeating: "0", count: 32), day: StatsDay.key(now()), header: header(),
+                          counts: records.map { StatsBatch.Count(e: $0.0.event, f: $0.0.fields, n: $0.1) })
     }
 
     /// For the host's Table stats page: over the last `days` days, how often each value of one field came up.
@@ -219,6 +237,37 @@ final class HostBoxTelemetry: TelemetryPort, @unchecked Sendable {
         case 400, 413, 415, 422: return .refused
         default: return .later
         }
+    }
+}
+
+/// The app's stats: counted on the phone, and sent to the address set in Settings when there is one. The address
+/// is read at every flush, so setting or clearing it takes effect without a restart; empty means the counts stay
+/// on the phone. There is no built-in address.
+final class AddressedTelemetry: TelemetryPort, @unchecked Sendable {
+    let local: LocalTelemetry
+    private let address: @Sendable () -> String
+
+    init(local: LocalTelemetry, address: @escaping @Sendable () -> String) {
+        self.local = local
+        self.address = address
+    }
+
+    func record(_ r: StatsRecord) { local.record(r) }
+    func recordSettings(_ s: StatsRecord.TableSettings) { local.recordSettings(s) }
+    var consent: StatsConsent { local.consent }
+    func setConsent(_ c: StatsConsent) { local.setConsent(c) }
+
+    func flush() async {
+        guard let base = Self.base(address()) else { return local.rollUp() }
+        await HostBoxTelemetry(local: local, base: base).flush()
+    }
+
+    /// An http or https address with a host; anything else counts as no address.
+    static func base(_ text: String) -> URL? {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: t), let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
+              url.host?.isEmpty == false else { return nil }
+        return url
     }
 }
 

@@ -52,10 +52,9 @@ final class DMToolRulesTests: XCTestCase {
         XCTAssertNil(entry?["look"])
         XCTAssertNil(entry?["form"])
         XCTAssertFalse(entry?["kind"]?["enum"]?.arrayValue?.contains(.string("design")) ?? true)
-        if case .array(let all) = DMTools.tools(multiplayer: false) {
-            XCTAssertTrue(all.contains { $0["name"]?.stringValue == "update_world" })
-            XCTAssertFalse(all.contains { $0["name"]?.stringValue == "save_lore" })
-        } else { XCTFail("no tools") }
+        let all = DMTools.tools(multiplayer: false)
+        XCTAssertTrue(all.contains { $0.name == "update_world" })
+        XCTAssertFalse(all.contains { $0.name == "save_lore" })
     }
 
     func testPronunciationsMergeByTermAndScope() throws {

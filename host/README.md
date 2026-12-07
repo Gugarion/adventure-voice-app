@@ -1,6 +1,10 @@
 # Host box: run your own table service
 
-A small program that keeps a shared table's files on your own computer, so players whose phones can't use
+The host box runs two small programs: the table service below, and the stats collector (`stats/README.md`),
+which keeps the anonymous stats that testers' phones send when their player chose "Share stats". One
+`docker compose up -d` starts both.
+
+The table service is a small program that keeps a shared table's files on your own computer, so players whose phones can't use
 iCloud (and, later, Android and desktop players) can join your table. It costs nothing, needs no account, and
 stores only what the app sends it. The app signs and seals those files before sending them; the service keeps
 them as they are and never looks inside.
@@ -19,7 +23,8 @@ It runs in Docker. The first target is a Windows PC with Docker Desktop; any com
    base image, and nothing is uploaded anywhere.
 
 It starts again by itself when the computer or Docker restarts. Check it is running with
-`docker compose ps` (it should say "healthy"), or open http://127.0.0.1:8790/health in a browser.
+`docker compose ps` (both should say "healthy"), or open http://127.0.0.1:8790/health in a browser. The stats
+page is at http://127.0.0.1:8792.
 
 ## The token
 
@@ -37,11 +42,11 @@ random string there, and run `docker compose up -d` again.
 
     docker compose down
 
-Your tables are kept. `docker compose up -d` brings them back.
+Your tables and stats are kept. `docker compose up -d` brings them back.
 
 ## Wipe it
 
-To delete every table and the token for good:
+To delete every table, the token and the stats for good:
 
     docker compose down -v
 
@@ -53,9 +58,11 @@ Only this computer. The service is published on 127.0.0.1 (port 8790), so other 
 Wi-Fi and the internet cannot reach it. Reaching it from phones, from elsewhere in your home or from outside
 your home network is a later step, with its own instructions; until then, please don't change the `ports`
 line in `docker-compose.yml` or forward the port on your router. The service has no encryption of its own
-(plain HTTP), so it must not be put on the open internet as it is.
+(plain HTTP), so it must not be put on the open internet as it is. The same goes for the stats collector's
+ports, 8791 and 8792.
 
-This box runs the table service only. It never exposes your picture server (ComfyUI); keep that on 127.0.0.1.
+This box runs the table service and the stats collector only. It never exposes your picture server (ComfyUI);
+keep that on 127.0.0.1.
 
 ## Without Docker
 

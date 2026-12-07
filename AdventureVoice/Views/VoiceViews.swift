@@ -148,6 +148,7 @@ struct CastVoicesView: View {
 /// This story's narrator. Settings > Narrator voice keeps the default every story starts with.
 private struct StoryNarratorEditor: View {
     @ObservedObject var session: GameSession
+    @Environment(\.windows) private var windows
     @State private var profile: VoiceProfile
     @State private var own: Bool
 
@@ -172,7 +173,10 @@ private struct StoryNarratorEditor: View {
                 Section { VoiceEditor(profile: $profile) }
             }
             Section {
-                Button("Hear it", systemImage: "play.circle") { session.previewVoice(profile, name: "Narrator") }
+                Button("Hear it", systemImage: "play.circle") {
+                    if ThisPhone.holds(voice: profile) { return windows.explainHeld(.neuralVoices) }
+                    session.previewVoice(profile, name: "Narrator")
+                }
             }
         }
         .navigationTitle("Narrator")
@@ -184,6 +188,7 @@ private struct StoryNarratorEditor: View {
 private struct CharacterVoiceEditor: View {
     @ObservedObject var session: GameSession
     let speaker: GameSession.Speaker
+    @Environment(\.windows) private var windows
     @State private var profile: VoiceProfile
 
     init(session: GameSession, speaker: GameSession.Speaker) {
@@ -200,7 +205,10 @@ private struct CharacterVoiceEditor: View {
             }
             Section { VoiceEditor(profile: $profile) }
             Section {
-                Button("Hear it", systemImage: "play.circle") { session.previewVoice(profile, name: speaker.name) }
+                Button("Hear it", systemImage: "play.circle") {
+                    if ThisPhone.holds(voice: profile) { return windows.explainHeld(.neuralVoices) }
+                    session.previewVoice(profile, name: speaker.name)
+                }
                 NavigationLink {
                     VoiceDesignerView(name: speaker.name, description: speaker.description ?? "") { v in
                         profile = VoiceProfile(engine: .custom, voice: v.id.uuidString)

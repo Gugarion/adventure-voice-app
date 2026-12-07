@@ -185,6 +185,7 @@ struct JoinTableView: View {
     /// Where a join link leads: tables nearby, an iCloud invite to accept, or back to this phone's seat.
     private func follow(_ target: JoinTarget) {
         linkProblem = nil
+        if case .rejoin = target {} else { PhoneStats.used(.linkJoin) }     // an invite, not a way back to a seat
         switch target {
         case .nearby:
             if guest.status == .idle { lookNearby() }
@@ -274,6 +275,7 @@ private struct GuestPlayView: View {
     @State private var showVoices = false
     @State private var showGuide = false
     @State private var showStorySoFar = false
+    @State private var statsAsked = false
     @State private var loreShown: PlayView.LoreLink?
     @State private var atBottom = true
     @State private var followingTurn = false       // a turn started streaming while the reader was at the latest
@@ -466,7 +468,7 @@ private struct GuestPlayView: View {
                            tableRules: { showTableRules = true },
                            myCharacter: { showMyCharacter = true }, inbox: { showInbox = true }, secret: { showSecret = true },
                            confess: { showConfess = true }, skip: { windows.ask(SkipConfirmation.question { guest.send(.skip) }) }, commands: { showCommands = true },
-                           voices: { showVoices = true }, settings: { showSettings = true }, storySoFar: { showStorySoFar = true })
+                           voices: { showVoices = true }, settings: { showSettings = true }, storySoFar: { PhoneStats.used(.storySoFar); showStorySoFar = true })
                 .equatable()
         }
         .window(isPresented: $showInbox) { GuestInbox(guest: guest, player: me) }
@@ -513,6 +515,8 @@ private struct GuestPlayView: View {
         .onChange(of: state.waiting(on: me?.id)) { old, new in
             if WaitingCue.shouldCue(before: old, now: new) { TableCue.play(reading: guest.narrator.isSpeaking) }
         }
+        // A joined phone is asked about anonymous stats for itself, once, after its player's first chapter ends.
+        .onChange(of: state.crawl != nil) { _, ended in if ended { askAboutStats() } }
         .task(id: guest.notice) {
             // A notice is announced for VoiceOver, and left up longer while it's on.
             guard let notice = guest.notice else { return }
@@ -521,6 +525,7 @@ private struct GuestPlayView: View {
             if guest.notice == notice { guest.notice = nil }
         }
         .onAppear {
+            if state.crawl != nil { askAboutStats() }
             if let id = state.storyID, let seen = UserDefaults.standard.object(forKey: "table.seen.\(id)") as? Int,
                seen < (state.entries.last?.id ?? 0) {
                 lastSeen = seen
@@ -578,6 +583,13 @@ private struct GuestPlayView: View {
     private var lastDM: Int? { state.entries.last(where: \.dm)?.id }
 
     /// The option the next move after an older turn picked, if it was one of its options.
+    /// The one-time question about anonymous stats, if this phone hasn't answered yet.
+    private func askAboutStats() {
+        guard !statsAsked, PhoneStats.model.consent == .notAsked else { return }
+        statsAsked = true
+        windows.show { StatsQuestionView(model: PhoneStats.model) }
+    }
+
     private func picked(after e: TableEntry) -> TurnOption? {
         guard let reply = state.entries.first(where: { !$0.dm && $0.id > e.id }),
               reply.result == nil else { return nil }        // a vote's own card already shows what went ahead
@@ -764,7 +776,7 @@ struct TalkStatus: View {
                 Text(talk.transcript.isEmpty ? "Listening..." : talk.transcript)
                     .font(.callout).foregroundStyle(.secondary).lineLimit(3)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Button("Cancel", role: .cancel) { talk.stop() }
+                Button("Cancel", role: .cancel) { PhoneStats.used(.listenCancelled); talk.stop() }
                     .pill()
                 if !talk.transcript.isEmpty {
                     Button("Send") { talk.finish() }

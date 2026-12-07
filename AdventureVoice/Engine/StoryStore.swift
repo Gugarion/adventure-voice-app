@@ -68,6 +68,7 @@ struct VisualEntry: Codable, Identifiable, Hashable {
 struct PendingArt: Codable, Hashable, Identifiable {
     var id = UUID()
     var promptID: String?         // ComfyUI's job id, once the PC has it
+    var sent: Date? = nil          // when the PC took it, so the stats can tell waiting from painting
     var tag = String(UUID().uuidString.prefix(8)).lowercased()   // part of the picture's file name on the PC
     var created = Date()
     // A scene's picture

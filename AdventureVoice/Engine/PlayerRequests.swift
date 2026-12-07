@@ -28,7 +28,11 @@ extension GameSession {
             narrator.sayBrief("Pictures are off. Turn them on in Settings, under Pictures.")
         case .apple:
             pictures.illustrate(entry)                    // Image Playground opens on screen
+        case .phone where pictures.heldHere:
+            notice = OnDeviceFeature.pictures.heldNotice
+            narrator.sayBrief("Pictures aren't painted on this phone right now. Settings, On this phone, has the details.")
         case .phone, .web, .comfyUI:
+            records.telemetry.record(.feature(.redoPicture))
             pictures.illustrate(entry)
             narrator.sayBrief(illustrating.contains(turn) ? "Painting it again on \(painter)." : "The picture couldn't start. The reason is on screen.")
         }

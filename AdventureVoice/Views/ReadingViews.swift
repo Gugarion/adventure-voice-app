@@ -128,6 +128,7 @@ private struct PronunciationEditor: View {
     @ObservedObject var session: GameSession
     @State var entry: Pronunciation
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.windows) private var windows
 
     var body: some View {
         NavigationStack {
@@ -153,7 +154,10 @@ private struct PronunciationEditor: View {
                     Text("Apple voices read IPA exactly. The other voices use the respelling.")
                 }
                 Section {
-                    Button("Hear it", systemImage: "play.circle") { session.hearPronunciation(entry) }
+                    Button("Hear it", systemImage: "play.circle") {
+                        if ThisPhone.holds(voice: session.narratorProfile) { return windows.explainHeld(.neuralVoices) }
+                        session.hearPronunciation(entry)
+                    }
                         .disabled(entry.term.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }

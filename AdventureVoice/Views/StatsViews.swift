@@ -2,8 +2,9 @@ import SwiftUI
 
 // The anonymous stats screens: the one-time question, Settings > Privacy, "See what's shared" and the host's
 // Table stats. What is counted and sent is in Core/TelemetryEvents.swift and Engine/Telemetry.swift.
-// Each phone answers for itself. The question is asked once, after the player's first chapter, and never again
-// on its own; saying no changes nothing else in the app.
+// Each phone answers for itself (joined phones and test builds too). The question is asked once, after the
+// player's first chapter, and never again on its own; nothing is counted before a yes, and saying no changes
+// nothing else in the app.
 
 /// Keeps the screens in step with the stats file.
 @MainActor
@@ -71,15 +72,24 @@ struct StatsQuestionView: View {
 /// Settings > Privacy.
 struct PrivacySettingsView: View {
     @ObservedObject var model: StatsModel
+    @EnvironmentObject private var settings: AppSettings
     @Environment(\.windows) private var windows
 
     var body: some View {
         Form {
             Section {
-                Toggle("Share anonymous stats", isOn: Binding(get: { model.sharing }, set: { model.sharing = $0 }))
+                Toggle("Share stats", isOn: Binding(get: { model.sharing }, set: { model.sharing = $0 }))
                 NavigationLink("See what's shared") { SharedStatsView(model: model) }
             } footer: {
-                Text("Counts and rough timings only: which settings are used, how long pictures, replies and voices take, and what fails. Never your story, names, pictures or voice, and no ID. Turning this off deletes anything still waiting to be sent. Stats already sent can't be traced back to you, so they can't be picked out and deleted.")
+                Text("Anonymous counts and rough timings only: which settings are used, how long pictures, replies and voices take, and what fails. Never your story, names, pictures or voice, and no ID. Nothing is counted while this is off, and turning it off deletes anything still waiting to be sent. Stats already sent can't be traced back to you, so they can't be picked out and deleted.")
+            }
+            if model.sharing {
+                Section {
+                    TextField("Address, like http://192.168.1.20:8791", text: $settings.statsAddress)
+                        .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                } header: { Text("Send stats to") } footer: {
+                    Text("Left empty, stats stay on this phone. Testers: the address you were given for the stats service.")
+                }
             }
             Section {
                 Button("Delete local stats", role: .destructive) {
@@ -116,21 +126,24 @@ struct SharedStatsView: View {
     }
 
     private var intro: String {
-        switch model.consent {
-        case .sharing: return "The last day this phone sent, word for word. One summary is sent per day."
-        case .notAsked, .notSharing: return "Nothing is sent from this phone. This is what a day would look like if you shared."
+        let real = model.stats.shownAsShared() != nil
+        switch (model.consent, real) {
+        case (.sharing, true): return "The last day this phone sent (or today's so far), word for word. One summary is sent per day."
+        case (.sharing, false): return "Nothing counted yet. A day looks like this made-up one: a short list of counts, nothing else."
+        case (_, true): return "Nothing is counted or sent from this phone now. This is the last day it counted, word for word."
+        case (_, false): return "Nothing is counted or sent from this phone. Shared, a day looks like this made-up one: a short list of counts, nothing else."
         }
     }
 
     private var shown: String {
-        guard let batch = model.stats.shownAsShared() else { return "Nothing counted yet." }
+        let batch = model.stats.shownAsShared() ?? model.stats.sample()
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         return (try? encoder.encode(batch)).flatMap { String(data: $0, encoding: .utf8) } ?? ""
     }
 }
 
-/// The host's own numbers from this phone, last 30 days. Shown whether or not the phone shares.
+/// The host's own numbers from this phone, last 30 days: counted only while the phone shares stats.
 struct TableStatsView: View {
     @ObservedObject var model: StatsModel
 
@@ -164,7 +177,7 @@ struct TableStatsView: View {
         }
         .overlay {
             if Self.shown.allSatisfy({ model.stats.breakdown($0.event, $0.field).isEmpty }) {
-                Text("Nothing counted in the last 30 days.")
+                Text(model.consent == .sharing ? "Nothing counted in the last 30 days." : "Nothing is counted while Share stats is off (Settings > Privacy).")
                     .foregroundStyle(.secondary)
             }
         }

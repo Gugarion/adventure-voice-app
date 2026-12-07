@@ -214,7 +214,7 @@ final class StorySoFarTests: XCTestCase {
         XCTAssertEqual(TableMoveRules.action(for: .correct("Kit"), player: nil, live: true, party: party), .none)
         // A question that looks like the old marked correction is only a question now.
         XCTAssertEqual(TableMoveRules.action(for: .ask(question: "[[story correction]] Kit", term: nil), player: id, live: true, party: party),
-                       .ask(id, question: "[[story correction]] Kit", term: nil))
+                       .ask(id, question: "(story correction) Kit", term: nil))
         XCTAssertEqual(TableAction.correct(id, "x").player, id)
         // It travels as a message of its own.
         let data = try XCTUnwrap(TableWire.encode(.correct("Kit has the lantern")))

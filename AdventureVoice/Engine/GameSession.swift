@@ -109,6 +109,7 @@ final class GameSession: ObservableObject {
     let settings: any SettingsPort
     let platform: any PlatformPort                           // the rest of what the device does for the story
     let pictures: any PicturesPort                           // the picture engines and their queue
+    let records: SessionRecords                              // usage, stats and once-only notices on this device
     let store: StoryStore
     var messages: [DMMessage] = []
     var instructions = DMInstructions.none
@@ -125,8 +126,9 @@ final class GameSession: ObservableObject {
     /// Each platform's shell passes in its own objects for the ports (on iPhone: SessionOnPhone.swift).
     init(story: StoryMeta, settings: any SettingsPort, narrator: any NarratorPort, listener: any ListenerPort,
          table: any TableHostPort, cloud: any CloudHostPort, platform: any PlatformPort, pictures: any PicturesPort,
-         store: StoryStore = .shared) {
+         records: SessionRecords = SessionRecords(), store: StoryStore = .shared) {
         self.narrator = narrator
+        self.records = records
         self.listener = listener
         self.table = table
         self.cloud = cloud
@@ -268,6 +270,7 @@ final class GameSession: ObservableObject {
         narrator.optionsHeader = { [weak self] key in self?.optionsHeader(key) }
         if let n = settings.launchNotice { notice = n; settings.launchNotice = nil }
         showSentToAnthropicOnce()
+        recordTableSettings()
         refreshRewind()
         // Start fetching the neural voices now, so the first lines wait as little as possible.
         for engine in Set([narratorProfile.engine, settings.characterEngine]) where engine.isNeural {
@@ -297,9 +300,9 @@ final class GameSession: ObservableObject {
     /// The first time any story opens, the player is told once where the story text goes.
     private func showSentToAnthropicOnce() {
         let key = "notice.sentToAnthropic"
-        guard notice == nil, !UserDefaults.standard.bool(forKey: key) else { return }
+        guard notice == nil, !records.once.seen(key) else { return }
         notice = "Your story is sent to Anthropic, the maker of Claude, to be written. Settings > About has the details."
-        UserDefaults.standard.set(true, forKey: key)
+        records.once.markSeen(key)
     }
 
     /// Settings changed from inside the story: pick up the voices, listening and hands-free choices.
@@ -313,6 +316,7 @@ final class GameSession: ObservableObject {
         listener.silenceTimeout = settings.silenceSeconds
         if handsFreeActive != settings.handsFree { handsFreeActive = settings.handsFree }
         voiceSetCache = nil
+        recordTableSettings()
     }
 
     func stopAll() {
@@ -491,12 +495,15 @@ final class GameSession: ObservableObject {
         let engine = TurnEngine(provider: settings.dm)
         // What the DM's tools may change, so a turn that fails leaves the story exactly as it was.
         let before = takeSnapshot()
+        let started = Date()
+        var firstWords: Date?
         do {
             messages = try await engine.run(
                 instructions: instructions, messages: messages,
                 tools: { DMTools.tools(multiplayer: party.isMultiplayer) }, requireNarration: requireNarration,
                 onText: { [weak self] delta in
                     guard let self else { return }
+                    if firstWords == nil { firstWords = Date() }
                     self.liveText += delta
                     self.narrator.feed(delta)
                     if self.phase == .thinking { self.phase = .speaking }
@@ -506,7 +513,8 @@ final class GameSession: ObservableObject {
                 onMessages: { messages = $0 },
                 onToolRound: { store.saveMessages(messages, for: story, chapter: story.chapter) })
             checkContextSize()
-            UsageStore.shared.count(.turn)
+            records.usage.count(.turn)
+            recordTurn(started: started, firstWords: firstWords, outcome: .ok)
             autoRetried = false
             retryOnReturn = false
             store.saveMessages(messages, for: story, chapter: story.chapter)
@@ -528,6 +536,7 @@ final class GameSession: ObservableObject {
                 pictures.illustrate(turn)
             }
         } catch {
+            recordTurn(started: started, firstWords: firstWords, outcome: StatsOutcome.of(error))
             // Undo the half-finished turn so the conversation stays valid, and give the words back.
             // Anything the DM's tools saved during it is put back too.
             restore(before)

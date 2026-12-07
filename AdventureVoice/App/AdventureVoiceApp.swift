@@ -25,10 +25,12 @@ struct AdventureVoiceApp: App {
             mainView
             #endif
         }
-        // Stories in iCloud: catch up when the app comes forward, send changes when it goes away.
+        // Stories in iCloud: catch up when the app comes forward, send changes when it goes away. Anonymous stats
+        // (only if the player chose to share them) go out when it comes forward.
         .onChange(of: scenePhase) { _, phase in
             guard !TestLaunch.layoutGallery else { return }
             if phase == .active || phase == .background { Task { await StorySync.shared.sync() } }
+            if phase == .active { PhoneStats.flush() }        // at launch and on every return; never waited for
         }
     }
 

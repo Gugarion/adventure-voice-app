@@ -103,6 +103,7 @@ extension GameSession {
     /// its turn and chosen, and the old one is a swipe away.
     func redraw(_ offer: RedrawOffer, from chapter: Int?) {
         redrawOffer = nil
+        if pictures.heldHere { notice = OnDeviceFeature.pictures.heldNotice; return }
         guard settings.backendKind.isAutomatic, settings.hasBackend else {
             error = "Painting again needs pictures that paint by themselves: On this iPhone, My PC or Free web service (Settings > Pictures)."
             return

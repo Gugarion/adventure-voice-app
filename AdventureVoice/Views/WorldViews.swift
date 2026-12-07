@@ -152,6 +152,7 @@ struct WorldListView: View {
 struct WorldCardView: View {
     @ObservedObject var session: GameSession
     let id: String
+    @Environment(\.windows) private var windows
 
     var body: some View {
         if let s = session.hostWorldView.first(where: { $0.id == id }), let e = session.world.entry(id) {
@@ -176,7 +177,10 @@ struct WorldCardView: View {
                     if session.lorePainting.contains(id) {
                         HStack { ProgressView().controlSize(.small); Text("Painting...").font(.caption) }
                     } else if session.canPaintLore {
-                        Button(e.picture == nil ? "Paint it" : "Paint again", systemImage: "paintbrush") { session.paintLore(id) }
+                        Button(e.picture == nil ? "Paint it" : "Paint again", systemImage: "paintbrush") {
+                            if session.phoneHoldsPictures { return windows.explainHeld(.pictures) }
+                            session.paintLore(id)
+                        }
                             .pill()
                     }
                     NavigationLink {

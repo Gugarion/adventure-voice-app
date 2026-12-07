@@ -821,6 +821,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
                 turnUsesNeural[engine] = false
                 turnSilent.insert(engine)
                 prepareInBackground(engine, repo: repo)
+                PhoneStats.used(.narrationSkipped)
                 onNotice?("The \(engine.displayName) voice is downloading. Until it's ready, its lines are shown but not read.")
                 return nil
             }

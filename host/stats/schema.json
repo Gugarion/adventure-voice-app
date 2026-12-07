@@ -76,6 +76,7 @@
         "pc",
         "onPhone",
         "apple",
+        "web",
         "none"
       ],
       "kind" : [
@@ -127,7 +128,8 @@
         "1-4",
         "5-8",
         "9-20",
-        "21+"
+        "21+",
+        "unknown"
       ],
       "wait" : [
         "0-5s",
@@ -209,6 +211,7 @@
         "pc",
         "onPhone",
         "apple",
+        "web",
         "none"
       ],
       "playStyle" : [

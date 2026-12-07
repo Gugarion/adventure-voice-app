@@ -83,6 +83,7 @@ private final class FakeSettings: SettingsPort {
     var backendKind = ImageBackendKind.off
     var hasBackend = false
     var autoIllustrate = false
+    var statsSettings = StatsRecord.TableSettings(dmModel: "claude-opus-5-5")
 }
 
 @MainActor
@@ -110,11 +111,21 @@ private final class FakePictures: PicturesPort {
     func loadSheetDrafts() {}
     func dropOrphanDrafts() {}
     var canMakeSheets = false
+    var heldHere = false
+    var added: [PendingArt] = []
     func queueSheet(_ key: String) {}
-    func add(_ job: PendingArt) {}
+    func add(_ job: PendingArt) { added.append(job) }
     func cancel(_ job: PendingArt) {}
     func fixUsers(of designKey: String, was: String) {}
     func receivePhoto(_ data: Data, from id: UUID) {}
+}
+
+/// Notices shown once, kept in a file in the test's own folder instead of the device's settings.
+private final class FolderFlags: OnceFlags {
+    let file: RecordFile<Set<String>>
+    init(_ url: URL) { file = RecordFile(url: url, empty: []) }
+    func seen(_ key: String) -> Bool { file.read().contains(key) }
+    func markSeen(_ key: String) { file.change { $0.insert(key) } }
 }
 
 /// Answers each DM request with the next canned reply (a text, or tool calls then a text), and keeps what was asked.
@@ -131,6 +142,7 @@ final class CannedClient: DMProvider {
     func stream(_ request: DMRequest, onText: @escaping @MainActor (String) -> Void) async throws -> DMReply {
         asked.append(request.messages)
         requests.append(request)
+        guard !replies.isEmpty else { throw DMError(message: "No reply.") }
         switch replies.removeFirst() {
         case .text(let text):
             await onText(text)
@@ -152,6 +164,9 @@ final class SessionPortsTests: XCTestCase {
     private var settings: FakeSettings!
     private var platform: FakePlatform!
     private var pictures: FakePictures!
+    private var usage: UsageStore!
+    private var stats: LocalTelemetry!
+    private var flags: FolderFlags!
 
     override func setUp() async throws {
         folder = FileManager.default.temporaryDirectory.appendingPathComponent("session-\(UUID().uuidString)")
@@ -163,6 +178,12 @@ final class SessionPortsTests: XCTestCase {
         settings = FakeSettings()
         platform = FakePlatform()
         pictures = FakePictures()
+        // Everything the session writes about the device goes in the test's folder too.
+        usage = UsageStore(url: folder.appendingPathComponent("Device/usage.json"))
+        stats = LocalTelemetry(url: folder.appendingPathComponent("Device/stats.json"), header: {
+            StatsHeader(app: "2.0", build: "1", platform: "ios", osVersion: "27.0", tier: .runsWell)
+        })
+        flags = FolderFlags(folder.appendingPathComponent("Device/flags.json"))
     }
 
     override func tearDown() async throws {
@@ -172,7 +193,8 @@ final class SessionPortsTests: XCTestCase {
     private func makeSession() -> GameSession {
         let story = store.createStory(title: "The Lantern Road", bible: "# The Lantern Road\n\nKit walks the lantern road at dusk.")
         return GameSession(story: story, settings: settings, narrator: narrator, listener: listener, table: table,
-                           cloud: cloud, platform: platform, pictures: pictures, store: store)
+                           cloud: cloud, platform: platform, pictures: pictures,
+                           records: SessionRecords(usage: usage, telemetry: stats, once: flags), store: store)
     }
 
     func testASessionIsMadeFromItsPorts() {
@@ -208,11 +230,18 @@ final class SessionPortsTests: XCTestCase {
         XCTAssertTrue(client.asked.isEmpty)
     }
 
+    /// The device's own usage file and settings, as they were before a test played anything.
+    private func deviceRecords() -> (usage: Data?, sentNotice: Bool) {
+        (try? Data(contentsOf: RecordFile<UsageRecord>.appFile("usage.json")), UserDefaults.standard.bool(forKey: "notice.sentToAnthropic"))
+    }
+
     func testAPlayerLinePlaysAWholeTurn() async throws {
         let reply = "The lantern flares, and the road ahead glows.\n\nA) Follow the glow\nB) Wait for Mira\nC) Turn back"
         let client = CannedClient([reply])
         settings.dm = client
         settings.apiKey = "test-key"
+        stats.setConsent(.sharing)
+        let deviceBefore = deviceRecords()
         let session = makeSession()
 
         session.send("I light the lantern.")
@@ -237,11 +266,66 @@ final class SessionPortsTests: XCTestCase {
         XCTAssertEqual(session.phase, .speaking)
         XCTAssertTrue(pictures.illustrated.isEmpty)         // pictures are off
 
+        // The turn was counted in the test's own folder, never in the device's files.
+        XCTAssertEqual(usage.usage().turns, 1)
+        XCTAssertEqual(stats.breakdown(.dmTurn, "outcome").map(\.value), ["ok"])
+        XCTAssertEqual(stats.breakdown(.dmTurn, "model").map(\.value), ["opus"])
+        XCTAssertEqual(deviceRecords().usage, deviceBefore.usage, "the device's usage file is untouched")
+
         // When the narration ends, the session readies the voices and waits for the player.
         narrator.onFinished?()
         XCTAssertEqual(session.phase, .idle)
         XCTAssertEqual(platform.lockedVoices, 1)
         XCTAssertFalse(listener.isListening)
+    }
+
+    func testOpeningAStoryWritesOnlyInTheTestsFolder() async throws {
+        settings.dm = CannedClient(["Kit stands where the lantern road begins.\n\nA) Walk on\nB) Wait for dawn"])
+        settings.apiKey = "test-key"
+        stats.setConsent(.sharing)
+        let deviceBefore = deviceRecords()
+        let session = makeSession()
+        session.start()                                     // the notice about Anthropic, once, and the opening turn
+        await session.turnTask?.value
+        XCTAssertEqual(session.entries.map(\.role), [.player, .dm])
+
+        XCTAssertTrue(flags.seen("notice.sentToAnthropic"))
+        XCTAssertEqual(usage.usage().turns, 1)
+        XCTAssertEqual(stats.breakdown(.tableSettings, "players").map(\.value), ["1"])
+        XCTAssertEqual(stats.breakdown(.dmTurn, "outcome").map(\.value), ["ok"])
+        let deviceAfter = deviceRecords()
+        XCTAssertEqual(deviceAfter.usage, deviceBefore.usage, "the device's usage file is untouched")
+        XCTAssertEqual(deviceAfter.sentNotice, deviceBefore.sentNotice, "the device's settings are untouched")
+        let written = (FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? [])
+            .map(\.lastPathComponent)
+        XCTAssertTrue(written.contains("usage.json") && written.contains("flags.json") && written.contains("stats.json"))
+    }
+
+    func testAFailedTurnIsCountedAndNothingBeforeAYes() async throws {
+        let client = CannedClient([])                      // no reply: the turn fails
+        settings.dm = client
+        settings.apiKey = "test-key"
+        let session = makeSession()
+        session.send("I light the lantern.")
+        await session.turnTask?.value
+        XCTAssertNotNil(session.error)
+        XCTAssertTrue(stats.breakdown(.dmTurn, "outcome").isEmpty, "the player hasn't said yes")
+        stats.setConsent(.sharing)
+        session.retryTurn()
+        await session.turnTask?.value
+        XCTAssertEqual(stats.breakdown(.dmTurn, "outcome").map(\.value), ["failed"])
+        XCTAssertEqual(usage.usage().turns, 0)
+    }
+
+    func testAskingForPicturesThisDeviceDoesntPaintSaysWhy() {
+        settings.backendKind = .phone
+        settings.hasBackend = true
+        pictures.heldHere = true
+        let session = makeSession()
+        session.redraw(RedrawOffer(key: nil, title: "The new art style", all: 3, from: 1, fromCount: 3), from: nil)
+        XCTAssertEqual(session.notice, OnDeviceFeature.pictures.heldNotice)
+        XCTAssertTrue(pictures.added.isEmpty)
+        XCTAssertNil(session.error)
     }
 
     // MARK: What players type, at the table
@@ -403,7 +487,7 @@ final class SessionPortsTests: XCTestCase {
     // MARK: A whole turn with a tool round, through the provider port
 
     func testATurnWithAToolRoundIsSavedInTheNeutralShape() async throws {
-        let lore = DMToolCall(id: "l1", name: "save_lore", input: ["entries": [["term": "Lantern Road", "description": "An old trade route."]]])
+        let lore = DMToolCall(id: "l1", name: "save_pronunciations", input: ["entries": [["term": "Caer Wyn", "sounds_like": "kire win"]]])
         let client = CannedClient(canned: [.tools([lore]), .text("The road stretches on.\n\nA) Walk\nB) Rest\nC) Turn back")])
         settings.dm = client
         settings.apiKey = "test-key"
@@ -415,7 +499,7 @@ final class SessionPortsTests: XCTestCase {
         XCTAssertEqual(client.requests.first?.instructions.sections.last?.reuse, .hour, "the bible is reused for the chapter")
         let saved = store.messages(for: session.story, chapter: 1)
         XCTAssertEqual(saved.map(\.role), [.table, .dm, .table, .dm])
-        XCTAssertEqual(saved[2].parts, [.toolResult(DMToolResult(callID: "l1", text: "Saved 1 lore entries.", isError: false))])
+        XCTAssertEqual(saved[2].parts, [.toolResult(DMToolResult(callID: "l1", text: "Saved 1 pronunciations.", isError: false))])
         XCTAssertEqual(session.story.contextTokens, 1200, "how full the chapter is comes back through the port")
         XCTAssertEqual(session.entries.map(\.role), [.player, .dm])
     }
@@ -431,16 +515,16 @@ extension SessionPortsTests {
                          PartyPlayer(name: "Sam", character: "Mira Fen", characterKey: "mira")]
         session.party = party
         let sam = party.players[1].id
-        let call: JSON = ["id": "t1", "name": "update_world", "input": ["entries": [
+        let call = DMToolCall(id: "t1", name: "update_world", input: ["entries": [
             ["id": "ferry", "kind": "vehicle", "name": "The Ferry", "known": "An old ferry.", "secret": "Its hull is cracked.",
              "revealed": true],
             ["id": "vow", "kind": "event", "name": "The vow", "known": "A promise at the ford.",
              "knownBy": [["character": "Mira", "version": "Mira swore to return."]]],
             ["id": "nowhere", "addLinks": [["rel": "part of", "to": "ferry"]]],
-        ]]]
+        ]])
         let result = session.runTool(call, invalid: [], truncated: false)
-        XCTAssertEqual(result["is_error"]?.boolValue, false)
-        XCTAssertTrue(result["content"]?.stringValue?.contains("No entry nowhere") ?? false)
+        XCTAssertFalse(result.isError)
+        XCTAssertTrue(result.text.contains("No entry nowhere"))
         XCTAssertEqual(store.world(for: session.story).entries.map(\.id), ["ferry", "vow"])
         // "Mira" in the known-by list reached Sam's character.
         XCTAssertEqual(session.world.entry("vow")?.knownBy.first?.character, "mira")
@@ -473,14 +557,14 @@ extension SessionPortsTests {
 
     func testTheDMReadsTheWorldWithTheBibleAndAnEmptyWorldAddsNothing() throws {
         let plain = makeSession()
-        XCTAssertFalse("\(plain.system)".contains("# World"))
+        XCTAssertFalse(plain.instructions.sections.map(\.text).joined().contains("# World"))
         let story = store.createStory(title: "The Salt Gate", bible: "# The Salt Gate\n\nA sea wall.")
         var w = World()
         w.entries = [WorldEntry(id: "gate", kind: .place, name: "The Salt Gate", known: "A sea wall.", secret: "The chain is cut.")]
         store.saveWorld(w, for: story)
         let session = GameSession(story: story, settings: settings, narrator: narrator, listener: listener, table: table,
                                   cloud: cloud, platform: platform, pictures: pictures, store: store)
-        XCTAssertTrue("\(session.system)".contains("The chain is cut."))
+        XCTAssertTrue(session.instructions.sections.map(\.text).joined().contains("The chain is cut."))
     }
 
     func testCorrectionsWaitForTheirSenderToSee() {

@@ -101,11 +101,6 @@ enum TableMoveRules {
     /// The action for a move from the phone playing `player` (nil: it hasn't picked a character yet).
     static func action(for typed: TableMove, player: UUID?, live: Bool, party: Party) -> TableAction {
         guard let id = player else { return .none }
-        // A Story so far correction rides on a question (StorySoFar.correctionTag), so it needs nothing new on the
-        // wire. It is read before the cleaning below would take its tag apart; cleanCorrection cleans its words.
-        if case .ask(let q, nil) = typed, q.hasPrefix(StorySoFar.correctionTag) {
-            return StorySoFar.correction(inQuestion: q).map { .correct(id, $0) } ?? .none
-        }
         let move = typed.cleaned
         if move.isOverLimit { return .tooLong(id) }
         switch move {

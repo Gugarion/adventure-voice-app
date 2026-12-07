@@ -8,7 +8,7 @@ import UIKit
 struct LayoutGallery: View {
     enum Screen: String, CaseIterable {
         case pictures, vote, summary, moments, lobby, settings, faces, faceEditor, faceSection, optionReactions, tips, looks, sheetFix
-        case tableRules, world
+        case tableRules, world, privacy, statsQuestion
         case lookWindows, rowWindows      // the window tests (WindowStaysOpenUITests), not the layout pictures
     }
 
@@ -32,6 +32,11 @@ struct LayoutGallery: View {
         Group {
             if screen == .settings {
                 SettingsView()
+            } else if screen == .privacy {
+                // Settings > Privacy with sharing on, so the address box shows too.
+                NavigationStack { PrivacySettingsView(model: Self.stats) }
+            } else if screen == .statsQuestion {
+                StatsQuestionView(model: Self.stats)
             } else if screen == .tableRules {
                 // The first page of the table rules wizard, with words typed in its box.
                 TableRulesWizard(rules: Self.tableRules, save: { _ in })
@@ -188,12 +193,26 @@ struct LayoutGallery: View {
             Label("B) Bluff your way past the guards with the stolen badge.", systemImage: "checkmark")
                 .font(.callout).foregroundStyle(.secondary)
             PastOptionReactions(all: Self.leftReactions, turn: 3, names: Self.names, face: { Self.face($0) })
-        case .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .lookWindows, .rowWindows, .tableRules, .world:
+        case .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .lookWindows, .rowWindows, .tableRules, .world,
+             .privacy, .statsQuestion:
             EmptyView()
         }
     }
 
     private static func name(_ id: UUID) -> String { names[id] ?? "A player" }
+
+    /// Made-up stats in a file of their own, never the phone's: sharing on, with a few counts.
+    @MainActor private static let stats: StatsModel = {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("gallery-stats-\(UUID().uuidString).json")
+        let local = LocalTelemetry(url: url, header: {
+            StatsHeader(app: "2.0", build: "1", platform: "ios", osVersion: "27.0", tier: .runsWell)
+        })
+        local.setConsent(.sharing)
+        local.record(.feature(.rewind))
+        local.record(.dmTurn(model: "claude-opus-5-5", effort: "medium", firstWordsSeconds: 3, totalSeconds: 18,
+                             characters: 900, retries: 0, outcome: .ok))
+        return StatsModel(stats: local)
+    }()
 
     /// Made-up table rules: a grim, player-led story, with a few words of the table's own.
     private static let tableRules: TableRules = {

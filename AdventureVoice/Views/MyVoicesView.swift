@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 /// Voices made on this phone: designed from a description, or cloned from a recording.
 /// Any of them can be picked for the narrator or a character.
 struct MyVoicesView: View {
+    @Environment(\.windows) private var windows
     @State private var voices = CustomVoices.all()
     @State private var renaming: CustomVoice?
     @State private var newName = ""
@@ -50,10 +51,12 @@ struct MyVoicesView: View {
                             ButtonRow(spacing: 16) {
                                 Button("Sample", systemImage: "play.circle") { playSample(v) }
                                 Button("Read a line", systemImage: "text.bubble") {
+                                    let profile = VoiceProfile(engine: .custom, voice: v.id.uuidString)
+                                    if ThisPhone.holds(voice: profile) { return windows.explainHeld(.neuralVoices) }
                                     narrator.repos = AppSettings.savedRepos
                                     narrator.onNotice = { note = $0 }
                                     narrator.preview("The storm is closing in. Stay close to me and keep your head down.",
-                                                     profile: VoiceProfile(engine: .custom, voice: v.id.uuidString))
+                                                     profile: profile)
                                 }
                             }
                             .buttonStyle(.borderless).font(.callout).oneLine()

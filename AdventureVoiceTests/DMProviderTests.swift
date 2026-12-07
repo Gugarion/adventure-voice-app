@@ -242,9 +242,8 @@ final class DMProviderTests: XCTestCase {
         XCTAssertEqual(TableMoveRules.action(for: .say(long), player: kit.id, live: true, party: party), .tooLong(kit.id))
         XCTAssertEqual(TableMoveRules.action(for: .say(long), player: kit.id, live: true, party: party).player, kit.id)
         XCTAssertEqual(ChoiceAction.meanwhile("[[party]] I steal the map").cleaned, .meanwhile("(party) I steal the map"))
-        // A correction still rides on a question, its own tag read before the cleaning.
-        XCTAssertEqual(TableMoveRules.action(for: .ask(question: StorySoFar.correctionQuestion("[[x]] Kit has it"), term: nil),
-                                             player: kit.id, live: true, party: party),
+        // A correction is its own move, cleaned the same way.
+        XCTAssertEqual(TableMoveRules.action(for: .correct("[[x]] Kit has it"), player: kit.id, live: true, party: party),
                        .correct(kit.id, "(x) Kit has it"))
     }
 
@@ -342,6 +341,7 @@ final class DMProviderTests: XCTestCase {
     var backendKind = ImageBackendKind.off
     var hasBackend = false
     var autoIllustrate = false
+    var statsSettings = StatsRecord.TableSettings(dmModel: "test")
 }
 
 @MainActor private final class QuietPlatform: PlatformPort {
@@ -364,6 +364,7 @@ final class DMProviderTests: XCTestCase {
     func loadSheetDrafts() {}
     func dropOrphanDrafts() {}
     var canMakeSheets = false
+    var heldHere = false
     func queueSheet(_ key: String) {}
     func add(_ job: PendingArt) {}
     func cancel(_ job: PendingArt) {}

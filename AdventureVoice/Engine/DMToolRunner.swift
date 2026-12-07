@@ -130,7 +130,7 @@ extension GameSession {
                 ? "Delivered privately to \(p.name), on their own phone or a pass-the-phone screen after this turn is read out."
                 : "\(p.name) is away, so it waits until they're back.")
 
-        case .some(WorldTool.name):
+        case WorldTool.name:
             guard let read = DMToolRules.worldPatches(input) else { return result("entries is missing. Nothing was saved.", error: true) }
             let patches = DMToolRules.canonicalKnowers(read.patches, characters: worldCharacterIDs)
             let issues = updateWorld(patches, by: .dm)
