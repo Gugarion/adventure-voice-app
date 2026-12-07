@@ -128,33 +128,133 @@ final class TwoPointOhRecordsTests: XCTestCase {
     // MARK: Device capability
 
     func testAWeakDeviceGeneratesNothingButAnAbleOneIsTried() {
-        let weak = DeviceFacts(memoryMB: 3_000, freeStorageMB: 20_000, hasFastGraphics: true)
+        let weak = DeviceFacts(memoryMB: 1_500, freeStorageMB: 20_000, hasFastGraphics: true)
         for f in OnDeviceFeature.allCases {
             let a = DeviceCapabilityRules.answer(f, facts: weak, measured: nil)
             XCTAssertEqual(a.verdict, .notOnThisDevice, f.rawValue)
             XCTAssertFalse(DeviceCapabilityRules.mayTurnOn(a))
+            XCTAssertFalse(DeviceCapabilityRules.mayRun(a, tryAnyway: true), "trying anyway can't beat a fact")
         }
         let strong = DeviceFacts(memoryMB: 12_000, freeStorageMB: 60_000, hasFastGraphics: true)
-        XCTAssertEqual(DeviceCapabilityRules.answer(.pictures, facts: strong, measured: nil).verdict, .needsTrial)
+        let untried = DeviceCapabilityRules.answer(.pictures, facts: strong, measured: nil)
+        XCTAssertEqual(untried.verdict, .needsTrial)
+        XCTAssertTrue(DeviceCapabilityRules.mayRun(untried, tryAnyway: false), "its first real runs are the trial")
     }
 
-    func testADeviceInBetweenGetsVoicesButNotPictures() {
-        let middle = DeviceFacts(memoryMB: 6_000, freeStorageMB: 30_000, hasFastGraphics: true)
-        XCTAssertEqual(DeviceCapabilityRules.answer(.neuralVoices, facts: middle, measured: 0.6).verdict, .runsWell)
-        XCTAssertEqual(DeviceCapabilityRules.answer(.pictures, facts: middle, measured: nil).verdict, .notOnThisDevice)
+    func testAFourGigabytePhoneKeepsItsVoicesButCanNeverPaint() {
+        // A 4 GB iPhone reports about 3,700 MB: Kokoro runs there today, the painter's 3,200 MB free never fits.
+        let small = DeviceFacts(memoryMB: 3_700, freeStorageMB: 30_000, hasFastGraphics: true)
+        XCTAssertEqual(DeviceCapabilityRules.answer(.neuralVoices, facts: small, measured: 0.6).verdict, .runsWell)
+        XCTAssertEqual(DeviceCapabilityRules.answer(.pictures, facts: small, measured: nil).verdict, .notOnThisDevice)
+        // A 6 GB one (about 5,600 MB) is tried, as it is today.
+        let six = DeviceFacts(memoryMB: 5_600, freeStorageMB: 30_000, hasFastGraphics: true)
+        XCTAssertEqual(DeviceCapabilityRules.answer(.pictures, facts: six, measured: nil).verdict, .needsTrial)
     }
 
-    func testTheTrialDecidesAndSlowIsNeverStartedSilently() {
+    func testTheTimingsDecideAndSlowIsNeverStartedSilently() {
         let able = DeviceFacts(memoryMB: 8_000, freeStorageMB: 30_000, hasFastGraphics: true)
         let well = DeviceCapabilityRules.answer(.pictures, facts: able, measured: 60)
-        let slow = DeviceCapabilityRules.answer(.pictures, facts: able, measured: 200)
-        let hopeless = DeviceCapabilityRules.answer(.pictures, facts: able, measured: 900)
-        XCTAssertEqual([well.verdict, slow.verdict, hopeless.verdict], [.runsWell, .runsSlowly, .notOnThisDevice])
-        XCTAssertTrue(DeviceCapabilityRules.startsByItself(well))
-        XCTAssertFalse(DeviceCapabilityRules.startsByItself(slow), "slow is the player's choice, after a warning")
-        XCTAssertTrue(DeviceCapabilityRules.mayTurnOn(slow))
-        XCTAssertFalse(DeviceCapabilityRules.mayTurnOn(hopeless))
+        let slow = DeviceCapabilityRules.answer(.pictures, facts: able, measured: 400)
+        let verySlow = DeviceCapabilityRules.answer(.pictures, facts: able, measured: 5_000)
+        XCTAssertEqual([well.verdict, slow.verdict, verySlow.verdict], [.runsWell, .runsSlowly, .runsSlowly],
+                       "a measured time alone never says 'not on this device'")
+        XCTAssertTrue(DeviceCapabilityRules.mayRun(well, tryAnyway: false))
+        XCTAssertFalse(DeviceCapabilityRules.mayRun(slow, tryAnyway: false), "slow is the player's choice, after a warning")
+        XCTAssertTrue(DeviceCapabilityRules.mayRun(slow, tryAnyway: true))
+        XCTAssertTrue(DeviceCapabilityRules.mayTurnOn(verySlow))
+        XCTAssertEqual(DeviceCapabilityRules.answer(.neuralVoices, facts: able, measured: 2.9).verdict, .runsWell)
+        XCTAssertEqual(DeviceCapabilityRules.answer(.neuralVoices, facts: able, measured: 3.5).verdict, .runsSlowly)
         let noGraphics = DeviceFacts(memoryMB: 16_000, freeStorageMB: 30_000, hasFastGraphics: false)
         XCTAssertEqual(DeviceCapabilityRules.answer(.pictures, facts: noGraphics, measured: nil).verdict, .notOnThisDevice)
+    }
+
+    func testOnlyEnoughRunsMakeATimeAndTheMiddleOneCounts() throws {
+        var t = MeasuredTimings()
+        t.add(400, for: .pictures)                       // the first picture also loaded the model
+        t.add(50, for: .pictures)
+        XCTAssertNil(t.measured(.pictures), "two runs aren't enough")
+        t.add(60, for: .pictures)
+        XCTAssertEqual(t.measured(.pictures), 60)
+        t.add(0, for: .pictures); t.add(-3, for: .pictures); t.add(.infinity, for: .pictures)
+        XCTAssertEqual(t.count(.pictures), 3, "nonsense times are ignored")
+        t.add(70, for: .pictures)
+        XCTAssertEqual(t.measured(.pictures), 65, "an even count takes the middle two")
+        for _ in 0..<20 { t.add(500, for: .pictures) }
+        XCTAssertEqual(t.count(.pictures), MeasuredTimings.kept)
+        XCTAssertEqual(t.measured(.pictures), 500, "only recent runs count")
+        XCTAssertNil(t.measured(.neuralVoices))
+        let json = try JSONEncoder().encode(t)
+        XCTAssertTrue(String(decoding: json, as: UTF8.self).contains("\"pictures\""), "kept readable by feature name")
+        XCTAssertEqual(try JSONDecoder().decode(MeasuredTimings.self, from: json), t)
+    }
+
+    // MARK: Device records
+
+    func tempFile(_ name: String) -> URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("records-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent(name)
+    }
+
+    func testTheTrialStoreKeepsTimingsAndTheTryAnywaySwitch() {
+        let url = tempFile("trials.json")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let facts = DeviceFacts(memoryMB: 8_000, freeStorageMB: 30_000, hasFastGraphics: true, machine: "Phone1,1")
+        let store = TrialStore(url: url)
+        XCTAssertEqual(store.answer(.pictures, facts: facts).verdict, .needsTrial)
+        XCTAssertTrue(store.mayRun(.pictures, facts: facts))
+        for s in [500.0, 450, 600] { store.record(.pictures, s, on: facts.machine) }
+        XCTAssertEqual(store.answer(.pictures, facts: facts).verdict, .runsSlowly)
+        XCTAssertFalse(store.mayRun(.pictures, facts: facts))
+        store.setTryAnyway(.pictures, true, on: facts.machine)
+        XCTAssertTrue(store.mayRun(.pictures, facts: facts))
+        XCTAssertTrue(store.mayRun(.neuralVoices, facts: facts), "each feature on its own")
+
+        let reopened = TrialStore(url: url)
+        XCTAssertEqual(reopened.trials(on: facts.machine).timings.measured(.pictures), 500)
+        XCTAssertTrue(reopened.mayRun(.pictures, facts: facts), "saved in the file")
+
+        var other = facts
+        other.machine = "Phone2,1"
+        XCTAssertEqual(reopened.answer(.pictures, facts: other).verdict, .needsTrial, "another phone's times don't count")
+        reopened.record(.neuralVoices, 0.4, on: other.machine)
+        XCTAssertEqual(reopened.trials(on: other.machine).timings.count(.neuralVoices), 1)
+        XCTAssertEqual(reopened.trials(on: facts.machine).timings.count(.pictures), 0, "the old phone's record was replaced")
+    }
+
+    func testAnUnreadableTrialFileStartsAfresh() throws {
+        let url = tempFile("trials.json")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("not json".utf8).write(to: url)
+        let store = TrialStore(url: url)
+        XCTAssertEqual(store.trials(on: "Phone1,1"), DeviceTrials(machine: "Phone1,1"))
+    }
+
+    func testTheUsageStoreCountsAndKeepsOnlyTodaysHosting() {
+        let url = tempFile("usage.json")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let dec = Date(timeIntervalSince1970: 1_796_083_200)      // 2026-12-01 00:00 UTC
+        let store = UsageStore(url: url)
+        store.count(.turn, at: dec); store.count(.turn, at: dec); store.count(.picture, at: dec)
+        store.count(.turn, at: dec.addingTimeInterval(-1))
+        XCTAssertEqual(store.usage(at: dec), Usage(turns: 2, pictures: 1, voiceSeconds: 0))
+        XCTAssertEqual(store.hosting, .iRunIt)
+        store.choose(.weRunIt)
+        store.choose(.mixed)
+        XCTAssertEqual(store.hosting, .iRunIt, "the others are coming later")
+        XCTAssertEqual(HostingChoice.allCases.filter(\.isAvailable), [.iRunIt])
+        let reopened = UsageStore(url: url)
+        XCTAssertEqual(reopened.usage(at: dec).turns, 2)
+        XCTAssertEqual(reopened.usage(at: dec.addingTimeInterval(-1)).turns, 1)
+    }
+
+    func testCountingIntoAFolderThatCantBeWrittenDoesNothingQuietly() throws {
+        let blocker = tempFile("blocker")
+        defer { try? FileManager.default.removeItem(at: blocker.deletingLastPathComponent()) }
+        try FileManager.default.createDirectory(at: blocker.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data().write(to: blocker)                   // a file where the folder should be
+        let store = UsageStore(url: blocker.appendingPathComponent("usage.json"))
+        store.count(.turn)
+        XCTAssertEqual(store.usage().turns, 1, "still counted for this run")
     }
 }

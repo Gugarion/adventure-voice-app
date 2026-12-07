@@ -796,7 +796,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     private func warm(_ profile: VoiceProfile) {
         let p = locked(Segment(text: "", profile: profile, mood: nil, pause: 0)).profile
         let engine = p.engine
-        guard engine.isNeural, !TTSHost.isDisabled(engine), let repo = repos[engine], TTSHost.wasDownloaded(repo),
+        guard engine.isNeural, !TTSHost.isDisabled(engine), ThisPhone.mayRun(.neuralVoices), let repo = repos[engine], TTSHost.wasDownloaded(repo),
               UIApplication.shared.applicationState != .background, !warming.contains(repo) else { return }
         warming.insert(repo)
         Task {
@@ -808,7 +808,8 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     /// Starts neural synthesis for a line, or returns nil when the line is skipped.
     private func synthesisTask(_ seg: Segment, attempt: Int) async -> Task<TTSHost.Audio?, Never>? {
         let engine = seg.profile.engine
-        guard engine.isNeural, !TTSHost.isDisabled(engine), let repo = repos[engine] else { return nil }
+        // A phone that doesn't make voices itself (Settings > On this phone) skips the line, as when a voice fails.
+        guard engine.isNeural, !TTSHost.isDisabled(engine), ThisPhone.mayRun(.neuralVoices), let repo = repos[engine] else { return nil }
         // iOS doesn't let apps use the GPU in the background.
         guard UIApplication.shared.applicationState != .background, !TTSHost.isPaused else { return nil }
         // The chosen voice, never another one. A voice still downloading doesn't hold up the reading: its lines

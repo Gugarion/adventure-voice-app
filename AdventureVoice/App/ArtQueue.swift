@@ -33,6 +33,7 @@ extension GameSession {
         case .phone, .web, .comfyUI:
             break
         }
+        if phoneHoldsPictures { return }             // this phone doesn't paint (Settings > On this phone)
         guard settings.backend != nil else {
             error = settings.backendKind == .phone
                 ? PhonePainterError.notDownloaded.localizedDescription
@@ -190,6 +191,8 @@ extension GameSession {
 
     func runArt(_ job: PendingArt) async {
         guard let backend = settings.backend else { return }
+        // Asked for before the phone stopped painting: let go quietly, like a picture the PC lost.
+        if backend is PhonePainter, phoneHoldsPictures { finishArt(job.id); return }
         do {
             if let promptID = job.promptID {
                 // Sent to the PC earlier: collect it.
@@ -279,6 +282,7 @@ extension GameSession {
 
     func attach(_ image: CGImage, to job: PendingArt, by: String) {
         defer { finishArt(job.id) }
+        UsageStore.shared.count(.picture)
         if by == "PC" { pcUnreachable = false }
         if let loreID = job.lore {
             do { try keepLorePicture(image, for: loreID) }
@@ -429,6 +433,7 @@ extension GameSession {
             error = "Couldn't read the picture from Image Playground."
             return
         }
+        UsageStore.shared.count(.picture)
         do { try keepPicture(image, chapter: request.chapter, turn: request.turn, scene: request.scene, backend: "Apple") }
         catch { self.error = "Couldn't save that picture: \(error.localizedDescription)" }
     }
