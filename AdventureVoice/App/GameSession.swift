@@ -1,8 +1,4 @@
 import Foundation
-import SwiftUI
-import Combine
-import AudioToolbox
-import UIKit
 
 /// Runs one story: the conversation with Claude, narration, hands-free listening and illustrations.
 @MainActor
@@ -113,9 +109,11 @@ final class GameSession: ObservableObject {
     var messages: [JSON] = []
     var system: JSON = .null
     var turnTask: Task<Void, Never>?
-    private var listenerSink: AnyCancellable?
-    private var tableSink: AnyCancellable?
-    private var foregroundSink: AnyCancellable?
+    private var listenerSink: AnyObject?
+    private var tableSink: AnyObject?
+    /// Whether the app is in front of the player; the platform's shell supplies the answer (platformSetup).
+    var appPresence: @MainActor () -> AppPresence = { .active }
+    var platformHooks: [Any] = []               // whatever the platform's shell needs kept alive with the session
 
     init(story: StoryMeta, settings: AppSettings) {
         self.story = story
@@ -146,23 +144,24 @@ final class GameSession: ObservableObject {
         listener.onFinal = { [weak self] heard in self?.handleHeard(heard) }
         listener.onGaveUp = { [weak self] in self?.heardNothing() }
         // Show the live transcript while listening.
-        listenerSink = listener.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+        listenerSink = ChangeWatch.observe(listener) { [weak self] in self?.objectWillChange.send() }
         table.session = self
         cloud.session = self
-        tableSink = objectWillChange.sink { [weak self] _ in
+        tableSink = ChangeWatch.observe(self) { [weak self] in
             self?.table.storyChanged()
             self?.cloud.storyChanged()
             self?.refreshTableActivity()
         }
-        // Coming back to the app: collect pictures the PC finished meanwhile.
-        foregroundSink = NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)
-            .receive(on: RunLoop.main)
-            .sink { [weak self] _ in
-                self?.collectFinishedPictures()
-                self?.cloud.checkNow()                  // moves made while the app was away, at once
-                self?.clearStaleWriting()
-                self?.recoverOnReturn()
-            }
+        platformSetup()
+    }
+
+    /// The player came back to the app: collect pictures the PC finished meanwhile, and catch up.
+    func returnedToApp() {
+        collectFinishedPictures()
+        cloud.checkNow()                  // moves made while the app was away, at once
+        clearStaleWriting()
+        recoverOnReturn()
+    }
     }
 
     /// Who narrates this story: its own narrator if one was picked under Customize > Voices, else the default.
@@ -499,7 +498,7 @@ final class GameSession: ObservableObject {
             retryFailed = nil
             onFail()
             turnFailed = !cancelled && retryFailed != nil
-            let away = UIApplication.shared.applicationState != .active
+            let away = appPresence() != .active
             retryOnReturn = turnFailed && !autoRetried && (away || TurnRecovery.isConnectionLoss(error))
             if retryOnReturn && !away {                       // dropped while on screen: sent again once, now
                 autoRetried = true
@@ -551,7 +550,7 @@ final class GameSession: ObservableObject {
     /// Between turns, locks the Qwen3 voices this story uses that aren't locked yet (see VoiceAnchors),
     /// so their next lines already sound like they always will.
     func prepareLockedVoices() {
-        guard UIApplication.shared.applicationState != .background else { return }   // no GPU in the background
+        guard appPresence() != .background else { return }   // no GPU in the background
         guard VoiceAnchors.enabled, let q = settings.ttsRepos[.qwen3], let c = settings.ttsRepos[.custom],
               TTSHost.wasDownloaded(q), !TTSHost.isDisabled(.qwen3), !TTSHost.isDisabled(.custom) else { return }
         var sources = voices.values.filter { $0.engine == .qwen3 }

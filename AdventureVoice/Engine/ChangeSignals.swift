@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(Combine)
+import Combine
+#endif
 
 // On Apple platforms `ObservableObject` and `@Published` come from Combine and drive SwiftUI. Other platforms
 // have no Combine, so this file supplies the same two names with the same meaning: an object says "I'm about
@@ -83,3 +86,23 @@ struct Published<Value> {
 }
 
 #endif
+
+/// Listening to a shared object's changes, written once for every platform. Keep what it returns for as long
+/// as you want to listen.
+enum ChangeWatch {
+    #if canImport(Combine)
+    static func observe<T: ObservableObject>(_ object: T, _ handler: @escaping () -> Void) -> AnyObject
+    where T.ObjectWillChangePublisher == ObservableObjectPublisher {
+        object.objectWillChange.sink { _ in handler() }
+    }
+    #else
+    static func observe<T: ObservableObject>(_ object: T, _ handler: @escaping () -> Void) -> AnyObject {
+        ObjectChanges.observe(object, handler)
+    }
+    #endif
+}
+
+/// Whether the app is in front of the player. Each platform's shell answers this for the shared code.
+enum AppPresence {
+    case active, inactive, background
+}
