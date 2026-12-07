@@ -202,8 +202,13 @@ struct PlayView: View {
             Button("Cancel", role: .cancel) { undoReason = "" }
         } message: {
             if let c = confirmLast {
-                Text(c.redo ? "The DM's reply to \u{201C}\(c.entry.label)\u{201D} is replaced with a new one. There's no going back to the old one."
-                            : "Goes back to before \u{201C}\(c.entry.label)\u{201D}, with your words back in the text box. There's no redo.")
+                if c.entry.applied == true {
+                    Text(c.redo ? "The DM answers the same changes again. There's no going back to the old answer."
+                                : "Goes back to before Apply now: the options before it come back, and the changes wait for the DM again. There's no redo.")
+                } else {
+                    Text(c.redo ? "The DM's reply to \u{201C}\(c.entry.label)\u{201D} is replaced with a new one. There's no going back to the old one."
+                                : "Goes back to before \u{201C}\(c.entry.label)\u{201D}, with your words back in the text box. There's no redo.")
+                }
             }
         }
         .confirmationDialog("Leave the story?", isPresented: $confirmLeave, titleVisibility: .visible) {
@@ -221,7 +226,7 @@ struct PlayView: View {
         .window(isPresented: $showParty, onDismiss: reofferPrivateScreen) { PartyView(session: session) }
         .window(isPresented: $showMyCharacter) { MyCharacterSheet(session: session) }
         .window(isPresented: $showStoryRules) { StoryRulesView(session: session) }
-        .window(isPresented: $showRulesWizard) { TableRulesWizard(rules: session.tableRules ?? TableRules(), save: { session.saveTableRules($0) }) }
+        .window(isPresented: $showRulesWizard, onDismiss: offerApplyForRules) { TableRulesWizard(rules: session.tableRules ?? TableRules(), save: { session.saveTableRules($0) }) }
         .window(isPresented: $showInvite) { InviteSheet(session: session) }
         .window(isPresented: $showTableRules) { TableRulesView(session: session) }
         .window(item: $session.privateScreen) { PrivateScreenView(session: session, screen: $0).presentationDetents([.large]) }
@@ -364,6 +369,16 @@ struct PlayView: View {
     }
 
     /// A private screen that came up while another sheet was open couldn't show, so offer it again.
+    /// After the host changed the table rules: the DM plays by them from the next move, and Apply now is offered to
+    /// send them at once (never sent by themselves; it spends the host's DM use).
+    private func offerApplyForRules() {
+        guard session.rulesWaiting, session.applyNowBlocked == nil else { return }
+        windows.ask(Question(title: "Use the new rules now?",
+                             message: "The DM plays by them from the next move. Apply now sends them at once, with anything else waiting, and the options change if they need to.",
+                             choices: [Question.Choice(title: "Apply now") { session.applyNow() }, .cancel("With the next move")],
+                             alert: true))
+    }
+
     private func reofferPrivateScreen() {
         guard let waiting = session.privateScreen else { session.offerPrivateScreen(); return }
         session.privateScreen = nil
@@ -476,6 +491,7 @@ private struct EntryView: View {
                         Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = passage }
                         if let revise { Button(revise.title, systemImage: "pencil.line", action: revise.run) }
                     }
+                DMNoteLines(notes: entry.notes)
                 if !(isLatest && session.streaming) {
                     TurnActionsMenu(ask: { ask(passage) }, copy: { UIPasteboard.general.string = passage }, revise: revise,
                                     readAgain: { session.speak(entry) }, stopReading: stopReading, skip: skipAction,
@@ -1028,6 +1044,21 @@ private struct StoryMenu: View, Equatable {
                     if unread > 0 { Circle().fill(.orange).frame(width: 9, height: 9).offset(x: 3, y: -3) }
                 }
                 .accessibilityLabel(unread > 0 ? "Story menu, private messages waiting" : "Story menu")
+        }
+    }
+}
+
+/// The DM's short out-of-turn answers to Apply now, under the turn they changed: small, apart from the story, and
+/// never read aloud as part of it. The same on the host's phone and on joined phones.
+struct DMNoteLines: View {
+    let notes: [String]
+
+    var body: some View {
+        ForEach(notes.indices, id: \.self) { i in
+            Label(notes[i], systemImage: "text.bubble")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }

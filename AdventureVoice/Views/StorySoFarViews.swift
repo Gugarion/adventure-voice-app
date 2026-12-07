@@ -10,7 +10,8 @@ struct StorySoFarView: View {
     var body: some View {
         NavigationStack {
             StorySoFarList(page: session.storySoFar, table: session.party.isMultiplayer,
-                           waiting: session.party.corrections, remove: { session.removeCorrection($0) }) { correcting = true }
+                           waiting: session.party.corrections, remove: { session.removeCorrection($0) },
+                           apply: { session.applyNow(); dismiss() }, applyBlocked: session.applyNowBlocked) { correcting = true }
                 .navigationTitle("Story so far")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { Button("Done") { dismiss() } }
@@ -45,7 +46,7 @@ struct GuestStorySoFarView: View {
             StoryCorrectionSheet(table: true) { raw in
                 guard let text = StorySoFar.cleanCorrection(raw) else { return }
                 guest.send(.correct(text))
-                guest.notice = "Sent. The host can see it, and the DM gets it with the next turn."
+                guest.notice = "Sent. The host can see it, and the DM gets it with the next move."
             }
         }
     }
@@ -58,6 +59,9 @@ struct StorySoFarList: View {
     var waiting: [StoryCorrection] = []
     var waitingTitle = "Waiting to go to the DM"
     var remove: ((UUID) -> Void)? = nil
+    /// The host's (or solo player's) Apply now: everything waiting goes to the DM at once. Nil on joined phones.
+    var apply: (() -> Void)? = nil
+    var applyBlocked: String? = nil         // why Apply now can't be used right now
     var emptyText: String? = nil
     let correct: () -> Void
 
@@ -95,10 +99,16 @@ struct StorySoFarList: View {
                             if let remove { Button("Remove", role: .destructive) { remove(c.id) } }
                         }
                     }
+                    if let apply {
+                        Button(action: apply) {
+                            Label("Apply now", systemImage: "paperplane").oneLine()
+                        }
+                        .disabled(applyBlocked != nil)
+                    }
                 } header: {
                     Text(waitingTitle)
                 } footer: {
-                    if remove != nil { Text("Swipe left on a note to take it back before it goes.") }
+                    Text(waitingFooter)
                 }
             }
             Section {
@@ -106,13 +116,22 @@ struct StorySoFarList: View {
                     Label("That's not right", systemImage: "exclamationmark.bubble").oneLine()
                 }
             } footer: {
-                Text(table ? "Something wrong or forgotten? Tell the DM. It goes with the next turn, and the host can see it."
-                           : "Something wrong or forgotten? Tell the DM. It goes with the next turn.")
+                Text(table ? "Something wrong or forgotten? Tell the DM. It goes with the next move, and the host can see it."
+                           : "Something wrong or forgotten? Tell the DM. It goes with the next move.")
             }
             Section {} footer: {
                 Text("Only what your characters know. The DM's secret plans are never shown here.")
             }
         }
+    }
+
+    /// When the waiting notes go, said plainly.
+    private var waitingFooter: String {
+        guard apply != nil else { return "Goes to the DM with the next move, or sooner if the host sends it." }
+        var t = "Goes to the DM with the next move, or tap Apply now to send everything waiting at once. The options change only if they need to."
+        if remove != nil { t += " Swipe left on a note to take it back." }
+        if let applyBlocked { t += "\n" + applyBlocked }
+        return t
     }
 
     @ViewBuilder private func lines(_ title: String, _ items: [String]) -> some View {
@@ -156,7 +175,7 @@ struct StoryCorrectionSheet: View {
                         }
                 } footer: {
                     Text("For example: \u{201C}Kit still has the lantern. She never gave it away.\u{201D} "
-                         + (table ? "The DM gets it with the next turn, and the host can see it." : "The DM gets it with the next turn."))
+                         + (table ? "The DM gets it with the next move, and the host can see it." : "The DM gets it with the next move."))
                 }
             }
             .navigationTitle("That's not right")

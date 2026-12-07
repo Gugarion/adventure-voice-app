@@ -57,6 +57,7 @@ enum SharedScreen {
         var chapter: Int
         var phase: Phase
         var story: String                 // the DM's latest turn, or the part of the next one that has arrived
+        var notes: [String] = []          // the DM's short answers to Apply now on that turn
         var picture: TablePicture?        // the latest scene picture up to the turn shown
         var lead: [Move]                  // the moves the turn shown answers
         var since: [Move]                 // moves sent after it, waiting for the DM
@@ -117,6 +118,7 @@ enum SharedScreen {
 
         return View(title: s.title, chapter: s.chapter, phase: phase,
                     story: !s.live.isEmpty ? s.live : (lastDM?.text ?? ""),
+                    notes: s.live.isEmpty ? (lastDM?.notes ?? []) : [],
                     picture: picture, lead: lead, since: since,
                     turn: phase == .playing ? turnLine(s, name: name) : nil,
                     options: phase == .telling || phase == .thinking ? [] : options,

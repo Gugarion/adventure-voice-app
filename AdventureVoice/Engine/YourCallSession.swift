@@ -66,7 +66,8 @@ extension GameSession {
         let character = p.map { $0.character.isEmpty ? $0.name : $0.character } ?? "their character"
         logEvent(.retouch, player: p?.id, fix, detail: outcome ? "outcome" : "telling")
         if outcome {
-            guard canChangeOutcome(entry), let point = rewindList.last else {
+            // The turn's own move, stepping back past any Apply now that followed it.
+            guard canChangeOutcome(entry), let point = rewindList.last(where: { $0.applied != true }) else {
                 error = "Only the latest turn can change what happened, before anyone acts on it. Your fix will carry forward instead."
                 tellDM(YourCallRules.retouchNote(player: player, character: character, fix: fix, outcome: false))
                 return

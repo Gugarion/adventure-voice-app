@@ -39,6 +39,7 @@ struct TableEntry: Codable, Identifiable, Hashable {
     var spoken: String? = nil      // the latest DM turn with its speaker tags, for reading it aloud in each voice
     var result: ChoiceResult? = nil  // a closed Party choice, shown as its options rather than as text
     var fate: FateOutcome? = nil     // the fate check drawn for this turn, when there was one
+    var notes: [String]? = nil       // the DM's short answers to Apply now, shown under the turn (nil: none)
 }
 
 /// A place at the table, as other phones see it.

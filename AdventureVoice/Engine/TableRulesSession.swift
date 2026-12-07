@@ -6,8 +6,13 @@ extension GameSession {
     /// Read from the story's folder each time, so the wizard, the DM's tool and a synced copy all agree.
     var tableRules: TableRules? { store.tableRules(for: story) }
 
-    /// The host saved the wizard. The DM plays by the new rules from the next message on.
-    func saveTableRules(_ r: TableRules) { store.saveTableRules(r, for: story) }
+    /// The host saved the wizard. The DM plays by the new rules from the next message on; once the story has begun,
+    /// changed rules also count as waiting for the DM, so the host can send them at once with Apply now.
+    func saveTableRules(_ r: TableRules) {
+        let changed = tableRules != r
+        store.saveTableRules(r, for: story)
+        if changed && latestDMTurn != nil { rulesWaiting = true }
+    }
 
     /// The rules for the DM, sent with each turn as its standing block (never kept in the chapter); nothing
     /// while the story has none.

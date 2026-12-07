@@ -379,6 +379,7 @@ private struct GuestPlayView: View {
                                                 }
                                             }
                                         }
+                                    DMNoteLines(notes: e.notes ?? [])
                                     if !(e.id == lastDM && !state.live.isEmpty) { turnMenu(e) }
                                     if state.retouched?.contains(e.id) == true {
                                         Label("Revised", systemImage: "pencil.line").font(.caption2).foregroundStyle(.secondary)

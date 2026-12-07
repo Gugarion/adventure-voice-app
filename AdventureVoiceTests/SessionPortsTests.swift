@@ -782,3 +782,276 @@ extension SessionPortsTests {
         XCTAssertEqual(claude.body(r)["cache_control"], ["type": "ephemeral"], "automatic caching, as before")
     }
 }
+
+// MARK: Apply now: what is waiting goes to the DM at once, out of turn (Core/ApplyNow.swift)
+
+extension SessionPortsTests {
+    private static let opening = "Kit reaches the ford at dusk.\n\nA) Cross the ford\nB) Light the lantern\nC) Call for Mira\n[[scene: Kit at the ford | shot: wide | focus: kit | cast: | place: ford]]"
+    private static let fixed = "[Kit gave the lantern to Mira, so the choices change.]\n\nA) Cross in the dark\nB) Ask Mira for the lantern\nC) Call for Mira"
+    private static let nothing = "[Nothing needed to change: Kit never had the lantern.]"
+
+    /// A solo story whose first turn is in and read, with a correction and a change from the host waiting.
+    private func readyToApply(_ replies: [CannedClient.Canned]) async -> (GameSession, CannedClient) {
+        let client = playing([.text(Self.opening)] + replies)
+        let session = makeSession()
+        session.post("Begin Chapter 1.")
+        await session.turnTask?.value
+        narrator.onFinished?()
+        session.addCorrection("Kit gave the lantern to Mira", by: nil)
+        session.addHostNote("Make the river louder.")
+        return (session, client)
+    }
+
+    private func optionTexts(_ s: GameSession) -> [String] { s.latestDMTurn?.parsed?.options.map(\.text) ?? [] }
+
+    func testApplyNowWithNewOptionsReplacesThemInPlace() async throws {
+        let (session, client) = await readyToApply([.text(Self.fixed), .text(Self.opening)])
+        let saved = store.messages(for: session.story, chapter: 1)
+        let body = session.latestDMTurn?.parsed?.body
+        XCTAssertNil(session.applyNowBlocked)
+
+        session.applyNow()
+        XCTAssertTrue(session.party.corrections.isEmpty && session.hostNotes.isEmpty, "sent: no longer waiting")
+        await session.turnTask?.value
+        XCTAssertNil(session.error)
+
+        // One message carried it all, with the app's note first, and never a fate check.
+        let sent = try XCTUnwrap(client.requests.last?.messages.last)
+        XCTAssertTrue(ApplyNow.isRequest(sent))
+        XCTAssertTrue(sent.texts.contains { $0.hasPrefix("[[host note]]") && $0.contains("Make the river louder.") })
+        XCTAssertTrue(sent.texts.contains { $0.hasPrefix("[[player correction]]") && $0.contains("Kit gave the lantern to Mira") })
+        XCTAssertFalse(sent.texts.contains(where: FateCheck.isNote))
+
+        // The same turn, its story and picture place kept, with the new options and the DM's note.
+        XCTAssertEqual(session.entries.map(\.role), [.player, .dm])
+        XCTAssertEqual(session.latestDMTurn?.parsed?.body, body)
+        XCTAssertEqual(session.latestDMTurn?.dmTurn, 0)
+        XCTAssertNotNil(session.latestDMTurn?.parsed?.scene)
+        XCTAssertEqual(optionTexts(session), ["Cross in the dark", "Ask Mira for the lantern", "Call for Mira"])
+        XCTAssertEqual(session.currentOptions.map(\.text), optionTexts(session))
+        XCTAssertEqual(session.latestDMTurn?.notes, ["Kit gave the lantern to Mira, so the choices change."])
+
+        // Added to the chapter as two new messages; nothing before them was touched.
+        let now = store.messages(for: session.story, chapter: 1)
+        XCTAssertEqual(now.count, saved.count + 2)
+        XCTAssertEqual(Array(now.prefix(saved.count)), saved)
+        // Not a move: no turn on the usage meter, no picture, no narration; the stats count the DM call.
+        XCTAssertEqual(usage.usage().turns, 1)
+        XCTAssertEqual(narrator.turns, 1)
+        XCTAssertTrue(pictures.illustrated.isEmpty)
+        XCTAssertEqual(session.phase, .idle)
+
+        // Opened again from disk, it shows the same.
+        let reopened = GameSession(story: session.story, settings: settings, narrator: narrator, listener: listener, table: table,
+                                   cloud: cloud, platform: platform, pictures: pictures, store: store)
+        XCTAssertEqual(optionTexts(reopened), optionTexts(session))
+        XCTAssertEqual(reopened.latestDMTurn?.notes, session.latestDMTurn?.notes)
+        XCTAssertEqual(reopened.entries.count, 2)
+
+        // The next move answers the new options, and its reply is a turn of its own as always.
+        session.choose(try XCTUnwrap(session.currentOptions.first))
+        XCTAssertEqual(session.entries.last?.text, "A) Cross in the dark")
+        await session.turnTask?.value
+        XCTAssertEqual(session.entries.map(\.role), [.player, .dm, .player, .dm])
+        XCTAssertEqual(session.entries.last?.dmTurn, 1)
+        XCTAssertTrue(session.entries.last?.notes.isEmpty ?? false)
+    }
+
+    func testOtherPhonesGetTheNewOptionsAndTheNote() async throws {
+        let (session, _) = await readyToApply([.text(Self.fixed)])
+        session.applyNow()
+        await session.turnTask?.value
+        let latest = session.latestDMTurn?.id
+        let state = GameSession.tableEntries(session.entries, latest: latest, keys: [])
+        XCTAssertEqual(state.last?.options.map(\.text), ["Cross in the dark", "Ask Mira for the lantern", "Call for Mira"])
+        XCTAssertEqual(state.last?.notes, ["Kit gave the lantern to Mira, so the choices change."])
+        XCTAssertFalse(state.last?.text.contains("Kit gave the lantern") ?? true)
+        XCTAssertFalse(state.last?.spoken?.contains("Cross the ford") ?? true, "read aloud with the new options")
+        // And the shared screen shows them too.
+        var t = TableState(storyID: nil, title: "The Lantern Road", chapter: 1, entries: state, live: "", busy: false, seats: [],
+                           mode: .narrative, spotlight: nil, reaction: nil, you: nil, yourMove: nil, skipVote: nil)
+        t.display = true
+        let screen = SharedScreen.view(t)
+        XCTAssertEqual(screen.options.map(\.text), ["Cross in the dark", "Ask Mira for the lantern", "Call for Mira"])
+        XCTAssertEqual(screen.notes, ["Kit gave the lantern to Mira, so the choices change."])
+    }
+
+    func testApplyNowAtATableClearsTheVotesOnReplacedOptions() async throws {
+        let client = playing([.text(Self.opening), .text(Self.nothing), .text(Self.fixed)])
+        let session = makeSession()
+        let mira = PartyPlayer(name: "Mira"), sam = PartyPlayer(name: "Sam")
+        session.updateParty { $0.players = [mira, sam] }
+        session.post("Begin Chapter 1.")
+        await session.turnTask?.value
+        narrator.onFinished?()
+        XCTAssertNotNil(session.party.choice, "the table votes on the options")
+        session.choose(.vote("A"), by: mira.id)
+        session.addCorrection("Sam lost the map", by: sam.id)
+
+        // No new options: the options and the vote stay.
+        session.applyNow()
+        await session.turnTask?.value
+        XCTAssertNil(session.error)
+        XCTAssertEqual(optionTexts(session), ["Cross the ford", "Light the lantern", "Call for Mira"])
+        XCTAssertEqual(session.party.choice?.votes[mira.id.uuidString], "A")
+        XCTAssertEqual(session.latestDMTurn?.notes, ["Nothing needed to change: Kit never had the lantern."])
+
+        // New options: the round takes them and everyone votes again.
+        session.addHostNote("Mira has the lantern now.")
+        session.applyNow()
+        await session.turnTask?.value
+        XCTAssertNil(session.error)
+        XCTAssertEqual(session.party.choice?.options.map(\.text), ["Cross in the dark", "Ask Mira for the lantern", "Call for Mira"])
+        XCTAssertEqual(session.party.choice?.turn, session.latestDMTurn?.id)
+        XCTAssertTrue(session.party.choice?.votes.isEmpty ?? false)
+        XCTAssertEqual(session.latestDMTurn?.notes.count, 2, "each answer shows under the turn")
+        XCTAssertEqual(client.requests.count, 3)
+    }
+
+    func testApplyNowWithoutNewOptionsLeavesThemAlone() async throws {
+        let (session, _) = await readyToApply([.text(Self.nothing)])
+        let before = session.latestDMTurn
+        session.applyNow()
+        await session.turnTask?.value
+        XCTAssertNil(session.error)
+        XCTAssertEqual(session.latestDMTurn?.parsed, before?.parsed)
+        XCTAssertEqual(session.latestDMTurn?.text, before?.text)
+        XCTAssertEqual(session.latestDMTurn?.notes, ["Nothing needed to change: Kit never had the lantern."])
+        XCTAssertTrue(session.party.corrections.isEmpty)
+    }
+
+    func testAFailedApplyNowLosesNothing() async throws {
+        let (session, client) = await readyToApply([])          // no reply: the call fails
+        let saved = store.messages(for: session.story, chapter: 1)
+        let options = optionTexts(session)
+        session.applyNow()
+        await session.turnTask?.value
+        XCTAssertEqual(client.requests.count, 2)
+        XCTAssertNotNil(session.error)
+        XCTAssertFalse(session.turnFailed, "nothing to send again: the items are still waiting")
+        XCTAssertEqual(session.party.corrections.map(\.text), ["Kit gave the lantern to Mira"])
+        XCTAssertEqual(session.hostNotes, ["Make the river louder."])
+        XCTAssertEqual(store.hostNotes(for: session.story), ["Make the river louder."])
+        XCTAssertEqual(store.messages(for: session.story, chapter: 1), saved)
+        XCTAssertEqual(optionTexts(session), options)
+        XCTAssertTrue(session.rewindList.isEmpty)
+        XCTAssertEqual(session.phase, .idle)
+    }
+
+    func testApplyNowWaitsForTheTurnAndTheStory() async throws {
+        let client = playing([.text(Self.opening), .text(Self.opening)])
+        let session = makeSession()
+        session.addHostNote("Make the river louder.")
+        XCTAssertEqual(session.applyNowBlocked, "The story hasn't started yet.")
+        session.post("Begin Chapter 1.")
+        XCTAssertNotNil(session.applyNowBlocked, "a turn is being written")
+        await session.turnTask?.value
+        XCTAssertTrue(session.hostNotes.isEmpty, "it went with the opening")
+        session.addHostNote("Make the river louder.")
+        XCTAssertEqual(session.applyNowBlocked, "Wait until the DM has finished the turn and it has been read.")
+        session.applyNow()
+        XCTAssertEqual(client.requests.count, 1, "nothing sent mid-turn")
+        narrator.onFinished?()
+        settings.apiKey = ""
+        XCTAssertEqual(session.applyNowBlocked, "Add your Anthropic API key in Settings first.")
+        settings.apiKey = "test-key"
+        session.updateStory { $0.chapterComplete = true }
+        XCTAssertEqual(session.applyNowBlocked, "Begin the next chapter first.")
+        session.updateStory { $0.chapterComplete = false }
+        XCTAssertNil(session.applyNowBlocked)
+        session.removeHostNote("Make the river louder.")
+        XCTAssertEqual(session.applyNowBlocked, "Nothing is waiting for the DM.")
+        // Changed table rules count as waiting; saving them sends nothing by itself.
+        var rules = TableRules()
+        rules.set("tone", to: 4)
+        session.saveTableRules(rules)
+        XCTAssertTrue(session.rulesWaiting)
+        XCTAssertNil(session.applyNowBlocked)
+        XCTAssertEqual(client.requests.count, 1)
+    }
+
+    func testChangedRulesGoWithApplyNow() async throws {
+        let (session, client) = await readyToApply([.text(Self.nothing)])
+        var rules = TableRules()
+        rules.set("tone", to: 4)
+        session.saveTableRules(rules)
+        session.applyNow()
+        await session.turnTask?.value
+        let r = try XCTUnwrap(client.requests.last)
+        XCTAssertTrue(r.messages.last?.texts.first?.contains("changed the table rules") ?? false)
+        XCTAssertEqual(r.sent.last?.parts.last, r.standing.last, "the rules ride as the standing block")
+        XCTAssertFalse(session.rulesWaiting)
+    }
+
+    func testAJoinedPhoneCantApplyNow() async throws {
+        let client = playing([.text(Self.opening)])
+        let session = makeSession()
+        let (_, joined) = tableWithAJoinedPhone(session)
+        session.post("Begin Chapter 1.")
+        await session.turnTask?.value
+        narrator.onFinished?()
+        // Their correction reaches the host and waits; nothing a joined phone sends makes it go.
+        XCTAssertTrue(session.perform(TableMoveRules.action(for: .correct("Kit has the lantern"), player: joined.id,
+                                                            live: true, party: session.party)))
+        XCTAssertEqual(session.waitingCorrections(by: joined.id), ["Kit has the lantern"])
+        XCTAssertTrue(session.perform(TableMoveRules.action(for: .takeBack, player: joined.id, live: true, party: session.party)))
+        XCTAssertEqual(client.requests.count, 1)
+        XCTAssertEqual(session.party.corrections.count, 1)
+        XCTAssertNil(session.applyNowBlocked, "the host can")
+    }
+
+    func testUndoRightAfterApplyNowPutsBackTheOptionsAndTheWaitingItems() async throws {
+        let (session, client) = await readyToApply([.text(Self.fixed), .text(Self.fixed), .text(Self.fixed)])
+        let options = optionTexts(session)
+        let saved = store.messages(for: session.story, chapter: 1)
+        session.applyNow()
+        await session.turnTask?.value
+        let point = try XCTUnwrap(session.rewindList.last)
+        XCTAssertEqual(point.applied, true)
+        XCTAssertEqual(point.label, "Apply now")
+        XCTAssertTrue(session.canUndo)
+
+        session.performUndo(point.id, redo: false)
+        XCTAssertEqual(optionTexts(session), options)
+        XCTAssertTrue(session.latestDMTurn?.notes.isEmpty ?? false)
+        XCTAssertEqual(store.messages(for: session.story, chapter: 1), saved)
+        XCTAssertEqual(session.party.corrections.map(\.text), ["Kit gave the lantern to Mira"])
+        XCTAssertEqual(session.hostNotes, ["Make the river louder."])
+        XCTAssertEqual(session.draft, "", "no words to give back")
+
+        // "New reply" on it sends the same items again.
+        session.applyNow()
+        await session.turnTask?.value
+        let again = try XCTUnwrap(session.rewindList.last)
+        session.performUndo(again.id, redo: true)
+        await session.turnTask?.value
+        XCTAssertNil(session.error)
+        XCTAssertTrue(ApplyNow.isRequest(try XCTUnwrap(client.requests.last?.messages.last)))
+        XCTAssertEqual(optionTexts(session), ["Cross in the dark", "Ask Mira for the lantern", "Call for Mira"])
+        XCTAssertEqual(session.rewindList.count, 1)
+    }
+
+    func testUndoingAMoveAlsoRemovesTheApplyNowAfterIt() async throws {
+        let (session, _) = await readyToApply([.text(Self.opening), .text(Self.fixed)])
+        session.send("I wade in.")
+        await session.turnTask?.value
+        narrator.onFinished?()
+        XCTAssertTrue(session.party.corrections.isEmpty, "the move took them")
+        session.addCorrection("The river is shallow here", by: nil)
+        session.applyNow()
+        await session.turnTask?.value
+        XCTAssertEqual(session.rewindList.map { $0.applied == true }, [false, true])
+
+        let move = try XCTUnwrap(session.rewindList.first)
+        session.performUndo(move.id, redo: false)
+        XCTAssertEqual(store.messages(for: session.story, chapter: 1).count, 2, "the move and the exchange after it are gone")
+        XCTAssertEqual(session.entries.map(\.role), [.player, .dm])
+        XCTAssertTrue(session.latestDMTurn?.notes.isEmpty ?? false)
+        XCTAssertEqual(optionTexts(session), ["Cross the ford", "Light the lantern", "Call for Mira"])
+        XCTAssertEqual(session.draft, "I wade in.")
+        // What the move took is back as it was, and what Apply now sent after it waits again.
+        XCTAssertEqual(session.party.corrections.map(\.text), ["Kit gave the lantern to Mira", "The river is shallow here"])
+        XCTAssertEqual(session.hostNotes, ["Make the river louder."])
+        XCTAssertTrue(session.rewindList.isEmpty)
+    }
+}
