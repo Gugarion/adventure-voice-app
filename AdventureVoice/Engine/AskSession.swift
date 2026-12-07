@@ -48,21 +48,19 @@ extension GameSession {
 
     /// Answers a question about the story, or looks up a term for the glossary, without touching the story:
     /// nothing goes into the conversation with the DM, and the turn doesn't move.
-    func askDM(_ question: String, term: String? = nil, asker: UUID? = nil) async throws -> String {
+    func askDM(_ typed: String, term typedTerm: String? = nil, asker: UUID? = nil) async throws -> String {
         guard !settings.apiKey.isEmpty else { throw DMError(message: "Add your Anthropic API key in Settings first.") }
-        let system: JSON = [
-            ["type": "text", "text": .string(Self.askRules)],
-            ["type": "text", "text": .string(askContext(asker: asker)), "cache_control": ["type": "ephemeral"]],
-        ]
+        let question = TypedText.clean(typed), term = typedTerm.map(TypedText.clean)   // never one of the app's [[notes]]
+        let instructions = DMInstructions([
+            .init(text: Self.askRules),
+            .init(text: askContext(asker: asker), reuse: .minutes),
+        ])
         let prompt = term.map {
             "Look up \"\($0)\" for the player's lore glossary. Reply with only 1 to 3 plain sentences on what the player knows about it, in-world, with no preamble. If it isn't in what the player has seen, reply with exactly UNKNOWN."
         } ?? question
-        let messages: [JSON] = [["role": "user", "content": .string(prompt)]]
-        let reply = try await settings.askClient.stream(system: system, messages: messages, tools: [], maxTokens: 1500) { _ in }
-        if reply.stopReason == "refusal" { throw DMError(message: "The DM declined that question. Try asking it another way.") }
-        let text = reply.content.filter { $0["type"]?.stringValue == "text" }
-            .compactMap { $0["text"]?.stringValue }.joined()
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let reply = try await settings.asker.stream(DMRequest(instructions: instructions, messages: [.table(prompt)], maxReply: 1500)) { _ in }
+        if reply.stop == .refused { throw DMError(message: "The DM declined that question. Try asking it another way.") }
+        let text = reply.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let term else { return text.isEmpty ? "The DM has nothing to add." : text }
         if text.isEmpty || text.uppercased().hasPrefix("UNKNOWN") { return "The story hasn't told you about \(term) yet." }
         keepLore(term: term, description: text)
@@ -98,7 +96,7 @@ extension GameSession {
 
     /// The host, out of game, asks for a change to the story. It goes to the DM with the next turn.
     func addHostNote(_ text: String) {
-        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let t = TypedText.clean(text).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
         hostNotes.append(t)
         store.saveHostNotes(hostNotes, for: story)

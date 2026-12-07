@@ -125,7 +125,9 @@ extension GameSession {
         }
         let point = found.point
         let chapterMessages = point.story.chapter == story.chapter ? messages : store.messages(for: story, chapter: point.story.chapter)
-        guard RewindRules.matches(chapterMessages, count: point.messageCount, lastDigest: point.lastMessage) else {
+        guard RewindRules.matches(chapterMessages, count: point.messageCount, lastDigest: point.lastMessage,
+                                  older: store.olderMessages(for: story, chapter: point.story.chapter),
+                                  read: ClaudeWire.storedMessage) else {
             error = "The story has changed since then, so it can't step back that far."
             return
         }
@@ -137,7 +139,10 @@ extension GameSession {
         let universe = found.universeBible ?? store.universe(story.universeID).map { store.universeBible($0) }
         restore(TurnSnapshot(story: meta, bible: found.bible, universeBible: universe, guide: point.guide, lore: point.lore,
                              pronunciations: point.pronunciations,
-                             frameworkNotes: try? String(contentsOf: store.frameworkNotesURL, encoding: .utf8)))
+                             frameworkNotes: try? String(contentsOf: store.frameworkNotesURL, encoding: .utf8),
+                             // The table rules are the table's settings, not the story's state: they stay as they are
+                             // now. (Left out, a step back used to delete them.)
+                             tableRules: store.tableRules(for: story)))
         store.saveMessages(Array(chapterMessages.prefix(point.messageCount)), for: story, chapter: story.chapter)
         store.removeChapters(after: story.chapter, for: story)
         // Pictures made after this point are unlinked, not deleted; Free up space removes them later.

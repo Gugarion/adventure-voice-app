@@ -332,7 +332,7 @@ struct PlayView: View {
                 .font(.footnote)
             }
             HStack(spacing: 10) {
-                TextField(placeholder, text: $session.draft, axis: .vertical)
+                TextField(placeholder, text: $session.draft.turnLimited, axis: .vertical)
                     .textFieldStyle(.roundedBorder)
                     .lineLimit(1...4)
                     .focused($typing)
@@ -344,13 +344,14 @@ struct PlayView: View {
                     }
                 if !session.draft.isEmpty {
                     Button { session.sendDraft() } label: { Image(systemName: "arrow.up.circle.fill").font(.title) }
-                        .disabled(session.phase == .thinking)
+                        .disabled(session.phase == .thinking || TypedText.isOverLimit(session.draft))
                         .accessibilityLabel("Send")
                 }
                 MicButton(state: micState, handsFree: session.handsFreeActive, disabled: session.phase == .thinking,
                           tap: micTapped, setHandsFree: { session.handsFreeActive = $0 })
             }
             .waitingGlow(!session.waitingHere.isDisjoint(with: [.turn, .move]), cornerRadius: 10)
+            TurnLimitCounter(text: session.draft)
         }
         .padding()
         .background(.bar)
@@ -434,13 +435,22 @@ private struct EntryView: View {
     var body: some View {
         switch entry.role {
         case .player:
-            if let result = entry.result {
-                ChoiceResultCard(result: result)
-            } else {
-                Text(entry.text)
-                    .padding(10)
-                    .background(Color.orange.opacity(0.18), in: RoundedRectangle(cornerRadius: 12))
-                    .frame(maxWidth: .infinity, alignment: .trailing)
+            VStack(alignment: .trailing, spacing: 4) {
+                if let result = entry.result {
+                    ChoiceResultCard(result: result)
+                } else {
+                    Text(entry.text)
+                        .padding(10)
+                        .background(Color.orange.opacity(0.18), in: RoundedRectangle(cornerRadius: 12))
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                }
+                // The fate check drawn for this move, before the DM wrote what happened.
+                if let fate = entry.fate {
+                    Text(FateCheck.shown(fate))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                }
             }
         case .dm:
             VStack(alignment: .leading, spacing: 10) {

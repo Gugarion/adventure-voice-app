@@ -67,6 +67,7 @@ enum TableAction: Equatable {
     case wantPicture(UUID, Int)
     case pronounce(UUID, String)
     case correct(UUID, String)                  // "That's not right" on the Story so far page, for the DM's next turn
+    case tooLong(UUID)                          // a move over the length limit (an older app): the host is told, nothing is cut
 
     /// The player the action came from.
     var player: UUID? {
@@ -80,7 +81,8 @@ enum TableAction: Equatable {
              .proposeStyle(let id, _), .styleVote(let id, _), .face(let id, _), .wantPicture(let id, _), .pronounce(let id, _),
              .faceSource(let id, _, _), .reactOption(let id, _, _, _), .correct(let id, _):
             return id
-        case .requestSkip(let id), .ownTimeSkip(let id), .markRead(let id), .objectUndo(let id), .agreeUndo(let id), .takeBack(let id):
+        case .requestSkip(let id), .ownTimeSkip(let id), .markRead(let id), .objectUndo(let id), .agreeUndo(let id), .takeBack(let id),
+             .tooLong(let id):
             return id
         }
     }
@@ -96,8 +98,15 @@ enum TableMoveRules {
     static let maxPronunciationLength = 60
 
     /// The action for a move from the phone playing `player` (nil: it hasn't picked a character yet).
-    static func action(for move: TableMove, player: UUID?, live: Bool, party: Party) -> TableAction {
+    static func action(for typed: TableMove, player: UUID?, live: Bool, party: Party) -> TableAction {
         guard let id = player else { return .none }
+        // A Story so far correction rides on a question (StorySoFar.correctionTag), so it needs nothing new on the
+        // wire. It is read before the cleaning below would take its tag apart; cleanCorrection cleans its words.
+        if case .ask(let q, nil) = typed, q.hasPrefix(StorySoFar.correctionTag) {
+            return StorySoFar.correction(inQuestion: q).map { .correct(id, $0) } ?? .none
+        }
+        let move = typed.cleaned
+        if move.isOverLimit { return .tooLong(id) }
         switch move {
         case .say(let text): return live ? .act(id, text) : .ownTimeMove(id, text)
         case .secret(let text): return live ? .secret(id, text) : .ownTimeSecret(id, text)
@@ -108,10 +117,6 @@ enum TableMoveRules {
         case .skipVote(let yes): return live ? .voteSkip(id, yes) : .ownTimeSkipVote(id, yes)
         case .readInbox: return .markRead(id)
         case .ask(let q, let term):
-            // A Story so far correction rides on a question (StorySoFar.correctionTag), so it needs nothing new on the wire.
-            if term == nil, q.hasPrefix(StorySoFar.correctionTag) {
-                return StorySoFar.correction(inQuestion: q).map { .correct(id, $0) } ?? .none
-            }
             return .ask(id, question: q, term: term)
         case .present(let here): return live ? .setPresent(id, here) : .setOwnTime(id, here)
         case .limits(let dials, let hardLines, let autopilot):
@@ -235,6 +240,59 @@ enum TableRoundRules {
         case 168: return "1 week"
         case let h where h % 24 == 0: return h == 24 ? "1 day" : "\(h / 24) days"
         default: return hours == 1 ? "1 hour" : "\(hours) hours"
+        }
+    }
+}
+
+// MARK: Typed text from other phones (TypedText)
+
+extension TableMove {
+    /// The move with every word a person typed or said cleaned (TypedText.clean), so nothing from another phone
+    /// can pass for one of the app's own [[notes]] to the DM.
+    var cleaned: TableMove {
+        let c = TypedText.clean
+        switch self {
+        case .say(let t): return .say(c(t))
+        case .secret(let t): return .secret(c(t))
+        case .react(let t): return .react(c(t))
+        case .ask(let q, let term): return .ask(question: c(q), term: term.map(c))
+        case .limits(let d, let h, let a): return .limits(dials: d, hardLines: c(h), autopilot: c(a))
+        case .characterLook(let t, let changed): return .characterLook(c(t), changed: changed)
+        case .choice(let a): return .choice(a.cleaned)
+        case .retouch(let e, let fix, let o): return .retouch(entry: e, fix: c(fix), outcome: o)
+        case .arc(let card?):
+            var a = card
+            a.want = c(a.want); a.flaw = c(a.flaw); a.line = c(a.line)
+            a.bonds = a.bonds.mapValues(c)
+            return .arc(a)
+        case .confess(let t): return .confess(c(t))
+        case .interview(let t): return .interview(c(t))
+        case .faceSource(let ofPlayer, let about): return .faceSource(ofPlayer: ofPlayer, about: c(about))
+        case .pronounce(let t): return .pronounce(c(t))
+        default: return self
+        }
+    }
+
+    /// A move or question longer than a player turn may be. The text box on every phone stops at the limit, so
+    /// only an older app sends one; it is refused whole rather than cut.
+    var isOverLimit: Bool {
+        switch self {
+        case .say(let t), .secret(let t): return TypedText.isOverLimit(t)
+        case .ask(let q, _): return TypedText.isOverLimit(q)
+        default: return false
+        }
+    }
+}
+
+extension ChoiceAction {
+    /// The action with a player's own words cleaned (TypedText.clean): an added option, a Meanwhile move, a
+    /// Help or Hinder line.
+    var cleaned: ChoiceAction {
+        switch self {
+        case .add(let t): return .add(TypedText.clean(t))
+        case .meanwhile(let t): return .meanwhile(TypedText.clean(t))
+        case .assist(let help, let t): return .assist(help: help, text: TypedText.clean(t))
+        default: return self
         }
     }
 }

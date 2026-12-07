@@ -63,13 +63,27 @@ final class RewindRulesTests: XCTestCase {
     }
 
     func testConversationMustStillMatch() {
-        let chapter: [JSON] = [["role": "user", "content": "Begin Chapter 2"], ["role": "assistant", "content": "The ship lists."],
-                               ["role": "user", "content": "A) Climb"], ["role": "assistant", "content": "You climb."]]
+        let chapter: [DMMessage] = [.table("Begin Chapter 2"), DMMessage(.dm, [.text("The ship lists.")]),
+                                    DMMessage(.table, [.said("A) Climb", by: nil)]), DMMessage(.dm, [.text("You climb.")])]
         let digest = RewindRules.digest(chapter[1])
         XCTAssertTrue(RewindRules.matches(chapter, count: 2, lastDigest: digest))
         XCTAssertTrue(RewindRules.matches(chapter, count: 0, lastDigest: nil))
         XCTAssertFalse(RewindRules.matches(chapter, count: 3, lastDigest: digest))     // a different message there now
         XCTAssertFalse(RewindRules.matches(Array(chapter.prefix(1)), count: 2, lastDigest: digest))   // shorter than it was
+    }
+
+    func testAPointMadeBeforeTwoPointOhStillMatchesItsChapter() {
+        // Before 2.0 a chapter was saved in Anthropic's shape, and restore points fingerprinted those messages.
+        let older: [JSON] = [["role": "user", "content": "Begin Chapter 2"],
+                             ["role": "assistant", "content": .array([["type": "text", "text": "The ship lists."]])]]
+        let now = older.compactMap(ClaudeWire.storedMessage)
+        let digest = RewindRules.digest(older[1])
+        XCTAssertFalse(RewindRules.matches(now, count: 2, lastDigest: digest), "the new shape fingerprints differently")
+        XCTAssertTrue(RewindRules.matches(now, count: 2, lastDigest: digest, older: older, read: ClaudeWire.storedMessage))
+        var changed = now
+        changed[1] = DMMessage(.dm, [.text("The ship rights itself.")])
+        XCTAssertFalse(RewindRules.matches(changed, count: 2, lastDigest: digest, older: older, read: ClaudeWire.storedMessage),
+                       "only when the conversation still holds that message")
     }
 
     func testSavedStateRoundTrips() throws {

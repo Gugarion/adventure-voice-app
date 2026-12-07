@@ -90,11 +90,10 @@ protocol CloudHostPort: AnyObject {
 @MainActor
 protocol SettingsPort: AnyObject {
     var apiKey: String { get }
-    /// The DM's client, and the cheaper one for questions and checks.
-    var client: ClaudeClient { get }
-    var askClient: ClaudeClient { get }
-    /// What runs the DM's turns: the DM's client on a phone, a scripted one in a test.
-    var turnClient: ClaudeStreaming { get }
+    /// The DM, and the cheaper model for questions and checks: whichever provider the player set up (Claude
+    /// on a phone today), or a scripted one in a test.
+    var dm: DMProvider { get }
+    var asker: DMProvider { get }
     var handsFree: Bool { get set }
     var voiceID: String { get }
     var speechRate: Double { get }

@@ -394,12 +394,13 @@ extension GameSession {
     func openSecret(for id: UUID) { privateScreen = PrivateScreen(playerID: id, composing: true) }
 
     /// A move only the DM and that player know about.
-    func sendSecret(from id: UUID, _ text: String) {
+    func sendSecret(from id: UUID, _ typed: String) {
         guard let p = party.player(id) else { return }
+        let text = TypedText.clean(typed)
         privateScreen = nil
         // During a Party choice a secret move is that player's Meanwhile move, so it doesn't end the vote.
         if party.choice != nil { choose(.meanwhile(text), by: id); return }
-        post("[[secret from \(p.name)]] \(p.label) does this in secret, so only they and the DM know: \(text)",
+        post("[[secret from \(p.name)]] \(p.label) does this in secret, so only they and the DM know: " + TypedText.marked(text, by: p.label),
              actors: [id], onFail: { [weak self] in self?.error = "That secret move didn't go through. Try it again." })
     }
 

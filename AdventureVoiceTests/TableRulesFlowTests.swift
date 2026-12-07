@@ -57,10 +57,9 @@ final class TableRulesFlowTests: XCTestCase {
         XCTAssertTrue(TableRules.turnNote(nil).isEmpty)
         var rules = TableRules()
         rules.set("difficulty", to: 2)
-        let blocks = TableRules.turnNote(rules)
-        XCTAssertEqual(blocks.count, 1)
-        XCTAssertEqual(blocks[0]["type"]?.stringValue, "text")
-        let text = try XCTUnwrap(blocks[0]["text"]?.stringValue)
+        let parts = TableRules.turnNote(rules)
+        XCTAssertEqual(parts.count, 1)
+        guard case .text(let text) = try XCTUnwrap(parts.first) else { return XCTFail("the note is plain text") }
         XCTAssertTrue(TableRules.isNote(text), "kept out of the story text the players read")
         XCTAssertTrue(text.contains("Difficulty: Hard."))
         XCTAssertFalse(TableRules.isNote("Mira opens the door."))
@@ -83,7 +82,7 @@ final class TableRulesFlowTests: XCTestCase {
         let pages = try XCTUnwrap(props["notes"]?["properties"]?.objectValue)
         XCTAssertEqual(Set(pages.keys), Set(TableRules.Page.allCases.map(\.rawValue)))
         for multiplayer in [false, true] {
-            let names = DMTools.tools(multiplayer: multiplayer).arrayValue?.compactMap { $0["name"]?.stringValue } ?? []
+            let names = DMTools.tools(multiplayer: multiplayer).map(\.name)
             XCTAssertTrue(names.contains(TableRules.toolName), "offered at every table")
         }
     }

@@ -32,11 +32,11 @@ extension GameSession {
     }
 
     /// Story settings the DM gets with every message in a solo story (a table gets them in its [[party]] note).
-    func soloNotes() -> [JSON] {
+    func soloNotes() -> [DMPart] {
         guard !party.isMultiplayer else { return [] }
         var lines = party.arcLines()
         if !party.yourCall { lines.append("Your call is off in this story: no check-ins.") }
-        return lines.isEmpty ? [] : [["type": "text", "text": .string("[[app]] " + lines.joined(separator: " "))]]
+        return lines.isEmpty ? [] : [.text("[[app]] " + lines.joined(separator: " "))]
     }
 
     // MARK: Retouch
@@ -107,13 +107,11 @@ extension GameSession {
 
     private func rewrite(_ passage: String, character: String, fix: String) async throws -> String {
         guard !settings.apiKey.isEmpty else { throw DMError(message: "Add your Anthropic API key in Settings first.") }
-        let system: JSON = [["type": "text", "text": .string("You revise passages of an interactive story for the Adventure Together app. Stay within the story's content settings. Reply with only the passage.")]]
+        let rules = DMInstructions("You revise passages of an interactive story for the Adventure Together app. Stay within the story's content settings. Reply with only the passage.")
         let prompt = YourCallRules.rewritePrompt(passage: passage, character: character, fix: fix)
-        let reply = try await settings.askClient.stream(system: system, messages: [["role": "user", "content": .string(prompt)]],
-                                                        tools: [], maxTokens: 4000) { _ in }
-        if reply.stopReason == "refusal" { throw DMError(message: "The DM couldn't revise that. Try saying it another way.") }
-        let text = reply.content.filter { $0["type"]?.stringValue == "text" }.compactMap { $0["text"]?.stringValue }.joined()
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let reply = try await settings.asker.stream(DMRequest(instructions: rules, messages: [.table(prompt)], maxReply: 4000)) { _ in }
+        if reply.stop == .refused { throw DMError(message: "The DM couldn't revise that. Try saying it another way.") }
+        let text = reply.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { throw DMError(message: "The DM couldn't revise that. Try again.") }
         return text
     }
@@ -121,17 +119,9 @@ extension GameSession {
     /// Swaps a DM turn's text in this chapter's conversation. False when the turn isn't one text block (a turn
     /// split by tool calls), so it can't be swapped cleanly.
     private func replaceDMText(_ old: String, with new: String) -> Bool {
-        for i in messages.indices.reversed() where messages[i]["role"]?.stringValue == "assistant" {
-            if messages[i]["content"]?.stringValue == old {
-                messages[i] = ["role": "assistant", "content": .string(new)]
-            } else if let blocks = messages[i]["content"]?.arrayValue,
-                      let j = blocks.firstIndex(where: { $0["type"]?.stringValue == "text" && $0["text"]?.stringValue == old }) {
-                var b = blocks
-                b[j] = ["type": "text", "text": .string(new)]
-                messages[i] = ["role": "assistant", "content": .array(b)]
-            } else {
-                continue
-            }
+        for i in messages.indices.reversed() where messages[i].role == .dm {
+            guard let j = messages[i].parts.firstIndex(of: .text(old)) else { continue }
+            messages[i].parts[j] = .text(new)
             store.saveMessages(messages, for: story, chapter: story.chapter)
             saveParty()
             rebuildEntries()

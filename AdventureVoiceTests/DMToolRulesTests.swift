@@ -15,9 +15,7 @@ final class DMToolRulesTests: XCTestCase {
 
     func testResultBlock() {
         let r = DMToolRules.result(id: "t1", "Saved.", error: false)
-        XCTAssertEqual(r["type"]?.stringValue, "tool_result")
-        XCTAssertEqual(r["tool_use_id"]?.stringValue, "t1")
-        XCTAssertEqual(r["is_error"]?.boolValue, false)
+        XCTAssertEqual(r, DMToolResult(callID: "t1", text: "Saved.", isError: false))
     }
 
     func testLoreItemsSkipIncompleteEntries() throws {

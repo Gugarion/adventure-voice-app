@@ -16,18 +16,16 @@ extension GameSession {
         guard !t.isEmpty, !settings.apiKey.isEmpty else { return DescriptionCheck.Review(tips: quick) }
         let request = DescriptionCheck.request(t, field: field, name: key.flatMap { visualGuide.entry($0)?.name },
                                                quick: quick, context: reviewContext(field: field, key: key))
-        let system: JSON = [["type": "text", "text": .string(DescriptionCheck.reviewerRules)]]
-        let messages: [JSON] = [["role": "user", "content": .string(request)]]
-        let client = settings.askClient
-        let call = Task { try await client.stream(system: system, messages: messages, tools: [], maxTokens: 1500) { _ in } }
+        let ask = DMRequest(instructions: DMInstructions(DescriptionCheck.reviewerRules), messages: [.table(request)], maxReply: 1500)
+        let asker = settings.asker
+        let call = Task { try await asker.stream(ask) { _ in } }
         let timer = Task {
             try await Task.sleep(nanoseconds: Self.reviewSeconds * 1_000_000_000)
             call.cancel()
         }
         defer { timer.cancel() }
-        guard let reply = try? await call.value, reply.stopReason != "refusal" else { return DescriptionCheck.Review(tips: quick) }
-        let answer = reply.content.filter { $0["type"]?.stringValue == "text" }.compactMap { $0["text"]?.stringValue }.joined()
-        return DescriptionCheck.parse(answer, original: t, field: field, quick: quick)
+        guard let reply = try? await call.value, reply.stop != .refused else { return DescriptionCheck.Review(tips: quick) }
+        return DescriptionCheck.parse(reply.text, original: t, field: field, quick: quick)
     }
 
     /// What the reviewer reads alongside the writing: the style, the kind it belongs to, the other looks, and

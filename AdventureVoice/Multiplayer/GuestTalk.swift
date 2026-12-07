@@ -29,6 +29,12 @@ extension TableGuest {
     /// Sends a move to the host, unless the DM is still busy with the last one (then it goes back in the text box).
     @discardableResult
     func say(_ text: String) -> Bool {
+        // Too long for one turn (a long dictation): it waits in the text box to be shortened, never cut.
+        if TypedText.isOverLimit(text) {
+            notice = TypedText.tooLong
+            draft = text
+            return false
+        }
         // Still making their character: the words answer the DM's interview.
         if let s = state, let me = s.you, s.interview != nil, (s.creating ?? []).contains(me.id) {
             send(.interview(text))

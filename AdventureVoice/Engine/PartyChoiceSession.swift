@@ -60,7 +60,8 @@ extension GameSession {
     }
 
     /// One player's vote, reaction, added option, stance or Meanwhile move, from any phone.
-    func choose(_ action: ChoiceAction, by id: UUID) {
+    func choose(_ typed: ChoiceAction, by id: UUID) {
+        let action = typed.cleaned                       // a player's words never pass for the app's [[notes]]
         // Heard from while writing: the dots stay up (TypingRules); any other option move ends the writing.
         switch action {
         case .writing(true): writingHeard[id] = Date()
@@ -110,15 +111,12 @@ extension GameSession {
             let key = o.id + "|" + o.text
             guard !summarizing.contains(key) else { continue }
             summarizing.insert(key)
-            let client = settings.askClient, text = o.text, id = o.id
+            let asker = settings.asker, text = o.text, id = o.id
             Task { [weak self] in
-                let system: JSON = [["type": "text", "text": .string("You write short button labels for the Adventure Together app. Reply with only the label.")]]
-                let reply = try? await client.stream(system: system,
-                                                     messages: [["role": "user", "content": .string(ChoiceOption.summaryPrompt(text))]],
-                                                     tools: [], maxTokens: 100) { _ in }
+                let rules = DMInstructions("You write short button labels for the Adventure Together app. Reply with only the label.")
+                let said = (try? await asker.answer(rules, ChoiceOption.summaryPrompt(text), maxReply: 100)) ?? ""
                 guard let self else { return }
                 self.summarizing.remove(key)
-                let said = reply?.content.filter { $0["type"]?.stringValue == "text" }.compactMap { $0["text"]?.stringValue }.joined() ?? ""
                 guard let summary = ChoiceOption.cleanSummary(said), var now = self.party.choice else { return }
                 if now.setSummary(summary, for: id, of: text) { self.updateParty { $0.choice = now } }
             }

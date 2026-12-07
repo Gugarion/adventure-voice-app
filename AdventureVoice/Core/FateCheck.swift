@@ -73,6 +73,60 @@ enum FateCheck {
 
     /// The line the DM gets with the player's move. The DM writes how it happens, not whether.
     static func forDM(_ r: FateResult) -> String {
-        "[[fate]] The app drew: \(r.outcome.title). \(r.outcome.forDM) Write the outcome that way; don't change or mention the draw."
+        noteTag + " The app drew: \(r.outcome.title). \(r.outcome.forDM) Write the outcome that way; don't change or mention the draw."
     }
+
+    static let noteTag = "[[fate]]"
+
+    /// Whether a piece of a message is the fate note, which players never read as text.
+    static func isNote(_ text: String) -> Bool { text.hasPrefix(noteTag) }
+
+    /// The outcome a fate note carries, so a saved turn shows its draw again after a reload.
+    static func outcome(inNote text: String) -> FateOutcome? {
+        guard isNote(text) else { return nil }
+        return FateOutcome.allCases.first { text.hasPrefix(noteTag + " The app drew: \($0.title).") }
+    }
+
+    // MARK: When the app draws
+
+    /// The DM ends a turn with `[[at stake]]` (the next move's outcome is in doubt) or `[[at stake: high]]` (a lot
+    /// hangs on it). Nil for any other line.
+    static func stakesMarker(_ line: String) -> FateStakes? {
+        let t = line.trimmingCharacters(in: .whitespaces).lowercased()
+        guard t.hasPrefix("[[at stake"), t.hasSuffix("]]") else { return nil }
+        let level = t.dropFirst("[[at stake".count).dropLast(2).trimmingCharacters(in: CharacterSet(charactersIn: ": "))
+        return level == "high" ? .high : .doubt
+    }
+
+    /// Whether the move answering a turn with these stakes gets a fate check, at this stop of the "fate" dial
+    /// (TableRules): never when it's off, a lot at stake for "Big moments", any doubt for "Often".
+    static func isDue(stakes: FateStakes?, dial: Int) -> Bool {
+        guard let stakes else { return false }
+        switch dial {
+        case 1: return stakes == .high
+        case 2...: return true
+        default: return false
+        }
+    }
+
+    /// Which draw a move uses: one per DM turn (the chapter, its place in the chapter, and its words). A move
+    /// sent again after an undo, or a different move answering the same turn, gets the same draw, so stepping
+    /// back can't buy a better result. A turn the DM wrote anew is a new moment and gets a new one.
+    static func key(chapter: Int, turn: Int, text: String) -> String {
+        "ch\(chapter)-t\(turn)-" + RewindRules.digest(text).prefix(16)
+    }
+
+    /// The line players see with the move.
+    static func shown(_ outcome: FateOutcome) -> String { "Fate: " + outcome.title.lowercased() }
+}
+
+/// How much hangs on the players' next move, as the DM marked its turn.
+enum FateStakes: String, Codable, Hashable {
+    case doubt, high
+}
+
+/// A draw kept for a DM turn (FateCheck.key), so a replay of that turn finds it.
+struct KeptFate: Codable, Hashable {
+    var key: String
+    var result: FateResult
 }

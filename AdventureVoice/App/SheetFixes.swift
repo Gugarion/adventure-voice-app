@@ -51,22 +51,18 @@ extension GameSession {
     /// answer in time; then the player's own words are the edit and the look stays for the host to write.
     private func planFix(name: String, file: String, look: String, change: String, character: Bool) async -> (edit: String, look: String)? {
         guard !settings.apiKey.isEmpty, let jpeg = TablePictures.jpeg(from: store.imageURL(file, story: story)) else { return nil }
-        let content: JSON = [
-            ["type": "image", "source": ["type": "base64", "media_type": "image/jpeg", "data": .string(jpeg.base64EncodedString())]],
-            ["type": "text", "text": .string(SheetFixRules.askerRequest(name: name, look: look, change: change, character: character))],
-        ]
-        let system: JSON = [["type": "text", "text": .string(SheetFixRules.askerRules)]]
-        let messages: [JSON] = [["role": "user", "content": content]]
-        let client = settings.askClient
-        let call = Task { try await client.stream(system: system, messages: messages, tools: [], maxTokens: 1500) { _ in } }
+        let message = DMMessage(.table, [.picture(DMPicture(data: jpeg)),
+                                         .text(SheetFixRules.askerRequest(name: name, look: look, change: change, character: character))])
+        let ask = DMRequest(instructions: DMInstructions(SheetFixRules.askerRules), messages: [message], maxReply: 1500)
+        let asker = settings.asker
+        let call = Task { try await asker.stream(ask) { _ in } }
         let timer = Task {
             try await Task.sleep(nanoseconds: SheetFixRules.askSeconds * 1_000_000_000)
             call.cancel()
         }
         defer { timer.cancel() }
-        guard let reply = try? await call.value, reply.stopReason != "refusal" else { return nil }
-        let text = reply.content.filter { $0["type"]?.stringValue == "text" }.compactMap { $0["text"]?.stringValue }.joined()
-        return SheetFixRules.parse(text, change: change, look: look)
+        guard let reply = try? await call.value, reply.stop != .refused else { return nil }
+        return SheetFixRules.parse(reply.text, change: change, look: look)
     }
 
     /// The host paints a sheet again from scratch. With a sheet already in use, the new one is a draft to compare.

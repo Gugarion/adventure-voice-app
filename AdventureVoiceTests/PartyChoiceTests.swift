@@ -214,15 +214,14 @@ final class PartyChoiceTests: XCTestCase {
     }
 
     func testARoundNeverOpensAgainOnATurnWhoseVoteWasSent() {
-        let dm: JSON = ["role": "assistant", "content": .array([["type": "text", "text": "The gate creaks. A) Hide B) Run"]])]
-        let result: JSON = ["role": "user", "content": .array([["type": "text", "text": "[[party]] note"],
-                                                                ["type": "text", "text": "[[party choice]] The table voted."]])]
-        let toolsOnly: JSON = ["role": "assistant", "content": .array([["type": "tool_use", "id": "t1", "name": "save_lore", "input": [:]]])]
-        let toolResult: JSON = ["role": "user", "content": .array([["type": "tool_result", "tool_use_id": "t1", "content": "Saved."]])]
+        let dm = DMMessage(.dm, [.text("The gate creaks. A) Hide B) Run")])
+        let result = DMMessage(.table, [.text("[[party]] note"), .text("[[party choice]] The table voted.")])
+        let toolsOnly = DMMessage(.dm, [.toolCall(DMToolCall(id: "t1", name: "save_lore", input: [:]))])
+        let toolResult = DMMessage(.table, [.toolResult(DMToolResult(callID: "t1", text: "Saved."))])
         XCTAssertFalse(PartyChoice.answered(since: [dm]))
         XCTAssertTrue(PartyChoice.answered(since: [dm, result]))
         XCTAssertTrue(PartyChoice.answered(since: [dm, result, toolsOnly, toolResult]), "a DM turn with no words didn't answer it")
-        let next: JSON = ["role": "assistant", "content": .array([["type": "text", "text": "You run."]])]
+        let next = DMMessage(.dm, [.text("You run.")])
         XCTAssertFalse(PartyChoice.answered(since: [dm, result, toolsOnly, toolResult, next]))
     }
 }

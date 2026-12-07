@@ -3,15 +3,21 @@ import Foundation
 import FoundationNetworking
 #endif
 
-/// Minimal Claude Messages API client over raw HTTPS + server-sent events.
-/// (There is no official Anthropic SDK for Swift, so this follows the documented REST shapes.)
-struct ClaudeClient {
+/// The DM on Anthropic's Claude: the first DMProvider adapter. It turns the app's neutral conversation
+/// (DMConversation.swift) into the Messages API's JSON and its streamed reply back, over raw HTTPS and
+/// server-sent events. (There is no official Anthropic SDK for Swift, so this follows the documented REST
+/// shapes.) Nothing outside this file builds Anthropic JSON or reads its fields.
+struct ClaudeClient: DMProvider {
     var apiKey: String
     var model: String
     var effort: String          // low | medium | high | xhigh | max
     var fastMode: Bool
 
     static let endpoint = URL(string: "https://api.anthropic.com/v1/messages")!
+
+    var info: DMModelInfo {
+        DMModelInfo(provider: ClaudeWire.provider, model: model, contextLimit: 200_000, replyLimit: 32000)
+    }
 
     struct APIError: LocalizedError {
         var status: Int
@@ -20,6 +26,7 @@ struct ClaudeClient {
         var retryable: Bool { status == 429 || status == 529 || status >= 500 }
     }
 
+    /// A reply in Anthropic's own shape, as the stream put it together.
     struct Reply {
         var content: [JSON]          // assistant content blocks, exactly as streamed
         var stopReason: String?
@@ -35,33 +42,20 @@ struct ClaudeClient {
         }
     }
 
-    /// The system prompt: framework + app rules, then the universe (if any), then the story bible as of
-    /// chapter start. None of it changes mid-chapter, so every turn reuses the cache (1 hour TTL).
-    static func systemBlocks(appRules: String, framework: String, universe: String?, bible: String) -> JSON {
-        let bibleText = bible.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ? "# Story bible\n\n(empty: this is a brand-new story, so run session zero)"
-            : "# Story bible (as of the start of this chapter)\n\n" + bible
-        var blocks: [JSON] = [["type": "text", "text": .string(appRules + "\n\n" + framework)]]
-        if let universe { blocks.append(["type": "text", "text": .string(universe)]) }
-        blocks.append(["type": "text", "text": .string(bibleText),
-                       "cache_control": ["type": "ephemeral", "ttl": "1h"]])
-        return .array(blocks)
-    }
-
-    func body(system: JSON, messages: [JSON], tools: JSON, toolsAllowed: Bool = true, maxTokens: Int = 32000) -> JSON {
+    func body(_ request: DMRequest) -> JSON {
         var b: [String: JSON] = [
             "model": .string(model),
-            "max_tokens": .number(Double(maxTokens)),
+            "max_tokens": .number(Double(request.maxReply)),
             "stream": true,
-            "system": system,
-            "messages": .array(messages),
+            "system": ClaudeWire.system(request.instructions),
+            "messages": .array(ClaudeWire.messages(request.messages)),
             "output_config": ["effort": .string(effort)],
             // Automatic caching of the growing conversation (5 minute TTL, after the 1h system breakpoint).
             "cache_control": ["type": "ephemeral"],
         ]
-        if case .array(let list) = tools, list.isEmpty {} else {
-            b["tools"] = tools                       // no tools: a plain answer
-            if !toolsAllowed { b["tool_choice"] = ["type": "none"] }      // the turn's last request: write it now
+        if !request.tools.isEmpty {                     // no tools: a plain answer
+            b["tools"] = ClaudeWire.tools(request.tools)
+            if !request.toolsAllowed { b["tool_choice"] = ["type": "none"] }      // the turn's last request: write it now
         }
         // If a safety classifier declines a turn, retry it on a suitable fallback model (not offered for Haiku).
         if model != "claude-haiku-5-5" { b["fallbacks"] = "default" }
@@ -93,8 +87,7 @@ struct ClaudeClient {
     }
 
     /// Sends one request and streams the reply. `onText` gets each narration text delta as it arrives.
-    func stream(system: JSON, messages: [JSON], tools: JSON, toolsAllowed: Bool = true, maxTokens: Int = 32000,
-                onText: @escaping @MainActor (String) -> Void) async throws -> Reply {
+    func stream(_ dmRequest: DMRequest, onText: @escaping @MainActor (String) -> Void) async throws -> DMReply {
         var request = URLRequest(url: Self.endpoint)
         request.httpMethod = "POST"
         request.timeoutInterval = 600
@@ -104,14 +97,14 @@ struct ClaudeClient {
         if model != "claude-haiku-5-5" {
             request.setValue("server-side-fallback-2026-07-01", forHTTPHeaderField: "anthropic-beta")
         }
-        request.httpBody = try JSON.encoder.encode(body(system: system, messages: messages, tools: tools, toolsAllowed: toolsAllowed, maxTokens: maxTokens))
+        request.httpBody = try JSON.encoder.encode(body(dmRequest))
 
         // Retry overloads/rate limits a couple of times, but only before any output has arrived.
         var attempt = 0
         while true {
             let (status, lines) = try await HTTPLines.open(request)
             if status == 200 {
-                return try await readStream(lines, onText: onText)
+                return ClaudeWire.reply(try await readStream(lines, onText: onText))
             }
             var raw = Data()
             for try await line in lines { raw.append(Data((line + "\n").utf8)) }
@@ -219,10 +212,136 @@ struct ClaudeClient {
     static func int(_ j: JSON) -> Int? { if case .number(let n) = j { return Int(n) }; return nil }
 }
 
-extension ClaudeClient: ClaudeStreaming {
-    func streamTurn(system: JSON, messages: [JSON], tools: JSON, toolsAllowed: Bool,
-                    onText: @escaping @MainActor (String) -> Void) async throws -> TurnReply {
-        let r = try await stream(system: system, messages: messages, tools: tools, toolsAllowed: toolsAllowed, onText: onText)
-        return TurnReply(content: r.content, stopReason: r.stopReason, invalidToolInputs: r.invalidToolInputs, inputTokens: r.inputTokens)
+
+// MARK: The neutral conversation in Anthropic's shape, and back
+
+/// Turns DMConversation's types into the Messages API's JSON and back. Chapters saved before 2.0 were kept in
+/// this JSON, so StoryStore reads them through `storedMessage` too.
+enum ClaudeWire {
+    static let provider = "Anthropic"
+
+    /// The standing instructions as system blocks, each marked for caching as its section asks.
+    static func system(_ instructions: DMInstructions) -> JSON {
+        .array(instructions.sections.map { section in
+            var block: [String: JSON] = ["type": "text", "text": .string(section.text)]
+            switch section.reuse {
+            case .none: break
+            case .minutes: block["cache_control"] = ["type": "ephemeral"]
+            case .hour: block["cache_control"] = ["type": "ephemeral", "ttl": "1h"]
+            }
+            return .object(block)
+        })
+    }
+
+    static func messages(_ list: [DMMessage]) -> [JSON] { list.map(message) }
+
+    /// One message. A table message of a single text goes as a plain string, as the app always sent it.
+    static func message(_ m: DMMessage) -> JSON {
+        let role: JSON = m.role == .dm ? "assistant" : "user"
+        if m.role == .table, m.parts.count == 1, case .text(let t) = m.parts[0] {
+            return ["role": role, "content": .string(t)]
+        }
+        return ["role": role, "content": .array(m.parts.compactMap(block))]
+    }
+
+    /// One part as a content block; nil for a part another provider kept.
+    static func block(_ part: DMPart) -> JSON? {
+        switch part {
+        case .text(let t):
+            return ["type": "text", "text": .string(t)]
+        case .said(let t, let name):
+            return ["type": "text", "text": .string(TypedText.marked(t, by: name))]
+        case .picture(let p):
+            return ["type": "image", "source": ["type": "base64", "media_type": .string(p.mediaType),
+                                                "data": .string(p.data.base64EncodedString())]]
+        case .toolCall(let c):
+            return ["type": "tool_use", "id": .string(c.id), "name": .string(c.name), "input": c.input]
+        case .toolResult(let r):
+            return ["type": "tool_result", "tool_use_id": .string(r.callID), "content": .string(r.text), "is_error": .bool(r.isError)]
+        case .kept(let k):
+            return k.provider == provider ? k.data : nil
+        }
+    }
+
+    static func tools(_ specs: [DMToolSpec]) -> JSON {
+        .array(specs.map { spec in
+            var t: [String: JSON] = ["name": .string(spec.name), "description": .string(spec.description),
+                                     "input_schema": spec.schema]
+            if spec.streamsInput { t["eager_input_streaming"] = true }
+            return .object(t)
+        })
+    }
+
+    /// A tool written as an Anthropic tool definition (DMTools still lists them that way), as a neutral spec.
+    static func spec(_ definition: JSON) -> DMToolSpec? {
+        guard let name = definition["name"]?.stringValue else { return nil }
+        return DMToolSpec(name: name, description: definition["description"]?.stringValue ?? "",
+                          schema: definition["input_schema"] ?? ["type": "object"],
+                          streamsInput: definition["eager_input_streaming"]?.boolValue == true)
+    }
+
+    /// Content blocks as parts. A block the app has no part for (reasoning, a fallback marker) is kept whole.
+    static func parts(_ blocks: [JSON]) -> [DMPart] {
+        blocks.map { b in
+            switch b["type"]?.stringValue {
+            case "text":
+                if let t = b["text"]?.stringValue { return .text(t) }
+            case "tool_use":
+                if let id = b["id"]?.stringValue, let name = b["name"]?.stringValue {
+                    return .toolCall(DMToolCall(id: id, name: name, input: b["input"] ?? [:]))
+                }
+            case "tool_result":
+                if let id = b["tool_use_id"]?.stringValue {
+                    let text = b["content"]?.stringValue
+                        ?? (b["content"]?.arrayValue ?? []).compactMap { $0["text"]?.stringValue }.joined(separator: "\n")
+                    return .toolResult(DMToolResult(callID: id, text: text, isError: b["is_error"]?.boolValue ?? false))
+                }
+            case "image":
+                if b["source"]?["type"]?.stringValue == "base64", let raw = b["source"]?["data"]?.stringValue,
+                   let data = Data(base64Encoded: raw) {
+                    return .picture(DMPicture(data: data, mediaType: b["source"]?["media_type"]?.stringValue ?? "image/jpeg"))
+                }
+            default:
+                break
+            }
+            return .kept(DMKeptPart(provider: provider, data: b))
+        }
+    }
+
+    /// A message from a chapter saved in Anthropic's shape (before 2.0). Nil if it isn't one.
+    static func storedMessage(_ json: JSON) -> DMMessage? {
+        let role: DMMessage.Role
+        switch json["role"]?.stringValue {
+        case "user": role = .table
+        case "assistant": role = .dm
+        default: return nil
+        }
+        if let text = json["content"]?.stringValue { return DMMessage(role, [.text(text)]) }
+        guard let blocks = json["content"]?.arrayValue else { return nil }
+        return DMMessage(role, parts(blocks))
+    }
+
+    /// A streamed reply as the DM's neutral message.
+    static func reply(_ r: ClaudeClient.Reply) -> DMReply {
+        let stop: DMStop
+        switch r.stopReason {
+        case "end_turn", "stop_sequence": stop = .finished
+        case "tool_use": stop = .toolUse
+        case "max_tokens": stop = .cutOff
+        case "refusal": stop = .refused
+        case let other: stop = .other(other ?? "")
+        }
+        return DMReply(message: DMMessage(.dm, parts(blocksToEcho(r.content))), stop: stop,
+                       invalidToolCalls: r.invalidToolInputs, conversationSize: r.inputTokens, model: r.model)
+    }
+
+    /// After a mid-reply fallback, blocks of the declined attempt that came before the last `fallback` block
+    /// must not be echoed back (except text), and its tool calls are not run. Everything else is kept unchanged.
+    static func blocksToEcho(_ content: [JSON]) -> [JSON] {
+        guard let boundary = content.lastIndex(where: { $0["type"]?.stringValue == "fallback" }) else { return content }
+        return content.enumerated().compactMap { i, block in
+            if i >= boundary { return block }
+            return block["type"]?.stringValue == "text" ? block : nil
+        }
     }
 }

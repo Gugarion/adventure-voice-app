@@ -18,6 +18,7 @@ struct ParsedTurn: Hashable {
     var startsInterviews = false             // the shared setup is done: each player makes a character privately
     var reconcile: Reconciliation? = nil     // two moves clashed: only these players answer, with their own options
     var clock: String? = nil                 // a split scene's story-time countdown, "the guards return in 3 minutes"
+    var stakes: FateStakes? = nil            // the next move's outcome is in doubt: the app may draw a fate check for it
 
     /// The options for a player, found by any of their keys (character key, character or player name),
     /// or the shared ones when this turn has none for them.
@@ -56,6 +57,7 @@ enum TurnParser {
         var interviews = false
         var reconcile: Reconciliation?
         var clock: String?
+        var stakes: FateStakes?
 
         for tagged in withoutOutOfCharacterBrackets(text).components(separatedBy: "\n") {
             let raw = StoryText.stripTags(tagged)           // {speaker|mood} tags are for the voices only
@@ -70,6 +72,7 @@ enum TurnParser {
                 continue
             }
             if let c = TogetherRules.clockMarker(line) { clock = c; continue }
+            if let s = FateCheck.stakesMarker(line) { stakes = s; continue }
             if let s = parseScene(line) { scene = s; continue }
             if let m = OptionLine.match(line) {
                 let letter = m.letter, optionText = m.text
@@ -114,7 +117,7 @@ enum TurnParser {
         let body = bodyLines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
         let buttons = chosen.map { range in options[range].map { TurnOption(letter: $0.letter, text: $0.text) } } ?? []
         return ParsedTurn(body: body, options: buttons, scene: scene, playerOptions: players, yourCall: call, snap: snap,
-                          startsInterviews: interviews, reconcile: reconcile, clock: clock)
+                          startsInterviews: interviews, reconcile: reconcile, clock: clock, stakes: stakes)
     }
 
     /// Out-of-character replies (session zero, recaps) come wrapped in [square brackets]. The brackets are for the

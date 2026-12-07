@@ -4,14 +4,14 @@ import Foundation
 /// to the open story. Every change is saved straight away; if the turn then fails, GameSession puts the
 /// story back from the snapshot it took before the turn.
 extension GameSession {
-    func runTool(_ call: JSON, invalid: Set<String>, truncated: Bool) -> JSON {
-        let id = call["id"]?.stringValue ?? ""
-        let input = call["input"] ?? [:]
-        func result(_ text: String, error: Bool = false) -> JSON { DMToolRules.result(id: id, text, error: error) }
+    func runTool(_ call: DMToolCall, invalid: Set<String>, truncated: Bool) -> DMToolResult {
+        let id = call.id
+        let input = call.input
+        func result(_ text: String, error: Bool = false) -> DMToolResult { DMToolRules.result(id: id, text, error: error) }
         if truncated || invalid.contains(id) {
             return result("The input was cut off or wasn't valid JSON, so nothing was saved. Send it again in full.", error: true)
         }
-        switch call["name"]?.stringValue {
+        switch call.name {
         case "save_bible":
             guard let bible = input["bible_markdown"]?.stringValue, !bible.isEmpty else {
                 return result("bible_markdown is missing. Nothing was saved.", error: true)
@@ -150,7 +150,9 @@ extension GameSession {
             store.addFrameworkNote(note)
             return result("Recorded. It applies from the next chapter, and you should follow it from now on.")
 
-        case .some(TableRules.toolName):
+        case TableRules.toolName:
+            // Only the host (or the one player of a solo story) sets the rules; a joined phone's words can't.
+            guard turnFromHost else { return result(DMToolRules.onlyHostChangesRules, error: true) }
             let update = DMToolRules.applyTableRules(input, to: store.tableRules(for: story))
             guard let rules = update.rules else { return result(update.summary, error: true) }
             store.saveTableRules(rules, for: story)

@@ -8,9 +8,9 @@ extension TableRules {
 
     /// The hidden note that goes with every message to the DM, so it always plays by the current rules.
     /// Nothing when the story has no rules yet (the DM then asks about them in session zero).
-    static func turnNote(_ rules: TableRules?) -> [JSON] {
+    static func turnNote(_ rules: TableRules?) -> [DMPart] {
         guard let rules else { return [] }
-        return [["type": "text", "text": .string(rules.forDM)]]
+        return [.text(rules.forDM)]
     }
 
     /// Whether a text block of a message is the rules note.
