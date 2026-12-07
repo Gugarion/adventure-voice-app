@@ -234,3 +234,20 @@ extension TableGuest {
         }
     }
 }
+
+// MARK: Voices for joined phones
+
+extension GameSession {
+    /// The host's voices as other phones get them, worked out again only when something changed
+    /// (or every half minute, to pick up newly locked Qwen3 clips).
+    var tableVoices: TableVoiceSet {
+        var h = Hasher()
+        h.combine(voices); h.combine(narratorProfile); h.combine(party.voicesLocked)
+        h.combine(Int(Date().timeIntervalSince1970 / 30))
+        let key = h.finalize()
+        if let c = voiceSetCache, c.key == key { return c.set }
+        let set = makeTableVoices(narrator: narratorProfile)
+        voiceSetCache = (set, key)
+        return set
+    }
+}

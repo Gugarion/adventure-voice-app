@@ -1,0 +1,26 @@
+import Foundation
+
+// What the story says about its pictures, the same on every platform. The painting itself is the shell's
+// (PicturesPort; on iPhone, App/ArtQueue.swift).
+extension GameSession {
+    var onPC: Bool { settings.backendKind == .comfyUI }
+    /// What paints the pictures, for status lines: "your PC", "this iPhone", or the web generator.
+    var painter: String {
+        switch settings.backendKind {
+        case .comfyUI: "your PC"
+        case .phone: "this iPhone"
+        default: "the picture generator"
+        }
+    }
+    /// The same, to start a sentence: "Your PC", "This iPhone".
+    var painterAtStart: String { painter.prefix(1).uppercased() + painter.dropFirst() }
+    /// Roughly how long redrawing `count` pictures takes with the current painter.
+    func redrawEstimate(_ count: Int) -> String {
+        LookRules.estimate(count, each: settings.backendKind == .phone ? LookRules.minutesOnPhone : LookRules.minutesEach)
+    }
+    func updateLook(key: String, look: String) {
+        guard let i = visualGuide.entries.firstIndex(where: { $0.key == key }) else { return }
+        visualGuide.entries[i].look = look
+        store.saveVisualGuide(visualGuide, for: story)
+    }
+}

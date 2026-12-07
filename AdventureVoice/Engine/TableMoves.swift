@@ -93,7 +93,7 @@ extension GameSession {
         case .agreeUndo(let id):
             agreeToUndo(by: id)
         case .characterPhoto(let id, let data):
-            receivePhoto(data, from: id)
+            pictures.receivePhoto(data, from: id)
         case .characterLook(let id, let text, let changed):
             lookFromPlayer(id, text, changed: changed)
         case .choice(let id, let a):

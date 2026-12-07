@@ -1,6 +1,4 @@
-import CoreGraphics
 import Foundation
-import Vision
 
 // Made-up peoples and species (KindRules). The player owns a kind's look: they can rewrite it in Looks and
 // give it a picture of their own. Members' reference sheets are painted from the kind's picture, so when it
@@ -40,7 +38,7 @@ extension GameSession {
         for m in members where m.sheet == true || m.referenceImage == nil {
             sheetsTried.remove(m.key)
             staleSheets.insert(m.key)
-            if canMakeSheets { queueSheet(m.key) }
+            if pictures.canMakeSheets { pictures.queueSheet(m.key) }
         }
         if !members.isEmpty, let k = visualGuide.entry(key) {
             addHostNote("The player set how the \(k.name) look: \(k.look). Every \(k.name) is painted with this. Keep it exactly when you save the visual guide, and describe only what's individual in each member's own look.")
@@ -58,7 +56,7 @@ extension GameSession {
         if e.sheet == true || e.referenceImage == nil {
             sheetsTried.remove(key)
             staleSheets.insert(key)
-            if canMakeSheets { queueSheet(key) }
+            if pictures.canMakeSheets { pictures.queueSheet(key) }
         }
         let kind = kindKey.flatMap { visualGuide.entry($0) }
         addHostNote(kind.map { "The player made \(e.name) one of the \($0.name) (species key \($0.key)). Keep `species` set when you save the visual guide." }
@@ -76,22 +74,5 @@ extension GameSession {
         store.saveVisualGuide(visualGuide, for: story)
         addHostNote("The player added a made-up kind, \(name) (species key \(kindKey)). When you next save the visual guide, write what every \(name) looks like in its look, to match the story, unless the player already has.")
         setKind(kindKey, for: key)
-    }
-}
-
-extension GameSession {
-    /// The head and shoulders of a kind sheet's front view, scaled up (KindRules.headCrop).
-    nonisolated static func kindHead(_ sheet: CGImage) -> CGImage? {
-        let request = VNDetectFaceRectanglesRequest()
-        try? VNImageRequestHandler(cgImage: sheet, options: [:]).perform([request])
-        let faces = (request.results ?? []).map(\.boundingBox)
-        let square = KindRules.headCrop(width: sheet.width, height: sheet.height, faces: faces)
-        guard let crop = sheet.cropping(to: square) else { return nil }
-        let side = KindRules.headSide
-        guard let ctx = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
-                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
-        ctx.interpolationQuality = .high
-        ctx.draw(crop, in: CGRect(x: 0, y: 0, width: side, height: side))
-        return ctx.makeImage()
     }
 }

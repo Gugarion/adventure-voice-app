@@ -1,10 +1,49 @@
+import AudioToolbox
 import Foundation
 import UIKit
 
-/// What the shared session needs from an iPhone: whether the app is in front, and a call when it comes back.
+// The iPhone's side of the shared session (Engine/GameSession.swift): the phone's own objects behind its ports
+// (Engine/SessionPorts.swift), and typed access to them for the code that only runs on an iPhone.
 extension GameSession {
-    func platformSetup() {
-        appPresence = {
+    /// A story run by this iPhone: its voices, listening, nearby and iCloud tables, settings and pictures.
+    convenience init(story: StoryMeta, settings: AppSettings) {
+        self.init(story: story, settings: settings, narrator: Narrator(), listener: Listener(), table: TableHost(),
+                  cloud: CloudHost(), platform: PhonePlatform(), pictures: PhonePictures())
+    }
+
+    // The session was made with the phone's objects (above), so these always hold.
+    var phoneNarrator: Narrator { narrator as! Narrator }
+    var phoneListener: Listener { listener as! Listener }
+    var phoneTable: TableHost { table as! TableHost }
+    var phoneCloud: CloudHost { cloud as! CloudHost }
+    var phoneSettings: AppSettings { settings as! AppSettings }
+
+    /// Between turns, locks the Qwen3 voices this story uses that aren't locked yet (see VoiceAnchors),
+    /// so their next lines already sound like they always will.
+    func prepareLockedVoices() {
+        guard appPresence() != .background else { return }   // no GPU in the background
+        guard VoiceAnchors.enabled, let q = settings.ttsRepos[.qwen3], let c = settings.ttsRepos[.custom],
+              TTSHost.wasDownloaded(q), !TTSHost.isDisabled(.qwen3), !TTSHost.isDisabled(.custom) else { return }
+        var sources = voices.values.filter { $0.engine == .qwen3 }
+        if narratorProfile.engine == .qwen3 { sources.append(narratorProfile) }
+        let todo = sources.filter { !VoiceAnchors.exists($0) }
+        guard !todo.isEmpty else { return }
+        Task {
+            let made = await TTSHost.shared.ensureAnchors(todo, qwenRepo: q, cloneRepo: c)
+            if made > 0 { notice = made == 1 ? "Made a steady Qwen3 voice so it sounds the same every line." : "Made \(made) steady Qwen3 voices so they sound the same every line." }
+        }
+    }
+}
+
+/// What the shared session needs from an iPhone besides its voices, listening, tables and pictures.
+@MainActor
+final class PhonePlatform: PlatformPort {
+    private weak var session: GameSession?
+
+    /// Whether the app is in front, and a call when it comes back.
+    func attach(_ session: GameSession) {
+        self.session = session
+        session.appPresence = {
             switch UIApplication.shared.applicationState {
             case .active: return .active
             case .inactive: return .inactive
@@ -12,10 +51,51 @@ extension GameSession {
             @unknown default: return .inactive
             }
         }
-        platformHooks.append(PhoneHook(UIApplication.willEnterForegroundNotification) { [weak self] in
-            Task { @MainActor in self?.returnedToApp() }
+        session.platformHooks.append(PhoneHook(UIApplication.willEnterForegroundNotification) { [weak session] in
+            Task { @MainActor in session?.returnedToApp() }
         })
     }
+
+    func configureAudio() { AudioSessionSetup.configure() }
+
+    func beginBackgroundTime(_ name: String) -> @MainActor () -> Void {
+        let time = BackgroundTime.begin(name)
+        return { time.end() }
+    }
+
+    func alert(_ title: String, _ body: String, id: String) { StayActive.alert(title, body, id: id) }
+
+    func haptic(_ cue: HapticCue) {
+        switch cue {
+        case .micOpens: Haptics.micOpens()
+        case .needsYou: Haptics.needsYou()
+        case .accepted: Haptics.accepted()
+        }
+    }
+
+    func playListenTone() { AudioServicesPlaySystemSound(1113) }     // the system's "begin recording" tone
+
+    func refreshTableActivity() { session?.refreshTableActivity() }
+    func resumeCloud() { session?.resumeCloud() }
+    func prepareLockedVoices() { session?.prepareLockedVoices() }
+}
+
+/// The phone's picture engines and painting queue (App/ArtQueue.swift, SheetFixes.swift, CharacterPhotos.swift).
+@MainActor
+final class PhonePictures: PicturesPort {
+    weak var session: GameSession?
+
+    func illustrate(_ entry: GameSession.Entry) { session?.illustrate(entry) }
+    func collectFinished() { session?.collectFinishedPictures() }
+    func makeMissingSheets() { session?.makeMissingSheets() }
+    func loadSheetDrafts() { session?.loadSheetDrafts() }
+    func dropOrphanDrafts() { session?.dropOrphanDrafts() }
+    var canMakeSheets: Bool { session?.canMakeSheets ?? false }
+    func queueSheet(_ key: String) { session?.queueSheet(key) }
+    func add(_ job: PendingArt) { session?.addArt(job) }
+    func cancel(_ job: PendingArt) { session?.cancelArt(job) }
+    func fixUsers(of designKey: String, was: String) { session?.fixUsers(of: designKey, was: was) }
+    func receivePhoto(_ data: Data, from id: UUID) { session?.receivePhoto(data, from: id) }
 }
 
 /// Listens for one of the phone's notices for as long as it is kept, and stops when it is let go.
@@ -27,4 +107,28 @@ final class PhoneHook {
     }
 
     deinit { NotificationCenter.default.removeObserver(token) }
+}
+
+// MARK: The phone's objects behind the ports
+
+extension Narrator: NarratorPort {
+    func cast(key: String, description: String, engine: TTSEngine, avoid: Set<String>) -> VoiceProfile {
+        VoiceCatalog.cast(key: key, description: description, engine: engine, avoid: avoid)
+    }
+}
+
+extension Listener: ListenerPort {
+    func requestPermissions() async -> Bool { await Self.requestPermissions() }
+    func observeChanges(_ handler: @escaping () -> Void) -> AnyObject { ChangeWatch.observe(self, handler) }
+}
+
+extension TableHost: TableHostPort {
+    func savedTokens(_ story: UUID) -> [String: UUID] { Self.savedTokens(story) }
+}
+
+extension CloudHost: CloudHostPort {}
+
+extension AppSettings: SettingsPort {
+    var turnClient: ClaudeStreaming { client }
+    var hasBackend: Bool { backend != nil }
 }

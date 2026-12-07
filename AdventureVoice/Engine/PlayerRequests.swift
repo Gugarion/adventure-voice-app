@@ -5,11 +5,11 @@ import Foundation
 extension GameSession {
     /// "Ask for a picture" from a joined phone: the host's phone paints that turn when it can. Nothing waits on it.
     func paintForTable(_ entryID: Int) {
-        guard settings.backendKind.isAutomatic, settings.backend != nil,
+        guard settings.backendKind.isAutomatic, settings.hasBackend,
               let entry = entries.first(where: { $0.id == entryID && $0.role == .dm }),
               let turn = entry.dmTurn, entry.parsed?.scene != nil,
               !illustrating.contains(turn) else { return }
-        illustrate(entry)
+        pictures.illustrate(entry)
     }
 
     /// "Paint that again", said aloud on this phone: the latest scene is painted again, and the old picture stays a
@@ -27,9 +27,9 @@ extension GameSession {
         case .off:
             narrator.sayBrief("Pictures are off. Turn them on in Settings, under Pictures.")
         case .apple:
-            illustrate(entry)                    // Image Playground opens on screen
+            pictures.illustrate(entry)                    // Image Playground opens on screen
         case .phone, .web, .comfyUI:
-            illustrate(entry)
+            pictures.illustrate(entry)
             narrator.sayBrief(illustrating.contains(turn) ? "Painting it again on \(painter)." : "The picture couldn't start. The reason is on screen.")
         }
     }
