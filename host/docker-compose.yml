@@ -1,0 +1,24 @@
+# Adventure Together table service. Start: docker compose up -d   Stop: docker compose down
+# Reachable from this computer only (127.0.0.1). See README.md before changing that.
+name: adventure-table
+
+services:
+  table-service:
+    build: .
+    image: adventure-table-service:local    # built here; never pushed anywhere
+    pull_policy: build
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8790:8790"
+    volumes:
+      - table-data:/data
+    # Optional: set your own token instead of the one made on first start.
+    # environment:
+    #   TABLE_SERVICE_TOKEN: "a long random string"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  table-data:

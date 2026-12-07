@@ -3,7 +3,7 @@
 name: Shared rules on Linux and Android
 on:
   push:
-    paths: ["AdventureVoice/Core/**", "AdventureVoice/Engine/**", "AdventureVoiceTests/**", "Package.swift", ".github/workflows/core-portability.yml"]
+    paths: ["host/**", "AdventureVoice/Core/**", "AdventureVoice/Engine/**", "AdventureVoiceTests/**", "Package.swift", ".github/workflows/core-portability.yml"]
   workflow_dispatch:
 jobs:
   linux:
@@ -13,8 +13,28 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: swift --version
-      - name: Run the rules tests on Linux
-        run: swift test
+      - name: Install Python for the table service
+        run: apt-get update && apt-get install -y --no-install-recommends python3
+      - name: Run the table service's own tests
+        working-directory: host/table-service
+        run: python3 -m unittest -v
+      - name: Run the rules tests on Linux, with HTTPDrop talking to a real table service
+        run: |
+          export TABLE_SERVICE_TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+          echo "::add-mask::$TABLE_SERVICE_TOKEN"
+          export TABLE_SERVICE_URL=http://127.0.0.1:8790
+          python3 host/table-service/table_service.py --port 8790 --data "$RUNNER_TEMP/table-data" > "$RUNNER_TEMP/table-service.log" 2>&1 &
+          python3 -c "import time, urllib.request
+          for _ in range(30):
+              try:
+                  urllib.request.urlopen('http://127.0.0.1:8790/health', timeout=2); break
+              except Exception: time.sleep(1)
+          else: raise SystemExit('the table service did not start')"
+          swift test
+          test -n "$(ls "$RUNNER_TEMP/table-data/tables")" || { echo "the tests never reached the table service"; exit 1; }
+      - name: The table service log, if anything went wrong
+        if: failure()
+        run: cat "$RUNNER_TEMP/table-service.log" || true
   android:
     runs-on: ubuntu-latest
     container: swift:6.4.3-noble
