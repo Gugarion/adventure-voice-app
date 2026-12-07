@@ -118,7 +118,13 @@ final class WindowStaysOpenUITests: XCTestCase {
         start.tap()
         let question = app.staticTexts["Nobody has joined yet. Start anyway?"].firstMatch
         staysOpen(question, "Start anyway?")
-        app.buttons["Wait for friends"].firstMatch.tap()
+        // A confirmation dialog's Cancel-role choice isn't drawn as a button on newer iOS: tapping outside is the way out.
+        let wait = app.buttons["Wait for friends"].firstMatch
+        if wait.waitForExistence(timeout: 2) {
+            wait.tap()
+        } else {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
+        }
         XCTAssertTrue(question.waitForNonExistence(timeout: 5), "Wait for friends didn't close the question")
         app.terminate()
     }
