@@ -9,9 +9,10 @@ import UIKit
 struct SharedScreenView: View {
     @ObservedObject var guest: TableGuest
     let state: TableState
+    @State private var joinCode = Invite(.nearby).qrImage()     // made once, not with every word that arrives
 
     var body: some View {
-        SharedScreenBoard(view: SharedScreen.view(state), picture: pictureURL, joinCode: Invite(.nearby).qrImage())
+        SharedScreenBoard(view: SharedScreen.view(state), picture: pictureURL, joinCode: joinCode)
             .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
             .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
     }
