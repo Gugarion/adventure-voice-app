@@ -39,10 +39,15 @@ enum RewindRules {
     static let kept = 50
 
     /// A short fingerprint of a saved message, to check a chapter's conversation still starts the same way.
-    static func digest(_ message: JSON) -> String {
+    static func digest(_ message: DMMessage) -> String { digest(encoded: message) }
+
+    /// The fingerprint of a message as chapters were saved before 2.0 (restore points made then hold these).
+    static func digest(_ message: JSON) -> String { digest(encoded: message) }
+
+    private static func digest<T: Encodable>(encoded value: T) -> String {
         let e = JSONEncoder()
         e.outputFormatting = [.sortedKeys]
-        let data = (try? e.encode(message)) ?? Data()
+        let data = (try? e.encode(value)) ?? Data()
         return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
@@ -52,11 +57,16 @@ enum RewindRules {
     }
 
     /// Whether `messages` still holds the conversation a restore point was taken from: at least `count`
-    /// messages, the last of which is the one it fingerprinted.
-    static func matches(_ messages: [JSON], count: Int, lastDigest: String?) -> Bool {
+    /// messages, the last of which is the one it fingerprinted. A point made before 2.0 fingerprinted the
+    /// message in the chapter's older file (`older`, read back by `read`): it still matches when that message
+    /// is the one the conversation holds now.
+    static func matches(_ messages: [DMMessage], count: Int, lastDigest: String?,
+                        older: [JSON]? = nil, read: (JSON) -> DMMessage? = { _ in nil }) -> Bool {
         guard count >= 0, messages.count >= count else { return false }
-        guard count > 0 else { return true }
-        return lastDigest == nil || digest(messages[count - 1]) == lastDigest
+        guard count > 0, let lastDigest else { return true }
+        if digest(messages[count - 1]) == lastDigest { return true }
+        guard let older, older.count >= count, digest(older[count - 1]) == lastDigest else { return false }
+        return read(older[count - 1]) == messages[count - 1]
     }
 
     /// The newest `keep` items stay; the rest go (oldest first in the list).

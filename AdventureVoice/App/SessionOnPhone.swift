@@ -129,6 +129,7 @@ extension TableHost: TableHostPort {
 extension CloudHost: CloudHostPort {}
 
 extension AppSettings: SettingsPort {
-    var turnClient: ClaudeStreaming { client }
+    var dm: DMProvider { client }
+    var asker: DMProvider { askClient }
     var hasBackend: Bool { backend != nil }
 }

@@ -604,14 +604,16 @@ struct PrivateScreenView: View {
                             }
                         }
                         Section {
-                            TextField(screen.composing ? "What do you do, in secret?" : "Reply in secret (optional)", text: $reply, axis: .vertical)
+                            TextField(screen.composing ? "What do you do, in secret?" : "Reply in secret (optional)", text: $reply.turnLimited, axis: .vertical)
                                 .lineLimit(2...5)
+                            TurnLimitCounter(text: reply)
                             Button("Send secret move", systemImage: "eye.slash") {
                                 let t = reply.trimmingCharacters(in: .whitespacesAndNewlines)
                                 if !screen.composing { session.markRead(screen.playerID) }
                                 session.sendSecret(from: screen.playerID, t)
                             }
-                            .disabled(reply.trimmingCharacters(in: .whitespaces).isEmpty || session.phase == .thinking)
+                            .disabled(reply.trimmingCharacters(in: .whitespaces).isEmpty || session.phase == .thinking
+                                      || TypedText.isOverLimit(reply))
                         } footer: {
                             Text("The others will only see that \(name) did something in secret, plus whatever their characters could notice.")
                         }

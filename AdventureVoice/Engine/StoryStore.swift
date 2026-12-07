@@ -403,14 +403,33 @@ final class StoryStore {
     /// The bible with the DM Vault section cut out, for the "Story notes" screen.
     static func playerView(of bible: String) -> String { StoryText.playerView(of: bible) }
 
-    // MARK: Chapters (the raw API conversation, so a chapter resumes exactly)
+    // MARK: Chapters (the whole conversation with the DM, so a chapter resumes exactly)
+    //
+    // Saved in the app's own shape (DMConversation.swift) as chN-conversation.json. Before 2.0 a chapter was
+    // saved in Anthropic's shape as chN.json. That file is read, through the Claude
+    // adapter, until the chapter is first saved again; it is never written or deleted: it stays as it was, so nothing of an old story can be lost,
+    // and an older copy of the app on another device still finds its own file.
 
-    func messages(for s: StoryMeta, chapter: Int) -> [JSON] {
-        read([JSON].self, dir(s).appendingPathComponent("chapters/ch\(chapter).json")) ?? []
+    private func conversationURL(_ s: StoryMeta, _ chapter: Int) -> URL {
+        dir(s).appendingPathComponent("chapters/ch\(chapter)-conversation.json")
     }
 
-    func saveMessages(_ m: [JSON], for s: StoryMeta, chapter: Int) {
-        write(m, dir(s).appendingPathComponent("chapters/ch\(chapter).json"))
+    func messages(for s: StoryMeta, chapter: Int) -> [DMMessage] {
+        let url = conversationURL(s, chapter)
+        if fm.fileExists(atPath: url.path) { return read([DMMessage].self, url) ?? [] }
+        return (olderMessages(for: s, chapter: chapter) ?? []).compactMap(ClaudeWire.storedMessage)
+    }
+
+    func saveMessages(_ m: [DMMessage], for s: StoryMeta, chapter: Int) {
+        write(m, conversationURL(s, chapter))
+    }
+
+    /// A chapter as saved before 2.0, in Anthropic's shape, if there is one. Restore points made then
+    /// fingerprinted these messages (RewindRules.matches).
+    func olderMessages(for s: StoryMeta, chapter: Int) -> [JSON]? {
+        let url = dir(s).appendingPathComponent("chapters/ch\(chapter).json")
+        guard fm.fileExists(atPath: url.path) else { return nil }
+        return read([JSON].self, url)
     }
 
     // MARK: Visual guide (no spoilers; the player can read and edit it)

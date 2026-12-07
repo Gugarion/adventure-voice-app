@@ -134,13 +134,11 @@ struct PartyChoice: Codable, Hashable {
     /// Beside the typing dots: who is writing an option right now.
     /// Whether the DM's latest turn was already answered by a Party choice result (`messages` is the conversation,
     /// newest last). A round never opens again on it: the vote is over, even if no new DM turn followed.
-    static func answered(since messages: [JSON]) -> Bool {
+    static func answered(since messages: [DMMessage]) -> Bool {
         for m in messages.reversed() {
-            let texts = (m["content"]?.arrayValue ?? []).filter { $0["type"]?.stringValue == "text" }.compactMap { $0["text"]?.stringValue }
-                + [m["content"]?.stringValue].compactMap { $0 }
-            if m["role"]?.stringValue == "assistant" {
-                if texts.contains(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) { return false }
-            } else if texts.contains(where: { $0.hasPrefix("[[party choice]]") }) {
+            if m.role == .dm {
+                if m.hasNarration { return false }
+            } else if m.texts.contains(where: { $0.hasPrefix("[[party choice]]") }) {
                 return true
             }
         }

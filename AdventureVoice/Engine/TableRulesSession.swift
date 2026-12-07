@@ -10,7 +10,7 @@ extension GameSession {
     func saveTableRules(_ r: TableRules) { store.saveTableRules(r, for: story) }
 
     /// The rules, hidden, with every message to the DM; nothing while the story has none.
-    func tableRulesNote() -> [JSON] { TableRules.turnNote(tableRules) }
+    func tableRulesNote() -> [DMPart] { TableRules.turnNote(tableRules) }
 
     /// A failed turn takes back what the DM's save_table_rules did during it.
     func putBackTableRules(_ r: TableRules?, for s: StoryMeta) {

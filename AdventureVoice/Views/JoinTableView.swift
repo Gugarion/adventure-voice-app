@@ -539,7 +539,7 @@ private struct GuestPlayView: View {
             GuestStatus(narrator: guest.narrator, lines: statusLines)
             TalkStatus(talk: talk, edit: { guest.draft = $0; typing = true })
             HStack(spacing: 10) {
-                TextField(placeholder, text: $guest.draft, axis: .vertical)
+                TextField(placeholder, text: $guest.draft.turnLimited, axis: .vertical)
                     .textFieldStyle(.roundedBorder)
                     .lineLimit(1...4)
                     .focused($typing)
@@ -551,12 +551,14 @@ private struct GuestPlayView: View {
                     }
                 if !guest.draft.isEmpty {
                     Button(action: sendDraft) { Image(systemName: "arrow.up.circle.fill").font(.title) }
+                        .disabled(TypedText.isOverLimit(guest.draft))
                         .accessibilityLabel("Send")
                 }
                 GuestMic(talk: talk, narrator: guest.narrator, handsFree: settings.handsFree,
                          setHandsFree: { settings.handsFree = $0; if !$0 { talk.cancelAutoListen() } })
             }
             .waitingGlow(!state.waiting(on: me?.id).isDisjoint(with: [.turn, .move]), cornerRadius: 10)
+            TurnLimitCounter(text: guest.draft)
         }
         .padding()
         .background(.bar)
@@ -713,7 +715,7 @@ private struct GuestPlayView: View {
 
     private func sendDraft() {
         let t = guest.draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty else { return }
+        guard !t.isEmpty, !TypedText.isOverLimit(t) else { return }      // too long: it stays in the box to shorten
         guest.draft = ""
         guest.say(t)
     }
@@ -842,7 +844,8 @@ private struct SecretMove: View {
     var body: some View {
         NavigationStack {
             Form {
-                TextField("What do you do, in secret?", text: $text, axis: .vertical).lineLimit(2...6)
+                TextField("What do you do, in secret?", text: $text.turnLimited, axis: .vertical).lineLimit(2...6)
+                TurnLimitCounter(text: text)
                 Text("The others only see that you did something in secret, plus whatever their characters could notice.")
                     .font(.caption).foregroundStyle(.secondary)
             }
@@ -852,7 +855,7 @@ private struct SecretMove: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Send") { guest.send(.secret(text)); dismiss() }
-                        .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty || TypedText.isOverLimit(text))
                 }
             }
         }

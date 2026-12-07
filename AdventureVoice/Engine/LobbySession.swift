@@ -66,19 +66,17 @@ extension GameSession {
         let rules = LobbyRules.interviewRules(player: p.name, others: others, lateJoiner: late)
         let context = askContext(asker: id)
         let limits = [p.hardLines.isEmpty ? nil : "Hard lines for this player: \(p.hardLines)."].compactMap { $0 }.joined()
-        let system: JSON = [
-            ["type": "text", "text": .string(rules)],
-            ["type": "text", "text": .string(context + (limits.isEmpty ? "" : "\n\n" + limits)), "cache_control": ["type": "ephemeral"]],
-        ]
-        var messages: [JSON] = [["role": "user", "content": .string("Start my character interview.")]]
-        for line in i.lines { messages.append(["role": line.dm ? "assistant" : "user", "content": .string(line.text)]) }
-        let client = settings.client
+        let instructions = DMInstructions([
+            .init(text: rules),
+            .init(text: context + (limits.isEmpty ? "" : "\n\n" + limits), reuse: .minutes),
+        ])
+        var messages: [DMMessage] = [.table("Start my character interview.")]
+        for line in i.lines { messages.append(line.dm ? DMMessage(.dm, [.text(line.text)]) : .table(line.text)) }
+        let dm = settings.dm
         Task { [weak self] in
             defer { self?.interviewThinking.remove(id) }
             do {
-                let reply = try await client.stream(system: system, messages: messages, tools: [], maxTokens: 1500) { _ in }
-                let text = reply.content.filter { $0["type"]?.stringValue == "text" }.compactMap { $0["text"]?.stringValue }
-                    .joined().trimmingCharacters(in: .whitespacesAndNewlines)
+                let text = try await dm.answer(instructions, messages).trimmingCharacters(in: .whitespacesAndNewlines)
                 guard let self, !text.isEmpty, var now = self.party.interviews[id.uuidString] else { return }
                 now.lines.append(InterviewLine(dm: true, text: text))
                 now.character = LobbyRules.parseCharacter(text)

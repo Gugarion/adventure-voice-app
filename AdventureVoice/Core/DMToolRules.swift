@@ -3,10 +3,13 @@ import Foundation
 /// The rules behind the tools the DM calls, kept apart from the app so the unit tests can check them.
 /// Nothing here saves anything; the tool runner applies the results to the story.
 enum DMToolRules {
-    /// A tool_result block answering one tool call.
-    static func result(id: String, _ text: String, error: Bool = false) -> JSON {
-        ["type": "tool_result", "tool_use_id": .string(id), "content": .string(text), "is_error": .bool(error)]
+    /// The result answering one tool call.
+    static func result(id: String, _ text: String, error: Bool = false) -> DMToolResult {
+        DMToolResult(callID: id, text: text, isError: error)
     }
+
+    /// What the DM is told when a save_table_rules call answers a message from a joined phone.
+    static let onlyHostChangesRules = "Only the host can change the table rules, so nothing was saved. If a player asked for a change, carry on with the story and leave the rules to the host, who can change them in the app."
 
     /// A long saved document replaced by one less than two fifths its size is almost always a partial copy.
     static func looksPartial(old: String, new: String) -> Bool {

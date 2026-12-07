@@ -13,6 +13,7 @@ final class GameSession: ObservableObject {
         var parsed: ParsedTurn?
         var dmTurn: Int?               // 0-based index of this DM turn in the chapter
         var result: ChoiceResult?      // a closed Party choice, shown as its options rather than as text
+        var fate: FateOutcome?         // the fate check drawn for this move, shown with it
     }
 
     @Published var story: StoryMeta
@@ -109,8 +110,11 @@ final class GameSession: ObservableObject {
     let platform: any PlatformPort                           // the rest of what the device does for the story
     let pictures: any PicturesPort                           // the picture engines and their queue
     let store: StoryStore
-    var messages: [JSON] = []
-    var system: JSON = .null
+    var messages: [DMMessage] = []
+    var instructions = DMInstructions.none
+    /// The message the DM is answering now came from the host's phone (or a solo story): only then may it
+    /// change the table rules (DMToolRunner).
+    var turnFromHost = true
     var turnTask: Task<Void, Never>?
     private var listenerSink: AnyObject?
     private var tableSink: AnyObject?
@@ -247,10 +251,10 @@ final class GameSession: ObservableObject {
         let rules = StoryStore.resource("app-instructions", "md") ?? ""
         // The world as the DM sees it, frozen with the bible; nothing for a story with no world entries.
         let worldText = frozen("world") { WorldWire.digest(world) ?? "" }
-        system = ClaudeClient.systemBlocks(appRules: rules, framework: store.framework(),
-                                           universe: (universe?.isEmpty ?? true) ? nil : universe,
-                                           bible: worldText.isEmpty || bible.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                               ? bible : bible + "\n\n" + worldText)
+        instructions = DMInstructions.story(appRules: rules, framework: store.framework(),
+                                            universe: (universe?.isEmpty ?? true) ? nil : universe,
+                                            bible: worldText.isEmpty || bible.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                                ? bible : bible + "\n\n" + worldText)
         rebuildEntries()
     }
 
@@ -359,13 +363,22 @@ final class GameSession: ObservableObject {
     func sendDraft() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
+        if TypedText.isOverLimit(text) { tooLong(text); return }
         draft = ""
         send(text)
     }
 
-    /// Something the player (or, in multiplayer, the player whose turn it is) says or does.
-    func send(_ text: String) {
+    /// A turn over the limit is never cut: it waits in the text box for the player to shorten it.
+    private func tooLong(_ text: String) {
+        draft = text
+        notice = TypedText.tooLong
+    }
+
+    /// Something the player (or, in multiplayer, the player whose turn it is) says or does, typed or said.
+    func send(_ said: String) {
         if inLobby { notice = "Start the story from the lobby first."; return }
+        if TypedText.isOverLimit(said) { tooLong(said); return }
+        let text = TypedText.clean(said)                                 // never one of the app's own [[notes]]
         // A player still making their character answers their interview from the same text box.
         if let p = party.active, party.interviews[p.id.uuidString]?.done == false, playsHere(p.id) {
             interviewAnswer(text, by: p.id)
@@ -411,18 +424,23 @@ final class GameSession: ObservableObject {
         let notesBefore = hostNotes
         pendingPoint = makeRestorePoint(text: text, speaker: speaker, actors: actors, hostNotes: notesBefore)
         // The host's out-of-game changes ride along, hidden, with whatever goes to the DM next.
-        let hostBlocks: [JSON] = hostNotes.isEmpty ? [] : [["type": "text", "text": .string(
+        let hostBlocks: [DMPart] = hostNotes.isEmpty ? [] : [.text(
             "[[host note]] The host of this game, speaking out of game, asks for these changes. Work them into the story from here on where they fit, without mentioning this note: "
-            + hostNotes.map { "- " + $0 }.joined(separator: "\n"))]]
+            + hostNotes.map { "- " + $0 }.joined(separator: "\n"))]
         if !hostNotes.isEmpty { hostNotes = []; store.saveHostNotes([], for: story) }
-        let corrections = takeCorrections()          // "That's not right" from the Story so far page
-        let noteBlocks = hostBlocks + corrections + contextNote() + soloNotes() + tableRulesNote() + pictureNote()
+        // "That's not right" from the Story so far page. (StorySoFarSession still hands its note over as a content
+        // block; it moves to DMPart once the world-record work there is merged.)
+        let corrections = ClaudeWire.parts(takeCorrections())
+        let noteBlocks = hostBlocks + corrections + contextNote() + soloNotes() + tableRulesNote() + pictureNote() + fateNote(for: text, by: speaker)
+        // A player's own words go marked as theirs; the app's own messages (chapter starts, rounds, votes, a
+        // check-in's answer) go as they always did.
+        let named = party.isMultiplayer ? speaker?.label : nil
+        let words: DMPart = (speaker != nil || !party.isMultiplayer) && !Self.isHiddenMove(text)
+            ? .said(text, by: named) : .text(named.map { "\($0): \(text)" } ?? text)
+        turnFromHost = !party.isMultiplayer || ([speaker?.id].compactMap { $0 } + actors).allSatisfy { playsHere($0) }
         if party.isMultiplayer {
-            let said = speaker.map { "\($0.label): \(text)" } ?? text
-            var blocks: [JSON] = [["type": "text", "text": .string(party.header(speaker: speaker))]]
-            blocks += noteBlocks
-            blocks.append(["type": "text", "text": .string(said)])
-            messages.append(["role": "user", "content": .array(blocks)])
+            let parts: [DMPart] = [.text(party.header(speaker: speaker))] + noteBlocks + [words]
+            messages.append(DMMessage(.table, parts))
             for id in actors { party.update(id) { $0.turns += 1 } }
             party.notes = []
             party.reaction = nil
@@ -434,11 +452,8 @@ final class GameSession: ObservableObject {
             choiceTimer?.cancel()
             choiceTimer = nil
             saveParty()
-        } else if !noteBlocks.isEmpty {
-            let blocks: [JSON] = noteBlocks + [["type": "text", "text": .string(text)]]
-            messages.append(["role": "user", "content": .array(blocks)])
         } else {
-            messages.append(["role": "user", "content": .string(text)])
+            messages.append(DMMessage(.table, noteBlocks + [words]))
         }
         rebuildEntries()
         let failed: @MainActor () -> Void = { [weak self] in
@@ -473,12 +488,12 @@ final class GameSession: ObservableObject {
         phase = .thinking
         liveText = ""
         narrator.beginTurn()
-        let engine = TurnEngine(client: settings.turnClient)
+        let engine = TurnEngine(provider: settings.dm)
         // What the DM's tools may change, so a turn that fails leaves the story exactly as it was.
         let before = takeSnapshot()
         do {
             messages = try await engine.run(
-                system: system, messages: messages,
+                instructions: instructions, messages: messages,
                 tools: { DMTools.tools(multiplayer: party.isMultiplayer) }, requireNarration: requireNarration,
                 onText: { [weak self] delta in
                     guard let self else { return }
@@ -486,7 +501,7 @@ final class GameSession: ObservableObject {
                     self.narrator.feed(delta)
                     if self.phase == .thinking { self.phase = .speaking }
                 },
-                onReply: { reply in if let used = reply.inputTokens { story.contextTokens = used } },
+                onReply: { reply in if let used = reply.conversationSize { story.contextTokens = used } },
                 runTool: { call, invalid, truncated in runTool(call, invalid: invalid, truncated: truncated) },
                 onMessages: { messages = $0 },
                 onToolRound: { store.saveMessages(messages, for: story, chapter: story.chapter) })
@@ -621,21 +636,17 @@ final class GameSession: ObservableObject {
         var out: [Entry] = []
         var dmTurn = 0
         for (index, m) in messages.enumerated() {
-            let role = m["role"]?.stringValue
-            var text = ""
-            if let s = m["content"]?.stringValue { text = s }
-            else if let blocks = m["content"]?.arrayValue {
-                text = blocks.filter { $0["type"]?.stringValue == "text" }
-                    .compactMap { $0["text"]?.stringValue }
-                    .filter { !$0.hasPrefix("[[party]]") && !$0.hasPrefix("[[host note]]") && !$0.hasPrefix("[[app]]") && !TableRules.isNote($0) }   // hidden notes
-                    .joined(separator: "\n")
-            }
-            if role == "user" {
+            var text = m.texts
+                .filter { !$0.hasPrefix("[[party]]") && !$0.hasPrefix("[[host note]]") && !$0.hasPrefix("[[app]]") && !TableRules.isNote($0)
+                          && !FateCheck.isNote($0) }   // hidden notes
+                .joined(separator: "\n")
+            if m.role == .table {
                 let result = text.hasPrefix("[[party choice]]")
                     ? party.choiceResults[Party.resultKey(chapter: story.chapter, message: index)] : nil
+                let fate = m.texts.lazy.compactMap(FateCheck.outcome(inNote:)).first
                 text = Self.publicView(of: text)
-                if !text.isEmpty { out.append(Entry(id: out.count, role: .player, text: text, result: result)) }
-            } else if role == "assistant", !text.isEmpty {
+                if !text.isEmpty { out.append(Entry(id: out.count, role: .player, text: text, result: result, fate: fate)) }
+            } else if !text.isEmpty {
                 if let last = out.last, last.role == .dm {       // same DM turn, split by a tool call
                     let merged = last.text + "\n" + text
                     out[out.count - 1].text = merged
@@ -729,20 +740,20 @@ extension GameSession {
     static let contextHardStop = 185_000
 
     /// A hidden note for the DM when the chapter is getting long.
-    func contextNote() -> [JSON] {
+    func contextNote() -> [DMPart] {
         guard let used = story.contextTokens, used >= Self.contextWrapUp, !story.chapterComplete else { return [] }
         let text = used >= Self.contextMustEnd
             ? "[[app]] This chapter's conversation is full. End the chapter with this turn: bring the scene to a resting point, then call save_bible with the complete bible and chapter_complete true."
             : "[[app]] This chapter's conversation is getting long. Steer toward a natural end of the chapter within the next two or three turns, then call save_bible with the complete bible and chapter_complete true."
-        return [["type": "text", "text": .string(text)]]
+        return [.text(text)]
     }
 
     /// A hidden note when the DM's last scene line named a group of people without describing them, which
     /// fills the picture with strangers (DescriptionCheck.sceneNote).
-    func pictureNote() -> [JSON] {
+    func pictureNote() -> [DMPart] {
         guard let scene = entries.last(where: { $0.role == .dm })?.parsed?.scene?.scene,
               let note = DescriptionCheck.sceneNote(scene) else { return [] }
-        return [["type": "text", "text": .string(note)]]
+        return [.text(note)]
     }
 
     /// After a turn: tell the host when the chapter is nearly full, and close it if it's past the limit.

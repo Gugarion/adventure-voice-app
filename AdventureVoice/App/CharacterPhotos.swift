@@ -103,16 +103,12 @@ extension GameSession {
     /// or when it couldn't say.
     func lookFromPhoto(_ jpeg: Data, name: String, currentLook: String, kind: String? = nil) async -> String? {
         guard !settings.apiKey.isEmpty else { return nil }
-        let content: JSON = [
-            ["type": "image", "source": ["type": "base64", "media_type": "image/jpeg", "data": .string(jpeg.base64EncodedString())]],
-            ["type": "text", "text": .string(CharacterPhotoRules.describePrompt(name: name, currentLook: currentLook, kind: kind))],
-        ]
-        let system: JSON = [["type": "text", "text": "You describe people in photos so an illustrator can draw them as story characters."]]
-        let messages: [JSON] = [["role": "user", "content": content]]
-        guard let reply = try? await settings.askClient.stream(system: system, messages: messages, tools: [], maxTokens: 1500, onText: { _ in }),
-              reply.stopReason != "refusal" else { return nil }
-        let text = reply.content.filter { $0["type"]?.stringValue == "text" }.compactMap { $0["text"]?.stringValue }.joined()
-        let look = CharacterPhotoRules.cleanLook(text)
+        let message = DMMessage(.table, [.picture(DMPicture(data: jpeg)),
+                                         .text(CharacterPhotoRules.describePrompt(name: name, currentLook: currentLook, kind: kind))])
+        let rules = DMInstructions("You describe people in photos so an illustrator can draw them as story characters.")
+        guard let reply = try? await settings.asker.stream(DMRequest(instructions: rules, messages: [message], maxReply: 1500), onText: { _ in }),
+              reply.stop != .refused else { return nil }
+        let look = CharacterPhotoRules.cleanLook(reply.text)
         return look.isEmpty ? nil : look
     }
 

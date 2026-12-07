@@ -212,8 +212,10 @@ enum DMTools {
         ],
     ]
 
-    static func tools(multiplayer: Bool) -> JSON {
-        guard multiplayer, case .array(let base) = definitions, case .array(let extra) = party else { return definitions }
-        return .array(base + extra)
+    /// The tools for a turn. The definitions above are still written in Anthropic's tool shape, so the Claude
+    /// adapter reads them into neutral specs.
+    static func tools(multiplayer: Bool) -> [DMToolSpec] {
+        let list = (definitions.arrayValue ?? []) + (multiplayer ? party.arrayValue ?? [] : [])
+        return list.compactMap(ClaudeWire.spec)
     }
 }

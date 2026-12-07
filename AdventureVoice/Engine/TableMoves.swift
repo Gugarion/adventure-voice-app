@@ -126,6 +126,9 @@ extension GameSession {
             paintForTable(entry)
         case .pronounce(let id, let sounds):
             pronounceFromPlayer(id, sounds)
+        case .tooLong(let id):
+            let who = party.player(id)?.name ?? "A player"
+            notice = "\(who) sent a move over \(TypedText.limitShown) characters, so it wasn't sent to the DM. Ask them to shorten it."
         case .correct(let id, let text):
             guard repeats.allow(RepeatGuard.key("correct", player: id, text)) else { break }
             addCorrection(text, by: id)
