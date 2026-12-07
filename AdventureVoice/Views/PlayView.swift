@@ -13,6 +13,7 @@ struct PlayView: View {
     @State private var showTableRules = false
     @State private var showMyCharacter = false
     @State private var showStoryRules = false
+    @State private var showRulesWizard = false
     @State private var asking: AskRequest?
     @State private var guideTab: StoryGuideView.Tab?
     @State private var showSettings = false
@@ -154,7 +155,7 @@ struct PlayView: View {
                       confess: { showConfess = true }, skip: { windows.ask(SkipConfirmation.question { session.requestSkip(by: session.party.active?.id) }) },
                       commands: { showCommands = true }, myCharacter: { showMyCharacter = true },
                       voices: { showVoices = true }, looks: { picturesTab = .looks }, storyRules: { showStoryRules = true },
-                      settings: { showSettings = true })
+                      settings: { showSettings = true }, rulesWizard: { showRulesWizard = true })
                 .equatable()
         }
         // Leaving the story closes a table other phones are playing at, so ask first.
@@ -213,6 +214,7 @@ struct PlayView: View {
         .window(isPresented: $showParty, onDismiss: reofferPrivateScreen) { PartyView(session: session) }
         .window(isPresented: $showMyCharacter) { MyCharacterSheet(session: session) }
         .window(isPresented: $showStoryRules) { StoryRulesView(session: session) }
+        .window(isPresented: $showRulesWizard) { TableRulesWizard(rules: session.tableRules ?? TableRules(), save: { session.saveTableRules($0) }) }
         .window(isPresented: $showInvite) { InviteSheet(session: session) }
         .window(isPresented: $showTableRules) { TableRulesView(session: session) }
         .window(item: $session.privateScreen) { PrivateScreenView(session: session, screen: $0).presentationDetents([.large]) }
@@ -934,6 +936,7 @@ private struct StoryMenu: View, Equatable {
     let ask, guide, pictures, undoLast, redoLast, stepBack, players, invite, tableRules: () -> Void
     let privateMessages, secret: (UUID) -> Void
     let askFirst, confess, skip, commands, myCharacter, voices, looks, storyRules, settings: () -> Void
+    let rulesWizard: () -> Void    // the story's table rules (pace, tone, difficulty...); this menu is on the host's phone only
 
     static func == (a: StoryMenu, b: StoryMenu) -> Bool {
         a.chapter == b.chapter && a.unread == b.unread && a.handsFree == b.handsFree && a.canStepBack == b.canStepBack && a.canUndo == b.canUndo
@@ -962,7 +965,7 @@ private struct StoryMenu: View, Equatable {
                 Button("Players", systemImage: "person.3", action: players)
                 Button("Invite", systemImage: "person.crop.circle.badge.plus", action: invite)
                 if multiplayer {
-                    Button("Table rules", systemImage: "slider.horizontal.3", action: tableRules)
+                    Button("Turns and votes", systemImage: "slider.horizontal.3", action: tableRules)
                 }
                 Button("My character", systemImage: "person.crop.square", action: myCharacter)
                 // The same as on a joined phone, for the character whose turn it is on this phone.
@@ -978,6 +981,7 @@ private struct StoryMenu: View, Equatable {
             Section("This story") {
                 Button("Voices", systemImage: "person.wave.2", action: voices)
                 Button("Looks", systemImage: "paintpalette", action: looks)
+                Button("Table rules", systemImage: "slider.horizontal.below.rectangle", action: rulesWizard)
                 Button("Story rules", systemImage: "checklist", action: storyRules)
                 Button("App settings", systemImage: "gearshape", action: settings)
             }

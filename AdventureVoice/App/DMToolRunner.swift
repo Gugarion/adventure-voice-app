@@ -150,6 +150,12 @@ extension GameSession {
             store.addFrameworkNote(note)
             return result("Recorded. It applies from the next chapter, and you should follow it from now on.")
 
+        case .some(TableRules.toolName):
+            let update = DMToolRules.applyTableRules(input, to: store.tableRules(for: story))
+            guard let rules = update.rules else { return result(update.summary, error: true) }
+            store.saveTableRules(rules, for: story)
+            return result(update.summary)
+
         default:
             return result("Unknown tool.", error: true)
         }

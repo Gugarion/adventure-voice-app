@@ -328,6 +328,8 @@ private struct NewStorySheet: View {
     @State private var newUniverseName = ""
     @State private var quickStart = false
     @State private var withFriends = false
+    @State private var rules: TableRules?         // set in the optional wizard, saved with the new story
+    @State private var settingRules = false
 
     var body: some View {
         NavigationStack {
@@ -368,6 +370,15 @@ private struct NewStorySheet: View {
                          ? "The DM asks only the essentials (your character, hard lines, length) and fills in the rest."
                          : "The DM walks you through a full session zero: your character, genre, inspirations, the opening, must-haves, hard lines, moments you hope for, how dangerous and puzzling it should be, and how long. Then it asks a few questions to shape the plot.")
                 }
+                Section {
+                    Button(rules == nil ? "Set table rules" : "Change table rules", systemImage: "slider.horizontal.below.rectangle") {
+                        settingRules = true
+                    }
+                } footer: {
+                    Text(rules == nil
+                         ? "Optional. Pace, tone, difficulty and more, with sliders. Skip it and the DM asks you instead. You can change them any time from the story's menu."
+                         : "Set. The DM won't ask about these again. You can change them any time from the story's menu.")
+                }
             }
             .navigationTitle("New story")
             .navigationBarTitleDisplayMode(.inline)
@@ -379,6 +390,7 @@ private struct NewStorySheet: View {
                 }
             }
             .onAppear { if let u = initialUniverse { choice = u.id.uuidString } }
+            .window(isPresented: $settingRules) { TableRulesWizard(rules: rules ?? TableRules()) { rules = $0 } }
         }
     }
 
@@ -395,6 +407,7 @@ private struct NewStorySheet: View {
             bible: "", universe: universe,
             openingNote: quickStart ? "Quick start." : nil)
         if withFriends { story.lobby = true; store.save(story) }
+        if let rules { store.saveTableRules(rules, for: story) }
         dismiss()
         onCreate(story)
     }
