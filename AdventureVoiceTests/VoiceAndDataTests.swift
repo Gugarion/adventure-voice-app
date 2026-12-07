@@ -35,8 +35,8 @@ final class VoiceCommandTests: XCTestCase {
 
 final class PronunciationTests: XCTestCase {
     func testRespellWholeWordsOnly() {
-        let p = Pronunciation(term: "Varnhold", sounds: "VARN-hold")
-        XCTAssertEqual(Pronunciation.respell("Varnhold and Varnholds", [p]), "varn-hold and Varnholds")
+        let p = Pronunciation(term: "Quellmere", sounds: "KWELL-meer")
+        XCTAssertEqual(Pronunciation.respell("Quellmere and Quellmeres", [p]), "kwell-meer and Quellmeres")
         XCTAssertEqual(Pronunciation.respell("varnhold", [p]), "varnhold")      // matches case by default
     }
 

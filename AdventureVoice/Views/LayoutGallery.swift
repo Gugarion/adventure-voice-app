@@ -92,7 +92,7 @@ struct LayoutGallery: View {
             } else if screen == .sheetFix {
                 // A fixed sheet next to the one in use, in a look's editor, with the look updated to match.
                 Form {
-                    SheetCompareSection(name: "Ser Aldous Venn", current: Self.sample(.sheet), new: Self.sample(.sheet),
+                    SheetCompareSection(name: "Ser Aldous Brook", current: Self.sample(.sheet), new: Self.sample(.sheet),
                                         changes: ["remove the tabard", "darker skin"], startLook: Self.longLook, lookUpdated: true,
                                         busy: nil, keep: { _ in }, fixAnother: {}, again: {}, discard: {})
                     SheetCompareSection(name: "The Salt Gate", current: Self.sample(.square), new: Self.sample(.square),
@@ -110,23 +110,23 @@ struct LayoutGallery: View {
                 // The Looks list as it is in a story: reference pictures of every shape beside long and short looks.
                 List {
                     Section("Characters") {
-                        LookRow(name: "Ser Aldous Venn", look: Self.longLook, since: 2, tips: 2, picture: Self.sample(.sheet))
+                        LookRow(name: "Ser Aldous Brook", look: Self.longLook, since: 2, tips: 2, picture: Self.sample(.sheet))
                         LookRow(name: "Mira of the Fens", look: "Tall, sharp-eyed, a grey wool cloak.", painting: true,
                                 picture: Self.sample(.sheet))
                         LookRow(name: "The Old King", look: Self.crown, painting: true, picture: Self.sample(.missing))
                         LookRow(name: "Wren", look: "A small girl in a patched red coat.")
                     }
                     Section("Peoples and creatures") {
-                        LookRow(name: "Tidewalker", kindLine: "One of the Drowned · Shows House Varn sigil, Salt Watch uniform",
+                        LookRow(name: "Tidewalker", kindLine: "One of the Drowned · Shows House Corrin sigil, Salt Watch uniform",
                                 look: Self.longLook, picture: Self.sample(.tall))
                     }
                     Section("Shared designs") {
-                        LookRow(name: "House Varn sigil", kindLine: "Emblem or sigil · Shown by Ser Aldous Venn, Mira of the Fens, The Salt Gate",
+                        LookRow(name: "House Corrin sigil", kindLine: "Emblem or sigil · Shown by Ser Aldous Brook, Mira of the Fens, The Salt Gate",
                                 look: "A large silver crescent moon above three wavy black lines, on a deep blue field.")
                     }
                     // A look's own shared designs, as the look editor shows them.
                     Section {
-                        Button {} label: { LabeledContent("House Varn sigil", value: "the chest of their clothing") }
+                        Button {} label: { LabeledContent("House Corrin sigil", value: "the chest of their clothing") }
                         LabeledContent("Salt Watch uniform", value: "From the Drowned")
                         Menu {} label: { Label("Add a shared design", systemImage: "seal") }
                     } header: {
@@ -269,9 +269,9 @@ struct LayoutGallery: View {
     @MainActor private static let session: GameSession = {
         let s = GameSession(story: StoryMeta(title: "Sample story"), settings: AppSettings())
         s.visualGuide = VisualGuide(style: "Painterly fantasy art", entries: [
-            VisualEntry(key: "aldous", kind: "character", name: "Ser Aldous Venn", look: longLook,
-                        shares: [SharedUse(key: "varn")]),
-            VisualEntry(key: "varn", kind: SharedDesignRules.kind, name: "House Varn sigil",
+            VisualEntry(key: "aldous", kind: "character", name: "Ser Aldous Brook", look: longLook,
+                        shares: [SharedUse(key: "corrin")]),
+            VisualEntry(key: "corrin", kind: SharedDesignRules.kind, name: "House Corrin sigil",
                         look: "A large silver crescent moon above three wavy black lines, on a deep blue field.", form: "emblem"),
             VisualEntry(key: "gate", kind: "place", name: "The Salt Gate", look: "A sea wall of black stone with a rusted portcullis."),
         ])

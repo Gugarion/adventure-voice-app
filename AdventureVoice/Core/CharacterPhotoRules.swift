@@ -38,13 +38,16 @@ enum CharacterPhotoRules {
     /// The feet are decided from the look. "Small feet" and "below the boots" gave boots with toes showing and
     /// footwear changing between views; one wording for everyone ("as described; if none, plain closed boots")
     /// fixed that but put boots on bare paws, since any mention of boots wins. Tested on the PC, 2026-12-06.
+    /// "Grey studio background" gave FLUX.2 klein a mottled studio backdrop with a vignette and a floor line, too
+    /// uneven for SheetBackground to set to one grey; the plain wording below gave flat backgrounds on 7 of 7
+    /// klein and 2 of 2 Qwen sheets (2026-12-07).
     static func sheetLayout(look: String) -> String {
         let (same, rule, below): (String, String, String) = switch feet(look) {
         case .worn: (", outfit and footwear", "Footwear exactly as described and drawn the same way in all three views.", "soles")
         case .bare: (" and outfit", "Bare feet, paws or hooves exactly as described, with no footwear of any kind, the same in all three views.", "feet")
         case .unnamed: (", outfit and footwear", "Plain closed boots, drawn the same way in all three views.", "soles")
         }
-        return "The same character shown three times, identical face, hair\(same) in every view: front view, three-quarter view and side profile, standing side by side. Realistic adult proportions, about eight heads tall, long legs, hands in proportion. \(rule) Each full figure fits inside the frame with empty space above the head and below the \(below). Plain flat grey studio background."
+        return "The same character shown three times, identical face, hair\(same) in every view: front view, three-quarter view and side profile, standing side by side. Realistic adult proportions, about eight heads tall, long legs, hands in proportion. \(rule) Each full figure fits inside the frame with empty space above the head and below the \(below). Plain flat even grey background, the same grey everywhere, with no floor, horizon, vignette or shading."
     }
 
     enum Feet { case worn, bare, unnamed }

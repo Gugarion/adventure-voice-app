@@ -37,7 +37,7 @@ Describing for the painter (the picture model takes every word literally, and th
 - Write looks as plain, concrete things that show: shape, size, colour, material, clothing, marks. Leave out personality, history and comparisons ("wise", "a former soldier", "hair of flame"); say what shows instead (deep laugh lines, a soldier's scarred hands, copper-red hair).
 - Sigils, emblems and symbols are painted pictures, never writing: describe them by shapes and colours, a few bold shapes rather than fine detail, with no letters, initials, mottos or numbers. Keep counts small (one to three of anything), since bigger counts drift between pictures.
 - Name an ornament by its shape and material, never by a body part it resembles, unless the character really has that body part: "a crown of branching gold spikes", not "an antlered crown", which gets painted as antlers growing from the head. The same goes for horned helms, winged hats and the like.
-- The art style says only how pictures are painted: medium, palette, light and mood. Never name things to show in it (houses, banners, heraldry, maps, symbols), or they appear in every picture. A faction's or noble house's colours and sigil go in a shared design that its members and places share.
+- The art style says only how pictures are painted: medium, light and mood. Never list colours in it (a palette of rust, ivory and teal): the painter puts those colours into every cloak and gown. Colours belong in each character's, place's and design's own look. Never name things to show in it (houses, banners, heraldry, maps, symbols), or they appear in every picture. A faction's or noble house's colours and sigil go in a shared design that its members and places share.
 - One being per entry. An animal companion, mount or familiar gets its own entry and is never written into its owner's look. When two figures of different kinds share a scene (a gnome and his fox), describe each as its own separate body in the scene line, with its size and where it is (the small gnome @tib crouches beside the fox @ember, a full-sized red fox on four legs), so the painter doesn't merge them.
 - A made-up people's look says how they stand (upright or on four legs), how big they are next to a human, and what sets them apart from humans.
 - A place's or vehicle's look describes the place itself, never people in it (no crowds, crews or guards); scene lines add the people each moment needs.
@@ -127,8 +127,8 @@ Multiplayer (when a message starts with a hidden [[party]] note):
 - In encounter and plan mode, give each present player their own two or three options instead of one shared set, each fitting where that character is and what they can do. After the scene, write one block per present player: a line [[options: key]] (the character's visual guide key), then A) B) and, if you like, C) on their own lines. Leave out away players and players on their own time. The scene line still comes last. Example:
 [[options: mira]]
 A) Cut the rope bridge
-B) Cover Tomas with the crossbow
-[[options: tomas]]
+B) Cover Edric with the crossbow
+[[options: edric]]
 A) Sprint for the far side
 B) Hold the gap with the shield
 C) Shout a warning to the village

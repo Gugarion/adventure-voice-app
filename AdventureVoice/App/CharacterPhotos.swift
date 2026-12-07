@@ -102,11 +102,23 @@ extension GameSession {
     /// Claude's description of the person in the photo, as the character's look. Nil without an API key
     /// or when it couldn't say.
     func lookFromPhoto(_ jpeg: Data, name: String, currentLook: String, kind: String? = nil) async -> String? {
+        await describePicture(jpeg, system: "You describe people in photos so an illustrator can draw them as story characters.",
+                              prompt: CharacterPhotoRules.describePrompt(name: name, currentLook: currentLook, kind: kind))
+    }
+
+    /// Claude's description of a shared design from a picture the player picked (a sigil, a uniform, a building).
+    /// Only the words are kept; the picture isn't stored anywhere.
+    func designLookFromPicture(_ jpeg: Data, name: String, form: SharedDesignRules.Form, currentLook: String) async -> String? {
+        await describePicture(jpeg, system: "You describe designs in pictures so an illustrator can paint them the same way every time.",
+                              prompt: SharedDesignRules.describePrompt(form: form, name: name, currentLook: currentLook))
+    }
+
+    /// One picture and one question to Claude; the reply cleaned into one line. Nil without an API key, on a
+    /// refusal, or when the reply was empty.
+    private func describePicture(_ jpeg: Data, system text: String, prompt: String) async -> String? {
         guard !settings.apiKey.isEmpty else { return nil }
-        let message = DMMessage(.table, [.picture(DMPicture(data: jpeg)),
-                                         .text(CharacterPhotoRules.describePrompt(name: name, currentLook: currentLook, kind: kind))])
-        let rules = DMInstructions("You describe people in photos so an illustrator can draw them as story characters.")
-        guard let reply = try? await settings.asker.stream(DMRequest(instructions: rules, messages: [message], maxReply: 1500), onText: { _ in }),
+        let message = DMMessage(.table, [.picture(DMPicture(data: jpeg)), .text(prompt)])
+        guard let reply = try? await settings.asker.stream(DMRequest(instructions: DMInstructions(text), messages: [message], maxReply: 1500), onText: { _ in }),
               reply.stop != .refused else { return nil }
         let look = CharacterPhotoRules.cleanLook(reply.text)
         return look.isEmpty ? nil : look

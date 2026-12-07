@@ -138,7 +138,7 @@ enum SharedDesignRules {
         return earlier[i].shares ?? []
     }
 
-    /// The links the DM sent: `[{"key": "varn-sigil", "on": "chest of the surcoat"}]`, or plain keys.
+    /// The links the DM sent: `[{"key": "corrin-sigil", "on": "chest of the surcoat"}]`, or plain keys.
     static func uses(_ json: JSON?) -> [SharedUse]? {
         guard let list = json?.arrayValue else { return nil }
         var out: [SharedUse] = []
@@ -160,6 +160,28 @@ enum SharedDesignRules {
     /// What the DM is told when it tried to reword a design that's already written.
     static func lockedNote(_ names: [String]) -> String {
         "The look of \(names.joined(separator: ", ")) is locked and wasn't changed, so everything that shows it keeps matching. If the story truly changes it from now on, save it again with the new look and `changed` set; otherwise only the player changes it, in Looks."
+    }
+
+    /// What Claude is asked when the player picks a picture to describe a design from. Only the words are kept:
+    /// a design reference picture tested worse than words in Qwen Edit (it came out as a small patch, or was
+    /// copied with its background), so the picture itself is never stored or sent to the painter.
+    static func describePrompt(form: Form, name: String, currentLook: String) -> String {
+        let what: String
+        switch form {
+        case .emblem: what = "the emblem or sigil it shows: its shapes, their colours, the field behind them and any border"
+        case .clothing: what = "the clothing or uniform it shows: each garment, its colours, cut, material and trim"
+        case .building: what = "the building style it shows: shapes, roofs, walls, materials, colours and decoration"
+        case .pattern: what = "the pattern or colours it shows: the colours, how they're arranged, and any repeated shape"
+        }
+        let title = name.isEmpty ? "a shared design" : name
+        var text = "This picture is the basis for \(title), a design in an illustrated story. Describe only \(what), "
+            + "for a picture model, as one line of plain description. Leave out people, bodies, faces, poses, the background "
+            + "and anything that isn't part of the design. Never mention letters, words, writing or numbers, even if the "
+            + "picture has them. Give counts only from one to three; call more of something \"many\"."
+        if !currentLook.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            text += " Its current description, to replace: \(currentLook)"
+        }
+        return text + " Reply with only the description, 15 to 40 words."
     }
 
     private static func sentence(_ s: String) -> String {

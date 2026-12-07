@@ -62,6 +62,7 @@ enum DescriptionCheck {
         switch field {
         case .style:
             tips += styleSubjects(t)
+            tips += styleColours(t)
             tips += length(t, field: field)
         case .storyChange:
             break
@@ -83,13 +84,19 @@ enum DescriptionCheck {
     /// Phrases that ask for something to be shown in every picture ("each house in its own colours").
     private static let styleShows = #"\b(each\s+[a-z]+\s+(?:represented|shown|drawn|painted|in\s+its\s+own|with\s+its\s+own)|represented|featuring|depicting|showing)\b"#
 
+    static func styleColours(_ t: String) -> [Tip] {
+        guard ArtStyleRules.namesColours(t) else { return [] }
+        return [Tip(problem: "Colours named in the art style get painted into everyone's clothes, such as gold flecks on a green cloak.",
+                    fix: "Describe the light and mood instead (stormy dusk, warm candlelight), and give each character their colours in their own look.")]
+    }
+
     static func styleSubjects(_ t: String) -> [Tip] {
         let nouns = matches(styleNouns, t)
         let shows = matches(styleShows, t)
         guard !nouns.isEmpty || !shows.isEmpty else { return [] }
         let named = (nouns.isEmpty ? shows : nouns).prefix(2).map { "\"\($0)\"" }.joined(separator: " and ")
         return [Tip(problem: "The painter paints whatever the art style names, so \(named) may show up in every picture.",
-                    fix: "Keep the style to how pictures are painted (medium, colours, light, mood), and put a group's colours or sigil in a shared design in Looks.")]
+                    fix: "Keep the style to how pictures are painted (medium, light, mood), and put a group's colours or sigil in a shared design in Looks.")]
     }
 
     private static let headwearItems = #"(?:crowns?|circlets?|diadems?|coronets?|tiaras?|helms?|helmets?|headdress(?:es)?|hats?|hoods?|masks?|caps?|headbands?)"#
@@ -192,12 +199,12 @@ enum DescriptionCheck {
         let (low, high) = field == .style ? (5, 45) : (6, 70)
         if words < low {
             return [Tip(problem: "A very short description lets every picture guess differently.",
-                        fix: field == .style ? "Name a medium, a palette, the light and a mood, in 10 to 25 words."
+                        fix: field == .style ? "Name a medium, the light and a mood, in 10 to 25 words."
                             : "Add a few things that always stay the same: age, build, hair, clothing and its colours.")]
         }
         if words > high {
             return [Tip(problem: "A long description crowds the scene out of the picture.",
-                        fix: field == .style ? "Keep the 10 to 25 words about medium, palette, light and mood."
+                        fix: field == .style ? "Keep the 10 to 25 words about medium, light and mood."
                             : "Keep the 20 to 50 words that matter most.")]
         }
         return []
@@ -234,7 +241,7 @@ enum DescriptionCheck {
     You check one piece of writing a player made in the Adventure Together app, where an AI DM tells the story and an AI painter draws its pictures from the visual guide. Give brief, friendly guidance that heads off real problems. It's advice, not a rulebook: the player decides, and most writing is fine as it is.
 
     How the painter goes wrong (it takes every word literally):
-    - It paints every thing it's named. Things named in the art style ("each house represented in its own colours", banners, maps) appear in every picture. A style should only say how pictures are painted: medium, palette, light, mood.
+    - It paints every thing it's named. Things named in the art style ("each house represented in its own colours", banners, maps) appear in every picture. A style should only say how pictures are painted: medium, light, mood. Colours listed in a style ("a palette of rust, ivory and teal") get painted into every garment (gold flecks on a green cloak, black smudges at a red hem); each character's colours belong in their own look.
     - Words that name a body part for an object grow the body part: an "antlered crown" becomes antlers growing from the head. Comparisons ("hair of flame") are painted as the thing compared. Ornaments need shape and material.
     - It can't see personality or history ("wise", "a former soldier"), only what shows.
     - An animal or companion written into someone's look gets merged into them or added to every picture of them; it needs its own entry.

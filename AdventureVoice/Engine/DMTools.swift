@@ -27,7 +27,7 @@ enum DMTools {
             "input_schema": [
                 "type": "object",
                 "properties": [
-                    "style": ["type": "string", "description": "One fixed art direction for the whole story: medium, palette, lighting, mood. 10 to 25 words. Only how pictures are painted, never things to show (houses, banners, symbols), which would appear in every picture."],
+                    "style": ["type": "string", "description": "One fixed art direction for the whole story: medium, lighting, mood. 10 to 25 words. No colour lists: colours named here get painted into every garment; each character's colours go in their look. Only how pictures are painted, never things to show (houses, banners, symbols), which would appear in every picture."],
                     "entries": [
                         "type": "array",
                         "items": [
@@ -42,7 +42,7 @@ enum DMTools {
                                     "items": [
                                         "type": "object",
                                         "properties": [
-                                            "key": ["type": "string", "description": "The design entry's key, such as varn-sigil."],
+                                            "key": ["type": "string", "description": "The design entry's key, such as corrin-sigil."],
                                             "on": ["type": "string", "description": "Only when it's not the usual place: one place on this entry, in a few words, such as 'shield' or 'banners over the gate'. Never a list of places for different entries."],
                                         ],
                                         "required": ["key"],
@@ -109,8 +109,8 @@ enum DMTools {
                         "items": [
                             "type": "object",
                             "properties": [
-                                "term": ["type": "string", "description": "Exactly as written in the story, case included. For a word with two pronunciations use a short phrase only the one meaning fits, like 'the Combine' or 'lead pipe'."],
-                                "sounds_like": ["type": "string", "description": "A simple English respelling, syllables split by hyphens, the stressed syllable in capitals: KOM-byne, toh-LAND, SHEE-vahn."],
+                                "term": ["type": "string", "description": "Exactly as written in the story, case included. For a word with two pronunciations use a short phrase only the one meaning fits, like 'the Record' or 'lead pipe'."],
+                                "sounds_like": ["type": "string", "description": "A simple English respelling, syllables split by hyphens, the stressed syllable in capitals: REK-ord, vell-MOOR, KAH-tah."],
                                 "ipa": ["type": "string", "description": "Optional IPA, like ˈkɒmbaɪn."],
                                 "scope": ["type": "string", "enum": ["story", "universe", "everywhere"],
                                           "description": "Where it applies. Default: the universe for stories in one, else this story. Use everywhere for ordinary English words, like the noun combine."],

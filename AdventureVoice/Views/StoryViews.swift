@@ -201,7 +201,7 @@ struct NewDesignSheet: View {
         NavigationStack {
             Form {
                 Section("Name") {
-                    TextField("Such as House Varn sigil", text: $name)
+                    TextField("Such as House Corrin sigil", text: $name)
                 }
                 Section {
                     Picker("What it is", selection: $form) {
@@ -216,6 +216,7 @@ struct NewDesignSheet: View {
                 } footer: {
                     Text(form.hint + " Leave it empty and the DM writes it to match the story.")
                 }
+                DesignFromPictureSection(session: session, name: name, form: form, look: $look)
             }
             .navigationTitle("New shared design")
             .navigationBarTitleDisplayMode(.inline)
@@ -325,7 +326,13 @@ private struct LookEditor: View {
                 }
                 if entry.kind == KindRules.kind { kindPictureSection(current) }
                 if entry.kind == "character" { kindSection(current) }
-                if entry.kind == SharedDesignRules.kind { designFormSection(current); designUsersSection() } else { designsSection(current) }
+                if entry.kind == SharedDesignRules.kind {
+                    DesignFromPictureSection(session: session, name: entry.name, form: SharedDesignRules.Form(current?.form), look: $look)
+                    designFormSection(current)
+                    designUsersSection()
+                } else {
+                    designsSection(current)
+                }
                 if entry.kind != SharedDesignRules.kind, let draft = session.sheetDrafts[entry.key] {
                     SheetDraftSection(session: session, entry: entry, draft: draft, current: current?.referenceImage,
                                       fixAnother: { fixWords = ""; askingFix = true })
@@ -656,7 +663,7 @@ private struct StyleEditor: View {
                         QuickTipRows(text: style, field: .style)
                     }
                 } footer: {
-                    Text("Only how pictures are painted: medium, palette, lighting and mood, in 10 to 25 words. Anything else named here shows up in every picture. New pictures use it, the reference sheets are painted again in it, and you can choose to paint the old pictures again.")
+                    Text("Only how pictures are painted: medium, lighting and mood, in 10 to 25 words. Anything else named here shows up in every picture, and named colours get painted into everyone's clothes. New pictures use it, the reference sheets are painted again in it, and you can choose to paint the old pictures again.")
                 }
                 if hasTips, let review {
                     DescriptionTipsSection(review: review, use: { style = $0; save(checked: true) }, keep: {

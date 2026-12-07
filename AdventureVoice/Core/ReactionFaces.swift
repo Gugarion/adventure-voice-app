@@ -116,7 +116,7 @@ extension ReactionFaceRules {
     /// The story-guide entry a player's character is, when the player has a character's name but no link to
     /// its entry (a character made in an interview, or named by the DM without a key). Their reaction faces are
     /// drawn from that entry, so without the link they'd be a guess. Matches the whole name first, then a
-    /// unique first name ("Mara" for "Mara Voss"); nil when it's unclear.
+    /// unique first name ("Mara" for "Mara Linden"); nil when it's unclear.
     static func characterKey(for character: String, entries: [(key: String, name: String)]) -> String? {
         let name = character.trimmingCharacters(in: .whitespaces).lowercased()
         guard !name.isEmpty else { return nil }

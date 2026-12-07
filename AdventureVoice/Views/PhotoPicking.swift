@@ -5,9 +5,11 @@ import UIKit
 /// "Take a photo" and "Choose from library" buttons. Hands back the kept copy: upright, about one megapixel, JPEG.
 /// A character photo is sent to Anthropic once so Claude can describe the person, so before the first one this
 /// phone asks for a clear yes (`describedByAI`). A photo used only as a reference picture is never sent, so it skips the question.
+/// A picture a shared design is described from (`forDesign`) asks the same yes, worded for a picture that isn't kept.
 struct CharacterPhotoButtons: View {
     var hasPhoto: Bool
     var describedByAI = true
+    var forDesign = false
     var onPick: (Data) -> Void
     @State private var item: PhotosPickerItem?
     @Environment(\.windows) private var windows
@@ -15,8 +17,9 @@ struct CharacterPhotoButtons: View {
 
     var body: some View {
         if describedByAI && !agreed {
-            Button("Use a photo", systemImage: "person.crop.square") {
-                windows.ask(Question(title: "Send photos to Anthropic?", message: PhotoConsent.explanation,
+            Button(forDesign ? "Use a picture" : "Use a photo", systemImage: forDesign ? "photo" : "person.crop.square") {
+                windows.ask(Question(title: forDesign ? "Send pictures to Anthropic?" : "Send photos to Anthropic?",
+                                     message: forDesign ? PhotoConsent.designExplanation : PhotoConsent.explanation,
                                      choices: [.init(title: "Allow") { agreed = true }, .cancel()], alert: true))
             }
         } else {
@@ -49,6 +52,7 @@ struct CharacterPhotoButtons: View {
 enum PhotoConsent {
     static let key = "photo.describeConsent"
     static let explanation = "A character photo is sent once to Anthropic, the company that makes Claude, so it can write a description of the person for the pictures. After that it's kept only on the phone that paints the pictures (and on the PC that paints them, if one does). At a shared table that's the host's phone, and the host can see the photo. It's never shown to the other players. A photo can be removed at any time."
+    static let designExplanation = "A picture you pick for a shared design is sent once to Anthropic, the company that makes Claude, so it can write a description of the design. Only that description is kept; the picture isn't saved. Character photos you add later are sent the same way, so they can be described."
     /// Footer wording for the screens that take a photo.
     static let footer = "The photo is sent once to Anthropic to be described, then kept only on the phone that paints the pictures (and the PC, if one paints them). It's never shown to other players."
 }
