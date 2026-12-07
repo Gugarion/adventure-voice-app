@@ -1,5 +1,9 @@
 import Foundation
 import XCTest
+// Float sin() comes from the C library, which Android only shows through its own module.
+#if canImport(Android)
+import Android
+#endif
 #if canImport(AdventureCore)
 @testable import AdventureCore
 #endif
