@@ -69,6 +69,7 @@ jobs:
           working-directory: spike/android-bridge
           script: |
             gradle --no-daemon connectedDebugAndroidTest
+            gradle --no-daemon installDebug
             adb shell am start -n com.adventurevoice.spike/.MainActivity
             sleep 6
             adb exec-out screencap -p > screen.png
