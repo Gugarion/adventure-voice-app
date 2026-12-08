@@ -7,6 +7,7 @@ struct PlayView: View {
     @State private var followingTurn = false       // a turn started streaming while the reader was at the latest
     @State private var picturesTab: PicturesView.Tab?
     @State private var countWhenLeft = 0
+    @State private var setupOpen = false           // session zero's turns shown above Chapter 1
     @State private var showVoices = false
     @State private var showParty = false
     @State private var showInvite = false
@@ -43,6 +44,15 @@ struct PlayView: View {
     struct LoreLink: Identifiable { let id: String }      // a world entry opened from a name in the story
     struct ArcTarget: Identifiable { let id: UUID }
 
+    private func entryView(_ entry: GameSession.Entry) -> some View {
+        EntryView(entry: entry, session: session,
+                  isLatest: entry.id == session.latestDMTurn?.id,
+                  ask: { asking = AskRequest(about: $0) },
+                  retouch: { retouching = $0 }, skip: { windows.ask(SkipConfirmation.question { session.requestSkip(by: session.party.active?.id) }) })
+            .id(entry.id)
+            .accessibilityFocused($focusedTurn, equals: entry.id)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             JoinRequestBanner(table: session.phoneTable)
@@ -54,14 +64,16 @@ struct PlayView: View {
                             LobbyCard(players: session.party.players.map { (name: $0.name, here: $0.present, ownPhone: !session.playsHere($0.id)) },
                                       invite: { showInvite = true }, start: { session.startFromLobby() })
                         }
-                        ForEach(session.entries) { entry in
-                            EntryView(entry: entry, session: session,
-                                      isLatest: entry.id == session.latestDMTurn?.id,
-                                      ask: { asking = AskRequest(about: $0) },
-                                      retouch: { retouching = $0 }, skip: { windows.ask(SkipConfirmation.question { session.requestSkip(by: session.party.active?.id) }) })
-                                .id(entry.id)
-                                .accessibilityFocused($focusedTurn, equals: entry.id)
+                        // Session zero isn't part of Chapter 1: once the story begins it folds away under its own heading.
+                        let setup = GameSession.setupEntries(session.entries)
+                        if !setup.isEmpty {
+                            SessionZeroFold(open: $setupOpen)
+                            if setupOpen { ForEach(setup) { entry in entryView(entry) } }
+                            Text("Chapter \(session.story.chapter)").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                        } else if session.sessionZero.isRunning {
+                            Text("Session zero").font(.title2.bold()).accessibilityAddTraits(.isHeader)
                         }
+                        ForEach(GameSession.storyEntries(session.entries)) { entry in entryView(entry) }
                         if session.streaming {
                             LiveTurnText(live: session.live, narrator: session.phoneNarrator).id("live")
                         } else if session.phase == .thinking {
@@ -145,7 +157,7 @@ struct PlayView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             // Built only from the few values it shows, so narration moving on doesn't rebuild it while it's open.
-            StoryMenu(chapter: session.story.chapter, unread: localUnread, handsFree: session.handsFreeActive, canStepBack: session.rewindList.last != nil, canUndo: session.canUndo,
+            StoryMenu(place: SessionZero.label(chapter: session.story.chapter, complete: false, setup: session.sessionZero.isRunning), unread: localUnread, handsFree: session.handsFreeActive, canStepBack: session.rewindList.last != nil, canUndo: session.canUndo,
                       me: session.party.isMultiplayer ? session.party.active?.id : nil, canAskFirst: session.party.mode != .plan,
                       multiplayer: session.party.isMultiplayer,
                       setHandsFree: { session.handsFreeActive = $0 },
@@ -989,7 +1001,7 @@ private struct RedrawCard: View {
 /// what it shows is the same, so the screen updating (narration moving to the next line or voice) leaves an
 /// open menu alone instead of rebuilding it mid-scroll.
 private struct StoryMenu: View, Equatable {
-    let chapter: Int
+    let place: String              // "Chapter 3", or "Session zero" while the setup runs
     let unread: Int                // private messages waiting for players on this phone
     let handsFree: Bool
     let canStepBack: Bool
@@ -1005,13 +1017,13 @@ private struct StoryMenu: View, Equatable {
     let theme: () -> Void          // the story's theme and how the table shares it
 
     static func == (a: StoryMenu, b: StoryMenu) -> Bool {
-        a.chapter == b.chapter && a.unread == b.unread && a.handsFree == b.handsFree && a.canStepBack == b.canStepBack && a.canUndo == b.canUndo
+        a.place == b.place && a.unread == b.unread && a.handsFree == b.handsFree && a.canStepBack == b.canStepBack && a.canUndo == b.canUndo
             && a.me == b.me && a.canAskFirst == b.canAskFirst && a.multiplayer == b.multiplayer
     }
 
     var body: some View {
         Menu {
-            Text("Chapter \(chapter)")
+            Text(place)
             Section("Talk") {
                 Button("Ask the DM", systemImage: "questionmark.bubble", action: ask)
                 Toggle("Hands-free", isOn: Binding(get: { handsFree }, set: setHandsFree))
@@ -1075,5 +1087,28 @@ struct DMNoteLines: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+}
+
+/// Session zero's heading above Chapter 1 once the story has begun: tap to read the setup talk again.
+struct SessionZeroFold: View {
+    @Binding var open: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Button {
+            withAnimation(reduceMotion ? nil : .default) { open.toggle() }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: open ? "chevron.down" : "chevron.right").font(.caption.bold())
+                Text("Session zero").font(.headline)
+                Spacer(minLength: 0)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .oneLine()
+        .foregroundStyle(.theme(.quietText))
+        .accessibilityHint(open ? "Hides the story setup" : "Shows the story setup")
     }
 }

@@ -1099,3 +1099,87 @@ extension SessionPortsTests {
         XCTAssertTrue(session.rewindList.isEmpty)
     }
 }
+
+// MARK: Session zero is kept apart from Chapter 1 (SessionZero)
+
+extension SessionPortsTests {
+    private static let setupQuestion = "[Welcome! What kind of hero are you?\n\nA) A ferry pilot\nB) A lamplighter\nC) A runaway squire]"
+    private static let setupSummary = "[Great: a lamplighter on the lantern road. Let's begin.]"
+    private static let firstScene = "Kit lights the first lamp at dusk.\n\nA) Walk on\nB) Wait\nC) Call out\n[[scene: Kit lighting a lamp | shot: wide | focus: kit | cast: | place: road]]"
+    private static let saveCall = DMToolCall(id: "b1", name: "save_bible", input: ["bible_markdown": "# The Lantern Road\n\n## Session zero settings\nA lamplighter."])
+
+    private func newStory() -> GameSession {
+        let story = store.createStory(title: "New adventure", bible: "")
+        return GameSession(story: story, settings: settings, narrator: narrator, listener: listener, table: table,
+                           cloud: cloud, platform: platform, pictures: pictures, store: store)
+    }
+
+    func testSessionZeroIsNotPartOfChapterOne() async throws {
+        let client = CannedClient(canned: [.text(Self.setupQuestion), .tools([Self.saveCall]), .text(Self.firstScene)])
+        settings.dm = client
+        settings.apiKey = "test-key"
+        let session = newStory()
+        XCTAssertEqual(session.story.inSessionZero, true, "a new story starts in session zero")
+        session.post("Begin Chapter 1.")
+        await session.turnTask?.value
+        narrator.onFinished?()
+        XCTAssertEqual(session.sessionZero, .running)
+        XCTAssertTrue(session.entries.allSatisfy(\.setup))
+        XCTAssertEqual(GameSession.storyEntries(session.entries).count, 2, "while it runs, the setup is what's shown")
+        XCTAssertTrue(GameSession.setupEntries(session.entries).isEmpty)
+
+        session.send("B) A lamplighter")
+        await session.turnTask?.value
+
+        // The DM saved the bible and began the story.
+        guard case .ended = session.sessionZero else { return XCTFail("session zero should have ended") }
+        XCTAssertNil(session.story.inSessionZero, "the Library says Chapter 1 now")
+        XCTAssertNil(store.stories().first { $0.id == session.story.id }?.inSessionZero, "and it's saved")
+        let story = GameSession.storyEntries(session.entries)
+        XCTAssertEqual(story.map(\.role), [.dm])
+        XCTAssertEqual(story.first?.text, Self.firstScene)
+        XCTAssertEqual(story.first?.dmTurn, 1)
+        XCTAssertEqual(GameSession.setupEntries(session.entries).map(\.role), [.player, .dm, .player])
+        // Other phones get Chapter 1 only.
+        let shown = GameSession.tableEntries(session.entries, latest: session.latestDMTurn?.id, keys: [])
+        XCTAssertEqual(shown.map(\.text), [TurnParser.parse(Self.firstScene).body])
+        // The DM keeps the whole setup talk in its conversation.
+        XCTAssertTrue(client.asked.last?.contains { $0.text.contains("What kind of hero") } ?? false)
+
+        // A reopened story finds the same line from what was saved.
+        let reopened = GameSession(story: session.story, settings: settings, narrator: narrator, listener: listener, table: table,
+                                   cloud: cloud, platform: platform, pictures: pictures, store: store)
+        XCTAssertEqual(reopened.sessionZero, session.sessionZero)
+        XCTAssertEqual(reopened.entries, session.entries)
+    }
+
+    /// The DM sums up session zero, saves and begins the story in one reply: the summary stays with the setup,
+    /// and the first scene keeps the turn number the whole reply had before, so its pictures still belong to it.
+    func testTheReplyThatEndsSessionZeroIsSplit() {
+        let session = newStory()
+        session.messages = [.table("Begin Chapter 1."), DMMessage(.dm, [.text(Self.setupQuestion)]), .table("B) A lamplighter"),
+                            DMMessage(.dm, [.text(Self.setupSummary), .toolCall(Self.saveCall)]),
+                            DMMessage(.table, [.toolResult(DMToolResult(callID: "b1", text: "Saved"))]),
+                            DMMessage(.dm, [.text(Self.firstScene)])]
+        session.rebuildEntries()
+        let setup = GameSession.setupEntries(session.entries)
+        XCTAssertEqual(setup.map(\.role), [.player, .dm, .player, .dm])
+        XCTAssertEqual(setup.last?.text, Self.setupSummary)
+        XCTAssertNil(setup.last?.dmTurn)
+        let story = GameSession.storyEntries(session.entries)
+        XCTAssertEqual(story.map(\.text), [Self.firstScene])
+        XCTAssertEqual(story.first?.dmTurn, 1, "as when summary and scene were one turn")
+    }
+
+    func testAStoryWithItsOwnBibleHasNoSessionZero() async throws {
+        settings.dm = CannedClient([Self.firstScene])
+        settings.apiKey = "test-key"
+        let session = makeSession()
+        XCTAssertNil(session.story.inSessionZero)
+        session.post("Begin Chapter 1.")
+        await session.turnTask?.value
+        XCTAssertEqual(session.sessionZero, .none)
+        XCTAssertFalse(session.entries.contains(where: \.setup))
+        XCTAssertEqual(GameSession.tableEntries(session.entries, latest: nil, keys: []).count, 2)
+    }
+}

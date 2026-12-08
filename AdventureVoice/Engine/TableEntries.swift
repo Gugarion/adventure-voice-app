@@ -11,8 +11,9 @@ extension GameSession {
     /// speaker-tagged text for reading aloud on the latest DM turn only, a closed vote as its result, and the
     /// fate check drawn for a move, so every phone shows the same "Fate: ..." line as the host, and the DM's notes
     /// from Apply now. After Apply now the latest turn's options are already the new ones (rebuildEntries).
+    /// Session zero isn't sent once the story has begun: other phones show the story from Chapter 1.
     static func tableEntries(_ entries: [Entry], latest: Int?, keys: [String]) -> [TableEntry] {
-        entries.suffix(tableEntryCount).map { e in
+        storyEntries(entries).suffix(tableEntryCount).map { e in
             TableEntry(id: e.id, dm: e.role == .dm, text: e.role == .dm ? (e.parsed?.body ?? e.text) : e.text,
                        options: e.id == latest ? (e.parsed?.options(for: keys) ?? []).map { TableOption(letter: $0.letter, text: $0.text) } : [],
                        spoken: e.id == latest ? e.text : nil, result: e.result, fate: e.fate,

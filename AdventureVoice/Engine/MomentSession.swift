@@ -73,7 +73,8 @@ extension GameSession {
     /// The Crawl for the chapter that just ended.
     var crawlAwards: [String] {
         let roster = party
-        return Crawl.awards(store.events(for: story), chapter: story.chapter) { id in roster.player(id)?.name }
+        let log = SessionZero.chapterEvents(store.events(for: story), chapter: story.chapter, state: sessionZero)   // not the setup's votes
+        return Crawl.awards(log, chapter: story.chapter) { id in roster.player(id)?.name }
     }
 }
 

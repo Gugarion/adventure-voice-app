@@ -15,10 +15,15 @@ final class GameSession: ObservableObject {
         var result: ChoiceResult?      // a closed Party choice, shown as its options rather than as text
         var fate: FateOutcome?         // the fate check drawn for this move, shown with it
         var notes: [String] = []       // the DM's short out-of-turn answers to Apply now, shown under the turn
+        var setup = false              // part of session zero (SessionZero), folded away once the story begins
     }
 
     @Published var story: StoryMeta
     @Published var entries: [Entry] = []
+    /// Where session zero stands in this chapter's conversation (SessionZero), found again with every rebuild.
+    @Published private(set) var sessionZero: SessionZero.State = .none
+    /// The chapter began with an empty bible, so it opens with session zero.
+    private var bibleWasEmpty = false
     @Published var phase: Phase = .idle
     /// The DM's text while it streams. It lives in its own small object so each new word redraws only the
     /// streaming text, not the whole story; `streaming` tells everything else when a turn starts and ends.
@@ -256,6 +261,7 @@ final class GameSession: ObservableObject {
     func loadChapter() {
         messages = store.messages(for: story, chapter: story.chapter)
         let bible = frozen("bible") { store.bible(for: story) }
+        bibleWasEmpty = bible.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let universe: String? = story.universeID == nil ? nil
             : frozen("universe") { store.universeContext(for: story) ?? "" }
         let rules = StoryStore.resource("app-instructions", "md") ?? ""
@@ -657,7 +663,25 @@ final class GameSession: ObservableObject {
 
     // MARK: Display
 
+    /// The turns that make up the story, without session zero's once the story has begun after it. While the
+    /// setup is still going its turns are all there is, so they're shown.
+    static func storyEntries(_ entries: [Entry]) -> [Entry] {
+        entries.contains { !$0.setup } ? entries.filter { !$0.setup } : entries
+    }
+
+    /// Session zero's turns, once the story has begun after it (the play screen folds them away under their own
+    /// heading). Empty while the setup is still going, and in a chapter without one.
+    static func setupEntries(_ entries: [Entry]) -> [Entry] {
+        entries.contains { !$0.setup } && entries.contains { $0.setup && $0.role == .dm } ? entries.filter(\.setup) : []
+    }
+
     func rebuildEntries() {
+        let zero = SessionZero.state(chapter: story.chapter, messages: messages, bibleWasEmpty: bibleWasEmpty)
+        if zero != sessionZero { sessionZero = zero }
+        if (story.inSessionZero == true) != zero.isRunning {        // the Library's line
+            story.inSessionZero = zero.isRunning ? true : nil
+            store.save(story)
+        }
         var out: [Entry] = []
         var dmTurn = 0
         // An Apply now exchange changes the turn it answers instead of making one (Core/ApplyNow.swift): `applying`
@@ -670,6 +694,18 @@ final class GameSession: ObservableObject {
                 continue
             }
             if m.role == .table && !m.texts.isEmpty { applying = nil }      // a tool round's results carry on
+            // The message as the setup's part and Chapter 1's part: only the one where session zero ends has both.
+            var pieces: [(m: DMMessage, setup: Bool)] = []
+            for (j, part) in m.parts.enumerated() {
+                let setup = SessionZero.isSetup(message: index, part: j, in: zero)
+                if pieces.last?.setup == setup { pieces[pieces.count - 1].m.parts.append(part) }
+                else { pieces.append((DMMessage(m.role, [part]), setup)) }
+            }
+            for piece in pieces { addEntry(piece.m, index: index, setup: piece.setup) }
+        }
+        entries = out
+
+        func addEntry(_ m: DMMessage, index: Int, setup: Bool) {
             var text = m.texts
                 .filter { !$0.hasPrefix("[[party]]") && !$0.hasPrefix("[[host note]]") && !$0.hasPrefix("[[app]]") && !TableRules.isNote($0)
                           && !$0.hasPrefix("[[player correction]]")
@@ -686,26 +722,31 @@ final class GameSession: ObservableObject {
                         out[t].notes = a.notes + (note.isEmpty ? [] : [note])
                     }
                 }
-                continue
+                return
             }
             if m.role == .table {
                 let result = text.hasPrefix("[[party choice]]")
                     ? party.choiceResults[Party.resultKey(chapter: story.chapter, message: index)] : nil
                 let fate = m.texts.lazy.compactMap(FateCheck.outcome(inNote:)).first
                 text = Self.publicView(of: text)
-                if !text.isEmpty { out.append(Entry(id: out.count, role: .player, text: text, result: result, fate: fate)) }
+                if !text.isEmpty { out.append(Entry(id: out.count, role: .player, text: text, result: result, fate: fate, setup: setup)) }
             } else if !text.isEmpty {
-                if let last = out.last, last.role == .dm {       // same DM turn, split by a tool call
+                if let last = out.last, last.role == .dm, last.setup == setup {       // same DM turn, split by a tool call
                     let merged = last.text + "\n" + text
                     out[out.count - 1].text = merged
                     out[out.count - 1].parsed = TurnParser.parse(merged)
+                } else if let last = out.last, last.role == .dm, last.setup {
+                    // The DM's reply that ends session zero and opens the story: the setup's words become a turn
+                    // of their own, and the story's first scene keeps the turn number the whole reply had (its
+                    // pictures are filed under it).
+                    out.append(Entry(id: out.count, role: .dm, text: text, parsed: TurnParser.parse(text), dmTurn: last.dmTurn))
+                    out[out.count - 2].dmTurn = nil
                 } else {
-                    out.append(Entry(id: out.count, role: .dm, text: text, parsed: TurnParser.parse(text), dmTurn: dmTurn))
+                    out.append(Entry(id: out.count, role: .dm, text: text, parsed: TurnParser.parse(text), dmTurn: dmTurn, setup: setup))
                     dmTurn += 1
                 }
             }
         }
-        entries = out
     }
 }
 

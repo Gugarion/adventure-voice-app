@@ -2,11 +2,6 @@ import Foundation
 
 /// The Library's plain rules, kept here so they're under test.
 enum LibraryRules {
-    /// "Chapter 3" or "Chapter 3 complete".
-    static func chapterLine(_ chapter: Int, complete: Bool) -> String {
-        "Chapter \(chapter)" + (complete ? " complete" : "")
-    }
-
     /// The table part of a story's second line: "2 friends", "1 move waiting", or nil when it's played alone.
     static func tableLine(friends: Int, movesWaiting: Int) -> String? {
         if movesWaiting > 0 { return movesWaiting == 1 ? "1 move waiting" : "\(movesWaiting) moves waiting" }
