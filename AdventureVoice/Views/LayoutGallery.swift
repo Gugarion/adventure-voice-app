@@ -10,6 +10,7 @@ struct LayoutGallery: View {
         case pictures, vote, summary, moments, lobby, settings, faces, faceEditor, faceSection, optionReactions, tips, looks, sheetFix
         case tableRules, world, privacy, statsQuestion, sharedScreen
         case themes, themeEditor, storyTheme
+        case tours, welcome
         case lookWindows, rowWindows      // the window tests (WindowStaysOpenUITests), not the layout pictures
     }
 
@@ -94,6 +95,9 @@ struct LayoutGallery: View {
                         LobbyCard(players: [(name: "Anastasia", here: true, ownPhone: false)], invite: {}, start: {})
                     }
                 }
+            } else if screen == .welcome {
+                // The first screen on a new install, with its three choices.
+                WelcomeView(done: { _ in })
             } else if screen == .themes {
                 NavigationStack { ThemeSettingsView() }
             } else if screen == .themeEditor {
@@ -225,13 +229,27 @@ struct LayoutGallery: View {
             Label("B) Bluff your way past the guards with the stolen badge.", systemImage: "checkmark")
                 .font(.callout).foregroundStyle(.secondary)
             PastOptionReactions(all: Self.leftReactions, turn: 3, names: Self.names, face: { Self.face($0) })
+        case .tours:
+            // A guided tour's card: a first step (no Back), a step waiting for the player (no Next) and the
+            // longest step, with an outlined spot under them.
+            ForEach(Self.tourCards, id: \.self) { run in TourCard(run: run) }
         case .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .lookWindows, .rowWindows, .tableRules, .world,
-             .privacy, .statsQuestion, .sharedScreen, .themes, .themeEditor, .storyTheme:
+             .privacy, .statsQuestion, .sharedScreen, .themes, .themeEditor, .storyTheme, .welcome:
             EmptyView()
         }
     }
 
     private static func name(_ id: UUID) -> String { names[id] ?? "A player" }
+
+    private static var tourCards: [TourRun] {
+        var waiting = TourRun(TourCatalog.basics)
+        while waiting.step.waitsFor == nil { _ = waiting.next() }
+        let longest = TourCatalog.all.flatMap { t in t.steps.indices.map { (t, $0) } }
+            .max { $0.0.steps[$0.1].text.count < $1.0.steps[$1.1].text.count }!
+        var long = TourRun(longest.0)
+        for _ in 0..<longest.1 { _ = long.next() }
+        return [TourRun(TourCatalog.host), waiting, long]
+    }
 
     /// Made-up stats in a file of their own, never the phone's: sharing on, with a few counts.
     @MainActor private static let stats: StatsModel = {

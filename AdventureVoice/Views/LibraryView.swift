@@ -24,6 +24,8 @@ struct LibraryView: View {
     @State private var renamingUniverse: UniverseMeta?
     @State private var renameText = ""
     @State private var tables: [UUID: (friends: Int, waiting: Int)] = [:]   // stories played with friends
+    @State private var showTutorial = false
+    @ObservedObject private var guide = TourGuide.shared
     @State private var welcome = !UserDefaults.standard.bool(forKey: "welcome.seen") && StoryStore.shared.stories().isEmpty
 
     /// Which universe a new story starts in (nil universe = standalone or pick in the sheet).
@@ -60,6 +62,18 @@ struct LibraryView: View {
                 } footer: { Text("To run your own stories the app needs your API key once. Joining a friend's game doesn't.") }
             }
     
+            // Until the basics are finished or skipped on this phone (GuidedTours).
+            if TourRules.offersTutorial(guide.progress) && !TestLaunch.layoutGallery {
+                Section {
+                    Button("Play the tutorial", systemImage: "graduationcap") { showTutorial = true }
+                    Button("Not now", systemImage: "xmark") { guide.skipTutorial() }
+                } header: {
+                    Text("New here?")
+                } footer: {
+                    Text("A short made-up story that shows the basics. No API key, no cost. It's always in Settings > Guided tours.")
+                }
+            }
+
             ForEach(universes) { u in universeSection(u) }
     
             let standalone = stories.filter { s in s.universeID == nil || !universes.contains { $0.id == s.universeID } }
@@ -153,6 +167,7 @@ struct LibraryView: View {
             }
             .window(isPresented: $showSettings, onDismiss: refresh) { SettingsView() }
             .fullWindow(isPresented: $joiningTable) { JoinTableView(invite: invite) }
+            .fullWindow(isPresented: $showTutorial) { TutorialView(settings: settings).environmentObject(settings) }
             .onOpenURL { DeepLinks.shared.open($0) }
             .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { DeepLinks.shared.open($0) }
             .onReceive(DeepLinks.shared.$invite.compactMap { $0 }) { openLink($0) }
@@ -167,6 +182,7 @@ struct LibraryView: View {
                         switch choice {
                         case .ownStory: quickStart()
                         case .join: joiningTable = true
+                        case .tutorial: showTutorial = true
                         case nil: break
                         }
                     }

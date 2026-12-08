@@ -44,6 +44,7 @@ struct SettingsView: View {
                 friends
                 stories
                 Section {
+                    NavigationLink("Guided tours") { GuidedToursSettingsView(canPlayTutorial: !inStory) }
                     NavigationLink("Theme") { ThemeSettingsView() }
                     NavigationLink("On this phone") { ThisPhoneView() }
                     NavigationLink("Storage") { StorageView() }

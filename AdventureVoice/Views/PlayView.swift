@@ -153,6 +153,7 @@ struct PlayView: View {
             interviewPanel
             controls
         }
+        .tourCard()                                    // a guided tour's step, above the story (TourViews)
         .navigationTitle(session.story.title)          // the chapter is at the top of the story menu
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -164,8 +165,8 @@ struct PlayView: View {
                       ask: { asking = AskRequest() }, guide: { guideTab = .notes }, pictures: { picturesTab = .timeline },
                       undoLast: { if let last = session.rewindList.last { confirmLast = (false, last) } },
                       redoLast: { if let last = session.rewindList.last { confirmLast = (true, last) } },
-                      stepBack: { showRewind = true }, players: { showParty = true },
-                      invite: { showInvite = true }, tableRules: { showTableRules = true },
+                      stepBack: { showRewind = true }, players: { if !noFriendsInTutorial() { showParty = true } },
+                      invite: { if !noFriendsInTutorial() { showInvite = true } }, tableRules: { showTableRules = true },
                       privateMessages: { id in session.privateScreen = GameSession.PrivateScreen(playerID: id) },
                       secret: { id in session.openSecret(for: id) }, askFirst: { session.askEveryoneFirst() },
                       confess: { showConfess = true }, skip: { windows.ask(SkipConfirmation.question { session.requestSkip(by: session.party.active?.id) }) },
@@ -174,6 +175,7 @@ struct PlayView: View {
                       settings: { showSettings = true }, storySoFar: { PhoneStats.used(.storySoFar); showStorySoFar = true },
                       rulesWizard: { showRulesWizard = true }, theme: { showTheme = true })
                 .equatable()
+                .tourSpot(.storyMenu)
         }
         // Leaving the story closes a table other phones are playing at, so ask first.
         .navigationBarBackButtonHidden(tableOpen)
@@ -187,6 +189,7 @@ struct PlayView: View {
             if session.inLobby || session.party.isMultiplayer {
                 ToolbarItem(placement: .primaryAction) {
                     Button("Invite", systemImage: "person.crop.circle.badge.plus") { showInvite = true }
+                        .tourSpot(.invite)
                 }
             }
         }
@@ -281,8 +284,14 @@ struct PlayView: View {
             UIApplication.shared.isIdleTimerDisabled = true   // keep the screen on while playing
             StorySync.openStory = session.story.id
             session.start()
+            if session.inLobby || tableOpen { startHostTour() }
         }
+        // The host's tour, the first time this phone hosts friends (GuidedTours).
+        .onChange(of: session.inLobby || tableOpen) { _, hosting in if hosting { startHostTour() } }
+        // A tour step may wait for the player to pick an option or send their own words.
+        .onChange(of: session.entries.last?.id) { _, _ in reportTourEvent() }
         .onDisappear {
+            TourGuide.shared.leave(.host)
             UIApplication.shared.isIdleTimerDisabled = false
             session.stopAll()
             session.phoneTable.close()
@@ -330,7 +339,7 @@ struct PlayView: View {
         VStack(spacing: 8) {
             HostStatusStrip(session: session, showPaintQueue: { picturesTab = .painting },
                             openArc: { editingArc = ArcTarget(id: $0) })
-            if session.party.isMultiplayer { PartyBar(session: session) }
+            if session.party.isMultiplayer { PartyBar(session: session).tourSpot(.partyBar) }
             if session.phase == .listening {
                 HStack(alignment: .top) {
                     Text(session.phoneListener.transcript.isEmpty ? "Listening..." : session.phoneListener.transcript)
@@ -373,6 +382,7 @@ struct PlayView: View {
                     .lineLimit(1...4)
                     .focused($typing)
                     .onSubmit(session.sendDraft)
+                    .tourSpot(.typeBox)
                     .onChange(of: typing) { _, on in
                         guard on else { return }
                         if session.pendingSend != nil { session.editPendingSend() }
@@ -385,12 +395,33 @@ struct PlayView: View {
                 }
                 MicButton(state: micState, handsFree: session.handsFreeActive, disabled: session.phase == .thinking,
                           tap: micTapped, setHandsFree: { session.handsFreeActive = $0 })
+                    .tourSpot(.mic)
             }
             .waitingGlow(!session.waitingHere.isDisjoint(with: [.turn, .move]), cornerRadius: 10)
             TurnLimitCounter(text: session.draft)
         }
         .padding()
         .background(.bar)
+    }
+
+    /// Nobody can join the tutorial story: the menu's Invite and Players say so instead.
+    private func noFriendsInTutorial() -> Bool {
+        guard session.isTutorial else { return false }
+        session.notice = TutorialOnPhone.noFriends
+        return true
+    }
+
+    private func startHostTour() {
+        guard !session.isTutorial else { return }
+        TourGuide.shared.trigger(.startedHosting)
+    }
+
+    /// Tells a running tour what the latest entry was: a new DM turn, or a move (an option or the player's words).
+    private func reportTourEvent() {
+        guard TourGuide.shared.run != nil, let last = session.entries.last else { return }
+        if last.role == .dm { TourGuide.shared.happened(.turnArrived); return }
+        let offered = session.entries.last(where: { $0.role == .dm && $0.id < last.id })?.parsed?.options ?? []
+        TourGuide.shared.happened(TourRules.event(forMove: last.text, offered: offered))
     }
 
     /// A private screen that came up while another sheet was open couldn't show, so offer it again.
@@ -511,6 +542,7 @@ private struct EntryView: View {
                 let passage = entry.parsed?.body ?? entry.text
                 ReadingText(text: passage, links: session.worldLinks, narrator: session.phoneNarrator,
                             active: isLatest && !session.streaming)
+                    .tourSpot(.story, active: isLatest)
                     .contextMenu {
                         Button("Ask about this", systemImage: "questionmark.bubble") { ask(passage) }
                         Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = passage }
@@ -570,13 +602,16 @@ private struct EntryView: View {
                     let reactions = table ? session.optionReactions : [:]
                     if isLatest {
                         let reactor = table && entry.parsed?.playerOptions.isEmpty == true ? session.choiceVoter : nil
-                        ForEach(options, id: \.letter) { o in
-                            ReactableOption(option: o, disabled: session.phase == .thinking,
-                                            reactions: OptionReactions.by(reactions, turn: entry.id, letter: o.letter),
-                                            names: names, face: { session.faceRecipe(player: $0) }, me: reactor,
-                                            pick: { session.choose(o) },
-                                            react: { e in if let reactor { session.reactToOption(turn: entry.id, letter: o.letter, emoji: e, by: reactor) } })
+                        VStack(alignment: .leading, spacing: 10) {          // the turn's own spacing, outlined as one
+                            ForEach(options, id: \.letter) { o in
+                                ReactableOption(option: o, disabled: session.phase == .thinking,
+                                                reactions: OptionReactions.by(reactions, turn: entry.id, letter: o.letter),
+                                                names: names, face: { session.faceRecipe(player: $0) }, me: reactor,
+                                                pick: { session.choose(o) },
+                                                react: { e in if let reactor { session.reactToOption(turn: entry.id, letter: o.letter, emoji: e, by: reactor) } })
+                            }
                         }
+                        .tourSpot(.options)
                     } else {
                         if let picked = pickedOption(options) {
                             // Older turns keep only what was picked, as one line.

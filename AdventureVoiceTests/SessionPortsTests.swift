@@ -1098,6 +1098,45 @@ extension SessionPortsTests {
         XCTAssertEqual(session.hostNotes, ["Make the river louder."])
         XCTAssertTrue(session.rewindList.isEmpty)
     }
+
+    // MARK: The tutorial
+
+    /// The tutorial story plays through the real session with the scripted DM: no key of the player's, nothing
+    /// sent anywhere, no pictures, and none of the device's once-only notices used up.
+    func testTheTutorialPlaysThroughTheRealSession() async throws {
+        settings.dm = TutorialDM(pace: 0)
+        settings.asker = TutorialDM(job: .questions, pace: 0)
+        settings.apiKey = TutorialDM.key
+        let story = store.createStory(title: TutorialStory.title, bible: TutorialStory.bible)
+        let session = GameSession(story: story, settings: settings, narrator: narrator, listener: listener, table: table,
+                                  cloud: cloud, platform: platform, pictures: pictures,
+                                  records: SessionRecords(usage: usage, telemetry: OffTelemetry(), once: flags), store: store)
+        XCTAssertTrue(session.isTutorial)
+        session.start()
+        await session.turnTask?.value
+        XCTAssertEqual(session.latestDMTurn?.parsed?.options.map(\.letter), ["A", "B", "C"])
+        XCTAssertEqual(narrator.turns, 1, "the opening is read aloud like any turn")
+
+        session.choose(try XCTUnwrap(session.latestDMTurn?.parsed?.options.first))
+        await session.turnTask?.value
+        XCTAssertEqual(session.latestDMTurn?.parsed?.options.first?.text, "Wind the tree with your key")
+
+        session.send("I sing to the trees")
+        await session.turnTask?.value
+        XCTAssertTrue(session.latestDMTurn?.text.hasPrefix("[In a real story") == true)
+
+        session.send("C) Let Pip take a look first")
+        await session.turnTask?.value
+        session.send("A")
+        await session.turnTask?.value
+        XCTAssertTrue(session.latestDMTurn?.text.contains("Your first adventure is done.") == true)
+        XCTAssertNil(session.error)
+        XCTAssertTrue(pictures.added.isEmpty)
+        XCTAssertTrue(pictures.illustrated.isEmpty, "no picture engine is set, so nothing is painted")
+
+        settings.dm = CannedClient([])
+        XCTAssertFalse(makeSession().isTutorial, "a story with a real DM isn't the tutorial")
+    }
 }
 
 // MARK: Painting a scene again: one picture kept, the other deleted (Core/RepaintRules.swift, Engine/ScenePicks.swift)
