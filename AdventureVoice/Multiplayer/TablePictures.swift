@@ -83,8 +83,7 @@ extension GameSession {
         var out: [TablePicture] = []
         for e in entries where e.role == .dm {
             guard let turn = e.dmTurn else { continue }
-            let pics = pictures(chapter: story.chapter, turn: turn)
-            if let p = pics.first(where: \.chosen) ?? pics.last {
+            if let p = RepaintRules.current(pictures(chapter: story.chapter, turn: turn)) {
                 out.append(TablePicture(id: Self.pictureID(p.file), entry: e.id))
             }
         }

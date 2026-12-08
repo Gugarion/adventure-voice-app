@@ -49,12 +49,13 @@ extension GameSession {
     func scenePrompt(_ scene: SceneLine, turn: Int, chapter: Int? = nil) -> ImagePrompt {
         let chapter = chapter ?? story.chapter
         let inView = sceneEntries(scene).map { e in (key: e.key, look: inViewLook(e, chapter: chapter)) }
-        // A stable seed per story keeps the web generator's look steady; each re-illustrate nudges it.
+        // A stable seed per story keeps the web generator's look steady for a first picture. A repaint gets a
+        // fresh one: only one earlier picture is kept now, so counting them would give the same seed every time.
         let storySeed = story.id.uuidString.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) % 900_000_000 }
-        let attempt = pictures(chapter: chapter, turn: turn).count
+        let repaint = !pictures(chapter: chapter, turn: turn).isEmpty
         var prompt = ImagePrompt(scene: scene.scene, style: visualGuide.style,
                                  looks: inView.map { ($0.look.name, $0.look.look) },
-                                 references: [], seed: storySeed + attempt + 1)
+                                 references: [], seed: repaint ? Int.random(in: 1..<900_000_000) : storySeed + 1)
         let focus = SceneShotRules.focus(scene)
         prompt.shot = SceneShotRules.shot(scene.shot)
         let others = inView.filter { $0.key != scene.place && !focus.contains($0.key) }
@@ -279,7 +280,7 @@ extension GameSession {
             do { try keepSheet(image, key: key, look: job.look ?? visualGuide.entry(key)?.look ?? "") }
             catch { self.error = "Couldn't save that reference sheet: \(error.localizedDescription)" }
         } else if let chapter = job.chapter, let turn = job.turn {
-            do { try keepPicture(image, chapter: chapter, turn: turn, scene: job.sceneLine, backend: by) }
+            do { try keepPicture(image, chapter: chapter, turn: turn, scene: job.sceneLine, backend: by, redraw: job.redraw == true) }
             catch { self.error = "Couldn't save that picture: \(error.localizedDescription)" }
         }
     }
@@ -464,28 +465,19 @@ extension GameSession {
         catch { self.error = "Couldn't save that picture: \(error.localizedDescription)" }
     }
 
-    func keepPicture(_ image: CGImage, chapter: Int, turn: Int, scene: SceneLine, backend: String) throws {
+    /// A scene's picture came in. With one already in use it waits beside it as a draft; a redraw replaces it
+    /// (ScenePicks.swift).
+    func keepPicture(_ image: CGImage, chapter: Int, turn: Int, scene: SceneLine, backend: String, redraw: Bool = false) throws {
         guard let png = ImageFiles.png(image) else { throw DMError(message: "Couldn't encode the picture.") }
         let file = "\(UUID().uuidString).png"
         try png.write(to: store.imageURL(file, story: story))
-        for i in illustrations.indices where illustrations[i].chapter == chapter && illustrations[i].turn == turn {
-            illustrations[i].chosen = false
-        }
-        illustrations.append(Illustration(chapter: chapter, turn: turn, scene: scene.scene, cast: scene.cast,
-                                          place: scene.place, shot: scene.shot, focus: scene.focus,
-                                          file: file, backend: backend, chosen: true))
-        store.saveIllustrations(illustrations, for: story)
+        addScenePicture(Illustration(chapter: chapter, turn: turn, scene: scene.scene, cast: scene.cast,
+                                     place: scene.place, shot: scene.shot, focus: scene.focus,
+                                     file: file, backend: backend), redraw: redraw)
     }
 
     func pictures(chapter: Int, turn: Int) -> [Illustration] {
         illustrations.filter { $0.chapter == chapter && $0.turn == turn }
-    }
-
-    func choose(_ picture: Illustration) {
-        for i in illustrations.indices where illustrations[i].chapter == picture.chapter && illustrations[i].turn == picture.turn {
-            illustrations[i].chosen = (illustrations[i].id == picture.id)
-        }
-        store.saveIllustrations(illustrations, for: story)
     }
 
     /// Makes a picture the reference for a character, place or vehicle, so later scenes match it.

@@ -475,7 +475,7 @@ extension LookEditor {
     /// Scenes with this entry in them, any of which can become its reference picture.
     @ViewBuilder func sceneReferenceSection() -> some View {
         Section("Use a scene as the reference") {
-            let pics = session.illustrations.filter { $0.cast.contains(entry.key) || $0.place == entry.key }
+            let pics = session.illustrations.filter { $0.draft != true && ($0.cast.contains(entry.key) || $0.place == entry.key) }
             if pics.isEmpty { Text("Pictures with \(entry.name) in them will show up here.").font(.caption) }
             ScrollView(.horizontal) {
                 HStack {

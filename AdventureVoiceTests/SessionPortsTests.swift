@@ -1099,3 +1099,67 @@ extension SessionPortsTests {
         XCTAssertTrue(session.rewindList.isEmpty)
     }
 }
+
+// MARK: Painting a scene again: one picture kept, the other deleted (Core/RepaintRules.swift, Engine/ScenePicks.swift)
+
+extension SessionPortsTests {
+    private func picture(_ story: StoryMeta, _ file: String, turn: Int = 0, chosen: Bool = false, draft: Bool? = nil) -> Illustration {
+        try? Data("png".utf8).write(to: store.imageURL(file, story: story))
+        var p = Illustration(chapter: 1, turn: turn, scene: "Kit at the ford", cast: ["kit"], place: "ford", file: file, backend: "PC", chosen: chosen)
+        p.draft = draft
+        return p
+    }
+
+    private func exists(_ story: StoryMeta, _ file: String) -> Bool {
+        FileManager.default.fileExists(atPath: store.imageURL(file, story: story).path)
+    }
+
+    func testAnOlderStorysRepaintsAreDeletedWhenItOpens() {
+        let story = store.createStory(title: "The Lantern Road", bible: "# The Lantern Road")
+        store.saveIllustrations([picture(story, "a.png"), picture(story, "b.png", chosen: true), picture(story, "c.png"),
+                                 picture(story, "d.png", turn: 1)], for: story)
+        var guide = VisualGuide()
+        guide.entries = [VisualEntry(key: "ford", kind: "place", name: "The ford", look: "a shallow river crossing", referenceImage: "c.png")]
+        store.saveVisualGuide(guide, for: story)
+        let session = GameSession(story: story, settings: settings, narrator: narrator, listener: listener, table: table,
+                                  cloud: cloud, platform: platform, pictures: pictures,
+                                  records: SessionRecords(usage: usage, telemetry: stats, once: flags), store: store)
+        XCTAssertEqual(session.illustrations.map(\.file), ["b.png", "d.png"])
+        XCTAssertEqual(store.illustrations(for: story).map(\.file), ["b.png", "d.png"])
+        XCTAssertFalse(exists(story, "a.png"))
+        XCTAssertTrue(exists(story, "c.png"), "a scene made a look's reference stays")
+        XCTAssertTrue(session.illustrations.allSatisfy(\.chosen))
+    }
+
+    func testANewPaintingWaitsAndTheOneNotKeptIsDeleted() {
+        let session = makeSession()
+        let story = session.story
+        session.illustrations = [picture(story, "old.png", chosen: true)]
+        session.addScenePicture(picture(story, "new1.png"), redraw: false)
+        XCTAssertEqual(RepaintRules.draft(session.illustrations)?.file, "new1.png")
+        XCTAssertEqual(RepaintRules.current(session.illustrations)?.file, "old.png")
+        // Painting again while one waits: the new one replaces the draft, never the picture in use.
+        session.addScenePicture(picture(story, "new2.png"), redraw: false)
+        XCTAssertEqual(session.illustrations.map(\.file), ["old.png", "new2.png"])
+        XCTAssertFalse(exists(story, "new1.png"))
+        session.keepRepaint(new: true, chapter: 1, turn: 0)
+        XCTAssertEqual(session.illustrations.map(\.file), ["new2.png"])
+        XCTAssertTrue(session.illustrations[0].chosen)
+        XCTAssertNil(session.illustrations[0].draft)
+        XCTAssertFalse(exists(story, "old.png"))
+        session.addScenePicture(picture(story, "new3.png"), redraw: false)
+        session.keepRepaint(new: false, chapter: 1, turn: 0)
+        XCTAssertEqual(store.illustrations(for: story).map(\.file), ["new2.png"])
+        XCTAssertFalse(exists(story, "new3.png"))
+    }
+
+    func testARedrawReplacesThePictureOutright() {
+        let session = makeSession()
+        let story = session.story
+        session.illustrations = [picture(story, "old.png", chosen: true), picture(story, "waiting.png", draft: true)]
+        session.addScenePicture(picture(story, "redrawn.png"), redraw: true)
+        XCTAssertEqual(session.illustrations.map(\.file), ["redrawn.png"])
+        XCTAssertTrue(session.illustrations[0].chosen)
+        XCTAssertFalse(exists(story, "old.png") || exists(story, "waiting.png"))
+    }
+}

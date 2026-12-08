@@ -150,8 +150,11 @@ extension GameSession {
                              tableRules: store.tableRules(for: story), tableTheme: store.tableTheme(for: story)))
         store.saveMessages(Array(chapterMessages.prefix(point.messageCount)), for: story, chapter: story.chapter)
         store.removeChapters(after: story.chapter, for: story)
-        // Pictures made after this point are unlinked, not deleted; Free up space removes them later.
-        illustrations = point.illustrations
+        // Pictures made after this point are unlinked, not deleted; Free up space removes them later. A turn whose
+        // saved picture was replaced since keeps the one it has now (RepaintRules.restore).
+        illustrations = RepaintRules.restore(saved: point.illustrations, current: illustrations) { [store, story] file in
+            FileManager.default.fileExists(atPath: store.imageURL(file, story: story).path)
+        }
         store.saveIllustrations(illustrations, for: story)
         hostNotes = point.hostNotes
         store.saveHostNotes(hostNotes, for: story)
