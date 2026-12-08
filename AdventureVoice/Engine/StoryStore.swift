@@ -197,6 +197,7 @@ struct Illustration: Codable, Identifiable, Hashable {
     var backend: String
     var created = Date()
     var chosen = false            // the one kept for that turn in the timeline
+    var draft: Bool? = nil        // a new painting waiting beside the one in use (RepaintRules)
 
     var sceneLine: SceneLine { SceneLine(scene: scene, cast: cast, place: place, shot: shot, focus: focus) }
 }
@@ -635,7 +636,7 @@ extension StoryMeta {
 }
 
 extension Illustration {
-    enum CodingKeys: String, CodingKey { case id, chapter, turn, scene, cast, place, shot, focus, file, backend, created, chosen }
+    enum CodingKeys: String, CodingKey { case id, chapter, turn, scene, cast, place, shot, focus, file, backend, created, chosen, draft }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -651,6 +652,7 @@ extension Illustration {
         backend = try c.decodeIfPresent(String.self, forKey: .backend) ?? ""
         created = try c.decodeIfPresent(Date.self, forKey: .created) ?? Date()
         chosen = try c.decodeIfPresent(Bool.self, forKey: .chosen) ?? false
+        draft = try c.decodeIfPresent(Bool.self, forKey: .draft)
     }
 }
 

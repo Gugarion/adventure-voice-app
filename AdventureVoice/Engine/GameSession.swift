@@ -181,6 +181,7 @@ final class GameSession: ObservableObject {
             self?.cloud.storyChanged()
             self?.platform.refreshTableActivity()
         }
+        tidyScenePictures()                 // older stories kept every repaint (RepaintRules)
         platform.attach(self)
     }
 

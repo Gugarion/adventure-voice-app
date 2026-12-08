@@ -579,7 +579,6 @@ private struct EntryView: View {
     }
 }
 
-/// The picture for a DM turn, with re-illustrate and a swipe through earlier attempts.
 /// Apple's Image Playground screen, opened already filled in with the scene, the fixed looks and the
 /// reference picture. Whatever the player confirms is saved into the story like any other picture.
 private struct AppleImageSheet: ViewModifier {
@@ -609,6 +608,7 @@ private struct AppleImageSheet: ViewModifier {
     }
 }
 
+/// The picture for a DM turn, Paint again, and a new painting to compare with the one in use.
 private struct IllustrationStrip: View {
     @ObservedObject var session: GameSession
     let entry: GameSession.Entry
@@ -616,27 +616,25 @@ private struct IllustrationStrip: View {
     @Environment(\.windows) private var windows
 
     var body: some View {
-        let pics = session.pictures(chapter: session.story.chapter, turn: turn)
-        let chosen = pics.first(where: \.chosen) ?? pics.last
+        let chapter = session.story.chapter
+        let pics = session.pictures(chapter: chapter, turn: turn)
+        let current = RepaintRules.current(pics)
         VStack(alignment: .leading, spacing: 6) {
-            if pics.count > 1 {
-                TabView(selection: Binding(get: { chosen?.id }, set: { id in
-                    if let p = pics.first(where: { $0.id == id }) { session.choose(p) }
-                })) {
-                    ForEach(pics) { p in StoredImage(url: session.imageURL(p), fit: true, viewable: true, description: SceneShotRules.plain(p.scene)).tag(Optional(p.id)) }
-                }
-                .tabViewStyle(.page)
-                .frame(height: 280)
-            } else if let p = chosen {
+            if let current, let draft = RepaintRules.draft(pics) {
+                RepaintCompare(now: session.imageURL(current), new: session.imageURL(draft),
+                               description: SceneShotRules.plain(current.scene),
+                               keepNew: { session.keepRepaint(new: true, chapter: chapter, turn: turn) },
+                               keepOld: { session.keepRepaint(new: false, chapter: chapter, turn: turn) })
+            } else if let p = current {
                 StoredImage(url: session.imageURL(p), fit: true, viewable: true, description: SceneShotRules.plain(p.scene)).frame(height: 280)
             }
             if entry.parsed?.scene != nil {
                 PictureButtons(painting: session.illustrating.contains(turn)
-                                   ? session.paintStatus(chapter: session.story.chapter, turn: turn) : nil,
-                               painted: !pics.isEmpty, fromPC: session.picturesFromPC, versions: pics.count,
+                                   ? session.paintStatus(chapter: chapter, turn: turn) : nil,
+                               painted: current != nil, fromPC: session.picturesFromPC,
                                paint: {
                                    if session.phoneHoldsPictures { return windows.explainHeld(.pictures) }
-                                   if !pics.isEmpty { PhoneStats.used(.redoPicture) }
+                                   if current != nil { PhoneStats.used(.redoPicture) }
                                    session.illustrate(entry)
                                },
                                pickFromPC: { windows.show { PCPicturesView(session: session, entry: entry) } })
@@ -645,44 +643,26 @@ private struct IllustrationStrip: View {
     }
 }
 
-/// Under a scene's picture: Paint (again), From my PC, and how many versions there are to swipe through. The
-/// buttons come first; the swipe hint sits beside them when there's room, under them when not. Plain values in,
-/// so the layout gallery can show it too.
+/// Under a scene's picture: Paint (again) and From my PC. Plain values in, so the layout gallery can show it too.
 struct PictureButtons: View {
     let painting: String?               // what's being painted right now, instead of the buttons
     let painted: Bool
     let fromPC: Bool
-    let versions: Int
     let paint: () -> Void
     let pickFromPC: () -> Void
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack {
-                buttons
-                if versions > 1 { Spacer(); swipeHint }
-            }
-            VStack(alignment: .leading, spacing: 4) {
-                ButtonRow { buttons }
-                if versions > 1 { swipeHint }
-            }
-        }
-    }
-
-    @ViewBuilder private var buttons: some View {
         if let painting {
             HStack {
                 ProgressView().controlSize(.small)
                 Text(painting).font(.caption)
             }
         } else {
-            Button(painted ? "Paint again" : "Paint", systemImage: "paintbrush", action: paint).pill()
-            if fromPC { Button("From my PC", systemImage: "desktopcomputer", action: pickFromPC).pill() }
+            ButtonRow {
+                Button(painted ? "Paint again" : "Paint", systemImage: "paintbrush", action: paint).pill()
+                if fromPC { Button("From my PC", systemImage: "desktopcomputer", action: pickFromPC).pill() }
+            }
         }
-    }
-
-    private var swipeHint: some View {
-        Text("Swipe to pick · \(versions) versions").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
     }
 }
 

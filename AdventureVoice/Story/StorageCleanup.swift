@@ -39,6 +39,9 @@ extension StoryStore {
             let before = ModelStorage.size(of: history)
             pruneHistory(history)
             freed += before - ModelStorage.size(of: history)
+            // Repaints older builds kept beside the picture in use (a story tidies itself when it opens, too).
+            let pics = illustrations(for: s)
+            if RepaintRules.needsTidy(pics) { saveIllustrations(RepaintRules.tidy(pics).keep, for: s) }
             unusedPictures(in: s).forEach(remove)
         }
         for u in universes() {
