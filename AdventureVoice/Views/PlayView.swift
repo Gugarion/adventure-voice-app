@@ -1014,10 +1014,10 @@ private struct StoryMenu: View, Equatable {
             Text("Chapter \(chapter)")
             Section("Talk") {
                 Button("Ask the DM", systemImage: "questionmark.bubble", action: ask)
-                Toggle("Hands-free", isOn: Binding(get: { handsFree }, set: setHandsFree))
+                Toggle("Hands-free", systemImage: "ear", isOn: Binding(get: { handsFree }, set: setHandsFree))
                 Button("Confessional", systemImage: "bubble.left.and.text.bubble.right", action: confess)
                 if multiplayer { Button("Skip this moment...", systemImage: "forward", action: skip) }
-                Button("Voice commands", systemImage: "list.bullet.bubble", action: commands)
+                Button("Voice commands", systemImage: "waveform.and.mic", action: commands)
             }
             Section("Story") {
                 Button("Story so far", systemImage: "text.book.closed", action: storySoFar)
