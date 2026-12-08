@@ -416,16 +416,20 @@ private struct GuestPlayView: View {
                                         PartyChoiceCard(choice: c, me: guest.votesLive ? me?.id : nil,
                                                         names: Dictionary(state.seats.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }),
                                                         busy: state.busy, face: { guest.faceRecipe(player: $0) }, send: { guest.send(.choice($0)) })
+                                            .tourSpot(.options)
                                     } else if e.id == lastDM {
                                         // Reactions don't need anyone else here: they wait with the turn.
                                         let reactor = state.reactTurn == e.id ? me?.id : nil
-                                        ForEach(e.options, id: \.letter) { o in
-                                            ReactableOption(option: TurnOption(letter: o.letter, text: o.text), disabled: state.busy,
-                                                            reactions: OptionReactions.by(guest.optionReactions, turn: e.id, letter: o.letter),
-                                                            names: seatNames, face: { guest.faceRecipe(player: $0) }, me: reactor,
-                                                            pick: { guest.say("\(o.letter)) \(o.text)") },
-                                                            react: { guest.reactToOption(turn: e.id, letter: o.letter, emoji: $0) })
+                                        VStack(alignment: .leading, spacing: 8) {      // the turn's own spacing, outlined as one
+                                            ForEach(e.options, id: \.letter) { o in
+                                                ReactableOption(option: TurnOption(letter: o.letter, text: o.text), disabled: state.busy,
+                                                                reactions: OptionReactions.by(guest.optionReactions, turn: e.id, letter: o.letter),
+                                                                names: seatNames, face: { guest.faceRecipe(player: $0) }, me: reactor,
+                                                                pick: { guest.say("\(o.letter)) \(o.text)") },
+                                                                react: { guest.reactToOption(turn: e.id, letter: o.letter, emoji: $0) })
+                                            }
                                         }
+                                        .tourSpot(.options)
                                     } else {
                                         if let picked = picked(after: e) {
                                             // Older turns keep only what was picked, as one line.
@@ -519,6 +523,7 @@ private struct GuestPlayView: View {
             }
             controls
         }
+        .tourCard()                                    // a guided tour's step, above the story (TourViews)
         .toolbar {
             // Built only from the few values it shows, so narration moving on doesn't rebuild it while it's open.
             GuestStoryMenu(chapter: state.chapter, unread: me?.unread.count ?? 0, handsFree: settings.handsFree, canTakeBack: state.takeBack == true,
@@ -531,6 +536,7 @@ private struct GuestPlayView: View {
                            voices: { showVoices = true }, settings: { showSettings = true }, storySoFar: { PhoneStats.used(.storySoFar); showStorySoFar = true },
                            theme: { showTheme = true })
                 .equatable()
+                .tourSpot(.storyMenu)
         }
         .window(isPresented: $showInbox) { GuestInbox(guest: guest, player: me) }
         .window(isPresented: $showSecret) { SecretMove(guest: guest) }
@@ -591,6 +597,7 @@ private struct GuestPlayView: View {
             if guest.notice == notice { guest.notice = nil }
         }
         .onAppear {
+            TourGuide.shared.trigger(.joinedTable)       // the player's tour, the first time this phone joins a table
             if state.crawl != nil { askAboutStats() }
             if let id = state.storyID, let seen = UserDefaults.standard.object(forKey: "table.seen.\(id)") as? Int,
                seen < (state.entries.last?.id ?? 0) {
@@ -598,6 +605,7 @@ private struct GuestPlayView: View {
             }
         }
         .onDisappear {
+            TourGuide.shared.leave(.player)
             talk.stop()
             if let id = state.storyID, let last = guest.state?.entries.last?.id {
                 UserDefaults.standard.set(last, forKey: "table.seen.\(id)")
@@ -615,6 +623,7 @@ private struct GuestPlayView: View {
                     .lineLimit(1...4)
                     .focused($typing)
                     .onSubmit(sendDraft)
+                    .tourSpot(.typeBox)
                     .onChange(of: typing) { _, on in
                         guard on else { return }
                         if let held = talk.editPendingSend() { guest.draft = held }

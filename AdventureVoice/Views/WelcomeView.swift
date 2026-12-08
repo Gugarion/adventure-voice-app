@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The first screen on a new install: start your own story, or join a friend's game.
 struct WelcomeView: View {
-    enum Choice { case ownStory, join }
+    enum Choice { case ownStory, join, tutorial }
     @EnvironmentObject var s: AppSettings
     var done: (Choice?) -> Void
     @State private var step: Choice?
@@ -29,7 +29,15 @@ struct WelcomeView: View {
         }
     }
 
+    /// The choices fill the screen; at the largest text sizes they scroll instead of being squeezed.
     private var choices: some View {
+        ViewThatFits(in: .vertical) {
+            choiceStack
+            ScrollView { choiceStack }
+        }
+    }
+
+    private var choiceStack: some View {
         VStack(spacing: 20) {
             Spacer()
             Image(systemName: "theatermasks.fill").font(.system(size: 56)).foregroundStyle(.theme(.accent))
@@ -47,6 +55,12 @@ struct WelcomeView: View {
             }
             .pill().controlSize(.large)
             Text("Joining a friend needs no API key: their phone runs the story.")
+                .font(.caption).foregroundStyle(.secondary)
+            Button { done(.tutorial) } label: {
+                Label("Try the tutorial first", systemImage: "graduationcap").frame(maxWidth: .infinity)
+            }
+            .pill()
+            Text("A short made-up story that shows how to play. No API key needed.")
                 .font(.caption).foregroundStyle(.secondary)
         }
         .padding(24)
