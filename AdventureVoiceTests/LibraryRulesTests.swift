@@ -6,8 +6,9 @@ import XCTest
 
 final class LibraryRulesTests: XCTestCase {
     func testSecondLine() {
-        XCTAssertEqual(LibraryRules.chapterLine(3, complete: false), "Chapter 3")
-        XCTAssertEqual(LibraryRules.chapterLine(3, complete: true), "Chapter 3 complete")
+        XCTAssertEqual(SessionZero.label(chapter: 3, complete: false, setup: false), "Chapter 3")
+        XCTAssertEqual(SessionZero.label(chapter: 3, complete: true, setup: false), "Chapter 3 complete")
+        XCTAssertEqual(SessionZero.label(chapter: 1, complete: false, setup: true), "Session zero")
         XCTAssertNil(LibraryRules.tableLine(friends: 0, movesWaiting: 0))
         XCTAssertEqual(LibraryRules.tableLine(friends: 1, movesWaiting: 0), "1 friend")
         XCTAssertEqual(LibraryRules.tableLine(friends: 3, movesWaiting: 0), "3 friends")

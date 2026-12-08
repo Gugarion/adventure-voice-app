@@ -242,7 +242,7 @@ struct LibraryView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(s.title).font(.headline)
                 HStack(spacing: 4) {
-                    Text(LibraryRules.chapterLine(s.chapter, complete: s.chapterComplete))
+                    Text(SessionZero.label(chapter: s.chapter, complete: s.chapterComplete, setup: s.inSessionZero == true))
                     Text("·")
                     Text(s.updated, format: .relative(presentation: .named))
                     if let tableLine {

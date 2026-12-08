@@ -14,6 +14,7 @@ struct StoryMeta: Codable, Identifiable, Hashable {
     var contextTokens: Int?           // how big this chapter's conversation was at the last turn, in tokens
     var narratorVoice: VoiceProfile?  // this story's own narrator; nil uses the default from Settings
     var lobby: Bool?                  // started with friends: waits in the lobby until the host starts it
+    var inSessionZero: Bool?          // the setup talk is still going (SessionZero), for the Library's line; nil once the story begins
 }
 
 /// A shared world that several stories (and series) can live in.
@@ -293,6 +294,7 @@ final class StoryStore {
         var s = StoryMeta(title: title)
         s.universeID = universe?.id
         s.openingNote = openingNote
+        s.inSessionZero = bible.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? true : nil
         try? fm.createDirectory(at: artDir(s), withIntermediateDirectories: true)
         try? fm.createDirectory(at: dir(s).appendingPathComponent("chapters"), withIntermediateDirectories: true)
         try? fm.createDirectory(at: dir(s).appendingPathComponent("bible-history"), withIntermediateDirectories: true)
@@ -616,7 +618,7 @@ struct Lossy<T: Decodable>: Decodable {
 extension StoryMeta {
     enum CodingKeys: String, CodingKey {
         case id, title, chapter, chapterComplete, created, updated, universeID, universeSummary, openingNote, contextTokens
-        case narratorVoice
+        case narratorVoice, inSessionZero
     }
 
     init(from decoder: Decoder) throws {
@@ -632,6 +634,7 @@ extension StoryMeta {
         openingNote = try c.decodeIfPresent(String.self, forKey: .openingNote)
         contextTokens = try c.decodeIfPresent(Int.self, forKey: .contextTokens)
         narratorVoice = try? c.decodeIfPresent(VoiceProfile.self, forKey: .narratorVoice)
+        inSessionZero = try? c.decodeIfPresent(Bool.self, forKey: .inSessionZero)
     }
 }
 

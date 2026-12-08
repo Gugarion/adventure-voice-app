@@ -41,10 +41,12 @@ extension GameSession {
         } else if party.isMultiplayer {
             parts.append("# Who is asking\n\nThe host of the game.")
         }
-        let transcript = entries.suffix(80).map { e in
+        // Session zero's answers are in the story notes' Session zero settings: the transcript is the story itself.
+        let transcript = Self.storyEntries(entries).suffix(80).map { e in
             e.role == .dm ? "DM: " + (e.parsed?.body ?? e.text) : "Player: " + e.text
         }
-        parts.append("# Chapter \(story.chapter) so far\n\n" + (transcript.isEmpty ? "(it hasn't started yet)" : transcript.joined(separator: "\n\n")))
+        let heading = sessionZero.isRunning ? "Session zero so far" : "Chapter \(story.chapter) so far"
+        parts.append("# \(heading)\n\n" + (transcript.isEmpty ? "(it hasn't started yet)" : transcript.joined(separator: "\n\n")))
         return parts.joined(separator: "\n\n")
     }
 
