@@ -12,6 +12,14 @@ enum NoticeLink: Hashable {
     case settings
 }
 
+/// A notice and what it opens. A later plain notice doesn't take the link: it's kept with the words it came with.
+struct LinkedNotice: Equatable {
+    let text: String
+    let link: NoticeLink
+
+    func opens(shown: String?) -> NoticeLink? { shown == text ? link : nil }
+}
+
 /// The words and the link for a finished picture, so a notice about it opens it.
 enum PictureNotice {
     /// What a picture opens, from what it was painted for: a world entry's card, a look's page, or the scene.
