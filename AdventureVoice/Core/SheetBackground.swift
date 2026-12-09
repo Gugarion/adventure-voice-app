@@ -15,7 +15,8 @@ import Foundation
 /// stopped at the edge of a glow and left a ragged lighter cloud around the front figure (build 49), and skipped
 /// sheets whose background darkens toward the bottom. Floor shadows keep their depth and move with the new grey;
 /// the soft edge around hair and clothes swaps its share of the old grey for the new one, so there's no ring. A
-/// picture whose edge isn't a plain grey (a place, a scene) is left as it is.
+/// picture whose edge isn't a plain grey (a place, a scene) is left as it is. Background closed in by the figure
+/// (between an arm and the body, between the legs) is found as flat patches of the same grey and set too.
 enum SheetBackground {
     /// The one background grey, sRGB 128, 128, 128.
     static let grey: UInt8 = 128
@@ -31,6 +32,10 @@ enum SheetBackground {
     static let cell = 12
     /// More background than this means it ran into the figure: the picture is left as it is.
     static let most = 0.92
+    /// A closed gap (between an arm and the body) of at least this many pixels, no less flat than this (the
+    /// largest per-channel standard deviation), is background too.
+    static let minGap = 40
+    static let flatGap = 4.5
 
     /// The sheet with its background set to `grey`, or the same picture when its edge isn't a plain background.
     static func snapped(_ image: CGImage) -> CGImage {
@@ -176,6 +181,36 @@ enum SheetBackground {
             for c in 0..<3 { largest = max(largest, abs(Double(v(j, c)) - local(j, c))) }
             return largest
         }
+
+        // Background seen through gaps (between an arm and the body, between the legs) isn't joined to the edge,
+        // so growing from the edge never reaches it and it kept the painter's grey beside the new one. A closed
+        // patch is background too when every pixel of it is grey, close to the background colour around it, and
+        // the patch is as flat as a painted backdrop: grey cloth has folds and texture, so it stays as it is.
+        var enclosedSeen = [Bool](repeating: false, count: n)
+        func gapCandidate(_ j: Int) -> Bool { !isBackground[j] && isGrey[j] && distanceFromLocal(j) <= Double(near) }
+        for start in 0..<n where !enclosedSeen[start] && gapCandidate(start) {
+            var patch = [start]
+            enclosedSeen[start] = true
+            var at = 0
+            while at < patch.count {
+                let i = patch[at]
+                at += 1
+                let x = i % w
+                for j in [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i >= w ? i - w : -1, i + w < n ? i + w : -1]
+                    where j >= 0 && !enclosedSeen[j] && gapCandidate(j) && diff(i, j) <= near {
+                    enclosedSeen[j] = true
+                    patch.append(j)
+                }
+            }
+            guard patch.count >= minGap else { continue }
+            var mean = [0.0, 0.0, 0.0], square = [0.0, 0.0, 0.0]
+            for i in patch { for c in 0..<3 { let x = Double(v(i, c)); mean[c] += x; square[c] += x * x } }
+            let m = Double(patch.count)
+            let spread = (0..<3).map { c in (max(0, square[c] / m - (mean[c] / m) * (mean[c] / m))).squareRoot() }.max() ?? 0
+            guard spread <= flatGap else { continue }
+            for i in patch { isBackground[i] = true; found.append(i) }
+        }
+        guard Double(found.count) <= Double(n) * most else { return false }
 
         var out = [Double](repeating: 0, count: n * 3)
         for i in 0..<n { for c in 0..<3 { out[i * 3 + c] = Double(v(i, c)) } }

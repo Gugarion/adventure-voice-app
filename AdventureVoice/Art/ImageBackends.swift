@@ -24,6 +24,8 @@ struct ImagePrompt {
     var fromEarlierSheet = false
     /// A member's sheet drawn from their kind's sheet (picture 1): the kind's name (KindRules).
     var kindName: String? = nil
+    /// That kind's shared look, which the member's sheet leaves out (KindRules.ownLook).
+    var kindLook: String? = nil
     /// A fix to the sheet in picture 1 (SheetFixRules): the edit to make, everything else kept.
     var fixEdit: String? = nil
     /// Called with ComfyUI's job id once the PC has taken the job, so the app can collect it later
@@ -218,7 +220,10 @@ struct QwenEditBackend: ImageBackend {
         case .characterSheet:
             // Drawn from the look before a change, or from the player's photo (the person in picture 1).
             if !p.references.isEmpty, let l = p.looks.first {
-                if let kind = p.kindName { return KindRules.memberSheetPrompt(look: l.look, kindName: kind, style: style) }
+                if let kind = p.kindName {
+                    let own = KindRules.ownLook(l.look, kindName: kind, kindLook: p.kindLook)
+                    return KindRules.memberSheetPrompt(look: own, kindName: kind, style: style)
+                }
                 return p.fromEarlierSheet ? LookRules.changedSheetPrompt(look: l.look, style: style, character: true)
                     : CharacterPhotoRules.sheetPrompt(name: l.name, look: l.look, style: style)
             }

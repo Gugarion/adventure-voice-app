@@ -207,6 +207,7 @@ extension GameSession {
                                      kind: figure ? .characterSheet : .placeSheet)
                 prompt.fromEarlierSheet = before != nil
                 prompt.kindName = kind?.name
+                prompt.kindLook = kind == nil ? nil : visualGuide.kind(of: e)?.look
             } else {
                 prompt = scenePrompt(job.sceneLine, turn: job.turn ?? 0, chapter: job.chapter)
             }

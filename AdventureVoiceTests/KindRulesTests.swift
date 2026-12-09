@@ -20,13 +20,20 @@ final class KindRulesTests: XCTestCase {
     }
 
     func testMemberSheetCopiesTheKindFromPictureOne() {
-        let p = KindRules.memberSheetPrompt(look: "One of the Ashkin: tall. young", kindName: "Ashkin", style: "Ink")
-        XCTAssertTrue(p.hasPrefix("Ink. Full-figure reference painting of One of the Ashkin"))
+        let own = KindRules.ownLook(KindRules.look("young, red sash.", kindName: "Ashkin", kindLook: "tall"), kindName: "Ashkin", kindLook: "tall")
+        XCTAssertEqual(own, "young, red sash.", "the kind's look stays out of the member's sheet")
+        let p = KindRules.memberSheetPrompt(look: own, kindName: "Ashkin", style: "Ink")
+        XCTAssertTrue(p.hasPrefix("Ink. Full-figure reference painting of young, red sash. This character"), p)
         XCTAssertTrue(p.contains("This character is one of the Ashkin, the same species as the being in picture 1"))
         XCTAssertFalse(p.contains("Ithren"), "a name in the prompt gets painted as a label")
         XCTAssertTrue(p.contains("keep only the species traits"))
         XCTAssertTrue(p.contains("Everything else follows this description, not picture 1"))
-        XCTAssertTrue(p.hasSuffix(CharacterPhotoRules.sheetLayout(look: "One of the Ashkin: tall. young")))
+        XCTAssertTrue(p.hasSuffix(CharacterPhotoRules.sheetLayout(look: own)))
+    }
+
+    func testOwnLookFallsBackToTheKind() {
+        XCTAssertEqual(KindRules.ownLook(KindRules.look("", kindName: "Ashkin", kindLook: "tall"), kindName: "Ashkin", kindLook: "tall"), "tall")
+        XCTAssertEqual(KindRules.ownLook("young", kindName: "Ashkin", kindLook: nil), "young")
     }
 
     func testHeadCropWithoutAFaceIsTheTopOfTheFrontView() {
