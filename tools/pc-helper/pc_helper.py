@@ -89,6 +89,9 @@ def main():
     ap.add_argument("--idle-minutes", type=float, default=20, help="stop a service after this long unused")
     ap.add_argument("--log-dir", default=HERE)
     ap.add_argument("--picture-prefix", default="adventure", help="file name prefix of the app's pictures in ComfyUI's output folder")
+    ap.add_argument("--reserve-vram", default="3",
+                    help="GB of video memory ComfyUI leaves free; without it a 12 GB card overfills, spills into "
+                         "system memory, and a sheet takes minutes where it took under one")
     ap.add_argument("--token", default=os.environ.get("ADVENTURE_HELPER_TOKEN", ""),
                     help="shared secret the app must send in the X-Adventure-Token header")
     a = ap.parse_args()
@@ -97,7 +100,8 @@ def main():
     py_embedded = os.path.join(a.comfy_dir, "python_embeded", "python.exe")
     comfy = Service("comfy",
                     [py_embedded, "-s", os.path.join("ComfyUI", "main.py"), "--windows-standalone-build",
-                     "--listen", "127.0.0.1", "--port", str(a.comfy_port), "--disable-auto-launch"],
+                     "--listen", "127.0.0.1", "--port", str(a.comfy_port), "--disable-auto-launch",
+                     "--reserve-vram", str(a.reserve_vram)],
                     a.comfy_dir, a.comfy_port, "/system_stats", os.path.join(a.log_dir, "comfy.log"))
     services = {"comfy": comfy}
 
