@@ -369,8 +369,9 @@ final class StoryStore {
         try? fm.createDirectory(at: dir(s).appendingPathComponent("bible-history"), withIntermediateDirectories: true)
         save(s)
         saveBible(bible, for: s)
-        // A new story in a universe inherits the universe's art style and established looks.
-        if let universe, let sibling = stories(in: universe).first(where: { $0.id != s.id && !visualGuide(for: $0).entries.isEmpty }) {
+        // A new story in a universe inherits the universe's art style and established looks: a shared universe's
+        // seed (Engine/UniverseLibrary.swift), or else the looks of a story already in it.
+        if let universe, !plantSeed(of: universe, in: s), let sibling = stories(in: universe).first(where: { $0.id != s.id && !visualGuide(for: $0).entries.isEmpty }) {
             saveVisualGuide(visualGuide(for: sibling), for: s)
         }
         return s
@@ -444,6 +445,7 @@ final class StoryStore {
         guard let u = universe(story.universeID) else { return nil }
         let bible = universeBible(u).trimmingCharacters(in: .whitespacesAndNewlines)
         var text = "# Universe: \(u.name)\n\n"
+        if let rule = libraryInfo(for: u)?.manifest.ceiling?.dmRule { text += "**Limit for this universe:** \(rule)\n\n" }
         text += bible.isEmpty ? "(The universe bible is empty: this is a new universe. Build it during session zero.)" : bible
         let others = stories(in: u).filter { $0.id != story.id }.sorted { $0.created < $1.created }
         text += "\n\n## Other stories in this universe\n"
