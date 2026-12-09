@@ -82,7 +82,7 @@ final class GameSession: ObservableObject {
     @Published var checkingLooks = false
     @Published var describingLooks = false             // "Describe the empty looks" is waiting for the DM
     @Published var lookReview: LookReview.Result?          // "Review everything": what Apply all would take
-    @Published var reviewUndo: VisualGuide?                // the guide before Apply all, for Undo
+    @Published var reviewUndo: ReviewUndo?                 // what Apply all changed, for Undo
     /// Every entry that applies here (this story's, its universe's, every story's); the voices use `effective`.
     @Published private(set) var pronunciations: [Pronunciation] { didSet { narrator.pronunciations = Pronunciation.effective(pronunciations) } }
     var answering: Set<UUID> = []                    // players whose question is being answered now

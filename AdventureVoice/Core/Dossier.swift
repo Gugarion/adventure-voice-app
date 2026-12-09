@@ -60,8 +60,6 @@ struct LookLayer: Codable, Hashable, Identifiable {
     var sheet: String? = nil
     /// Decided by the DM and not shown to the table until the story reveals it.
     var secret: Bool? = nil
-    /// Who asked for it, while the DM hasn't shown it in the story yet (a player's own change waits for that).
-    var pending: Bool? = nil
     /// The shared designs shown from this layer on, when it changes them (a new livery). Nil: unchanged.
     var shares: [SharedUse]? = nil
     /// True when the change is part of the world as it stands (set while building the world, in session zero),
@@ -255,7 +253,7 @@ enum DossierRules {
     /// illusion they see through is left out), nil for the table and its pictures.
     static func resolve(anchor: [LookTrait], layers: [LookLayer], at m: StoryMoment, card: KindCard? = nil,
                         born: Int? = nil, clock: StoryClock? = nil, viewer: String? = nil) -> ResolvedLook {
-        var active = layers.filter { $0.applies(at: m) && $0.pending != true && $0.secret != true }
+        var active = layers.filter { $0.applies(at: m) && $0.secret != true }
         if let viewer { active.removeAll { $0.seenThroughBy?.contains(viewer) == true } }
         active.sort { $0.start < $1.start }
         let age = Self.age(born: born, clock: clock, chapter: m.chapter)
@@ -373,7 +371,6 @@ enum DossierRules {
             var s = "\(l.label) (\(l.lasts.rawValue)"
             if let e = l.end { s += ", ends \(e.label.lowercased())" }
             if let u = l.until { s += ", \(u)" }
-            if l.pending == true { s += ", a player's change you haven't shown yet" }
             if l.secret == true { s += ", secret" }
             bits.append(s + ")")
         }
@@ -412,8 +409,8 @@ enum DossierRules {
         return list
     }
 
-    /// Layers whose time ran out without the DM saying what happened, as of `m`: a temporary layer with no end
-    /// past its leads-by, and ends that were never set. The upkeep check sends these to the DM.
+    /// Layers still in effect past their leads-by chapter, as of `m`: the DM was to say by then what they led
+    /// to. The upkeep check sends these to the DM.
     static func overdue(_ layers: [LookLayer], at m: StoryMoment) -> [LookLayer] {
         layers.filter { l in
             guard l.applies(at: m) else { return false }
@@ -425,6 +422,13 @@ enum DossierRules {
     /// The moments the timeline has something to show: the anchor's, each layer's start and end, and `now`.
     static func marks(first: StoryMoment, layers: [LookLayer], now: StoryMoment) -> [StoryMoment] {
         Array(Set([first, now] + layers.flatMap { [$0.start] + [$0.end].compactMap { $0 } })).sorted()
+    }
+
+    /// Whether two looks say the same words, whatever their order and punctuation: a look split into traits
+    /// is not a new look, so its sheet isn't painted again.
+    static func sameWords(_ a: String, _ b: String) -> Bool {
+        func bag(_ s: String) -> [String] { s.lowercased().split { !$0.isLetter && !$0.isNumber && $0 != "-" && $0 != "'" }.map(String.init).sorted() }
+        return bag(a) == bag(b)
     }
 
     /// When a change is in effect, for its row: "From chapter 3, turn 2", "Chapter 3 to chapter 5".
@@ -487,7 +491,7 @@ enum LayerSheetRules {
         return "\(style). Reference painting of \(what.isEmpty ? "a creature" : lowered(what)), entirely as described, with nothing of any other body or clothing. \(formLayout)"
     }
 
-    static let formLayout = "The same one shown three times side by side, identical in every view, in this order from left to right: a front view facing the viewer; a three-quarter view turned halfway toward the right edge of the picture; a side profile facing the right edge of the picture. The whole body fits inside the frame. Plain flat even grey background, the same grey everywhere, with no floor, horizon, vignette or shading."
+    static let formLayout = "The same one shown three times side by side, identical in every view, in this order from left to right: a front view facing the viewer; a full side profile facing the right edge of the picture; a back view. The whole body fits inside the frame. Plain flat even grey background, the same grey everywhere, with no floor, horizon, vignette or shading."
 
     /// The sheet of swapped traits, edited from the anchor's sheet in picture 1: only the named traits change.
     static func swapPrompt(_ changes: [String], character: Bool) -> String {

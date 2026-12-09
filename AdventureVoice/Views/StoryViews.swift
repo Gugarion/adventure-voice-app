@@ -115,7 +115,7 @@ struct VisualGuideView: View {
                                 Button { editing = e } label: {
                                     LookRow(name: e.name,
                                             kindLine: Self.kindLine(e, in: session.visualGuide),
-                                            look: e.look.isEmpty ? "No description yet." : e.look, changes: e.layers?.count,
+                                            look: e.look.isEmpty ? "No description yet." : e.look, changes: e.layers?.filter { $0.secret != true }.count,
                                             tips: session.lookTip(e.key)?.tips.count,
                                             painting: session.paintingSheets.contains(e.key),
                                             draft: session.sheetDrafts[e.key] != nil,

@@ -29,7 +29,9 @@ extension GameSession {
         var l = layer
         if story.inSessionZero == true { l.world = true }
         if let old {
-            if list[old].paint != l.paint || list[old].sets != l.sets || list[old].text != l.text { l.sheet = nil; deleteSheetFile(list[old].sheet) }
+            if list[old].paint != l.paint || list[old].sets != l.sets || list[old].text != l.text || list[old].secret != l.secret {
+                l.sheet = nil; deleteSheetFile(list[old].sheet); sheetsTried.remove(key + "#" + l.id)
+            }
             list[old] = l
         } else {
             l.id = DossierRules.uniqueID(l.id.isEmpty ? DossierRules.slug(l.label) : l.id, in: list)

@@ -12,7 +12,7 @@ struct DossierChangesSection: View {
 
     var body: some View {
         let current = session.visualGuide.entry(entry.key)
-        let layers = (current?.layers ?? []).sorted { $0.start < $1.start }
+        let layers = (current?.layers ?? []).filter { $0.secret != true }.sorted { $0.start < $1.start }   // a DM secret is a spoiler
         let now = session.storyNow
         Section {
             ForEach(layers) { l in
@@ -21,9 +21,6 @@ struct DossierChangesSection: View {
                     Text("\(l.type.label), \(l.lasts.label.lowercased()). \(DossierRules.span(l)).")
                         .font(.caption2).foregroundStyle(.secondary)
                     if let words = Self.words(l) { Text(words).font(.caption) }
-                    if l.pending == true {
-                        Text("Waiting for the DM to show it in the story.").font(.caption2).foregroundStyle(.secondary)
-                    }
                 }
                 .swipeActions {
                     Button("Remove", systemImage: "trash", role: .destructive) { session.removeLayer(l.id, on: entry.key) }
@@ -196,7 +193,7 @@ struct KindCardSection: View {
     var body: some View {
         let card = session.visualGuide.entry(entry.key)?.card
         Section {
-            TextField("Rules from, such as: Tolkien dwarves, or new", text: $source)
+            TextField("Rules from, such as: classic fantasy dwarves, or new", text: $source)
             TextField("Every member shows (one per line)", text: $mustShow, axis: .vertical).lineLimit(2...6)
             TextField("Members differ in, one per line, such as\nhair: black, auburn or silver", text: $varies, axis: .vertical).lineLimit(2...6)
             Button("Save the card", systemImage: "checkmark") { save() }

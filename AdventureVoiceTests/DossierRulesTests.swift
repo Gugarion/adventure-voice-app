@@ -198,10 +198,10 @@ final class DossierRulesTests: XCTestCase {
     }
 
     func testAKindCardMergesAndLocksWhatMembersShare() {
-        let first = LookTools.card(["source": "Romero zombies: slow, shambling", "must_show": ["grey skin"], "varies": ["hair": "any"],
+        let first = LookTools.card(["source": "slow, shambling film zombies", "must_show": ["grey skin"], "varies": ["hair": "any"],
                                     "questions": [["question": "Can any of them run?", "decided_by": "dm", "secret": true]]], old: nil)
         XCTAssertFalse(first.locked)
-        XCTAssertEqual(first.card?.source, "Romero zombies: slow, shambling")
+        XCTAssertEqual(first.card?.source, "slow, shambling film zombies")
         XCTAssertEqual(first.card?.openQuestions.count, 0, "a question the DM keeps secret isn't asked of anyone")
         let again = LookTools.card(["must_show": ["green skin"], "questions": [["question": "Can any of them run?"]]], old: first.card)
         XCTAssertTrue(again.locked)
@@ -233,6 +233,17 @@ final class DossierRulesTests: XCTestCase {
         e.traits = [LookTrait(key: "hair", text: "short copper hair")]
         e.layers = nil
         XCTAssertNil(LookUpkeep.backfillNote(guide: VisualGuide(style: "Ink", entries: [e], clock: StoryClock(years: ["1": 1200])), now: at(5)))
+    }
+
+    func testTheSameWordsInAnotherOrderAreNotANewLook() {
+        XCTAssertTrue(DossierRules.sameWords("short copper hair, green eyes", "Green eyes. Short copper hair."))
+        XCTAssertFalse(DossierRules.sameWords("short copper hair, green eyes", "Green eyes. Long copper hair."))
+    }
+
+    func testASecretChangeNeverPaints() {
+        var curse = LookLayer(id: "raven", label: "Raven curse", start: at(1), paint: .replace, text: "a raven")
+        curse.secret = true
+        XCTAssertEqual(DossierRules.resolve(anchor: tamsin, layers: [curse], at: at(2)).replacedBy, nil)
     }
 
     // MARK: Older stories

@@ -498,7 +498,7 @@ extension GameSession {
         }
         // Changes that need a sheet of their own (a new body, swapped traits) get one once the anchor has one.
         for e in visualGuide.entries where e.referenceImage != nil || e.kind == "character" {
-            for l in e.layers ?? [] where l.sheet == nil && l.paint != .onTop && l.pending != true && !sheetsTried.contains(e.key + "#" + l.id) {
+            for l in e.layers ?? [] where l.sheet == nil && l.paint != .onTop && l.secret != true && !sheetsTried.contains(e.key + "#" + l.id) {
                 if l.paint != .replace, e.referenceImage == nil { continue }
                 sheetsTried.insert(e.key + "#" + l.id)
                 queueLayerSheet(e.key, layer: l.id)

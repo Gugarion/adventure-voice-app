@@ -53,4 +53,21 @@ final class LookReviewTests: XCTestCase {
         XCTAssertEqual(out.guide.entry("bryn")?.species, "dune-folk-people")
         XCTAssertEqual(out.changed, ["sillari-people", "dune-folk-people", "bryn"])
     }
+
+    func testUndoPutsBackOnlyWhatIsStillAsApplied() {
+        let r = LookReview.Result(items: [LookReview.Item(key: "ael", tips: [], rewrite: "short blue people", mustShow: nil, varies: nil),
+                                          LookReview.Item(key: "bryn", tips: [], rewrite: "tall blue people", mustShow: nil, varies: nil)],
+                                  newKinds: [])
+        let out = LookReview.applied(r, to: guide)
+        let undo = ReviewUndo(before: out.changed.compactMap { guide.entry($0) }, after: out.changed.compactMap { out.guide.entry($0) })
+        var later = out.guide
+        later.entries[2].look = "the DM changed Bryn since"          // bryn
+        later.entries.append(VisualEntry(key: "ferry", kind: "vehicle", name: "Ferry", look: "a raft"))
+        let u = undo.undone(later)
+        XCTAssertEqual(u.restored, ["ael"])
+        XCTAssertEqual(u.skipped, 1)
+        XCTAssertEqual(u.guide.entry("ael")?.look, "blue skin, pointed ears, black hair")
+        XCTAssertEqual(u.guide.entry("bryn")?.look, "the DM changed Bryn since")
+        XCTAssertNotNil(u.guide.entry("ferry"), "what was saved later stays")
+    }
 }

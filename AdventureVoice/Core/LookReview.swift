@@ -87,7 +87,7 @@ enum LookReview {
             if !inherited.isEmpty { s += " | wears through who they serve or belong to: " + inherited.joined(separator: ", ") }
         }
         if e.kind == SharedDesignRules.kind, let w = e.wornBy { s += " | worn by: " + w.joined(separator: ", ") }
-        let changes = (e.layers ?? []).map { "\($0.label) (\(DossierRules.span($0)))" }
+        let changes = (e.layers ?? []).filter { $0.secret != true }.map { "\($0.label) (\(DossierRules.span($0)))" }
         if !changes.isEmpty { s += " | changes: " + changes.joined(separator: "; ") }
         if let picture { s += " | reference picture \(picture)" }
         return s
@@ -164,5 +164,23 @@ enum LookReview {
             }
         }
         return (g, changed)
+    }
+}
+
+/// What Apply all changed (Core/LookReview.swift), for Undo: the entries before and as applied. Undo puts an
+/// entry back only while it is still exactly as applied; a new kind Apply all added is removed the same way.
+struct ReviewUndo: Equatable {
+    var before: [VisualEntry]
+    var after: [VisualEntry]
+
+    func undone(_ guide: VisualGuide) -> (guide: VisualGuide, restored: [String], skipped: Int) {
+        var g = guide
+        var restored: [String] = [], skipped = 0
+        for a in after {
+            guard let i = g.entries.firstIndex(where: { $0.key == a.key }), g.entries[i] == a else { skipped += 1; continue }
+            if let b = before.first(where: { $0.key == a.key }) { g.entries[i] = b } else { g.entries.remove(at: i) }
+            restored.append(a.key)
+        }
+        return (g, restored, skipped)
     }
 }

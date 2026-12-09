@@ -8,6 +8,8 @@ extension GameSession {
     /// The most reference pictures sent with one review, and the largest file sent as one.
     static let reviewPictures = 12
     static let reviewPictureBytes = 3_500_000
+    /// All pictures together stay well under the API's 32 MB per request (base64 adds a third).
+    static let reviewPicturesTotal = 15_000_000
 
     func reviewEverything() {
         guard !checkingLooks, !visualGuide.entries.isEmpty else { return }
@@ -18,9 +20,11 @@ extension GameSession {
         var pictured: [String] = []
         var pictures: [DMPart] = []
         let order = guide.entries.filter { $0.kind == KindRules.kind } + guide.entries.filter { $0.kind != KindRules.kind }
+        var total = 0
         for e in order where pictured.count < Self.reviewPictures {
             guard let file = e.referenceImage, let data = try? Data(contentsOf: store.imageURL(file, story: story)),
-                  data.count <= Self.reviewPictureBytes else { continue }
+                  data.count <= Self.reviewPictureBytes, total + data.count <= Self.reviewPicturesTotal else { continue }
+            total += data.count
             pictured.append(e.key)
             pictures.append(.picture(DMPicture(data: data, mediaType: file.lowercased().hasSuffix(".png") ? "image/png" : "image/jpeg")))
         }
@@ -49,20 +53,33 @@ extension GameSession {
     }
 
     /// Takes every suggestion of the last review at once. The DM is told in one note; sheets of changed looks
-    /// are painted again; Undo puts the guide back as it was.
+    /// are painted again; Undo puts back those entries, as long as nothing has changed them since.
     func applyReview() {
         guard let r = lookReview else { return }
         let before = visualGuide
         let result = LookReview.applied(r, to: before)
         guard !result.changed.isEmpty else { lookReview = nil; return }
-        reviewUndo = before
         let stale = result.changed.filter { before.entry($0)?.sheet == true }
         replaceVisualGuide(result.guide, changedSheets: stale)
+        reviewUndo = ReviewUndo(before: result.changed.compactMap { before.entry($0) },
+                                after: result.changed.compactMap { visualGuide.entry($0) })
         for k in result.changed { lookTips[k] = nil }
         lookReview = nil
         let names = result.changed.compactMap { result.guide.entry($0)?.name }
         addHostNote("The host took the review's suggestions for: \(names.joined(separator: ", ")). They're saved: narrate to match, and don't send them again with save_looks.")
         if result.changed.count == 1 { offerRedraw(key: result.changed[0]) }
+    }
+
+    /// Puts back the entries Apply all changed. One changed since (by the DM, the host or a new sheet) is left
+    /// as it is now, so nothing saved later is lost.
+    func undoReview() {
+        guard let u = reviewUndo else { return }
+        reviewUndo = nil
+        let r = u.undone(visualGuide)
+        guard !r.restored.isEmpty else { notice = "Those looks have changed since, so they stay as they are."; return }
+        replaceVisualGuide(r.guide, changedSheets: r.restored.filter { r.guide.entry($0)?.sheet == true })
+        addHostNote("The host undid the review's suggestions for: \(r.restored.compactMap { key in r.guide.entry(key)?.name ?? u.after.first { $0.key == key }?.name }.joined(separator: ", ")). Those looks are as they were before.")
+        if r.skipped > 0 { notice = "\(r.skipped) look\(r.skipped == 1 ? " was" : "s were") changed since and stayed as now." }
     }
 
     /// Without a key: the free quick checks on the art style and every look.
@@ -76,14 +93,5 @@ extension GameSession {
         }
         lookTips = found
         notice = found.isEmpty ? "Every look reads well for the painter." : "\(found.count) look\(found.count == 1 ? " has" : "s have") tips. They're marked in Looks."
-    }
-
-    /// Puts the guide back as it was before Apply all.
-    func undoReview() {
-        guard let g = reviewUndo else { return }
-        let changed = g.entries.filter { $0 != visualGuide.entry($0.key) }.map(\.key)
-        replaceVisualGuide(g, changedSheets: changed.filter { g.entry($0)?.sheet == true })
-        reviewUndo = nil
-        addHostNote("The host undid the review's suggestions; the looks are as they were before.")
     }
 }

@@ -175,6 +175,10 @@ extension GameSession {
                 if old.kind == KindRules.kind { locked.append(old.name) } else { lockedDesigns.append(old.name) }
             } else if let traits {
                 entry.setAnchor(traits: traits)
+                // The same words split into traits keep the saved wording, so the sheet isn't painted again.
+                if let old, DossierRules.sameWords(old.look, entry.look) { entry.look = old.look }
+            } else if let old, DossierRules.sameWords(old.look, look) {
+                // Reworded only (order, punctuation): nothing to change.
             } else if old?.look != look {
                 entry.setAnchor(look)
             }

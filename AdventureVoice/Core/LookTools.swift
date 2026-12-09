@@ -184,7 +184,7 @@ enum LookTools {
                                 ],
                             ],
                             "voice": ["type": "string", "description": "Characters who speak, except player characters: how they sound in 5 to 15 words. Keep it once set."],
-                            "source": ["type": "string", "description": "Species only: the established universe or tradition its rules follow (such as 'Tolkien dwarves', 'Romero zombies: slow, shambling'), or 'new' for one made for this story. Never assume one: ask whoever decides if it isn't clear."],
+                            "source": ["type": "string", "description": "Species only: the established universe or tradition its rules follow (such as 'classic fantasy dwarves', 'slow, shambling film zombies'), or 'new' for one made for this story. Never assume one: ask whoever decides if it isn't clear."],
                             "must_show": ["type": "array", "items": ["type": "string"], "description": "Species only: every trait that marks a member as one of them, short phrases, skin or surface colour included (long pointed ears, pale blue-grey skin, large silver eyes, a long thin tail ending in a tuft). A member's own picture carries the kind only through these words."],
                             "varies": ["type": "object", "additionalProperties": ["type": "string"], "description": "Species only: what members differ in, by trait, with the range, such as {\"hair\": \"black, deep auburn, ash-blond or silver; cropped to waist-long\", \"build\": \"slight to broad\"}. Keep these out of the species' look, so members don't all look the same."],
                             "lifespan": ["type": "string", "description": "Species only: how long they live and age, in a few words."],

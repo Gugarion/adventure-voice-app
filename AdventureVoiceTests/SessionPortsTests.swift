@@ -209,6 +209,11 @@ final class SessionPortsTests: XCTestCase {
             ["key": "ael", "kind": "character", "name": "Ael", "species": "sillari-people", "look": "a young woman in a red jerkin"],
         ]]).isError)
         XCTAssertEqual(session.visualGuide.entry("kit")?.look, "Green eyes. Short copper hair.")
+        // The same words split into traits are not a new look: the sheet stays and nothing is rechecked.
+        XCTAssertFalse(call("save_looks", ["entries": [["key": "ael", "kind": "character", "name": "Ael",
+                                                        "traits": ["clothing": "in a red jerkin", "age": "a young woman"]]]]).text.contains("picture check"))
+        XCTAssertEqual(session.visualGuide.entry("ael")?.look, "a young woman in a red jerkin")
+        XCTAssertFalse(session.staleSheets.contains("ael"))
         // A later save with one entry leaves the others as they were.
         let r = call("save_looks", ["entries": [["key": "ferry", "kind": "vehicle", "name": "Ferry", "look": "a flat wooden ferry"]]])
         XCTAssertEqual(session.visualGuide.entries.map(\.key), ["kit", "sillari-people", "ael", "ferry"])
