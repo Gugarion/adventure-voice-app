@@ -67,10 +67,11 @@ enum KindRules {
     }
 
     /// What a member has of their own (see memberSheetPrompt): the kind's varying traits, and hair when the
-    /// member's look names it.
+    /// member's look names it (a shaved head too: in a PC test the kind's long hair came back in one view).
     static func ownTraits(look: String, varies: [String]) -> [String] {
         var out = varies
-        if look.lowercased().contains("hair"), !out.contains("hair") { out.append("hair") }
+        let l = look.lowercased()
+        if ["hair", "bald", "shaved head", "shaven head"].contains(where: l.contains), !out.contains("hair") { out.append("hair") }
         return out
     }
 
