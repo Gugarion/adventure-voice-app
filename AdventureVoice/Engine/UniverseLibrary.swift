@@ -308,7 +308,18 @@ enum UniverseLibrary {
     }
 
     /// Reads and checks a universe file without changing anything.
+    /// The largest universe file opened at all, checked before it's read.
+    static let maxFileBytes = 300 * 1024 * 1024
+
+    /// Opens a universe file on disk, checking its size before reading it.
+    static func open(url: URL) throws -> Opened {
+        let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        guard size <= maxFileBytes else { throw DMError(message: "This file is too big to open.") }
+        return try open(try Data(contentsOf: url))
+    }
+
     static func open(_ data: Data) throws -> Opened {
+        guard data.count <= maxFileBytes else { throw DMError(message: "This file is too big to open.") }
         var files = try ZipStore.read(data)
         let m = try check(&files)
         return Opened(manifest: m, files: files)
@@ -344,6 +355,9 @@ enum UniverseLibrary {
         decoder.dateDecodingStrategy = .iso8601
         func decode<T: Decodable>(_ t: T.Type, _ path: String) -> T? { o.files[path].flatMap { try? decoder.decode(t, from: $0) } }
 
+        // Picture names inside the file are someone else's words: only a plain name of a picture that is really
+        // in the file's art folder is kept, so no name can reach another file on this phone.
+        let art = artNames(o.files)
         var world = decode(World.self, UniversePackage.worldPath) ?? World()
         world.entries = Array(world.entries.prefix(UniversePackage.maxEntries)).map(UniverseRules.fresh)
         var guide = decode(VisualGuide.self, UniversePackage.guidePath) ?? VisualGuide()
@@ -351,7 +365,7 @@ enum UniverseLibrary {
             var e = e
             e.photo = nil
             e.look = UniversePackage.capped(e.look)
-            return e
+            return safePictures(e, art: art)
         }
         guide.style = UniversePackage.capped(guide.style)
         var sealedBible: String? = nil
@@ -363,7 +377,11 @@ enum UniverseLibrary {
             }
         }
         // A world entry must never carry a player's claim from someone else's table.
-        world.entries = world.entries.filter { $0.tier != .claim }
+        world.entries = world.entries.filter { $0.tier != .claim }.map { e in
+            var e = e
+            e.picture = safePicture(e.picture, art: art)
+            return e
+        }
 
         let existing = store.universes().first { store.libraryInfo(for: $0)?.manifest.id == m.id }
         if let u = existing, let have = store.libraryInfo(for: u) {
@@ -387,6 +405,42 @@ enum UniverseLibrary {
         return Installed(universe: u, updated: false)
     }
 
+    /// The plain picture names in a file's art folder.
+    static func artNames(_ files: [String: Data]) -> Set<String> {
+        Set(files.keys.compactMap { path -> String? in
+            guard path.hasPrefix(UniversePackage.artFolder) else { return nil }
+            let name = String(path.dropFirst(UniversePackage.artFolder.count))
+            return safePicture(name, art: nil)
+        })
+    }
+
+    /// `name` when it's a plain picture name (no folders, no "..") and, given `art`, one of those pictures.
+    static func safePicture(_ name: String?, art: Set<String>?) -> String? {
+        guard let name, !name.isEmpty, !name.contains("/"), !name.contains("\\"), !name.contains(".."),
+              !name.hasPrefix("."), ZipStore.safePath(name) != nil, UniversePackage.isPicture(name) else { return nil }
+        if let art, !art.contains(name) { return nil }
+        return name
+    }
+
+    /// A look whose picture names all point at pictures in the file; any other name is dropped with its sheet.
+    static func safePictures(_ e: VisualEntry, art: Set<String>) -> VisualEntry {
+        var e = e
+        e.referenceImage = safePicture(e.referenceImage, art: art)
+        if e.referenceImage == nil { e.sheet = nil }
+        e.earlier = e.earlier?.map { era in
+            var era = era
+            era.referenceImage = safePicture(era.referenceImage, art: art)
+            if era.referenceImage == nil { era.sheet = nil }
+            return era
+        }
+        e.layers = e.layers?.map { l in
+            var l = l
+            l.sheet = safePicture(l.sheet, art: art)
+            return l
+        }
+        return e
+    }
+
     private static func plant(_ o: Opened, world: World, base: World, guide: VisualGuide, sealedBible: String?, into u: UniverseMeta,
                               store: StoryStore, curated: Bool, own: Bool) throws {
         let fm = FileManager.default
@@ -396,8 +450,7 @@ enum UniverseLibrary {
         try? fm.removeItem(at: art)
         try fm.createDirectory(at: art, withIntermediateDirectories: true)
         for (path, data) in o.files where path.hasPrefix(UniversePackage.artFolder) {
-            let name = String(path.dropFirst(UniversePackage.artFolder.count))
-            guard !name.contains("/"), UniversePackage.isPicture(name) else { continue }
+            guard let name = safePicture(String(path.dropFirst(UniversePackage.artFolder.count)), art: nil) else { continue }
             try data.write(to: art.appendingPathComponent(name), options: .atomic)
         }
         let clips = seed.appendingPathComponent("voices", isDirectory: true)
@@ -405,7 +458,7 @@ enum UniverseLibrary {
         for (path, data) in o.files where path.hasPrefix(UniversePackage.voiceClipFolder) {
             try fm.createDirectory(at: clips, withIntermediateDirectories: true)
             let name = String(path.dropFirst(UniversePackage.voiceClipFolder.count))
-            guard !name.contains("/") else { continue }
+            guard !name.contains("/"), !name.contains(".."), !name.hasPrefix("."), ZipStore.safePath(name) != nil else { continue }
             try data.write(to: clips.appendingPathComponent(name), options: .atomic)
         }
         if let c = o.cover { try c.write(to: seed.appendingPathComponent("cover.jpg"), options: .atomic) }

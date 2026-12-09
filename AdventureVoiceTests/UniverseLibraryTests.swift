@@ -272,4 +272,64 @@ final class UniverseLibraryTests: XCTestCase {
         let fresh = other.createStory(title: "Picnic", bible: "", universe: installed.universe)
         XCTAssertTrue(other.universeContext(for: fresh)?.contains("for children") == true)
     }
+
+    // MARK: Names inside someone else's file
+
+    func testPictureNamesFromAFileNeverReachOtherFiles() throws {
+        var m = UniverseManifest(title: "Crooked Isles")
+        m.secrets = .sealed
+        let png = Data([0x89, 0x50, 0x4E, 0x47, 1, 2, 3])
+        var good = VisualEntry(key: "warden", kind: "character", name: "The Warden", look: "a tall woman in grey")
+        good.referenceImage = "warden.png"
+        good.sheet = true
+        var sneaky = VisualEntry(key: "thief", kind: "character", name: "The Thief", look: "a hooded man")
+        sneaky.referenceImage = "../world.json"
+        sneaky.sheet = true
+        var missing = VisualEntry(key: "ghost", kind: "character", name: "The Ghost", look: "pale")
+        missing.referenceImage = "not-in-the-file.png"
+        var layered = VisualEntry(key: "wolf", kind: "character", name: "The Wolf", look: "grey fur")
+        layered.layers = [LookLayer(id: "scar", label: "Scar", type: .injury, start: StoryMoment(chapter: 1, turn: 0),
+                                    lasts: .permanent, paint: .onTop, sheet: "../../Stories/other/bible.md")]
+        var guide = VisualGuide()
+        guide.entries = [good, sneaky, missing, layered]
+        var place = WorldEntry(id: "isle", kind: .land, name: "Crooked Isle", known: "Rocks and gulls.", common: true)
+        place.picture = "../../../bible.md"
+        var hidden = WorldEntry(id: "vault", kind: .place, name: "The Drowned Vault", known: "Under the isle.")
+        hidden.picture = "..\\..\\world.json"
+        let data = try UniverseLibrary.pack(m, world: World(entries: [place]), sealed: [hidden], guide: guide,
+                                            art: ["warden.png": png])
+        let installed = try UniverseLibrary.install(try UniverseLibrary.open(data), store: store)
+        let seed = store.seedDir(installed.universe)
+        let looks = try XCTUnwrap(store.load(VisualGuide.self, seed.appendingPathComponent("looks.json")))
+        let byKey = Dictionary(uniqueKeysWithValues: looks.entries.map { ($0.key, $0) })
+        XCTAssertEqual(byKey["warden"]?.referenceImage, "warden.png", "a picture that is in the file stays")
+        XCTAssertNil(byKey["thief"]?.referenceImage)
+        XCTAssertNil(byKey["thief"]?.sheet, "no sheet without its picture")
+        XCTAssertNil(byKey["ghost"]?.referenceImage, "a name of a picture the file doesn't have is dropped")
+        XCTAssertNil(byKey["wolf"]?.layers?.first?.sheet)
+        let world = try XCTUnwrap(store.load(World.self, seed.appendingPathComponent("world.json")))
+        XCTAssertTrue(world.entries.allSatisfy { $0.picture == nil }, "open and sealed entries alike")
+    }
+
+    func testPictureFileNamesStayInsideTheStory() {
+        let s = store.createStory(title: "Test", bible: "")
+        let art = store.artDir(s).standardizedFileURL.path
+        for name in ["../world.json", "../../other/bible.md", "..", ".", "", "a/b/c.png", "..\\x.png"] {
+            let url = store.imageURL(name, story: s).standardizedFileURL
+            XCTAssertEqual(url.deletingLastPathComponent().path, art, name)
+        }
+        XCTAssertEqual(store.imageURL("scene-1.jpg", story: s).lastPathComponent, "scene-1.jpg")
+    }
+
+    func testAnOversizedFileIsRefusedBeforeReading() throws {
+        let url = folder.appendingPathComponent("huge.atworld")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        FileManager.default.createFile(atPath: url.path, contents: nil)
+        let handle = try FileHandle(forWritingTo: url)
+        try handle.truncate(atOffset: UInt64(UniverseLibrary.maxFileBytes + 1))   // sparse: no real disk used
+        try handle.close()
+        XCTAssertThrowsError(try UniverseLibrary.open(url: url)) { error in
+            XCTAssertTrue(String(describing: error).contains("too big"))
+        }
+    }
 }

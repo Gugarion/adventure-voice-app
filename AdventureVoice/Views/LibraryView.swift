@@ -361,10 +361,15 @@ struct LibraryView: View {
     /// A universe file picked in Files or opened from another app: checked, then previewed.
     private func openUniverseFile(_ url: URL) {
         let ok = url.startAccessingSecurityScopedResource()
-        defer { if ok { url.stopAccessingSecurityScopedResource() } }
+        defer {
+            if ok { url.stopAccessingSecurityScopedResource() }
+            // iOS hands a file from Mail or AirDrop over as a copy in the app's own Inbox: once read, that copy
+            // goes (no orphaned data). A file picked in place from Files is never touched.
+            let inbox = URL.documentsDirectory.appendingPathComponent("Inbox", isDirectory: true).standardizedFileURL.path + "/"
+            if url.standardizedFileURL.path.hasPrefix(inbox) { try? FileManager.default.removeItem(at: url) }
+        }
         do {
-            let data = try Data(contentsOf: url)
-            openedUniverse = OpenedUniverse(opened: try UniverseLibrary.open(data))
+            openedUniverse = OpenedUniverse(opened: try UniverseLibrary.open(url: url))
         } catch {
             backupMessage = error.localizedDescription
         }

@@ -9,7 +9,7 @@ enum ZipStore {
     struct Limits {
         var maxFiles = 4_000
         var maxFileBytes = 64 * 1024 * 1024
-        var maxTotalBytes = 1_024 * 1024 * 1024
+        var maxTotalBytes = 300 * 1024 * 1024   // the reader holds a file about three times over while unpacking
         static let standard = Limits()
     }
 

@@ -602,7 +602,16 @@ final class StoryStore {
         write(list, artDir(s).appendingPathComponent("index.json"))
     }
 
-    func imageURL(_ file: String, story s: StoryMeta) -> URL { artDir(s).appendingPathComponent(file) }
+    /// A picture of the story by its file name. Only a plain name is used (a name with folders or ".." keeps
+    /// just its last part), so a name from a shared file can never reach outside the story's pictures.
+    func imageURL(_ file: String, story s: StoryMeta) -> URL {
+        artDir(s).appendingPathComponent(Self.plainFileName(file))
+    }
+
+    static func plainFileName(_ file: String) -> String {
+        let last = file.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? ""
+        return last.isEmpty || last == "." || last == ".." ? "missing-picture" : last
+    }
 
     // MARK: Framework (bundled copy plus the player's framework notes)
 
