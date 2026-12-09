@@ -172,7 +172,7 @@ struct GuidedToursSettingsView: View {
                      : "Open Settings from the Library to play the tutorials.")
             }
             Section {
-                ForEach([TourID.host, .player], id: \.self) { id in
+                ForEach([TourID.host, .player, .universes], id: \.self) { id in
                     LabeledContent(TourCatalog.tour(id).title) {
                         if guide.progress.hasEnded(id) {
                             Button("Show again") { guide.showAgain([id]) }.oneLine()
@@ -184,7 +184,7 @@ struct GuidedToursSettingsView: View {
             } header: {
                 Text("Tours")
             } footer: {
-                Text("Each tour shows once: the first time you host a story with friends, and the first time you join someone else's.")
+                Text("Each tour shows once: the first time you host a story with friends, the first time you join someone else's, and the first time a shared universe opens.")
             }
         }
         .navigationTitle("Guided tours")

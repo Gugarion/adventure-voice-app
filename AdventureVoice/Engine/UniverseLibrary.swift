@@ -257,6 +257,36 @@ enum UniverseLibrary {
         return Export(data: ZipStore.write(files), manifest: m, leftOut: leftOut)
     }
 
+    /// Packs a universe written directly (a curated one) rather than taken from a story.
+    static func pack(_ manifest: UniverseManifest, world: World, sealed: [WorldEntry] = [], guide: VisualGuide,
+                     bible: String = "", sealedBible: String? = nil, art: [String: Data] = [:]) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
+        var m = manifest
+        var files: [String: Data] = [:]
+        files[UniversePackage.worldPath] = try encoder.encode(world)
+        files[UniversePackage.guidePath] = try encoder.encode(guide)
+        files[UniversePackage.voicesPath] = try encoder.encode([String: VoiceProfile]())
+        if !bible.isEmpty { files[UniversePackage.biblePath] = Data(bible.utf8) }
+        for (name, d) in art { files[UniversePackage.artFolder + name] = d }
+        if m.secrets == .sealed && (!sealed.isEmpty || sealedBible != nil) {
+            struct Sealed: Codable { var entries: [WorldEntry]; var bible: String? }
+            files[UniversePackage.sealedPath] = UniversePackage.seal(try encoder.encode(Sealed(entries: sealed, bible: sealedBible)), id: m.id)
+        }
+        m.fanSources = UniverseRules.fanSources(guide.entries.map { $0.card?.source })
+        m.counts = .init(entries: world.entries.count,
+                         people: guide.entries.filter { $0.kind == "character" }.count,
+                         kinds: guide.entries.filter { $0.kind == KindRules.kind }.count,
+                         places: guide.entries.filter { $0.kind == "place" }.count,
+                         designs: guide.entries.filter { $0.kind == SharedDesignRules.kind }.count,
+                         pictures: art.count, voices: 0, sealed: sealed.count)
+        m.highlights = highlights(world: world, guide: guide)
+        m.files = UniversePackage.list(files)
+        files[UniversePackage.manifestPath] = try encoder.encode(m)
+        return ZipStore.write(files)
+    }
+
     /// Names a preview shows, from the open part only.
     static func highlights(world: World, guide: VisualGuide) -> UniverseManifest.Highlights {
         func names(_ list: [String]) -> [String] { Array(list.filter { !$0.isEmpty }.prefix(12)) }

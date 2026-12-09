@@ -11,6 +11,7 @@ struct LayoutGallery: View {
         case tableRules, world, privacy, statsQuestion, sharedScreen
         case themes, themeEditor, storyTheme
         case tours, welcome
+        case universe                     // a shared universe's page, before it's added
         case lookWindows, rowWindows      // the window tests (WindowStaysOpenUITests), not the layout pictures
     }
 
@@ -94,6 +95,11 @@ struct LayoutGallery: View {
                     Section {
                         LobbyCard(players: [(name: "Anastasia", here: true, ownPhone: false)], invite: {}, start: {})
                     }
+                }
+            } else if screen == .universe {
+                // The curated kingdom's page, as a friend's file or the Library's shelf opens it.
+                if let kingdom = CuratedUniverses.bundled().first {
+                    UniversePreviewView(item: OpenedUniverse(opened: kingdom, curated: true))
                 }
             } else if screen == .welcome {
                 // The first screen on a new install, with its three choices.
@@ -234,7 +240,7 @@ struct LayoutGallery: View {
             // longest step, with an outlined spot under them.
             ForEach(Self.tourCards, id: \.self) { run in TourCard(run: run) }
         case .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .lookWindows, .rowWindows, .tableRules, .world,
-             .privacy, .statsQuestion, .sharedScreen, .themes, .themeEditor, .storyTheme, .welcome:
+             .privacy, .statsQuestion, .sharedScreen, .themes, .themeEditor, .storyTheme, .welcome, .universe:
             EmptyView()
         }
     }

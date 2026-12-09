@@ -142,9 +142,12 @@ struct UniversePreviewView: View {
                     }
                 }
             }
+            .tourCard()                                // the shared universes tour, the first time (TourViews)
             .navigationTitle(m.title)
             .toolbar { Button("Close") { dismiss() } }
         }
+        .onAppear { TourGuide.shared.trigger(.openedUniverse) }
+        .onDisappear { TourGuide.shared.leave(.universes) }
     }
 
     @ViewBuilder private func count(_ label: String, _ n: Int, _ names: [String]) -> some View {
