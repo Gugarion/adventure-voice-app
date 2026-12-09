@@ -57,6 +57,10 @@ final class GuidedToursTests: XCTestCase {
         XCTAssertEqual(run.step.id, "mic")
         XCTAssertTrue(run.happened(.pickedOption), "a step with Next ignores events")
         XCTAssertEqual(run.step.id, "mic")
+        run.back()
+        XCTAssertEqual(run.step.id, "own-words")
+        XCTAssertTrue(run.next(), "Next works on a step that waits, so nobody is stuck on it")
+        XCTAssertEqual(run.step.id, "mic")
     }
 
     func testAMoveIsAnOptionOrOwnWords() {

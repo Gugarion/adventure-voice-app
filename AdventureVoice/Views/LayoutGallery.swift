@@ -230,7 +230,7 @@ struct LayoutGallery: View {
                 .font(.callout).foregroundStyle(.secondary)
             PastOptionReactions(all: Self.leftReactions, turn: 3, names: Self.names, face: { Self.face($0) })
         case .tours:
-            // A guided tour's card: a first step (no Back), a step waiting for the player (no Next) and the
+            // A guided tour's card: a first step (no Back), a step waiting for the player and the
             // longest step, with an outlined spot under them.
             ForEach(Self.tourCards, id: \.self) { run in TourCard(run: run) }
         case .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .lookWindows, .rowWindows, .tableRules, .world,

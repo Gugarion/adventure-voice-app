@@ -1285,4 +1285,54 @@ extension SessionPortsTests {
         XCTAssertFalse(session.entries.contains(where: \.setup))
         XCTAssertEqual(GameSession.tableEntries(session.entries, latest: nil, keys: []).count, 2)
     }
+
+    /// The basics tour, driven the way the play screen drives it: each time the latest entry changes, its event.
+    func testTheBasicsTourFollowsThePlayersMovesInTheTutorial() async throws {
+        settings.dm = TutorialDM(pace: 0)
+        settings.apiKey = TutorialDM.key
+        let story = store.createStory(title: TutorialStory.title, bible: TutorialStory.bible)
+        let session = GameSession(story: story, settings: settings, narrator: narrator, listener: listener, table: table,
+                                  cloud: cloud, platform: platform, pictures: pictures,
+                                  records: SessionRecords(usage: usage, telemetry: OffTelemetry(), once: flags), store: store)
+        var run = TourRun(TourCatalog.basics)
+        var lastSeen = session.entries.last?.id
+        func entriesChanged() {
+            guard session.entries.last?.id != lastSeen else { return }
+            lastSeen = session.entries.last?.id
+            if let e = session.tourEvent { XCTAssertTrue(run.happened(e)) }
+        }
+        session.start()
+        entriesChanged()
+        await session.turnTask?.value
+        entriesChanged()
+        while run.step.waitsFor == nil { XCTAssertTrue(run.next()) }
+        XCTAssertEqual(run.step.id, "options")
+
+        session.choose(try XCTUnwrap(session.latestDMTurn?.parsed?.options.first))
+        entriesChanged()
+        XCTAssertEqual(run.step.id, "own-words")
+        await session.turnTask?.value
+        entriesChanged()
+        XCTAssertEqual(run.step.id, "own-words")
+
+        session.draft = "I knock on the trunk and say hello"
+        session.sendDraft()
+        entriesChanged()
+        await session.turnTask?.value
+        entriesChanged()
+        XCTAssertEqual(run.step.id, "mic", "sending their own words moves the tour on")
+    }
+
+    /// Typed words sent while the DM is still writing stay in the box rather than vanish.
+    func testWordsSentWhileTheDMWritesStayInTheBox() {
+        settings.dm = CannedClient([])
+        settings.apiKey = "test-key"
+        let session = makeSession()
+        session.phase = .thinking
+        session.draft = "I wait by the gate"
+        session.sendDraft()
+        XCTAssertEqual(session.draft, "I wait by the gate")
+        XCTAssertNotNil(session.notice)
+        XCTAssertFalse(session.entries.contains { $0.role == .player && $0.text.contains("gate") })
+    }
 }
