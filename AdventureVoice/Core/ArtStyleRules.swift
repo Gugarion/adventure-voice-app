@@ -28,27 +28,42 @@ enum ArtStyleRules {
     /// Styles that are colour words themselves stay whole.
     private static let monochrome = #"black[- ]and[- ]white|monochrome|greyscale|grayscale"#
 
+    /// "Paperback cover art", "book cover", "poster": the painter makes a cover, with a made-up title in big
+    /// letters and the picture cut into panels (a ship's reference sheet came out like that, 2026-12-09).
+    private static let coverWords = #"\b(?:(?:paperback|pulp|book|novel|album|magazine|comic|movie|film)\s+)?cover\s+art(?:work)?\b|\b(?:paperback|pulp|book|novel|album|magazine|comic|movie|film)\s+covers?\b|\b(?:(?:movie|film|travel)\s+)?posters?(?:\s+art)?\b"#
+
     static func forPainting(_ style: String) -> String {
         var t = style
         for pattern in [listed, single] {
             t = t.replacingOccurrences(of: pattern, with: "mood", options: [.regularExpression, .caseInsensitive])
         }
-        return withoutColourItems(t)
+        t = t.replacingOccurrences(of: coverWords, with: "illustration", options: [.regularExpression, .caseInsensitive])
+        return withoutItems(t) { matches($0, colourItem) }
+    }
+
+    /// Light and air effects in the style ("dramatic rim lighting", "soft airbrushed haze") are wanted in scenes,
+    /// but on a character sheet they became coloured glows, smoke and halos around every figure on the plain
+    /// grey (PC test, Qwen Image Edit, 2026-12-09). Sheets get the style without those items.
+    private static let effectWords = #"\b(?:light|lights|lighting|lit|backlit|backlight(?:ing)?|rim[- ]light(?:ing)?|glow\w*|haze|hazy|fog\w*|mist\w*|smoke|smoky|smokey|atmospher\w*|volumetric|bloom|flares?|sparkl\w*|auras?|halos?|rays|neon|shadows?|chiaroscuro|golden hour|sunset|sunrise|dusk|twilight|candle\w*|moonlit|moonlight|starlight|starlit|silhouett\w*)\b"#
+
+    static func forSheets(_ style: String) -> String {
+        let t = withoutItems(forPainting(style)) { matches($0, effectWords) }
+        return t.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters)).isEmpty ? "Painted illustration" : t
     }
 
     private static func matches(_ text: String, _ pattern: String) -> Bool {
         text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
     }
 
-    /// Drops the colour items from each sentence's comma list, keeping the rest of the wording as written.
-    private static func withoutColourItems(_ style: String) -> String {
+    /// Drops the matching items from each sentence's comma list, keeping the rest of the wording as written.
+    private static func withoutItems(_ style: String, dropping drop: (String) -> Bool) -> String {
         var out = ""
         var pieces: [String] = []          // items of the current sentence
         func flush(_ end: String) {
             var kept: [String] = []
             for raw in pieces {
                 if matches(raw, monochrome) { kept.append(raw); continue }
-                if matches(raw, colourItem) { continue }
+                if drop(raw) { continue }
                 kept.append(raw.replacingOccurrences(of: colourTail, with: "", options: [.regularExpression, .caseInsensitive]))
             }
             if !kept.isEmpty || pieces.isEmpty {

@@ -208,7 +208,8 @@ struct QwenEditBackend: ImageBackend {
     static func prompt(for p: ImagePrompt) -> String { PictureWords.ready(rawPrompt(for: p)) }
 
     private static func rawPrompt(for p: ImagePrompt) -> String {
-        let style = ArtStyleRules.forPainting(p.style.isEmpty ? ImagePrompt.defaultStyle : p.style)
+        let written = p.style.isEmpty ? ImagePrompt.defaultStyle : p.style
+        let style = p.kind == .characterSheet ? ArtStyleRules.forSheets(written) : ArtStyleRules.forPainting(written)
         // A fix: the sheet is already in the story's style, so only the edit is described.
         if let edit = p.fixEdit, !p.references.isEmpty, p.kind != .scene {
             return SheetFixRules.prompt(edit: edit, character: p.kind == .characterSheet)

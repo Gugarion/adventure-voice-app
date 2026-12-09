@@ -17,13 +17,28 @@ final class ArtStyleRulesTests: XCTestCase {
 
     func testColourItemsWithoutThePaletteWordAreDropped() {
         XCTAssertEqual(ArtStyleRules.forPainting("Retro airbrushed cover art, chrome machines, deep blues, muted golds, starlight violets, dramatic rim lighting, eerie and epic."),
-                       "Retro airbrushed cover art, chrome machines, dramatic rim lighting, eerie and epic.")
+                       "Retro airbrushed illustration, chrome machines, dramatic rim lighting, eerie and epic.")
         XCTAssertEqual(ArtStyleRules.forPainting("Gouache, warm amber tones. Soft light."), "Gouache. Soft light.")
         XCTAssertEqual(ArtStyleRules.forPainting("Oil painting in crimson and gold, stormy light"), "Oil painting, stormy light")
         XCTAssertEqual(ArtStyleRules.forPainting("Deep blues, muted golds. Ink drawing."), "Ink drawing.", "a sentence of only colours goes")
         let kept = ["Black-and-white ink drawing, heavy shadows.", "Epic cinematic concept art, dramatic volumetric light, golden hour",
                     "Painterly fantasy art, warm palette, soft light", "Monochrome woodcut, bold lines"]
         for style in kept { XCTAssertEqual(ArtStyleRules.forPainting(style), style) }
+    }
+
+    func testCoversBecomeIllustrations() {
+        XCTAssertEqual(ArtStyleRules.forPainting("Retro airbrushed paperback cover art, chrome machines."), "Retro airbrushed illustration, chrome machines.")
+        XCTAssertEqual(ArtStyleRules.forPainting("Pulp magazine cover, bold inks"), "Pulp illustration, bold inks")
+        XCTAssertEqual(ArtStyleRules.forPainting("Vintage travel poster style, flat shapes"), "Vintage illustration style, flat shapes")
+    }
+
+    func testSheetsLeaveOutLightAndAir() {
+        XCTAssertEqual(ArtStyleRules.forSheets("Retro airbrushed cover art, chrome machines, dramatic rim lighting, soft airbrushed haze, eerie and epic."),
+                       "Retro airbrushed illustration, chrome machines, eerie and epic.")
+        XCTAssertEqual(ArtStyleRules.forSheets("Moody oil painting, candlelit, heavy shadows"), "Moody oil painting")
+        XCTAssertEqual(ArtStyleRules.forSheets("Volumetric light, glowing mist."), "Painted illustration", "never an empty style")
+        let scene = "Retro airbrushed art, dramatic rim lighting, soft airbrushed haze."
+        XCTAssertEqual(ArtStyleRules.forPainting(scene), scene, "scenes keep their light")
     }
 
     func testTheStyleTipSpotsColours() {
