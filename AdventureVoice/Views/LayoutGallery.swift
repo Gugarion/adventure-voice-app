@@ -139,7 +139,7 @@ struct LayoutGallery: View {
                 // The Looks list as it is in a story: reference pictures of every shape beside long and short looks.
                 List {
                     Section("Characters") {
-                        LookRow(name: "Ser Aldous Brook", look: Self.longLook, since: 2, tips: 2, picture: Self.sample(.sheet))
+                        LookRow(name: "Ser Aldous Brook", look: Self.longLook, changes: 2, tips: 2, picture: Self.sample(.sheet))
                         LookRow(name: "Mira of the Fens", look: "Tall, sharp-eyed, a grey wool cloak.", painting: true,
                                 picture: Self.sample(.sheet))
                         LookRow(name: "The Old King", look: Self.crown, painting: true, picture: Self.sample(.missing))

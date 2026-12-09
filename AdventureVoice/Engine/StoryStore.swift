@@ -38,9 +38,12 @@ struct VisualEntry: Codable, Identifiable, Hashable {
     var sheet: Bool? = nil
     /// A player's photo the character is drawn from (file in the art folder; stays on this phone).
     var photo: String? = nil
-    /// The chapter the current look started (nil: from the start), and the looks before it, oldest first.
+    /// Read only when an older story is opened: the chapter its last look change started and the looks before
+    /// it. DossierMigration turns them into the anchor and restated layers and empties them.
     var since: Int? = nil
-    var earlier: [LookEra]? = nil
+    var earlier: [LegacyLookEra]? = nil
+    /// The designs the anchor showed, when an older story's look change also changed them.
+    var anchorShares: [SharedUse]? = nil
     /// The key of this character's kind (a made-up people or species), whose shared look goes in front of theirs.
     var species: String? = nil
     /// How this character's reaction faces are drawn, when the DM has written it (Core/FaceRecipe.swift).
@@ -49,19 +52,46 @@ struct VisualEntry: Codable, Identifiable, Hashable {
     var shares: [SharedUse]? = nil
     /// For a shared design: what it is (SharedDesignRules.Form), which decides how pictures show it.
     var form: String? = nil
+    /// The dossier (Core/Dossier.swift): the look as first met, split into named traits (`look` is their text),
+    /// the moment the story first showed it, the in-world year it was born, and its changes over time.
+    var traits: [LookTrait]? = nil
+    var firstMet: StoryMoment? = nil
+    var born: Int? = nil
+    var layers: [LookLayer]? = nil
+    /// For a kind: its card (source, must-show traits, life stages, forms, rules, open questions).
+    var card: KindCard? = nil
+    /// For a shared design: who wears it among those linked through the world record ("serves", "member").
+    var wornBy: [String]? = nil
+    /// For a place: exterior, interior, landscape or settlement (PlaceRules.Setting).
+    var setting: String? = nil
     var id: String { key }
 
-    /// The look, and its reference picture, in effect in a chapter.
-    func appearance(in chapter: Int) -> (look: String, referenceImage: String?) {
-        guard let i = LookRules.era(at: chapter, since: since, earlier: earlier ?? []), let e = earlier?[i] else {
-            return (look, referenceImage)
-        }
-        return (e.look, e.referenceImage)
+    /// How this looks at a moment (Core/Dossier.swift): its anchor with the layers in effect then, and the
+    /// reference picture to paint from (a layer's own sheet, or the anchor's). `card` and `clock` age a member
+    /// of a kind; `viewer` leaves out an illusion that character sees through.
+    func resolved(at m: StoryMoment, card: KindCard? = nil, clock: StoryClock? = nil, viewer: String? = nil) -> ResolvedLook {
+        DossierRules.resolve(anchor: anchorTraits, layers: layers ?? [], at: m, card: card, born: born, clock: clock, viewer: viewer)
     }
 
-    /// The shared designs in effect in a chapter (an earlier look keeps the designs it had).
-    func sharesIn(_ chapter: Int) -> [SharedUse] {
-        SharedDesignRules.shares(at: chapter, current: shares, since: since, earlier: earlier ?? [])
+    /// The anchor as traits: the saved ones, or the whole look as one trait while it's still written as prose.
+    var anchorTraits: [LookTrait] {
+        if let traits, !traits.isEmpty { return traits }
+        return look.isEmpty ? [] : [LookTrait(key: "look", text: look)]
+    }
+
+    /// The reference picture for a resolved look: the layer's own sheet when it has one, else the anchor's.
+    func referenceImage(for r: ResolvedLook) -> String? {
+        guard let id = r.sheetLayer else { return referenceImage }
+        return layers?.first { $0.id == id }?.sheet ?? (r.replacedBy == nil ? referenceImage : nil)
+    }
+
+    /// The shared designs in effect at a moment: a restated look from an older story keeps the designs it had.
+    func sharesAt(_ m: StoryMoment) -> [SharedUse] {
+        let restated = (layers ?? []).filter { $0.paint == .restated && $0.applies(at: m) }.max { $0.start < $1.start }
+        if let r = restated, let s = r.shares { return s }
+        if let first = (layers ?? []).filter({ $0.paint == .restated }).min(by: { $0.start < $1.start }), m < first.start,
+           let s = anchorShares { return s }
+        return shares ?? []
     }
 }
 
@@ -83,6 +113,8 @@ struct PendingArt: Codable, Hashable, Identifiable {
     // Or a reference sheet
     var key: String?
     var look: String?
+    /// For a change's own sheet: the layer's id on the entry `key` (Core/Dossier.swift).
+    var layer: String? = nil
     // Or the picture for a world entry, by its id (`scene` holds its name)
     var world: String? = nil
     /// True when it redraws an older picture after a look or the art style changed.
@@ -136,6 +168,15 @@ struct PendingArt: Codable, Hashable, Identifiable {
 struct VisualGuide: Codable, Hashable {
     var style = ""
     var entries: [VisualEntry] = []
+    /// The in-world calendar (Core/Dossier.swift), which ages characters by their kind's life stages.
+    var clock: StoryClock? = nil
+
+    init(style: String = "", entries: [VisualEntry] = [], clock: StoryClock? = nil) {
+        self.style = style
+        self.entries = entries
+        self.clock = clock
+    }
+
     func entry(_ key: String) -> VisualEntry? { entries.first { $0.key == key } }
 
     /// The kind (people or species) an entry belongs to, if it has one in the guide.
@@ -144,20 +185,48 @@ struct VisualGuide: Codable, Hashable {
         return k
     }
 
-    /// An entry's look for pictures: its kind's shared look in front of its own `look` (KindRules), and the
-    /// shared designs it and its kind wear or use after it (SharedDesignRules), as they are in `chapter`.
-    /// Reaction faces leave the designs out (`designs: false`): a sigil there would land on the face.
-    func pictureLook(_ e: VisualEntry, _ look: String, chapter: Int? = nil, designs: Bool = true) -> String {
+    /// An entry's look for pictures at a moment (nil: as first met, for its anchor sheet): its dossier resolved
+    /// then (Core/Dossier.swift), with its kind's shared look in front unless a layer replaced the body
+    /// (KindRules), the shared designs after it unless a layer took them off (its own, its kind's, then those it
+    /// inherits through the world record's links: a knight of a house wears the house livery), and changes that
+    /// sit on top last. Reaction faces leave the designs out (`designs: false`): a sigil there lands on the face.
+    func pictureLook(_ e: VisualEntry, at m: StoryMoment? = nil, world: World? = nil, designs: Bool = true,
+                     viewer: String? = nil) -> String {
         let k = kind(of: e)
-        let withKind = k.map { KindRules.look(look, kindName: $0.name, kindLook: $0.look) } ?? look
-        guard designs else { return withKind }
-        let own = chapter.map { e.sharesIn($0) } ?? (e.shares ?? [])
-        let fromKind = k.map { k in chapter.map { k.sharesIn($0) } ?? (k.shares ?? []) } ?? []
-        let found = SharedDesignRules.designs(own: own, kind: fromKind, entry: e.key) { key in
-            guard let d = design(key) else { return nil }
-            return (chapter.map { d.appearance(in: $0).look } ?? d.look, SharedDesignRules.Form(d.form))
+        let r = resolved(e, at: m, viewer: viewer)
+        let own = r.look
+        let withKind = r.replacedBy == nil ? (k.map { KindRules.look(own, kindName: $0.name, kindLook: $0.look) } ?? own) : own
+        var lines: [String] = []
+        if designs, r.showsDesigns {
+            let at = m ?? e.firstMet ?? StoryMoment(chapter: 1)
+            let found = SharedDesignRules.designs(own: e.sharesAt(at), kind: k?.sharesAt(at) ?? [], entry: e.key) { key in
+                guard let d = design(key) else { return nil }
+                return (d.resolved(at: at).look, SharedDesignRules.Form(d.form))
+            }
+            let taken = Set(found.map { $0.form })
+            let inherited = inheritedDesigns(e, world: world).filter { !taken.contains($0.form) }
+            lines = [SharedDesignRules.look(withKind, designs: found + inherited, entryKind: e.kind)]
+        } else {
+            lines = [withKind]
         }
-        return SharedDesignRules.look(withKind, designs: found, entryKind: e.kind)
+        return DossierRules.pictureText(ResolvedLook(look: lines[0], onTop: r.onTop, showsDesigns: false), designs: [])
+    }
+
+    /// An entry's dossier resolved at a moment, aged by its kind's life stages on the story clock. Nil moment:
+    /// the anchor as first met.
+    func resolved(_ e: VisualEntry, at m: StoryMoment?, viewer: String? = nil) -> ResolvedLook {
+        guard let m else { return DossierRules.resolve(anchor: e.anchorTraits, layers: [], at: e.firstMet ?? StoryMoment(chapter: 1)) }
+        return e.resolved(at: m, card: kind(of: e)?.card, clock: clock, viewer: viewer)
+    }
+
+    /// The designs an entry takes on through the world record (what it serves, belongs to or rules), each form
+    /// once and nearest first, as (look, form, nil). Designs it or its kind link directly are left to the caller.
+    func inheritedDesigns(_ e: VisualEntry, world: World?) -> [(look: String, form: SharedDesignRules.Form, on: String?)] {
+        guard let world, world.entry(e.key) != nil else { return [] }
+        return WorldRules.designs(for: e.key, in: world, wornBy: { design($0)?.wornBy }).compactMap { use in
+            guard let d = design(use.design), d.key != e.key, !(e.shares ?? []).contains(where: { $0.key == d.key }) else { return nil }
+            return (d.look, SharedDesignRules.Form(d.form), nil)
+        }
     }
 
     /// A shared design by key.
@@ -175,7 +244,7 @@ struct VisualGuide: Codable, Hashable {
 
     /// Whether an entry shows a design, itself or through its kind, in any of its looks.
     func shows(_ e: VisualEntry, design key: String) -> Bool {
-        let all = (e.shares ?? []) + (e.earlier ?? []).flatMap { $0.shares ?? [] } + (kind(of: e)?.shares ?? [])
+        let all = (e.shares ?? []) + (e.anchorShares ?? []) + (e.layers ?? []).flatMap { $0.shares ?? [] } + (kind(of: e)?.shares ?? [])
         return all.contains { $0.key == key }
     }
 
@@ -660,12 +729,15 @@ extension Illustration {
 }
 
 extension VisualGuide {
-    enum CodingKeys: String, CodingKey { case style, entries }
+    enum CodingKeys: String, CodingKey { case style, entries, clock }
 
+    /// Every way a guide is read (the story's file, a restore point, another phone) moves an older story's
+    /// chapter looks into dossiers (DossierMigration), so nothing else ever sees them.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         style = try c.decodeIfPresent(String.self, forKey: .style) ?? ""
-        entries = (try c.decodeIfPresent([Lossy<VisualEntry>].self, forKey: .entries) ?? []).compactMap(\.value)
+        entries = (try c.decodeIfPresent([Lossy<VisualEntry>].self, forKey: .entries) ?? []).compactMap(\.value).map(DossierMigration.migrate)
+        clock = try c.decodeIfPresent(StoryClock.self, forKey: .clock)
     }
 }
 

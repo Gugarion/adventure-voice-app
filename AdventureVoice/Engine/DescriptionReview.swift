@@ -57,34 +57,7 @@ extension GameSession {
         return parts.joined(separator: "\n\n")
     }
 
-    /// "Check every look": the art style and every look are reviewed together, and the ones with tips are marked
-    /// in Looks until they're changed or the tips are dismissed.
-    func checkAllLooks() {
-        guard !checkingLooks else { return }
-        checkingLooks = true
-        var targets: [(key: String, text: String, field: DescriptionCheck.Field, entry: String?)] = []
-        if !visualGuide.style.isEmpty { targets.append((key: DescriptionCheck.styleKey, text: visualGuide.style, field: DescriptionCheck.Field.style, entry: nil)) }
-        for e in visualGuide.entries.prefix(40) where !e.look.isEmpty {
-            targets.append((key: e.key, text: e.look, field: DescriptionCheck.Field.look(kind: e.kind), entry: e.key))
-        }
-        Task {
-            // All at once: each waits on the network, so they overlap.
-            let jobs = targets.map { t in
-                Task { (t.key, t.text, await self.reviewDescription(t.text, field: t.field, key: t.entry)) }
-            }
-            var found: [String: DescriptionCheck.Checked] = [:]
-            for job in jobs {
-                let (key, text, review) = await job.value
-                if !review.isEmpty { found[key] = DescriptionCheck.Checked(text: text, review: review) }
-            }
-            lookTips = found
-            checkingLooks = false
-            notice = found.isEmpty ? "Every look reads well for the painter."
-                : "\(found.count) look\(found.count == 1 ? " has" : "s have") tips. They're marked in Looks."
-        }
-    }
-
-    /// Tips from "Check every look" that still apply to what's written now.
+    /// Tips from "Review everything" that still apply to what's written now.
     func lookTip(_ key: String) -> DescriptionCheck.Review? {
         guard let c = lookTips[key] else { return nil }
         let current = key == DescriptionCheck.styleKey ? visualGuide.style : visualGuide.entry(key)?.look ?? ""

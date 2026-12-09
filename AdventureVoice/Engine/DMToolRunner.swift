@@ -28,78 +28,32 @@ extension GameSession {
             }
             return result("Saved (\(bible.count) characters).")
 
-        case "save_visual_guide":
-            guard let style = input["style"]?.stringValue, let raw = input["entries"]?.arrayValue else {
-                return result("style and entries are required. Nothing was saved.", error: true)
+        case LookTools.saveLooks:
+            guard let raw = input["entries"]?.arrayValue else { return result("entries is missing. Nothing was saved.", error: true) }
+            return result(saveLooks(raw, style: input["style"]?.stringValue))
+
+        case LookTools.changeLook:
+            guard let key = input["key"]?.stringValue?.lowercased(), let e = visualGuide.entry(key) else {
+                return result("No visual guide entry with that key. Add it with save_looks first.", error: true)
             }
-            var guide = VisualGuide(style: style)
-            var changedSheets: [String] = []
-            var lockedKinds: [String] = []
-            var lockedDesigns: [String] = []
-            for e in raw {
-                guard let key = e["key"]?.stringValue?.lowercased(), let look = e["look"]?.stringValue else { continue }
-                let voice = e["voice"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 } ?? visualGuide.entry(key)?.voice
-                let old = visualGuide.entry(key)
-                // Designs left out stay as saved; an empty list takes them all off.
-                let shares: [SharedUse]?
-                if let sent = SharedDesignRules.uses(e["shares"]) { shares = sent.isEmpty ? nil : sent } else { shares = old?.shares }
-                var entry = VisualEntry(
-                    key: key, kind: e["kind"]?.stringValue ?? "object", name: e["name"]?.stringValue ?? key, look: look,
-                    referenceImage: old?.referenceImage, voice: voice, sheet: old?.sheet, photo: old?.photo,
-                    since: old?.since, earlier: old?.earlier,
-                    species: e["species"]?.stringValue.flatMap { $0.isEmpty ? nil : $0.lowercased() } ?? old?.species,
-                    face: FaceRecipe(json: e["face"]) ?? old?.face,
-                    shares: shares,
-                    form: e["form"]?.stringValue.flatMap { SharedDesignRules.Form(rawValue: $0.lowercased())?.rawValue } ?? old?.form)
-                let why = e["changed"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
-                if let old, old.kind == SharedDesignRules.kind, why == nil, KindRules.isLockedChange(old: old.look, new: look) {
-                    // A design's look is locked against rewording, so everything that shows it keeps matching;
-                    // a change in the story (with `changed`) still goes through below.
-                    entry.look = old.look
-                    entry.kind = SharedDesignRules.kind
-                    lockedDesigns.append(old.name)
-                } else if let old, old.kind == KindRules.kind, KindRules.isLockedChange(old: old.look, new: look) {
-                    // A kind's look is locked: only the player changes it (in Looks), so its members keep matching.
-                    entry.look = old.look
-                    entry.kind = KindRules.kind
-                    lockedKinds.append(old.name)
-                } else if let old, old.look != look || old.shares != entry.shares, let why {
-                    // A change in the story: the old look and designs are kept for pictures of earlier chapters.
-                    entry.look = old.look
-                    entry.shares = old.shares
-                    entry.change(to: look, why: why, in: story.chapter)
-                    entry.shares = shares
-                }
-                guide.entries.append(entry)
-                // A member newly tied to a kind is painted again, now with the kind's look and picture.
-                if let old, old.species == nil, entry.species != nil, old.sheet == true { changedSheets.append(key) }
-                // So is one whose shared designs changed (a sigil or uniform now shows on the sheet).
-                else if let old, old.shares != entry.shares, old.sheet == true { changedSheets.append(key) }
-                // A drawn sheet of an old look would pull scenes back to it, so draw a new one.
-                else if old?.look != look, old?.sheet == true || (old?.referenceImage != nil && entry.referenceImage == nil) {
-                    changedSheets.append(key)
-                }
+            switch LookTools.change(input, now: storyNow, existing: e.layers ?? []) {
+            case .failure(let err): return result(err.message + " Nothing was saved.", error: true)
+            case .success(.add(let l)):
+                setLayer(l, on: key, tellDM: false)
+                let saved = visualGuide.entry(key)?.layers?.last { $0.label == l.label }?.id ?? l.id
+                return result("Saved on \(e.name)'s timeline as \(saved), from \(storyNow.label.lowercased()). End it or make it lasting by that id when the story does.")
+            case .success(.end(let id)):
+                endLayer(id, on: key)
+                return result("Ended \(id) on \(e.name)'s timeline.")
+            case .success(.lasting(let id, let text)):
+                makeLayerPermanent(id, on: key, text: text)
+                return result("\(id) on \(e.name) is lasting from now.")
             }
-            // Kinds belong to the player once written: one the DM left out stays.
-            for old in visualGuide.entries where old.kind == KindRules.kind || old.kind == SharedDesignRules.kind {
-                if guide.entry(old.key) == nil { guide.entries.append(old) }
-            }
-            // Sheets that show a design whose look changed in the story are painted again.
-            for d in guide.entries where d.kind == SharedDesignRules.kind && d.look != visualGuide.entry(d.key)?.look {
-                for u in guide.users(of: d.key) where u.sheet == true && !changedSheets.contains(u.key) { changedSheets.append(u.key) }
-            }
-            let fixed = guide.entries.filter { e in reimagining.contains(e.key) && e.look != visualGuide.entry(e.key)?.look }.map(\.key)
-            // Looks the DM wrote or changed this time, and a new style, get the quick picture checks back.
-            let written = guide.entries.filter { $0.look != visualGuide.entry($0.key)?.look }.map { (name: $0.name, kind: $0.kind, look: $0.look) }
-            let check = DescriptionCheck.dmNote(changed: written, style: style == visualGuide.style ? nil : style)
-            let newStyle = style
-            guide.style = visualGuide.style.isEmpty ? style : visualGuide.style
-            replaceVisualGuide(guide, changedSheets: changedSheets)
-            changeStyle(newStyle, byHost: false)
-            for key in fixed { reimagining.remove(key); offerRedraw(key: key) }
-            let saved: [String?] = ["Saved \(guide.entries.count) entries.", lockedKinds.isEmpty ? nil : KindRules.lockedNote(lockedKinds),
-                                   lockedDesigns.isEmpty ? nil : SharedDesignRules.lockedNote(lockedDesigns), check]
-            return result(saved.compactMap { $0 }.joined(separator: " "))
+
+        case LookTools.setClock:
+            guard let year = LookTools.int(input["year"]) else { return result("year is missing. Nothing was saved.", error: true) }
+            setClock(year: year)
+            return result("The year is \(year) from chapter \(story.chapter).")
 
         case "save_universe_bible":
             guard let u = store.universe(story.universeID) else {
@@ -182,5 +136,79 @@ extension GameSession {
         if r.clearDeclarations { clearDeclarations() }
         updateParty { $0 = p }
         return r.summary
+    }
+}
+
+extension GameSession {
+    /// The DM's save_looks: each entry sent is added or corrected; every entry left out stays as saved.
+    func saveLooks(_ raw: [JSON], style: String?) -> String {
+        var guide = visualGuide
+        var changedSheets: [String] = []
+        var locked: [String] = []
+        var lockedDesigns: [String] = []
+        var written: [(name: String, kind: String, look: String)] = []
+        var count = 0
+        for e in raw {
+            guard let key = e["key"]?.stringValue?.trimmingCharacters(in: .whitespaces).lowercased(), !key.isEmpty else { continue }
+            let old = guide.entry(key)
+            let traits = LookTools.traits(e["traits"]).flatMap { $0.isEmpty ? nil : $0 }
+            guard let look = traits.map(DossierRules.text) ?? e["look"]?.stringValue ?? old?.look else { continue }
+            let kind = old?.kind ?? e["kind"]?.stringValue ?? "object"
+            let shares: [SharedUse]?
+            if let sent = SharedDesignRules.uses(e["shares"]) { shares = sent.isEmpty ? nil : sent } else { shares = old?.shares }
+            var entry = old ?? VisualEntry(key: key, kind: kind, name: e["name"]?.stringValue ?? key, look: look,
+                                           firstMet: storyNow)
+            if old == nil { entry.kind = e["kind"]?.stringValue ?? "object" }
+            if let n = e["name"]?.stringValue, !n.isEmpty { entry.name = n }
+            if let v = e["voice"]?.stringValue, !v.isEmpty { entry.voice = v }
+            if let sp = e["species"]?.stringValue, !sp.isEmpty { entry.species = sp.lowercased() }
+            if let f = FaceRecipe(json: e["face"]) { entry.face = f }
+            if let f = e["form"]?.stringValue.flatMap({ SharedDesignRules.Form(rawValue: $0.lowercased())?.rawValue }) { entry.form = f }
+            if let b = LookTools.int(e["born"]) { entry.born = b }
+            if let w = LookTools.strings(e["worn_by"]), !w.isEmpty { entry.wornBy = w }
+            if let st = e["setting"]?.stringValue, !st.isEmpty { entry.setting = st }
+            entry.shares = shares
+            let lockedLook = old.map { ($0.kind == KindRules.kind || $0.kind == SharedDesignRules.kind) && KindRules.isLockedChange(old: $0.look, new: look) } ?? false
+            if lockedLook, let old {
+                // Kinds and designs are locked once written: everything that shows them keeps matching. Only the
+                // host changes them, in Looks.
+                if old.kind == KindRules.kind { locked.append(old.name) } else { lockedDesigns.append(old.name) }
+            } else if let traits {
+                entry.setAnchor(traits: traits)
+                // The same words split into traits keep the saved wording, so the sheet isn't painted again.
+                if let old, DossierRules.sameWords(old.look, entry.look) { entry.look = old.look }
+            } else if let old, DossierRules.sameWords(old.look, look) {
+                // Reworded only (order, punctuation): nothing to change.
+            } else if old?.look != look {
+                entry.setAnchor(look)
+            }
+            if entry.kind == KindRules.kind {
+                let c = LookTools.card(e, old: old?.card)
+                entry.card = c.card
+                if c.locked, !locked.contains(entry.name) { locked.append(entry.name) }
+            }
+            if let i = guide.entries.firstIndex(where: { $0.key == key }) { guide.entries[i] = entry } else { guide.entries.append(entry) }
+            count += 1
+            if old?.look != entry.look { written.append((entry.name, entry.kind, entry.look)) }
+            // A member newly tied to a kind, new shared designs or a corrected look: the old sheet would pull
+            // pictures back to what it showed, so it's painted again.
+            if let old, old.sheet == true || old.referenceImage != nil,
+               old.species != entry.species || old.shares != entry.shares || old.look != entry.look || old.card?.mustShow != entry.card?.mustShow {
+                changedSheets.append(key)
+            }
+        }
+        let fixed = guide.entries.filter { reimagining.contains($0.key) && $0.look != visualGuide.entry($0.key)?.look }.map(\.key)
+        let newStyle = style?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let check = DescriptionCheck.dmNote(changed: written, style: newStyle.isEmpty || newStyle == visualGuide.style ? nil : newStyle)
+        if guide.style.isEmpty, !newStyle.isEmpty { guide.style = newStyle }
+        replaceVisualGuide(guide, changedSheets: changedSheets)
+        if !newStyle.isEmpty, newStyle != visualGuide.style { changeStyle(newStyle, byHost: false) }
+        for key in fixed { reimagining.remove(key); offerRedraw(key: key) }
+        let gaps = LookUpkeep.gaps(guide: visualGuide, now: storyNow)
+        let parts: [String?] = ["Saved \(count) entries; the others stay as they were.",
+                                locked.isEmpty ? nil : KindRules.lockedNote(locked),
+                                lockedDesigns.isEmpty ? nil : SharedDesignRules.lockedNote(lockedDesigns),
+                                check, gaps.isEmpty ? nil : LookUpkeep.note(gaps)]
+        return parts.compactMap { $0 }.joined(separator: " ")
     }
 }

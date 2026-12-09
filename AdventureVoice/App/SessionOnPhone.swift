@@ -137,6 +137,7 @@ extension CloudHost: CloudHostPort {}
 extension AppSettings: SettingsPort {
     var dm: DMProvider { client }
     var asker: DMProvider { askClient }
+    var reviewer: DMProvider { ClaudeClient(apiKey: apiKey, model: "claude-sonnet-5-5", effort: "low", fastMode: false) }
     var hasBackend: Bool { backend != nil }
 
     var statsSettings: StatsRecord.TableSettings {

@@ -88,7 +88,7 @@ struct WorldLink: Codable, Hashable {
         var isDesign: Bool { self == .wears || self == .flies || self == .builtInStyle }
         /// Links whose target's designs the entry takes on (a guard serving a house wears its uniform, a house's
         /// seat flies its banner).
-        var passesDesigns: Bool { self == .serves || self == .memberOf || self == .partOf || self == .seatOf }
+        var passesDesigns: Bool { self == .serves || self == .memberOf || self == .partOf || self == .seatOf || self == .rules }
     }
 }
 

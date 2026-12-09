@@ -49,7 +49,7 @@ enum DescriptionCheck {
         func applies(to current: String) -> Bool { DescriptionCheck.same(text, current) && !review.isEmpty }
     }
 
-    /// The key "Check every look" files the art style's tips under (no visual guide key starts with #).
+    /// The key "Review everything" files the art style's tips under (no visual guide key starts with #).
     static let styleKey = "#style"
 
     // MARK: Quick checks
@@ -223,7 +223,7 @@ enum DescriptionCheck {
         }
         guard !lines.isEmpty else { return nil }
         return "Picture check, for you only: these may paint badly.\n" + lines.joined(separator: "\n")
-            + "\nIf you agree, save the visual guide again with better wording in this same turn. Keep any wording the player chose, and keep anything that's really meant (a character who truly has horns)."
+            + "\nIf you agree, save those entries again with save_looks with better wording in this same turn. Keep any wording the player chose, and keep anything that's really meant (a character who truly has horns)."
     }
 
     private static let groups = #"\b(?:the|a|an)\s+(crew|crowd|mob|guards|soldiers|sailors|townsfolk|villagers|onlookers|workers|army|troops|rest|others|people|gang|bandits|pirates|raiders|men|women|children|locals|patrons|passengers)\b|\b(everyone|everybody)\b"#

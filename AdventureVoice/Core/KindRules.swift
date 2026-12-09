@@ -49,10 +49,35 @@ enum KindRules {
     /// fought (the kind's grey robes and white masks, the elder's own indigo robes and yellow mask) and the sheet
     /// showed two different characters, the kind in some views and the member in the others. With their own look
     /// only, all three views showed the member (PC test, Qwen Image Edit, 2026-12-09).
-    static func memberSheetPrompt(look: String, kindName: String, style: String) -> String {
+    /// `mustShow` is the kind's must-show line (DossierRules.mustShowLine). PC test 2026-12-09 (dz_T9): the head
+    /// crop alone lost the kind (human ears and skin on both members); "long pointed ears" in words brought the
+    /// ears but not the skin; the kind's whole set of marks in words carried them. Traits below the head (a tail)
+    /// only ever come from it.
+    /// `own` lists what this member has of their own beyond the description's wording: the kind's varying traits
+    /// (KindCard.varies) and hair whenever their look names it. Picture 1 shows the kind picture's hair, and
+    /// with it every member came out with that same hair and colouring; these are named as coming only from
+    /// the description.
+    static func memberSheetPrompt(look: String, kindName: String, style: String, mustShow: String? = nil, own: [String] = []) -> String {
         let trimmed = look.trimmingCharacters(in: .whitespacesAndNewlines)
         let who = trimmed.isEmpty ? "a character" : (trimmed.hasSuffix(".") ? String(trimmed.dropLast()) : trimmed)   // no name: it gets painted as a label
-        return "\(style). Full-figure reference painting of \(who). This character is one of the \(kindName), the same species as the being in picture 1: keep only the species traits from picture 1 (the head and face shape, skin, eyes and hands). Everything else follows this description, not picture 1: height, build, posture, age, clothing, colours and anything carried. \(CharacterPhotoRules.sheetLayout(look: look))"
+        let shown = mustShow.map { " " + $0 } ?? ""
+        let keep = ["the head and face shape", "skin", "eyes", "hands"].filter { !own.contains($0) }
+        let mine = own.isEmpty ? "" : " Their \(list(own)) are their own and come only from this description, never from picture 1."
+        return "\(style). Full-figure reference painting of \(who). This character is one of the \(kindName), the same species as the being in picture 1: keep only the species traits from picture 1 (\(list(keep))). Everything else follows this description, not picture 1: height, build, posture, age, clothing, colours and anything carried.\(mine)\(shown) \(CharacterPhotoRules.sheetLayout(look: look))"
+    }
+
+    /// What a member has of their own (see memberSheetPrompt): the kind's varying traits, and hair when the
+    /// member's look names it (a shaved head too: in a PC test the kind's long hair came back in one view).
+    static func ownTraits(look: String, varies: [String]) -> [String] {
+        var out = varies
+        let l = look.lowercased()
+        if ["hair", "bald", "shaved head", "shaven head"].contains(where: l.contains), !out.contains("hair") { out.append("hair") }
+        return out
+    }
+
+    private static func list(_ items: [String]) -> String {
+        guard items.count > 1 else { return items.first ?? "" }
+        return items.dropLast().joined(separator: ", ") + " and " + items.last!
     }
 
     /// The side the head crop is scaled to before it's used as picture 1.

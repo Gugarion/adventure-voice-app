@@ -13,6 +13,14 @@ struct TutorialScene: Hashable {
     /// The answer to anything the player types or says that isn't one of the options: a bracketed note that this
     /// DM only knows a few lines, then the same options again. An empty list of options ends the story.
     var ownWords: String = TutorialStory.ownWordsNote
+    /// What the DM saves with its tools before it tells this scene (the kingdom tutorial builds its world this way).
+    var tools: [TutorialTool] = []
+}
+
+/// One tool call the scripted DM makes, run by the real tool runner, exactly as a real DM's would be.
+struct TutorialTool: Hashable {
+    var name: String
+    var input: JSON
 }
 
 struct TutorialOption: Hashable {
@@ -21,6 +29,50 @@ struct TutorialOption: Hashable {
     /// What happens first, in the next turn, because of this choice, before the scene it leads to.
     var leadIn: String
     var next: String
+    /// What the DM saves because of this choice, before the scene it leads to.
+    var tools: [TutorialTool] = []
+}
+
+/// A tutorial story: its scenes, written in advance, and how a move leads from one to the next. The scripted DM
+/// (Engine/TutorialDM.swift) plays any of them.
+struct TutorialScript {
+    var title: String
+    /// The story notes it's made with. Never sent anywhere: the scripted DM doesn't read them.
+    var bible: String
+    var start: String
+    var scenes: [TutorialScene]
+
+    func scene(_ id: String) -> TutorialScene? { scenes.first { $0.id == id } }
+
+    /// The opening turn.
+    var opening: String {
+        let s = scene(start)!
+        return TutorialStory.turn(s.text, options: s.options)
+    }
+
+    /// Where a move leads from a scene: the next scene, the turn that tells it and the tool calls made first; or
+    /// the same scene with the own-words note, the same options again and no tool calls.
+    func answer(_ move: String, in scene: TutorialScene) -> (scene: TutorialScene, turn: String, tools: [TutorialTool]) {
+        guard let o = TutorialStory.picked(move, in: scene), let next = self.scene(o.next) else {
+            return (scene, TutorialStory.turn(scene.ownWords, options: scene.options), [])
+        }
+        return (next, TutorialStory.turn(o.leadIn + "\n\n" + next.text, options: next.options), o.tools + next.tools)
+    }
+
+    /// Plays the moves from the opening in order, and gives the reply to the last one (the opening when there are
+    /// none) with the tool calls the DM makes before it. The scripted DM works out each reply from the whole
+    /// conversation this way, so undo, step back and "new reply" all come out the same as a real story's; the
+    /// tools only add or correct, so making a call again changes nothing.
+    func reply(after moves: [String]) -> (turn: String, tools: [TutorialTool]) {
+        var scene = scene(start)!
+        var last = (turn: opening, tools: scene.tools)
+        for m in moves {
+            let a = answer(m, in: scene)
+            scene = a.scene
+            last = (a.turn, a.tools)
+        }
+        return last
+    }
 }
 
 enum TutorialStory {
@@ -95,7 +147,9 @@ enum TutorialStory {
         """),
     ]
 
-    static func scene(_ id: String) -> TutorialScene? { scenes.first { $0.id == id } }
+    static let script = TutorialScript(title: title, bible: bible, start: start, scenes: scenes)
+
+    static func scene(_ id: String) -> TutorialScene? { script.scene(id) }
 
     /// A turn as the DM would write it: the narration, then the options on their own lines.
     static func turn(_ text: String, options: [TutorialOption]) -> String {
@@ -104,10 +158,7 @@ enum TutorialStory {
     }
 
     /// The opening turn.
-    static var opening: String {
-        let s = scene(start)!
-        return turn(s.text, options: s.options)
-    }
+    static var opening: String { script.opening }
 
     /// The option a move picks: "B) Ask Pip...", as the app sends a tapped or spoken option, or just its letter
     /// ("b", "option B"). Anything else is the player's own words.
@@ -120,26 +171,12 @@ enum TutorialStory {
         return scene.options.first { $0.letter.lowercased() == bare }
     }
 
-    /// Where a move leads from a scene: the next scene and the turn that tells it, or the same scene with the
-    /// own-words note and the same options again.
+    /// Where a move leads from a scene (TutorialScript.answer).
     static func answer(_ move: String, in scene: TutorialScene) -> (scene: TutorialScene, turn: String) {
-        guard let o = picked(move, in: scene), let next = Self.scene(o.next) else {
-            return (scene, turn(scene.ownWords, options: scene.options))
-        }
-        return (next, turn(o.leadIn + "\n\n" + next.text, options: next.options))
+        let a = script.answer(move, in: scene)
+        return (a.scene, a.turn)
     }
 
-    /// Plays the moves from the opening in order, and gives the reply to the last one (the opening when there are
-    /// none). The scripted DM works out each reply from the whole conversation this way, so undo, step back and
-    /// "new reply" all come out the same as a real story's.
-    static func reply(after moves: [String]) -> String {
-        var scene = scene(start)!
-        var last = opening
-        for m in moves {
-            let a = answer(m, in: scene)
-            scene = a.scene
-            last = a.turn
-        }
-        return last
-    }
+    /// The reply to the last of these moves, played from the opening (TutorialScript.reply).
+    static func reply(after moves: [String]) -> String { script.reply(after: moves).turn }
 }

@@ -217,4 +217,55 @@ final class WorldRulesTests: XCTestCase {
         XCTAssertEqual(w.entry("long-frost")?.known, "A winter that lasted three years.")
         XCTAssertTrue(WorldRules.check(w).isEmpty)
     }
+
+    // MARK: Designs from the visual guide
+
+    func testGuideDesignsBecomeWorldDesignsAndPassDownTheHierarchy() {
+        // A story started on 2.0: the DM saved the realm, a house and a knight with update_world, and the
+        // designs with save_looks. Without the sync the knight inherited nothing.
+        var w = World()
+        w.entries = [
+            WorldEntry(id: "realm", kind: .realm, name: "Kingdom of Brennmark"),
+            WorldEntry(id: "house-ash", kind: .house, name: "House Ash", links: [WorldLink(rel: .swornTo, to: "realm")]),
+            WorldEntry(id: "knight", kind: .person, name: "Ser Ione", links: [WorldLink(rel: .serves, to: "house-ash")]),
+        ]
+        XCTAssertTrue(WorldRules.designs(for: "knight", in: w).isEmpty)
+        let designs = [WorldRules.GuideDesign(key: "ash-sigil", name: "Ash sigil", form: "emblem"),
+                       WorldRules.GuideDesign(key: "ash-livery", name: "Ash livery", form: "clothing"),
+                       WorldRules.GuideDesign(key: "realm-stone", name: "Brennmark stone", form: "building")]
+        // The house is world-only, so it gets its sigil and livery from update_world links, which now may name designs.
+        var synced = WorldRules.syncDesigns(designs, uses: [], in: w)
+        XCTAssertEqual(synced.entry("ash-sigil")?.kind, .design)
+        XCTAssertEqual(synced.entry("ash-livery")?.form, "clothing")
+        let patch = WorldRules.Patch(id: "house-ash", addLinks: [WorldLink(rel: .flies, to: "ash-sigil"), WorldLink(rel: .wears, to: "ash-livery")])
+        let applied = WorldRules.apply([patch], to: synced, by: .dm, chapter: 1)
+        XCTAssertTrue(applied.issues.isEmpty)
+        synced = applied.world
+        XCTAssertEqual(WorldRules.designs(for: "knight", in: synced).map(\.design), ["ash-sigil", "ash-livery"])
+        // A guide entry that shares a design gets the link by the design's form.
+        let more = WorldRules.syncDesigns(designs, uses: [(key: "realm", shares: [SharedUse(key: "realm-stone")])], in: synced)
+        XCTAssertEqual(more.entry("realm")?.links.last, WorldLink(rel: .builtInStyle, to: "realm-stone"))
+        // Running it again changes nothing, and an entry's own placement is kept.
+        XCTAssertEqual(WorldRules.syncDesigns(designs, uses: [(key: "realm", shares: [SharedUse(key: "realm-stone")])], in: more), more)
+    }
+
+    func testADesignLinkMustPointAtADesign() {
+        let w = sample()
+        let bad = WorldRules.apply([WorldRules.Patch(id: "guard", addLinks: [WorldLink(rel: .wears, to: "miller")])], to: w, by: .dm, chapter: 1)
+        XCTAssertEqual(bad.issues.count, 1)
+        XCTAssertEqual(bad.world, w)
+        // An id clash with a guide design leaves the other entry alone.
+        let clash = WorldRules.syncDesigns([WorldRules.GuideDesign(key: "miller", name: "Mill sign", form: "emblem")], uses: [], in: w)
+        XCTAssertEqual(clash.entry("miller")?.kind, .person)
+    }
+
+    func testWornByUsesTheShortWordsForLinks() {
+        // worn_by says "member" and "part"; the links are "member of" and "part of".
+        var w = sample()
+        w.entries.append(WorldEntry(id: "cousin", kind: .person, name: "Vane cousin", links: [WorldLink(rel: .memberOf, to: "house-vane")]))
+        let worn: (String) -> [String]? = { $0 == "vane-uniform" ? ["serves", "member"] : nil }
+        XCTAssertTrue(WorldRules.designs(for: "cousin", in: w, wornBy: worn).contains { $0.design == "vane-uniform" })
+        XCTAssertFalse(WorldRules.designs(for: "galeford", in: w, wornBy: worn).contains { $0.design == "vane-uniform" },
+                       "the house's seat flies its banner but doesn't wear its uniform")
+    }
 }

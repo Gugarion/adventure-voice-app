@@ -82,16 +82,6 @@ final class SharedDesignRulesTests: XCTestCase {
                        "a building style doesn't show on a person")
     }
 
-    func testEarlierChaptersKeepTheirDesigns() {
-        let earlier = [LookEra(from: 1, look: "short black hair", shares: [SharedUse(key: "corrin", on: "chest of the surcoat")])]
-        let now = [SharedUse(key: "domes", on: "coat buttons")]
-        XCTAssertEqual(SharedDesignRules.shares(at: 2, current: now, since: 3, earlier: earlier), earlier[0].shares)
-        XCTAssertEqual(SharedDesignRules.shares(at: 3, current: now, since: 3, earlier: earlier), now)
-        XCTAssertEqual(SharedDesignRules.shares(at: 2, current: nil, since: nil, earlier: []), [])
-        XCTAssertEqual(SharedDesignRules.shares(at: 1, current: now, since: 3, earlier: [LookEra(from: 1, look: "x")]), [],
-                       "a look saved before designs existed shows none")
-    }
-
     func testPictureWordsLeaveADesignLineAlone() {
         let line = SharedDesignRules.look("Grey stone gatehouse with a dark oak gate", designs: [(sigil, .emblem, "the banners over the gate")], entryKind: "place")
         XCTAssertTrue(PictureWords.clean(line).contains("On banners over the gate: \(emblemNote) a large silver crescent"), PictureWords.clean(line))

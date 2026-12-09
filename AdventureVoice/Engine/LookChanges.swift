@@ -1,39 +1,117 @@
 import Foundation
 
 extension VisualEntry {
-    /// The look changed in the story from `chapter` on: the current look and its reference picture become an
-    /// earlier look, kept for pictures of earlier chapters. A second change in the same chapter replaces it.
-    mutating func change(to newLook: String, why: String?, in chapter: Int) {
-        let start = since ?? 1
-        if chapter > start {
-            let old = LookEra(from: start, look: look, referenceImage: referenceImage, sheet: sheet, why: why, shares: shares)
-            earlier = LookRules.archive(current: old, since: since, into: earlier ?? [], changingIn: chapter)
-            since = chapter
-            referenceImage = nil
-            sheet = nil
-        }
-        look = newLook
+    /// Corrects the anchor (the look as first met) with plain words: it was always like this.
+    mutating func setAnchor(_ text: String) {
+        look = text
+        traits = nil
+    }
+
+    /// Corrects the anchor trait by trait.
+    mutating func setAnchor(traits list: [LookTrait]) {
+        let kept = list.filter { !$0.text.trimmingCharacters(in: .whitespaces).isEmpty }
+        traits = kept.isEmpty ? nil : kept
+        look = DossierRules.text(kept)
     }
 }
 
 extension GameSession {
-    // MARK: Looks over time
+    // MARK: Changes over time (Core/Dossier.swift)
 
-    /// The look changed in the story from this chapter on (the host or a player said so in the Looks screen).
-    func changeLook(key: String, to look: String, why: String) {
-        let look = look.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let i = visualGuide.entries.firstIndex(where: { $0.key == key }), !look.isEmpty,
-              look != visualGuide.entries[i].look else { return }
-        let hadSheet = visualGuide.entries[i].sheet == true
-        let was = visualGuide.entries[i].look
-        visualGuide.entries[i].change(to: look, why: why.isEmpty ? nil : why, in: story.chapter)
-        let e = visualGuide.entries[i]
-        if e.kind != SharedDesignRules.kind, hadSheet || e.referenceImage == nil { sheetsTried.remove(key); staleSheets.insert(key) }
+    /// The moment the story is at now: this chapter, at its latest DM turn.
+    var storyNow: StoryMoment { StoryMoment(chapter: story.chapter, turn: entries.filter { $0.role == .dm }.count) }
+
+    /// Adds or replaces a change on someone's timeline. A change that needs a sheet of its own gets one.
+    func setLayer(_ layer: LookLayer, on key: String, tellDM: Bool = true) {
+        guard let i = visualGuide.entries.firstIndex(where: { $0.key == key }) else { return }
+        var list = visualGuide.entries[i].layers ?? []
+        let old = list.firstIndex { $0.id == layer.id }
+        var l = layer
+        if story.inSessionZero == true { l.world = true }
+        if let old {
+            if list[old].paint != l.paint || list[old].sets != l.sets || list[old].text != l.text || list[old].secret != l.secret {
+                l.sheet = nil; deleteSheetFile(list[old].sheet); sheetsTried.remove(key + "#" + l.id)
+            }
+            list[old] = l
+        } else {
+            l.id = DossierRules.uniqueID(l.id.isEmpty ? DossierRules.slug(l.label) : l.id, in: list)
+            list.append(l)
+        }
+        visualGuide.entries[i].layers = list
         store.saveVisualGuide(visualGuide, for: story)
-        addHostNote("\(e.name)'s look changed in the story from chapter \(story.chapter)\(why.isEmpty ? "" : " (\(why))"). Their fixed look is now: \(look). Use exactly this look for \(e.name) whenever you save the visual guide.")
-        if pictures.canMakeSheets, e.kind != SharedDesignRules.kind { pictures.queueSheet(key) }
-        repaintMembers(of: key)
-        pictures.fixUsers(of: key, was: was)
+        let e = visualGuide.entries[i]
+        if tellDM {
+            addHostNote("\(e.name)'s timeline now has: \(DossierRules.dmLine(name: e.name, kindName: visualGuide.kind(of: e)?.name, resolved: visualGuide.resolved(e, at: l.start), layers: [l], at: l.start)). Starts \(l.start.label.lowercased()). Narrate them to match.")
+        }
+        pictures.makeMissingSheets()
+    }
+
+    /// Ends a change at a moment (now, by default). One that hadn't started yet is removed.
+    func endLayer(_ id: String, on key: String, at m: StoryMoment? = nil) {
+        guard let i = visualGuide.entries.firstIndex(where: { $0.key == key }), let list = visualGuide.entries[i].layers else { return }
+        let gone = list.first { $0.id == id }
+        let at = m ?? storyNow
+        visualGuide.entries[i].layers = DossierRules.end(list, id: id, at: at)
+        if visualGuide.entries[i].layers?.contains(where: { $0.id == id }) != true { deleteSheetFile(gone?.sheet) }
+        store.saveVisualGuide(visualGuide, for: story)
+        if let gone { addHostNote("\(visualGuide.entries[i].name): \(gone.label) ended \(at.label.lowercased()).") }
+    }
+
+    /// The untreated outcome becomes real from now on (a badly set arm heals crooked), as a permanent change.
+    func makeLayerPermanent(_ id: String, on key: String, text: String? = nil) {
+        guard let i = visualGuide.entries.firstIndex(where: { $0.key == key }), let list = visualGuide.entries[i].layers else { return }
+        visualGuide.entries[i].layers = DossierRules.becomePermanent(list, id: id, at: storyNow, text: text)
+        store.saveVisualGuide(visualGuide, for: story)
+        pictures.makeMissingSheets()
+    }
+
+    /// Deletes a change that was a mistake, with its sheet.
+    func removeLayer(_ id: String, on key: String) {
+        guard let i = visualGuide.entries.firstIndex(where: { $0.key == key }) else { return }
+        deleteSheetFile(visualGuide.entries[i].layers?.first { $0.id == id }?.sheet)
+        visualGuide.entries[i].layers?.removeAll { $0.id == id }
+        if visualGuide.entries[i].layers?.isEmpty == true { visualGuide.entries[i].layers = nil }
+        store.saveVisualGuide(visualGuide, for: story)
+    }
+
+    /// Sets the in-world year from a chapter on (a time jump). Characters age by their kind's life stages.
+    func setClock(year: Int, from chapter: Int? = nil) {
+        var clock = visualGuide.clock ?? StoryClock()
+        clock.set(year, from: chapter ?? story.chapter)
+        visualGuide.clock = clock
+        store.saveVisualGuide(visualGuide, for: story)
+    }
+
+    /// The host sets a people's card. Members' sheets are painted again with the new marks, and the DM is told.
+    func setKindCard(_ key: String, source: String, mustShow: [String], varies: [String: String]) {
+        guard let i = visualGuide.entries.firstIndex(where: { $0.key == key }) else { return }
+        var c = visualGuide.entries[i].card ?? KindCard()
+        let src = source.trimmingCharacters(in: .whitespacesAndNewlines)
+        c.source = src.isEmpty ? nil : src
+        let marksChanged = c.mustShow != mustShow || c.varies != varies
+        c.mustShow = mustShow
+        c.varies = varies
+        visualGuide.entries[i].card = c == KindCard() ? nil : c
+        store.saveVisualGuide(visualGuide, for: story)
+        let k = visualGuide.entries[i]
+        addHostNote("The host set what makes a \(k.name): rules from \(c.source ?? "not said"); every member shows \(mustShow.isEmpty ? "nothing listed" : mustShow.joined(separator: ", ")); members differ in \(varies.isEmpty ? "nothing listed" : varies.sorted { $0.key < $1.key }.map { "\($0.key) (\($0.value))" }.joined(separator: "; ")). It's saved and locked. Give every member their own pick of each varying trait with save_looks.")
+        if marksChanged { repaintMembers(of: key) }
+    }
+
+    /// What "Bring this story up to date" asks the DM for, or nil when the guide has no gaps.
+    var backfillNote: String? { LookUpkeep.backfillNote(guide: visualGuide, now: storyNow) }
+
+    /// Asks the DM, at once with Apply now (or with the next move when it can't go now), to fill every gap in
+    /// the visual guide in one go. Undo after Apply now takes all of it back.
+    func bringUpToDate() {
+        guard let note = backfillNote, !hostNotes.contains(note) else { return }
+        addHostNote(note)
+        if applyNowBlocked == nil { applyNow() } else { notice = "The DM brings the looks up to date with the next move." }
+    }
+
+    func deleteSheetFile(_ file: String?) {
+        guard let file, file.hasPrefix("sheet-") else { return }
+        try? FileManager.default.removeItem(at: store.imageURL(file, story: story))
     }
 
     /// The host corrected a look for the whole story (not a change in the story): tell the DM, and offer to
@@ -43,21 +121,11 @@ extension GameSession {
         guard let e = visualGuide.entry(key), !look.isEmpty, look != e.look else { return }
         updateLook(key: key, look: look)
         if e.sheet == true { sheetsTried.remove(key); staleSheets.insert(key) }
-        addHostNote("The host reimagined \(e.name). Their fixed look is now: \(look). Use exactly this look for \(e.name) whenever you save the visual guide.")
+        addHostNote("The host reimagined \(e.name). Their fixed look is now: \(look). It's saved: don't send it again with save_looks.")
         if e.kind == KindRules.kind, pictures.canMakeSheets, e.sheet == true { pictures.queueSheet(key) }
         repaintMembers(of: key)
         pictures.fixUsers(of: key, was: e.look)
         if offer { offerRedraw(key: key) }
-    }
-
-    /// Forgets an earlier look (it was a mistake). Pictures of its chapters use the next look.
-    func removeEarlierLook(key: String, at index: Int) {
-        guard let i = visualGuide.entries.firstIndex(where: { $0.key == key }),
-              var list = visualGuide.entries[i].earlier, list.indices.contains(index) else { return }
-        list.remove(at: index)
-        visualGuide.entries[i].earlier = list.isEmpty ? nil : list
-        if list.isEmpty { visualGuide.entries[i].since = nil }
-        store.saveVisualGuide(visualGuide, for: story)
     }
 
     // MARK: Art style
@@ -71,7 +139,7 @@ extension GameSession {
         let first = visualGuide.style.isEmpty
         visualGuide.style = style
         store.saveVisualGuide(visualGuide, for: story)
-        if byHost { addHostNote("The host changed the story's art style to: \(style). Use exactly this style whenever you save the visual guide.") }
+        if byHost { addHostNote("The host changed the story's art style to: \(style). It's saved.") }
         guard !first else { return }
         if byHost { redrawSheets() }
         offerRedraw(key: nil)
@@ -94,7 +162,7 @@ extension GameSession {
         let all = LookRules.redraw(pics, from: nil).count
         guard all > 0 else { return }
         let name = key.flatMap { visualGuide.entry($0)?.name }
-        let from = key.flatMap { visualGuide.entry($0)?.since } ?? story.chapter
+        let from = story.chapter
         redrawOffer = RedrawOffer(key: key, title: name.map { "\($0)'s new look" } ?? "The new art style",
                                   all: all, from: from, fromCount: LookRules.redraw(pics, from: from).count)
     }
@@ -141,17 +209,17 @@ extension GameSession {
 extension GameSession {
     // MARK: A player's own change
 
-    /// A player says how their character looks now. The DM writes it into the visual guide: as a change in
-    /// the story (the old look stays for earlier pictures), or as a fix for the whole story, after which the
-    /// host gets the redraw card.
+    /// A player says how their character looks now. The DM records it: as a change in the story with
+    /// change_look (the old look stays for earlier moments), or as a fix to the look as first met with
+    /// save_looks, after which the host gets the redraw card.
     func lookFromPlayer(_ id: UUID, _ text: String, changed: Bool) {
         guard let p = party.player(id) else { return }
         let who = p.character.isEmpty ? "\(p.name)'s character" : p.character
         let key = p.characterKey.isEmpty ? "" : " (visual guide key \(p.characterKey))"
         if changed {
-            addHostNote("\(p.name) says \(who)\(key) has changed in the story: \(text). Show it in the story where it fits, and save the visual guide with the new look and `changed` set.")
+            addHostNote("\(p.name) says \(who)\(key) has changed in the story: \(text). Show it in the story where it fits, and record it with change_look in that turn (on_top, swap or replace, and how long it lasts).")
         } else {
-            addHostNote("\(p.name) wants \(who)\(key) to look like this for the whole story: \(text). Save the visual guide with the corrected look, without `changed`.")
+            addHostNote("\(p.name) wants \(who)\(key) to look like this for the whole story: \(text). Correct their look with save_looks (traits when you can).")
             if !p.characterKey.isEmpty { reimagining.insert(p.characterKey) }
         }
         notice = "\(p.name) changed how \(who) looks. The DM adds it with the next turn."

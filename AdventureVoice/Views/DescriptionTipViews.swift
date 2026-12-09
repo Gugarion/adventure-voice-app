@@ -53,7 +53,7 @@ struct QuickTipRows: View {
     }
 }
 
-/// A look's mark in the Looks list when "Check every look" found tips on it.
+/// A look's mark in the Looks list when "Review everything" found tips on it.
 struct TipBadge: View {
     let count: Int
 

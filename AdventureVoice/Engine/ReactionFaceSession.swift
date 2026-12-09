@@ -35,7 +35,7 @@ extension GameSession {
             return own
         }
         let entry = visualGuide.entry(p.characterKey)
-        let look = entry.map { visualGuide.pictureLook($0, $0.look, designs: false) } ?? ""
+        let look = entry.map { visualGuide.pictureLook($0, designs: false) } ?? ""
         return ReactionFaceRules.recipe(own: p.face, character: entry?.face, look: look, table: true)
     }
 

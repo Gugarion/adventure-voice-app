@@ -1,47 +1,11 @@
 import Foundation
 
-/// A look a character, place or vehicle had before it changed in the story (years passed, an arm lost, the
-/// ship refitted). Pictures of the chapters it covers are drawn with it.
-struct LookEra: Codable, Hashable {
-    var from: Int                       // the first chapter with this look
-    var look: String
-    var referenceImage: String? = nil
-    var sheet: Bool? = nil
-    var why: String? = nil              // what changed after it ("before losing his arm")
-    var shares: [SharedUse]? = nil      // the shared designs it showed (SharedDesignRules)
-}
-
 /// Plain rules for looks that change over a story, and for redrawing pictures after a look or the art style
 /// changes. No SwiftUI or image code, so it's under test.
 enum LookRules {
-    /// Which earlier look a chapter uses: an index into `earlier` (oldest first), or nil for the current look,
-    /// which started in chapter `since` (nil: from the start).
-    static func era(at chapter: Int, since: Int?, earlier: [LookEra]) -> Int? {
-        guard let since, chapter < since, !earlier.isEmpty else { return nil }
-        return earlier.indices.last { earlier[$0].from <= chapter } ?? 0
-    }
-
-    /// The look before a change becomes an earlier one; the new look starts in `chapter`. A change in the
-    /// same chapter the current look started just replaces it.
-    static func archive(current: LookEra, since: Int?, into earlier: [LookEra], changingIn chapter: Int) -> [LookEra] {
-        let start = since ?? 1
-        guard chapter > start else { return earlier }
-        var list = earlier.filter { $0.from < start }
-        var old = current
-        old.from = start
-        list.append(old)
-        return list
-    }
-
-    /// The chapters each look covers, for the editor: "Chapter 3" or "Chapters 1 to 4" or "From chapter 5".
-    static func span(from: Int, until next: Int?) -> String {
-        guard let next else { return from <= 1 ? "From the start" : "From chapter \(from)" }
-        let last = next - 1
-        return last <= from ? "Chapter \(from)" : "Chapters \(from) to \(last)"
-    }
-
-    /// The sheet prompt for a changed look, drawn from the sheet of the look before it, so it's clearly the
-    /// same character, place or vehicle.
+    /// The sheet prompt for a look an older story restated in full after a change (a restated layer), drawn
+    /// from the anchor's sheet so it's clearly the same one. Never used for a whole new body: that painted a
+    /// raven-headed knight (LayerSheetRules).
     static func changedSheetPrompt(look: String, style: String, character: Bool) -> String {
         if character {
             return "\(style). Full-figure reference painting of the same person as in picture 1, now: \(look). Keep their face and identity; change only what the description says. \(CharacterPhotoRules.sheetLayout(look: look))"

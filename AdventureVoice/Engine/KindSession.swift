@@ -41,7 +41,7 @@ extension GameSession {
             if pictures.canMakeSheets { pictures.queueSheet(m.key) }
         }
         if !members.isEmpty, let k = visualGuide.entry(key) {
-            addHostNote("The player set how the \(k.name) look: \(k.look). Every \(k.name) is painted with this. Keep it exactly when you save the visual guide, and describe only what's individual in each member's own look.")
+            addHostNote("The player set how the \(k.name) look: \(k.look). Every \(k.name) is painted with this. It's saved and locked. Describe only what's individual in each member's own look, with their own pick of each varying trait.")
         }
     }
 }
@@ -59,7 +59,7 @@ extension GameSession {
             if pictures.canMakeSheets { pictures.queueSheet(key) }
         }
         let kind = kindKey.flatMap { visualGuide.entry($0) }
-        addHostNote(kind.map { "The player made \(e.name) one of the \($0.name) (species key \($0.key)). Keep `species` set when you save the visual guide." }
+        addHostNote(kind.map { "The player made \(e.name) one of the \($0.name) (species key \($0.key)). It's saved." }
                     ?? "The player says \(e.name) isn't one of a made-up kind. Leave their `species` out.")
     }
 
@@ -72,7 +72,7 @@ extension GameSession {
         while visualGuide.entry(kindKey) != nil { kindKey += "-2" }
         visualGuide.entries.append(VisualEntry(key: kindKey, kind: KindRules.kind, name: name, look: ""))
         store.saveVisualGuide(visualGuide, for: story)
-        addHostNote("The player added a made-up kind, \(name) (species key \(kindKey)). When you next save the visual guide, write what every \(name) looks like in its look, to match the story, unless the player already has.")
+        addHostNote("The player added a made-up kind, \(name) (species key \(kindKey)). Write what every \(name) shares in its look, with its must_show, varies and source, with save_looks to match the story, unless the player already has.")
         setKind(kindKey, for: key)
     }
 }
