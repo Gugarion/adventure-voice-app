@@ -97,7 +97,7 @@ struct VisualGuideView: View {
                                 Button { editing = e } label: {
                                     LookRow(name: e.name,
                                             kindLine: Self.kindLine(e, in: session.visualGuide),
-                                            look: e.look.isEmpty ? "No description yet." : e.look, since: e.since,
+                                            look: e.look.isEmpty ? "No description yet." : e.look, changes: e.layers?.count,
                                             tips: session.lookTip(e.key)?.tips.count,
                                             painting: session.paintingSheets.contains(e.key),
                                             draft: session.sheetDrafts[e.key] != nil,
@@ -175,7 +175,7 @@ struct LookRow: View {
     let name: String
     var kindLine: String? = nil
     let look: String
-    var since: Int? = nil
+    var changes: Int? = nil
     var tips: Int? = nil
     var painting = false
     var draft = false                   // a new sheet waits for the host to compare (SheetFixes.swift)
@@ -194,7 +194,7 @@ struct LookRow: View {
                 Text(name).font(.headline)
                 if let kindLine { Text(kindLine).font(.caption2.bold()).foregroundStyle(.secondary) }
                 Text(look).font(.caption).foregroundStyle(.secondary)
-                if let since { Text("Since chapter \(since)").font(.caption2).foregroundStyle(.secondary) }
+                if let changes, changes > 0 { Text(changes == 1 ? "1 change over time" : "\(changes) changes over time").font(.caption2).foregroundStyle(.secondary) }
                 if let tips { TipBadge(count: tips) }
                 if painting {
                     Label("Painting a reference sheet...", systemImage: "paintbrush")
@@ -261,8 +261,7 @@ private struct LookEditor: View {
     let entry: VisualEntry
     @Environment(\.windows) private var windows
     @State private var look = ""
-    @State private var askKind = false
-    @State private var why = ""
+    @State private var addingChange = false
     @State var namingKind = false
     @State var newKindName = ""
     @State var placing: String?               // the design whose place on this entry is being asked
@@ -292,7 +291,7 @@ private struct LookEditor: View {
                     }
                 } header: {
                     Text(entry.kind == KindRules.kind ? "What every \(entry.name) looks like"
-                         : entry.kind == SharedDesignRules.kind ? "What \(entry.name) looks like" : "Fixed look")
+                         : entry.kind == SharedDesignRules.kind ? "What \(entry.name) looks like" : "Look when first met")
                 } footer: {
                     lookFooter(current)
                 }
@@ -304,22 +303,8 @@ private struct LookEditor: View {
                         save(checked: true)
                     })
                 }
-                if let earlier = current?.earlier, !earlier.isEmpty {
-                    Section {
-                        ForEach(Array(earlier.enumerated()), id: \.offset) { i, era in
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(LookRules.span(from: era.from, until: i + 1 < earlier.count ? earlier[i + 1].from : current?.since))
-                                    .font(.caption.bold())
-                                Text(era.look).font(.caption)
-                                if let why = era.why { Text("Then: \(why)").font(.caption2).foregroundStyle(.secondary) }
-                            }
-                        }
-                        .onDelete { set in set.sorted(by: >).forEach { session.removeEarlierLook(key: entry.key, at: $0) } }
-                    } header: {
-                        Text("Earlier looks")
-                    } footer: {
-                        Text("Kept for pictures of those chapters. Swipe to forget one that was a mistake.")
-                    }
+                if ["character", "place", "vehicle", "object"].contains(entry.kind) {
+                    DossierChangesSection(session: session, entry: entry, adding: $addingChange)
                 }
                 if entry.kind == "character" {
                     Section {
@@ -410,8 +395,8 @@ private struct LookEditor: View {
                 if let tips = session.lookTip(entry.key) { review = tips; reviewed = entry.look }   // from "Check every look"
             }
             .onChange(of: session.visualGuide.entry(entry.key)?.look) { _, new in if let new { look = new } }   // rewritten from a photo
-            // The Save button stays put while the look is checked: swapping it for a spinner and back as the
-            // "Did it change in the story?" alert came up closed the alert at once (build 44).
+            // The Save button stays put while the look is checked: swapping it for a spinner and back closed an
+            // alert that came up at the same time (build 44).
             .toolbar {
                 Button("Save") { save(checked: false) }.disabled(checking)
             }
@@ -423,22 +408,9 @@ private struct LookEditor: View {
             } message: {
                 Text("One or two details, such as darker skin, brown boots or no hood. Everything else on the sheet stays as it is, and the look is updated to match." + (session.onPC ? "" : " " + SheetFixRules.phoneNote))
             }
-            .alert("Did \(entry.name) change in the story?", isPresented: $askKind) {
-                TextField("What changed (optional)", text: $why)
-                Button("Changed from chapter \(session.story.chapter)") {
-                    session.changeLook(key: entry.key, to: look, why: why)
-                    dismiss()
-                }
-                Button("Fix it for the whole story") {
-                    session.reimagineLook(key: entry.key, to: look)
-                    dismiss()
-                }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("A change in the story (older, injured, refitted) keeps the old look for earlier pictures. A fix replaces it everywhere, and you can paint again the old pictures.")
-            }
             // The sections' own windows and questions open from here, the root (WindowHost says why).
             .window(isPresented: $makingDesign) { NewDesignSheet(session: session, forKey: entry.key) }
+            .window(isPresented: $addingChange) { AddChangeSheet(session: session, entry: entry) }
             .alert("Where on \(entry.name)?", isPresented: Binding(get: { placing != nil }, set: { if !$0 { placing = nil } })) {
                 TextField(placing.flatMap { session.visualGuide.design($0) }.map { SharedDesignRules.usualPlace(SharedDesignRules.Form($0.form), entryKind: entry.kind) } ?? "Where", text: $designWhere)
                 Button("Save") {
@@ -496,15 +468,11 @@ extension LookEditor {
         }
     }
 
-    /// A look written for the first time (empty or still a few words, as a new kind or design starts) is the look
-    /// for the whole story, so nothing is asked; a real look asks whether it changed in the story.
+    /// Saving corrects the look as first met for the whole story (a change in the story goes under "Changes over
+    /// time" instead). A first look (empty or a few words) needs no redraw offer.
     func confirm(_ trimmed: String) {
-        if DMDescribe.isThin(session.visualGuide.entry(entry.key)?.look ?? "") {
-            session.reimagineLook(key: entry.key, to: trimmed)
-            dismiss()
-        } else {
-            askKind = true
-        }
+        session.reimagineLook(key: entry.key, to: trimmed, offerRedraw: !DMDescribe.isThin(session.visualGuide.entry(entry.key)?.look ?? ""))
+        dismiss()
     }
 
     /// Scenes with this entry in them, any of which can become its reference picture.
@@ -664,8 +632,8 @@ extension LookEditor {
             Text("Locked: every character of this kind is painted with it, ahead of their own look. The DM can't change it; only you can, here.")
         } else if let k = current.flatMap({ session.visualGuide.kind(of: $0) }) {
             Text("One of the \(k.name): their shared look comes first in every picture, so describe only what's \(entry.name)'s own here.")
-        } else if let since = current?.since {
-            Text("Since chapter \(since). Pictures of earlier chapters use the looks below.")
+        } else {
+            Text("The look when the story first met \(entry.name), and a fix here changes it everywhere. A change in the story goes under Changes over time.")
         }
     }
 }

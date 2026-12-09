@@ -20,7 +20,8 @@ extension GameSession {
     }
     func updateLook(key: String, look: String) {
         guard let i = visualGuide.entries.firstIndex(where: { $0.key == key }) else { return }
-        visualGuide.entries[i].look = look
+        guard visualGuide.entries[i].look != look else { return }
+        visualGuide.entries[i].setAnchor(look)
         store.saveVisualGuide(visualGuide, for: story)
     }
 }

@@ -73,13 +73,14 @@ extension GameSession {
                 let kept = list.filter { $0.key != designKey }
                 return kept.isEmpty ? nil : kept
             }
-            visualGuide.entries[i].earlier = visualGuide.entries[i].earlier?.map { era in
-                var era = era
-                era.shares = era.shares.flatMap { list in
-                    let kept = list.filter { $0.key != designKey }
-                    return kept.isEmpty ? nil : kept
-                }
-                return era
+            visualGuide.entries[i].anchorShares = visualGuide.entries[i].anchorShares.flatMap { list in
+                let kept = list.filter { $0.key != designKey }
+                return kept.isEmpty ? nil : kept
+            }
+            visualGuide.entries[i].layers = visualGuide.entries[i].layers?.map { layer in
+                var layer = layer
+                layer.shares = layer.shares.map { $0.filter { $0.key != designKey } }
+                return layer
             }
         }
         visualGuide.entries.removeAll { $0.key == designKey }

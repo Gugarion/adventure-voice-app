@@ -48,7 +48,8 @@ extension GameSession {
     /// the place get reference pictures (SceneShotRules).
     func scenePrompt(_ scene: SceneLine, turn: Int, chapter: Int? = nil) -> ImagePrompt {
         let chapter = chapter ?? story.chapter
-        let inView = sceneEntries(scene).map { e in (key: e.key, look: inViewLook(e, chapter: chapter)) }
+        let moment = StoryMoment(chapter: chapter, turn: turn)
+        let inView = sceneEntries(scene).map { e in (key: e.key, look: inViewLook(e, at: moment)) }
         // A stable seed per story keeps the web generator's look steady for a first picture. A repaint gets a
         // fresh one: only one earlier picture is kept now, so counting them would give the same seed every time.
         let storySeed = story.id.uuidString.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) % 900_000_000 }
@@ -61,6 +62,7 @@ extension GameSession {
         let others = inView.filter { $0.key != scene.place && !focus.contains($0.key) }
         prompt.background = SceneShotRules.describesEveryone(scene) ? [] : others.map { $0.look.name }
         prompt.placeName = inView.first { $0.key == scene.place }?.look.name
+        prompt.crowds = crowdLines(scene)
         for e in inView where prompt.references.count < 3 && (focus.contains(e.key) || e.key == scene.place) {
             guard let file = e.look.era.referenceImage, let image = ImageFiles.cgImage(at: store.imageURL(file, story: story)) else { continue }
             prompt.references.append(image)
@@ -70,10 +72,19 @@ extension GameSession {
         return prompt
     }
 
-    /// An entry as it looks in `chapter`, with its kind's shared look in front and its shared designs after.
-    private func inViewLook(_ e: VisualEntry, chapter: Int) -> (name: String, era: (look: String, referenceImage: String?), look: String) {
-        let era = e.appearance(in: chapter)
-        return (name: e.name, era: era, look: visualGuide.pictureLook(e, era.look, chapter: chapter))
+    /// Unnamed members of a kind may be in a scene whenever the scene names the kind: each is painted different
+    /// from the others, within the kind's varying traits.
+    func crowdLines(_ scene: SceneLine) -> [String] {
+        let words = scene.scene.lowercased()
+        return visualGuide.entries.filter { $0.kind == KindRules.kind && words.contains($0.name.lowercased()) }
+            .compactMap { DossierRules.crowdLine(kindName: $0.name, card: $0.card) }
+    }
+
+    /// An entry as it looks at a moment (its dossier with the changes in effect), with its kind's shared look
+    /// in front, its shared designs after, and the reference picture of that look.
+    private func inViewLook(_ e: VisualEntry, at m: StoryMoment) -> (name: String, era: (look: String, referenceImage: String?), look: String) {
+        let r = visualGuide.resolved(e, at: m)
+        return (name: e.name, era: (r.look, e.referenceImage(for: r)), look: visualGuide.pictureLook(e, at: m, world: world))
     }
 
     /// A member's kind and the head of its reference picture, to paint the member's own sheet from.
@@ -93,10 +104,54 @@ extension GameSession {
     // in order; a scene only waits for reference sheets of its cast that are still being drawn.
 
 
-    /// The sheet of the look before the current one, so a changed look is drawn as clearly the same one.
-    func earlierSheet(_ e: VisualEntry) -> CGImage? {
-        guard e.since != nil, let file = e.earlier?.last?.referenceImage else { return nil }
-        return ImageFiles.cgImage(at: store.imageURL(file, story: story))
+    /// A change's own sheet (Core/Dossier.swift): a whole new body from words with the kept traits written out;
+    /// swapped traits, or a look an older story restated, edited from the anchor's sheet (picture 1) so it's
+    /// clearly the same one. Nil when the layer needs no sheet (a change on top of the look).
+    func layerPrompt(_ e: VisualEntry, layer: LookLayer) -> ImagePrompt? {
+        let figure = e.kind == "character" || e.kind == KindRules.kind
+        let anchor = e.referenceImage.flatMap { ImageFiles.cgImage(at: store.imageURL($0, story: story)) }
+        var p = ImagePrompt(scene: e.name, style: visualGuide.style, looks: [], references: [], seed: 0,
+                            kind: figure ? .characterSheet : .placeSheet)
+        let r = visualGuide.resolved(e, at: layer.start)
+        switch layer.paint {
+        case .onTop: return nil
+        case .replace:
+            p.layerSheet = .form
+            p.looks = [(e.name, r.look)]
+        case .swap:
+            p.layerSheet = .swap(LayerSheetRules.changes(layer.sets ?? [:]))
+            p.looks = [(e.name, visualGuide.pictureLook(e, at: layer.start, world: world))]
+            p.references = anchor.map { [$0] } ?? []
+        case .restated:
+            p.layerSheet = .restated
+            p.looks = [(e.name, visualGuide.pictureLook(e, at: layer.start, world: world))]
+            p.references = anchor.map { [$0] } ?? []
+        }
+        return p
+    }
+
+    /// Paints a change's own sheet.
+    func queueLayerSheet(_ key: String, layer: String) {
+        guard !artJobs.contains(where: { $0.key == key && $0.layer == layer && $0.promptID == nil }) else { return }
+        var job = PendingArt(key: key)
+        job.layer = layer
+        let at = artJobs.firstIndex { $0.key == nil && $0.promptID == nil && artTasks[$0.id] == nil } ?? artJobs.endIndex
+        artJobs.insert(job, at: at)
+        artChanged()
+    }
+
+    /// Keeps a change's sheet on its layer, replacing (and deleting) the one it had.
+    func keepLayerSheet(_ image: CGImage, key: String, layer id: String) throws {
+        guard let png = ImageFiles.png(SheetBackground.snapped(image)) else { throw DMError(message: "Couldn't encode the picture.") }
+        guard let i = visualGuide.entries.firstIndex(where: { $0.key == key }),
+              let j = visualGuide.entries[i].layers?.firstIndex(where: { $0.id == id }) else { return }
+        let file = "sheet-\(UUID().uuidString).png"
+        try png.write(to: store.imageURL(file, story: story))
+        if let old = visualGuide.entries[i].layers?[j].sheet, old.hasPrefix("sheet-") {
+            try? FileManager.default.removeItem(at: store.imageURL(old, story: story))
+        }
+        visualGuide.entries[i].layers?[j].sheet = file
+        store.saveVisualGuide(visualGuide, for: story)
     }
 
     var canMakeSheets: Bool { phoneSettings.usesReferenceSheets }
@@ -194,20 +249,26 @@ extension GameSession {
             } else if let key = job.key, job.fix != nil {
                 guard canMakeSheets, let e = visualGuide.entry(key), let fix = fixPrompt(job, entry: e) else { finishArt(job.id); return }
                 prompt = fix
+            } else if let key = job.key, let id = job.layer {
+                guard canMakeSheets, let e = visualGuide.entry(key), let layer = e.layers?.first(where: { $0.id == id }),
+                      let p = layerPrompt(e, layer: layer) else { finishArt(job.id); return }
+                prompt = p
             } else if let key = job.key {
                 guard canMakeSheets, let e = visualGuide.entry(key) else { finishArt(job.id); return }
-                // From the player's photo if there is one, else from the sheet of the look before a change.
-                // Or, for a member of a made-up kind, from the kind's sheet.
+                // The anchor's sheet: from the player's photo if there is one, or for a member of a made-up kind,
+                // from the kind's sheet with the traits every member shows.
                 let photo = e.kind == "character" ? characterPhoto(e) : nil
-                let before = photo == nil ? earlierSheet(e) : nil
-                let kind = photo == nil && before == nil ? kindSheet(e) : nil
+                let kind = photo == nil ? kindSheet(e) : nil
                 let figure = e.kind == "character" || e.kind == KindRules.kind
-                prompt = ImagePrompt(scene: e.name, style: visualGuide.style, looks: [(e.name, visualGuide.pictureLook(e, e.look))],
-                                     references: (photo ?? before ?? kind?.image).map { [$0] } ?? [], seed: 0,
+                prompt = ImagePrompt(scene: e.name, style: visualGuide.style, looks: [(e.name, visualGuide.pictureLook(e, world: world))],
+                                     references: (photo ?? kind?.image).map { [$0] } ?? [], seed: 0,
                                      kind: figure ? .characterSheet : .placeSheet)
-                prompt.fromEarlierSheet = before != nil
                 prompt.kindName = kind?.name
-                prompt.kindLook = kind == nil ? nil : visualGuide.kind(of: e)?.look
+                if kind != nil, let k = visualGuide.kind(of: e) {
+                    prompt.kindLook = k.look
+                    prompt.mustShow = DossierRules.mustShowLine(kindName: k.name, card: k.card)
+                    prompt.memberVaries = DossierRules.varyingKeys(k.card)
+                }
             } else {
                 prompt = scenePrompt(job.sceneLine, turn: job.turn ?? 0, chapter: job.chapter)
             }
@@ -276,6 +337,9 @@ extension GameSession {
             catch { self.error = "Couldn't save that picture: \(error.localizedDescription)" }
         } else if job.draft == true {
             do { try keepDraft(image, job: job) }
+            catch { self.error = "Couldn't save that reference sheet: \(error.localizedDescription)" }
+        } else if let key = job.key, let layer = job.layer {
+            do { try keepLayerSheet(image, key: key, layer: layer) }
             catch { self.error = "Couldn't save that reference sheet: \(error.localizedDescription)" }
         } else if let key = job.key {
             do { try keepSheet(image, key: key, look: job.look ?? visualGuide.entry(key)?.look ?? "") }
@@ -431,6 +495,14 @@ extension GameSession {
             guard let e = visualGuide.entry(key), e.referenceImage == nil || staleSheets.contains(key), !sheetsTried.contains(key) else { continue }
             sheetsTried.insert(key)
             makeSheet(for: key)
+        }
+        // Changes that need a sheet of their own (a new body, swapped traits) get one once the anchor has one.
+        for e in visualGuide.entries where e.referenceImage != nil || e.kind == "character" {
+            for l in e.layers ?? [] where l.sheet == nil && l.paint != .onTop && l.pending != true && !sheetsTried.contains(e.key + "#" + l.id) {
+                if l.paint != .replace, e.referenceImage == nil { continue }
+                sheetsTried.insert(e.key + "#" + l.id)
+                queueLayerSheet(e.key, layer: l.id)
+            }
         }
     }
 

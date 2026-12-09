@@ -132,12 +132,6 @@ enum SharedDesignRules {
         }
     }
 
-    /// The links in effect in a chapter: an earlier look keeps the designs it had.
-    static func shares(at chapter: Int, current: [SharedUse]?, since: Int?, earlier: [LookEra]) -> [SharedUse] {
-        guard let i = LookRules.era(at: chapter, since: since, earlier: earlier) else { return current ?? [] }
-        return earlier[i].shares ?? []
-    }
-
     /// The links the DM sent: `[{"key": "corrin-sigil", "on": "chest of the surcoat"}]`, or plain keys.
     static func uses(_ json: JSON?) -> [SharedUse]? {
         guard let list = json?.arrayValue else { return nil }

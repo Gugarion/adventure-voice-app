@@ -20,8 +20,17 @@ struct ImagePrompt {
     var referenceKeys: [String] = []        // the visual guide key of each reference picture, for "from picture N"
     var background: [String] = []
     var placeName: String? = nil
-    /// A sheet drawn from the sheet of the look before a change (picture 1), rather than from a photo.
-    var fromEarlierSheet = false
+    /// A change's own sheet (Core/Dossier.swift): a whole new body from words, swapped traits edited from the
+    /// anchor's sheet in picture 1, or a look an older story restated in full, drawn from the anchor's sheet.
+    var layerSheet: LayerSheet? = nil
+    enum LayerSheet { case form, swap([String]), restated }
+    /// The kind's must-show line for a member's sheet (DossierRules.mustShowLine).
+    var mustShow: String? = nil
+    /// The kind's varying traits (KindCard.varies), which a member's sheet takes only from their own look.
+    var memberVaries: [String] = []
+    /// For a scene: each kind whose unnamed members may be in view, painted different from each other
+    /// (DossierRules.crowdLine).
+    var crowds: [String] = []
     /// A member's sheet drawn from their kind's sheet (picture 1): the kind's name (KindRules).
     var kindName: String? = nil
     /// That kind's shared look, which the member's sheet leaves out (KindRules.ownLook).
@@ -47,6 +56,7 @@ struct ImagePrompt {
     var fullText: String {
         var parts = [style, SceneShotRules.plain(scene)]
         parts += looks.map { "\($0.name): \($0.look)" }
+        parts += crowds
         return parts.filter { !$0.isEmpty }.joined(separator: ". ")
     }
 }
@@ -216,31 +226,40 @@ struct QwenEditBackend: ImageBackend {
         if let edit = p.fixEdit, !p.references.isEmpty, p.kind != .scene {
             return SheetFixRules.prompt(edit: edit, character: p.kind == .characterSheet)
         }
+        // A change's own sheet.
+        if let layer = p.layerSheet, let l = p.looks.first {
+            switch layer {
+            case .form: return LayerSheetRules.formPrompt(l.look, style: style)
+            case .swap(let changes) where !p.references.isEmpty:
+                return LayerSheetRules.swapPrompt(changes, character: p.kind == .characterSheet)
+            case .restated where !p.references.isEmpty:
+                return LookRules.changedSheetPrompt(look: l.look, style: style, character: p.kind == .characterSheet)
+            default: break       // no anchor sheet to start from: painted from the words below
+            }
+        }
         switch p.kind {
         case .characterSheet:
-            // Drawn from the look before a change, or from the player's photo (the person in picture 1).
+            // Drawn from the player's photo (the person in picture 1), or a member from its kind's head.
             if !p.references.isEmpty, let l = p.looks.first {
                 if let kind = p.kindName {
                     let own = KindRules.ownLook(l.look, kindName: kind, kindLook: p.kindLook)
-                    return KindRules.memberSheetPrompt(look: own, kindName: kind, style: style)
+                    return KindRules.memberSheetPrompt(look: own, kindName: kind, style: style, mustShow: p.mustShow,
+                                                       own: KindRules.ownTraits(look: own, varies: p.memberVaries))
                 }
-                return p.fromEarlierSheet ? LookRules.changedSheetPrompt(look: l.look, style: style, character: true)
-                    : CharacterPhotoRules.sheetPrompt(name: l.name, look: l.look, style: style)
+                return CharacterPhotoRules.sheetPrompt(name: l.name, look: l.look, style: style)
             }
             let who = p.looks.first.map { $0.look.isEmpty ? "a character" : $0.look } ?? p.scene   // names get painted as labels
             return "\(style). Full-figure reference painting of \(who). \(CharacterPhotoRules.sheetLayout(look: who))"
         case .placeSheet:
-            if p.fromEarlierSheet, !p.references.isEmpty, let l = p.looks.first {
-                return LookRules.changedSheetPrompt(look: l.look, style: style, character: false)
-            }
             let what = p.looks.first.map { $0.look.isEmpty ? $0.name : $0.look } ?? p.scene      // a place's name becomes a sign
             return "\(style). Reference painting of \(what). \(LookRules.placeSheetLayout)"
         case .scene:
             let pictured = Array(p.referenceLooks.prefix(p.references.count).prefix(3))
             let unpictured = p.looks.filter { l in !pictured.contains { $0.name == l.name } && !p.background.contains(l.name) }
-            return SceneShotRules.prompt(style: style, shot: p.shot, scene: p.scene, pictured: pictured,
-                                         pictureKeys: Array(p.referenceKeys.prefix(pictured.count)),
-                                         unpictured: unpictured, placeName: p.placeName)
+            let text = SceneShotRules.prompt(style: style, shot: p.shot, scene: p.scene, pictured: pictured,
+                                             pictureKeys: Array(p.referenceKeys.prefix(pictured.count)),
+                                             unpictured: unpictured, placeName: p.placeName)
+            return ([text] + p.crowds).joined(separator: " ")
         }
     }
 }

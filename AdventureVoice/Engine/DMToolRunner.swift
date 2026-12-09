@@ -46,11 +46,12 @@ extension GameSession {
                 var entry = VisualEntry(
                     key: key, kind: e["kind"]?.stringValue ?? "object", name: e["name"]?.stringValue ?? key, look: look,
                     referenceImage: old?.referenceImage, voice: voice, sheet: old?.sheet, photo: old?.photo,
-                    since: old?.since, earlier: old?.earlier,
                     species: e["species"]?.stringValue.flatMap { $0.isEmpty ? nil : $0.lowercased() } ?? old?.species,
                     face: FaceRecipe(json: e["face"]) ?? old?.face,
                     shares: shares,
-                    form: e["form"]?.stringValue.flatMap { SharedDesignRules.Form(rawValue: $0.lowercased())?.rawValue } ?? old?.form)
+                    form: e["form"]?.stringValue.flatMap { SharedDesignRules.Form(rawValue: $0.lowercased())?.rawValue } ?? old?.form,
+                    traits: old?.traits, firstMet: old?.firstMet ?? StoryMoment(chapter: story.chapter), born: old?.born,
+                    layers: old?.layers, card: old?.card, wornBy: old?.wornBy, setting: old?.setting)
                 let why = e["changed"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
                 if let old, old.kind == SharedDesignRules.kind, why == nil, KindRules.isLockedChange(old: old.look, new: look) {
                     // A design's look is locked against rewording, so everything that shows it keeps matching;
@@ -66,9 +67,12 @@ extension GameSession {
                 } else if let old, old.look != look || old.shares != entry.shares, let why {
                     // A change in the story: the old look and designs are kept for pictures of earlier chapters.
                     entry.look = old.look
+                    entry.traits = old.traits
                     entry.shares = old.shares
-                    entry.change(to: look, why: why, in: story.chapter)
-                    entry.shares = shares
+                    var l = LookLayer(id: DossierRules.uniqueID(DossierRules.slug(why), in: entry.layers ?? []), label: why,
+                                      start: storyNow, lasts: .permanent, paint: .restated, text: look)
+                    l.shares = shares
+                    entry.layers = (entry.layers ?? []) + [l]
                 }
                 guide.entries.append(entry)
                 // A member newly tied to a kind is painted again, now with the kind's look and picture.

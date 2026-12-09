@@ -4,41 +4,8 @@ import XCTest
 @testable import AdventureCore
 #endif
 
-/// Looks that change over a story, and redrawing pictures after a change.
+/// Restated looks, and redrawing pictures after a change. Looks over time live in DossierRulesTests.
 final class LookRulesTests: XCTestCase {
-    private let young = LookEra(from: 1, look: "young, two arms", referenceImage: "sheet-a.png", sheet: true)
-    private let scarred = LookEra(from: 4, look: "scarred, two arms", referenceImage: "sheet-b.png", sheet: true)
-
-    func testEachChapterUsesTheLookItHad() {
-        let earlier = [young, scarred]
-        XCTAssertEqual(LookRules.era(at: 1, since: 7, earlier: earlier), 0)
-        XCTAssertEqual(LookRules.era(at: 3, since: 7, earlier: earlier), 0)
-        XCTAssertEqual(LookRules.era(at: 4, since: 7, earlier: earlier), 1)
-        XCTAssertEqual(LookRules.era(at: 6, since: 7, earlier: earlier), 1)
-        XCTAssertNil(LookRules.era(at: 7, since: 7, earlier: earlier))       // the current look
-        XCTAssertNil(LookRules.era(at: 2, since: nil, earlier: []))          // never changed
-        XCTAssertNil(LookRules.era(at: 2, since: 5, earlier: []))
-    }
-
-    func testAChangeKeepsTheOldLook() {
-        let current = LookEra(from: 0, look: "one arm", referenceImage: "sheet-c.png", sheet: true)
-        let list = LookRules.archive(current: current, since: 7, into: [young, scarred], changingIn: 9)
-        XCTAssertEqual(list.map(\.from), [1, 4, 7])
-        XCTAssertEqual(list.last?.look, "one arm")
-        XCTAssertEqual(list.last?.referenceImage, "sheet-c.png")
-        // A second change in the chapter the look started just replaces it.
-        XCTAssertEqual(LookRules.archive(current: current, since: 7, into: [young, scarred], changingIn: 7), [young, scarred])
-        // The first change: the look from the start becomes chapter 1's.
-        XCTAssertEqual(LookRules.archive(current: current, since: nil, into: [], changingIn: 3).map(\.from), [1])
-    }
-
-    func testSpansReadNaturally() {
-        XCTAssertEqual(LookRules.span(from: 1, until: 4), "Chapters 1 to 3")
-        XCTAssertEqual(LookRules.span(from: 3, until: 4), "Chapter 3")
-        XCTAssertEqual(LookRules.span(from: 5, until: nil), "From chapter 5")
-        XCTAssertEqual(LookRules.span(from: 1, until: nil), "From the start")
-    }
-
     func testChangedSheetsKeepTheSameOne() {
         let p = LookRules.changedSheetPrompt(look: "older, grey streak", style: "Ink", character: true)
         XCTAssertTrue(p.hasPrefix("Ink."))

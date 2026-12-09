@@ -27,17 +27,23 @@ enum WorldRules {
     /// The shared designs a picture of this entry shows: its own design links first, then those of what it
     /// serves, belongs to or is part of, up to `hops` steps away. The nearest design of each form wins, so a
     /// guard wears their house's uniform rather than the realm's everyday clothing, and only one emblem shows.
-    static func designs(for id: String, in world: World, hops: Int = 2) -> [DesignUse] {
+    /// `wornBy` gives, for a design, the links it's worn through ("serves": guards and household, not every
+    /// member); nil or empty means any link that passes designs. The entry's own design links always count.
+    static func designs(for id: String, in world: World, hops: Int = 3,
+                        wornBy: (String) -> [String]? = { _ in nil }) -> [DesignUse] {
         var out: [DesignUse] = []
         var formsTaken = Set<String>()
         var seen: Set<String> = [id]
         var frontier = [id]
+        var via: [String: Set<String>] = [id: []]          // the link kinds on the way to each entry
         for depth in 0...max(0, hops) {
             var next: [String] = []
             for eid in frontier {
                 guard let e = world.entry(eid), !e.isRetired else { continue }
+                let path = via[eid] ?? []
                 for link in e.links where link.rel.isDesign {
                     guard let d = world.entry(link.to), d.kind == .design, !d.isRetired else { continue }
+                    if depth > 0, let allowed = wornBy(d.id), !allowed.isEmpty, path.isDisjoint(with: allowed) { continue }
                     let form = SharedDesignRules.Form(d.form).rawValue
                     guard !formsTaken.contains(form) else { continue }
                     formsTaken.insert(form)
@@ -47,6 +53,7 @@ enum WorldRules {
                 for link in e.links where link.rel.passesDesigns && !seen.contains(link.to) {
                     seen.insert(link.to)
                     next.append(link.to)
+                    via[link.to] = path.union([link.rel.rawValue])
                 }
             }
             frontier = next

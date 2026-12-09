@@ -92,7 +92,7 @@ extension GameSession {
         guard let edit = job.fix, let base = job.base,
               let image = ImageFiles.cgImage(at: store.imageURL(base, story: story)) else { return nil }
         let figure = e.kind == "character" || e.kind == KindRules.kind
-        var p = ImagePrompt(scene: e.name, style: visualGuide.style, looks: [(e.name, visualGuide.pictureLook(e, e.look))],
+        var p = ImagePrompt(scene: e.name, style: visualGuide.style, looks: [(e.name, visualGuide.pictureLook(e, world: world))],
                             references: [image], seed: 0, kind: figure ? .characterSheet : .placeSheet)
         p.fixEdit = edit
         return p
