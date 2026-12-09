@@ -77,7 +77,7 @@ extension GameSession {
     func crowdLines(_ scene: SceneLine) -> [String] {
         let words = scene.scene.lowercased()
         return visualGuide.entries.filter { $0.kind == KindRules.kind && words.contains($0.name.lowercased()) }
-            .compactMap { DossierRules.crowdLine(kindName: $0.name, card: $0.card) }
+            .compactMap { DossierRules.crowdLine(kindName: $0.name, card: $0.card, shared: $0.look) }
     }
 
     /// An entry as it looks at a moment (its dossier with the changes in effect), with its kind's shared look

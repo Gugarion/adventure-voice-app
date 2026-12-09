@@ -2,7 +2,7 @@ import Foundation
 
 /// The DM's update_world tool: one entry of its `entries` is one WorldRules.Patch, field for field, so what the
 /// DM can do to the world is exactly what WorldRules.apply allows. Looks and design forms stay with
-/// save_visual_guide, which keeps the looks and pictures, so they aren't offered here.
+/// save_looks and change_look, which keep the looks and pictures, so they aren't offered here.
 enum WorldTool {
     static let name = "update_world"
 
@@ -67,7 +67,7 @@ enum WorldTool {
 
 extension DMToolRules {
     /// The patches of an update_world call, each read on its own so one bad entry loses only itself, plus a line for
-    /// each entry that couldn't be read. Nil when `entries` is missing. Looks and forms are dropped (save_visual_guide
+    /// each entry that couldn't be read. Nil when `entries` is missing. Looks and forms are dropped (save_looks
     /// keeps them).
     static func worldPatches(_ input: JSON) -> (patches: [WorldRules.Patch], problems: [String])? {
         guard let raw = input["entries"]?.arrayValue else { return nil }

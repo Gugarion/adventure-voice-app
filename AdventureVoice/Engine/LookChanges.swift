@@ -91,7 +91,7 @@ extension GameSession {
         guard let e = visualGuide.entry(key), !look.isEmpty, look != e.look else { return }
         updateLook(key: key, look: look)
         if e.sheet == true { sheetsTried.remove(key); staleSheets.insert(key) }
-        addHostNote("The host reimagined \(e.name). Their fixed look is now: \(look). Use exactly this look for \(e.name) whenever you save the visual guide.")
+        addHostNote("The host reimagined \(e.name). Their fixed look is now: \(look). It's saved: don't send it again with save_looks.")
         if e.kind == KindRules.kind, pictures.canMakeSheets, e.sheet == true { pictures.queueSheet(key) }
         repaintMembers(of: key)
         pictures.fixUsers(of: key, was: e.look)
@@ -109,7 +109,7 @@ extension GameSession {
         let first = visualGuide.style.isEmpty
         visualGuide.style = style
         store.saveVisualGuide(visualGuide, for: story)
-        if byHost { addHostNote("The host changed the story's art style to: \(style). Use exactly this style whenever you save the visual guide.") }
+        if byHost { addHostNote("The host changed the story's art style to: \(style). It's saved.") }
         guard !first else { return }
         if byHost { redrawSheets() }
         offerRedraw(key: nil)
@@ -179,17 +179,17 @@ extension GameSession {
 extension GameSession {
     // MARK: A player's own change
 
-    /// A player says how their character looks now. The DM writes it into the visual guide: as a change in
-    /// the story (the old look stays for earlier pictures), or as a fix for the whole story, after which the
-    /// host gets the redraw card.
+    /// A player says how their character looks now. The DM records it: as a change in the story with
+    /// change_look (the old look stays for earlier moments), or as a fix to the look as first met with
+    /// save_looks, after which the host gets the redraw card.
     func lookFromPlayer(_ id: UUID, _ text: String, changed: Bool) {
         guard let p = party.player(id) else { return }
         let who = p.character.isEmpty ? "\(p.name)'s character" : p.character
         let key = p.characterKey.isEmpty ? "" : " (visual guide key \(p.characterKey))"
         if changed {
-            addHostNote("\(p.name) says \(who)\(key) has changed in the story: \(text). Show it in the story where it fits, and save the visual guide with the new look and `changed` set.")
+            addHostNote("\(p.name) says \(who)\(key) has changed in the story: \(text). Show it in the story where it fits, and record it with change_look in that turn (on_top, swap or replace, and how long it lasts).")
         } else {
-            addHostNote("\(p.name) wants \(who)\(key) to look like this for the whole story: \(text). Save the visual guide with the corrected look, without `changed`.")
+            addHostNote("\(p.name) wants \(who)\(key) to look like this for the whole story: \(text). Correct their look with save_looks (traits when you can).")
             if !p.characterKey.isEmpty { reimagining.insert(p.characterKey) }
         }
         notice = "\(p.name) changed how \(who) looks. The DM adds it with the next turn."

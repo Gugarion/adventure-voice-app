@@ -49,8 +49,10 @@ enum KindRules {
     /// fought (the kind's grey robes and white masks, the elder's own indigo robes and yellow mask) and the sheet
     /// showed two different characters, the kind in some views and the member in the others. With their own look
     /// only, all three views showed the member (PC test, Qwen Image Edit, 2026-12-09).
-    /// `mustShow` is the kind's must-show line (DossierRules.mustShowLine): traits below the head, such as a
-    /// tail, that picture 1 can't carry.
+    /// `mustShow` is the kind's must-show line (DossierRules.mustShowLine). PC test 2026-12-09 (dz_T9): the head
+    /// crop alone lost the kind (human ears and skin on both members); "long pointed ears" in words brought the
+    /// ears but not the skin; the kind's whole set of marks in words carried them. Traits below the head (a tail)
+    /// only ever come from it.
     /// `own` lists what this member has of their own beyond the description's wording: the kind's varying traits
     /// (KindCard.varies) and hair whenever their look names it. Picture 1 shows the kind picture's hair, and
     /// with it every member came out with that same hair and colouring; these are named as coming only from

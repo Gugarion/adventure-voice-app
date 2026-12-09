@@ -23,7 +23,7 @@ extension GameSession {
             guard let self else { return }
             if let look = await self.lookFromPhoto(jpeg, name: e.name, currentLook: e.look, kind: self.visualGuide.kind(of: e)?.name) {
                 self.updateLook(key: key, look: look)
-                self.addHostNote("\(e.name) is now drawn from a player's photo. Their fixed look is now: \(look). Use exactly this look for \(e.name) whenever you save the visual guide.")
+                self.addHostNote("\(e.name) is now drawn from a player's photo. Their fixed look is now: \(look). It's saved: don't send it again with save_looks.")
             }
             self.redrawFromPhoto(key)
             self.offerRedraw(key: key)              // pictures drawn before the photo can be redrawn
@@ -63,7 +63,7 @@ extension GameSession {
         let who = p.character.isEmpty ? "\(p.name)'s character" : p.character
         Task { [weak self] in
             guard let self, let look = await self.lookFromPhoto(jpeg, name: who, currentLook: "") else { return }
-            self.addHostNote("\(p.name) gave a photo for \(who). When you add \(who) to the visual guide, use this fixed look: \(look)")
+            self.addHostNote("\(p.name) gave a photo for \(who). When you add \(who) with save_looks, use this look: \(look)")
         }
     }
 

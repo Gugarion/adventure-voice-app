@@ -97,6 +97,6 @@ enum DMDescribe {
 
     /// What goes to the DM, with the next turn, for a world entry nothing is known about yet.
     static func worldNote(name: String, id: String) -> String {
-        "Please describe \(name) (world entry \(id)): with update_world, write in its `known` what the players would know of it by now, in 1 to 3 in-world sentences that fit the story and its secrets, without revealing them. If it is a people, creature or design with no look in the visual guide yet, write its look too when you next save the visual guide."
+        "Please describe \(name) (world entry \(id)): with update_world, write in its `known` what the players would know of it by now, in 1 to 3 in-world sentences that fit the story and its secrets, without revealing them. If it is a people, creature or design with no look in the visual guide yet, write its look too with save_looks."
     }
 }

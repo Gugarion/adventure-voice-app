@@ -22,7 +22,7 @@ extension GameSession {
         visualGuide.entries[i].shares = list
         sharesChanged(at: i)
         let e = visualGuide.entries[i]
-        addHostNote("The player says \(e.name) shows the shared design \(d.name) (design key \(d.key))\(on.map { " on: \($0)" } ?? " in its usual place"). Keep it in \(e.name)'s `shares` when you save the visual guide, and leave it out of their own look.")
+        addHostNote("The player says \(e.name) shows the shared design \(d.name) (design key \(d.key))\(on.map { " on: \($0)" } ?? " in its usual place"). It's saved; leave it out of their own look.")
     }
 
     /// The player takes a design off an entry.
@@ -34,7 +34,7 @@ extension GameSession {
         sharesChanged(at: i)
         let e = visualGuide.entries[i]
         let name = visualGuide.entry(designKey)?.name ?? designKey
-        addHostNote("The player says \(e.name) no longer shows \(name). Leave it out of \(e.name)'s `shares` when you save the visual guide.")
+        addHostNote("The player says \(e.name) no longer shows \(name). It's saved.")
         offerRedraw(key: key)                       // scenes painted with it can be painted again
     }
 
@@ -49,8 +49,8 @@ extension GameSession {
         visualGuide.entries.append(VisualEntry(key: designKey, kind: SharedDesignRules.kind, name: name, look: look, form: form.rawValue))
         store.saveVisualGuide(visualGuide, for: story)
         addHostNote(look.isEmpty
-            ? "The player added a shared design, \(name) (design key \(designKey), form \(form.rawValue)). When you next save the visual guide, write what it looks like in its look, by shape, colour and material, to match the story."
-            : "The player added a shared design, \(name) (design key \(designKey), form \(form.rawValue)): \(look). Keep it exactly when you save the visual guide.")
+            ? "The player added a shared design, \(name) (design key \(designKey), form \(form.rawValue)). Write what it looks like with save_looks, by shape, colour and material, to match the story."
+            : "The player added a shared design, \(name) (design key \(designKey), form \(form.rawValue)): \(look). It's saved and locked.")
         if let key { setDesign(designKey, for: key) }
     }
 
@@ -91,7 +91,7 @@ extension GameSession {
             staleSheets.insert(u.key)
             if pictures.canMakeSheets { pictures.queueSheet(u.key) }
         }
-        addHostNote("The player deleted the shared design \(d.name) (design key \(d.key)). Leave it out of the visual guide and out of every entry's `shares`.")
+        addHostNote("The player deleted the shared design \(d.name) (design key \(d.key)). It's gone from the guide and from every entry's `shares`.")
     }
 
     /// After a design's form changed (it shows somewhere else now): every painted sheet that shows it is
@@ -104,7 +104,7 @@ extension GameSession {
             staleSheets.insert(u.key)
             if pictures.canMakeSheets { pictures.queueSheet(u.key) }
         }
-        addHostNote("The player set how \(d.name) looks (form \(SharedDesignRules.Form(d.form).rawValue)): \(d.look). Everything that shows it is painted with this. Keep it exactly when you save the visual guide.")
+        addHostNote("The player set how \(d.name) looks (form \(SharedDesignRules.Form(d.form).rawValue)): \(d.look). Everything that shows it is painted with this. It's saved and locked.")
     }
 
     /// An entry's designs changed: save, and paint its sheet again (members of a kind show the kind's designs).

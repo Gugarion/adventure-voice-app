@@ -137,7 +137,7 @@ extension GameSession {
         let name = visualGuide.entries[i].name
         if !look.isEmpty, look != visualGuide.entries[i].look {
             visualGuide.entries[i].look = look
-            addHostNote("The host fixed \(name)'s look: \(look). Use exactly this look for \(name) whenever you save the visual guide.")
+            addHostNote("The host fixed \(name)'s look: \(look). It's saved: don't send it again with save_looks.")
         }
         sheetDrafts[key] = nil
         saveSheetDrafts()
@@ -160,7 +160,7 @@ extension GameSession {
     /// wording (SheetFixRules.designEdit) let the new design's colours spread to the clothing in the PC test.
     func fixUsers(of designKey: String, was: String) {
         guard let d = visualGuide.entry(designKey), d.kind == SharedDesignRules.kind else { return }
-        addHostNote("The player set how \(d.name) looks (form \(SharedDesignRules.Form(d.form).rawValue)): \(d.look). Everything that shows it is painted with this. Keep it exactly when you save the visual guide.")
+        addHostNote("The player set how \(d.name) looks (form \(SharedDesignRules.Form(d.form).rawValue)): \(d.look). Everything that shows it is painted with this. It's saved and locked.")
         guard canMakeSheets, d.look != was else { return }
         let form = SharedDesignRules.Form(d.form)
         var count = 0

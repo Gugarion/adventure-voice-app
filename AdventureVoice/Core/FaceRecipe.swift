@@ -55,7 +55,7 @@ struct FaceRecipe: Codable, Hashable {
         return r
     }
 
-    /// The recipe the DM sent with a character (save_visual_guide's `face`), or nil when it sent none.
+    /// The recipe the DM sent with a character (save_looks' `face`), or nil when it sent none.
     init?(json: JSON?) {
         guard let o = json?.objectValue, !o.isEmpty else { return nil }
         var r = FaceRecipe()
@@ -245,4 +245,27 @@ extension FaceRecipe {
         }
         return r.normalized()
     }
+}
+
+extension FaceRecipe {
+    /// save_looks' `face` (LookTools): player characters at tables of two or more.
+    static let schema: JSON = [
+        "type": "object",
+        "description": "Player characters only, and only in stories with two or more players: how the app draws this character's small emoji-style reaction faces. Pick the closest of each from the character's look. Keep it the same once set, unless the look changes.",
+        "properties": [
+            "skin": ["type": "string", "description": "Skin, fur or scale colour as #RRGGBB."],
+            "hair": ["type": "string", "enum": JSON.array(FaceParts.hair.map { JSON.string($0) })],
+            "hair_color": ["type": "string", "description": "#RRGGBB."],
+            "ears": ["type": "string", "enum": JSON.array(FaceParts.ears.map { JSON.string($0) }), "description": "long: wide gnome or goblin ears. animal: upright fox, cat or wolf ears."],
+            "beard": ["type": "string", "enum": JSON.array(FaceParts.beard.map { JSON.string($0) })],
+            "beard_color": ["type": "string", "description": "#RRGGBB, when it differs from the hair."],
+            "muzzle": ["type": "boolean", "description": "True for an animal face with a pale muzzle and a nose."],
+            "horns": ["type": "string", "enum": JSON.array(FaceParts.horns.map { JSON.string($0) })],
+            "item": ["type": "string", "enum": JSON.array(FaceParts.item.map { JSON.string($0) }), "description": "The one thing they're known for wearing on their head or face, if any."],
+            "item_color": ["type": "string", "description": "#RRGGBB."],
+            "mark": ["type": "string", "enum": JSON.array(FaceParts.mark.map { JSON.string($0) }), "description": "stripes: face paint or tattoos."],
+        ],
+        "required": ["skin", "hair", "hair_color", "ears"],
+        "additionalProperties": false,
+    ]
 }

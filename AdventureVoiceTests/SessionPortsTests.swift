@@ -199,6 +199,46 @@ final class SessionPortsTests: XCTestCase {
                            records: SessionRecords(usage: usage, telemetry: stats, once: flags), store: store)
     }
 
+    func testLooksAreAddedNeverDroppedAndChangesGoOnTheTimeline() {
+        let session = makeSession()
+        func call(_ name: String, _ input: JSON) -> DMToolResult { session.runTool(DMToolCall(id: "t", name: name, input: input), invalid: [], truncated: false) }
+        XCTAssertFalse(call("save_looks", ["style": "Ink and watercolour", "entries": [
+            ["key": "kit", "kind": "character", "name": "Kit", "traits": ["hair": "short copper hair", "eyes": "green eyes"]],
+            ["key": "sillari-people", "kind": "species", "name": "Sillari", "look": "Tall people with long pointed ears and blue-grey skin",
+             "source": "new", "must_show": ["long pointed ears", "blue-grey skin"], "varies": ["hair": "black, auburn or silver"]],
+            ["key": "ael", "kind": "character", "name": "Ael", "species": "sillari-people", "look": "a young woman in a red jerkin"],
+        ]]).isError)
+        XCTAssertEqual(session.visualGuide.entry("kit")?.look, "Green eyes. Short copper hair.")
+        // A later save with one entry leaves the others as they were.
+        let r = call("save_looks", ["entries": [["key": "ferry", "kind": "vehicle", "name": "Ferry", "look": "a flat wooden ferry"]]])
+        XCTAssertEqual(session.visualGuide.entries.map(\.key), ["kit", "sillari-people", "ael", "ferry"])
+        // The gaps come back with it: Ael has no own hair.
+        XCTAssertTrue(r.text.contains("Ael (one of the Sillari) has no own hair"), r.text)
+        // The kind's must-show is locked once written.
+        XCTAssertTrue(call("save_looks", ["entries": [["key": "sillari-people", "kind": "species", "name": "Sillari", "must_show": ["wings"]]]]).text.contains("locked"))
+        XCTAssertEqual(session.visualGuide.entry("sillari-people")?.card?.mustShow, ["long pointed ears", "blue-grey skin"])
+        // A change in the story swaps one trait from now on; the look as first met stays.
+        let added = call("change_look", ["key": "kit", "label": "Wolf bite fever", "type": "curse", "lasts": "progressing",
+                                         "paint": "swap", "sets": ["eyes": "amber wolf eyes"]])
+        XCTAssertFalse(added.isError, added.text)
+        let kit = session.visualGuide.entry("kit")!
+        XCTAssertEqual(kit.look, "Green eyes. Short copper hair.")
+        XCTAssertEqual(kit.layers?.first?.id, "wolf-bite-fever")
+        XCTAssertTrue(session.visualGuide.resolved(kit, at: session.storyNow).look.contains("Amber wolf eyes."))
+        // The DM sees it in every request.
+        XCTAssertTrue("\(session.standingBlock())".contains("Wolf bite fever (progressing)"))
+        XCTAssertTrue(call("change_look", ["key": "kit", "action": "end", "id": "nothing"]).isError)
+        XCTAssertFalse(call("set_clock", ["year": 1203]).isError)
+        XCTAssertEqual(session.visualGuide.clock?.year(in: session.story.chapter), 1203)
+        // Going back before a turn takes the timeline and the clock back too.
+        let before = session.takeSnapshot()
+        _ = call("change_look", ["key": "kit", "label": "Raven curse", "paint": "replace", "text": "a large black raven", "keeps": ["eyes"]])
+        _ = call("set_clock", ["year": 1240])
+        session.restore(before)
+        XCTAssertEqual(session.visualGuide.entry("kit")?.layers?.map(\.id), ["wolf-bite-fever"])
+        XCTAssertEqual(session.visualGuide.clock?.year(in: session.story.chapter), 1203)
+    }
+
     func testASessionIsMadeFromItsPorts() {
         let session = makeSession()
         XCTAssertEqual(session.phase, .idle)

@@ -251,7 +251,7 @@ enum DossierRules {
     /// illusion they see through is left out), nil for the table and its pictures.
     static func resolve(anchor: [LookTrait], layers: [LookLayer], at m: StoryMoment, card: KindCard? = nil,
                         born: Int? = nil, clock: StoryClock? = nil, viewer: String? = nil) -> ResolvedLook {
-        var active = layers.filter { $0.applies(at: m) && $0.pending != true }
+        var active = layers.filter { $0.applies(at: m) && $0.pending != true && $0.secret != true }
         if let viewer { active.removeAll { $0.seenThroughBy?.contains(viewer) == true } }
         active.sort { $0.start < $1.start }
         let age = Self.age(born: born, clock: clock, chapter: m.chapter)
@@ -314,13 +314,17 @@ enum DossierRules {
         return keys.sorted { (beingKeys.firstIndex(of: $0) ?? 99, $0) < (beingKeys.firstIndex(of: $1) ?? 99, $1) }
     }
 
-    /// For a scene where unnamed members of a kind may be in view: "Every Sillari in the picture who isn't
-    /// named looks different from the others: hair black, deep auburn or silver; build slight to broad. ..."
-    static func crowdLine(kindName: String, card: KindCard?) -> String? {
+    /// For a scene where unnamed members of a kind may be in view: every one of them is the kind (its shared
+    /// look), and apart from that each looks different within the varying traits. PC test (Qwen Image Edit,
+    /// 2026-12-09, dz_T10): the kind's look as one character's line painted one member and a crowd of humans;
+    /// variety alone gave varied humans; the kind's look said of every one of them gave a crowd of the kind.
+    static func crowdLine(kindName: String, card: KindCard?, shared: String?) -> String? {
         let keys = varyingKeys(card)
         guard let card, !keys.isEmpty else { return nil }
         let ranges = keys.map { "\($0) \(trimmed(card.varies[$0] ?? ""))" }.joined(separator: "; ")
-        return "Each \(kindName) in the picture who isn't described above looks different from the others: \(ranges)."
+        let kind = shared.map(trimmed).flatMap { $0.isEmpty ? nil : $0 }
+            .map { "Every \(kindName) in the picture, onlookers included, is one of them: \(lowered($0)). Apart from that, each" } ?? "Each"
+        return "\(kind) \(kindName) who isn't described above looks different from the others: \(ranges)."
     }
 
     /// The varying traits a member's own look doesn't say yet (by named trait, or the trait's word in the text):

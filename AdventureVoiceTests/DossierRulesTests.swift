@@ -146,9 +146,11 @@ final class DossierRulesTests: XCTestCase {
     }
 
     func testUnnamedMembersInAScenePaintDifferent() {
-        XCTAssertEqual(DossierRules.crowdLine(kindName: "Sillari", card: sillari),
-                       "Each Sillari in the picture who isn't described above looks different from the others: build slight to broad; hair black, deep auburn, ash-blond or silver; cropped to waist-long.")
-        XCTAssertNil(DossierRules.crowdLine(kindName: "Sillari", card: KindCard()))
+        XCTAssertEqual(DossierRules.crowdLine(kindName: "Sillari", card: sillari, shared: "Tall people with long pointed ears and blue-grey skin."),
+                       "Every Sillari in the picture, onlookers included, is one of them: tall people with long pointed ears and blue-grey skin. Apart from that, each Sillari who isn't described above looks different from the others: build slight to broad; hair black, deep auburn, ash-blond or silver; cropped to waist-long.")
+        XCTAssertEqual(DossierRules.crowdLine(kindName: "Sillari", card: sillari, shared: nil),
+                       "Each Sillari who isn't described above looks different from the others: build slight to broad; hair black, deep auburn, ash-blond or silver; cropped to waist-long.")
+        XCTAssertNil(DossierRules.crowdLine(kindName: "Sillari", card: KindCard(), shared: "x"))
     }
 
     func testAMembersOwnLookMustSayWhatVaries() {
@@ -171,6 +173,54 @@ final class DossierRulesTests: XCTestCase {
         XCTAssertTrue(p.contains("keep only the species traits from picture 1 (the head and face shape, skin and hands)"))
         XCTAssertTrue(p.contains("Their eyes, build and hair are their own and come only from this description, never from picture 1."))
         XCTAssertFalse(KindRules.memberSheetPrompt(look: "a tall elder", kindName: "Sillari", style: "Ink").contains("their own"))
+    }
+
+    // MARK: The DM's look tools
+
+    func testChangeLookIsRead() {
+        let now = at(2, 3)
+        guard case .success(.add(let l)) = LookTools.change(["label": "Raven curse", "paint": "replace", "text": "a large black raven",
+                                                             "keeps": ["Eyes"], "lasts": "until", "until": "the witch is paid", "secret": true],
+                                                            now: now, existing: []) else { return XCTFail() }
+        XCTAssertEqual(l.paint, .replace)
+        XCTAssertEqual(l.keeps, ["eyes"])
+        XCTAssertEqual(l.lasts, .until)
+        XCTAssertEqual(l.start, now)
+        XCTAssertEqual(l.secret, true)
+        if case .success = LookTools.change(["label": "x", "paint": "swap"], now: now, existing: []) { XCTFail("a swap needs sets") }
+        if case .success = LookTools.change(["action": "end", "id": "nope"], now: now, existing: []) { XCTFail("no such change") }
+        // An update keeps when the change began.
+        var old = l; old.id = "raven"; old.start = at(1)
+        guard case .success(.add(let u)) = LookTools.change(["id": "raven", "label": "Raven curse", "paint": "replace", "text": "a raven, moulting"],
+                                                            now: now, existing: [old]) else { return XCTFail() }
+        XCTAssertEqual(u.start, at(1))
+        XCTAssertEqual(LookTools.change(["action": "end", "id": "raven"], now: now, existing: [old]), .success(.end(id: "raven")))
+    }
+
+    func testAKindCardMergesAndLocksWhatMembersShare() {
+        let first = LookTools.card(["source": "Romero zombies: slow, shambling", "must_show": ["grey skin"], "varies": ["hair": "any"],
+                                    "questions": [["question": "Can any of them run?", "decided_by": "dm", "secret": true]]], old: nil)
+        XCTAssertFalse(first.locked)
+        XCTAssertEqual(first.card?.source, "Romero zombies: slow, shambling")
+        XCTAssertEqual(first.card?.openQuestions.count, 0, "a question the DM keeps secret isn't asked of anyone")
+        let again = LookTools.card(["must_show": ["green skin"], "questions": [["question": "Can any of them run?"]]], old: first.card)
+        XCTAssertTrue(again.locked)
+        XCTAssertEqual(again.card?.mustShow, ["grey skin"])
+        let asked = LookTools.card(["questions": [["question": "What does the spell cost?", "decided_by": "player", "ask_player": "Sam"]]], old: nil)
+        XCTAssertEqual(asked.card?.openQuestions.first?.asks, "Sam")
+    }
+
+    func testTheGapsTheDMIsToldAbout() {
+        var kind = VisualEntry(key: "sillari-people", kind: KindRules.kind, name: "Sillari", look: "Tall people with silver hair")
+        var card = KindCard(); card.varies = ["hair": "black or silver"]; card.mustShow = ["long ears"]
+        kind.card = card
+        var a = VisualEntry(key: "ael", kind: "character", name: "Ael", look: "x"); a.species = "sillari-people"
+        a.traits = [LookTrait(key: "hair", text: "Long silver hair")]
+        var b = a; b.key = "bryn"; b.name = "Bryn"
+        let g = LookUpkeep.gaps(guide: VisualGuide(style: "", entries: [kind, a, b]), now: at(1)).map(\.message)
+        XCTAssertTrue(g.contains { $0.contains("has no `source`") })
+        XCTAssertTrue(g.contains { $0.contains("look names hair") })
+        XCTAssertTrue(g.contains { $0.contains("Ael and Bryn look the same") })
     }
 
     // MARK: Older stories

@@ -1,0 +1,101 @@
+import Foundation
+
+/// What the visual guide is missing or has let slip, found without asking anyone: the DM gets these back with
+/// every save_looks result and, while any remain, in its context each turn, so dossiers, kinds and the clock
+/// are kept up to date as the story goes rather than only when someone notices. Plain rules, so under test.
+enum LookUpkeep {
+    struct Gap: Equatable {
+        var key: String
+        var message: String
+    }
+
+    static func gaps(guide: VisualGuide, now: StoryMoment, limit: Int = 8) -> [Gap] {
+        var out: [Gap] = []
+        let kinds = guide.entries.filter { $0.kind == KindRules.kind }
+        for k in kinds {
+            let card = k.card
+            if card?.source == nil {
+                out.append(Gap(key: k.key, message: "\(k.name) (\(k.key)) has no `source`: which established universe or tradition its rules follow, or 'new'. Ask whoever decides if the story hasn't made it clear; never assume."))
+            }
+            if (card?.mustShow ?? []).isEmpty {
+                out.append(Gap(key: k.key, message: "\(k.name) has no `must_show`: the traits every member shows in every picture."))
+            }
+            if (card?.varies ?? [:]).isEmpty {
+                out.append(Gap(key: k.key, message: "\(k.name) has no `varies`: what members differ in (hair, build, colouring) and the range, so they don't all look alike."))
+            } else {
+                let named = DossierRules.varyingKeys(card).filter { k.look.lowercased().contains($0.hasSuffix("s") ? String($0.dropLast()) : $0) }
+                if !named.isEmpty {
+                    out.append(Gap(key: k.key, message: "\(k.name)'s look names \(named.joined(separator: " and ")), which members differ in, so every member gets painted with it. Tell the host: only they can take it out of the locked look, in Looks."))
+                }
+            }
+            let members = guide.entries.filter { $0.species == k.key && $0.key != k.key }
+            for m in members {
+                let missing = DossierRules.missingVariety(own: m.anchorTraits, card: card)
+                if !missing.isEmpty {
+                    out.append(Gap(key: m.key, message: "\(m.name) (one of the \(k.name)) has no own \(missing.joined(separator: " or ")): give them their own pick within the kind's range with save_looks."))
+                }
+            }
+            for (a, b) in DossierRules.lookAlikes(members.map { ($0.key, $0.anchorTraits) }, card: card) {
+                let na = guide.entry(a)?.name ?? a, nb = guide.entry(b)?.name ?? b
+                out.append(Gap(key: b, message: "\(na) and \(nb) look the same in what the \(k.name) differ in: make them distinct."))
+            }
+            for q in card?.openQuestions ?? [] {
+                let who = q.asks.map { "ask \($0), whose creation it is" } ?? "ask the host"
+                out.append(Gap(key: k.key, message: "Open about the \(k.name): \(q.question) (\(who), in [brackets], when it matters)."))
+            }
+        }
+        for e in guide.entries {
+            for l in DossierRules.overdue(e.layers ?? [], at: now) {
+                out.append(Gap(key: e.key, message: "\(e.name)'s \(l.label) (\(l.id)) was due to lead to \(l.leadsTo ?? "something") by now: end it, make it lasting, or update it with change_look."))
+            }
+            if e.born != nil, guide.clock?.year(in: now.chapter) == nil {
+                out.append(Gap(key: e.key, message: "\(e.name) has a `born` year but the story has no year yet: set_clock."))
+            }
+        }
+        return Array(out.prefix(limit))
+    }
+
+    /// The gaps for the DM, as one note.
+    static func note(_ gaps: [Gap]) -> String {
+        "Still to fill in the visual guide (do it now when the story allows, never in the narration): " + gaps.map(\.message).joined(separator: " ")
+    }
+
+    static let lookTag = "[[looks now]]"
+
+    /// What the DM sees of the visual guide every request (in the standing block, never saved): the looks of
+    /// who and what is in the latest scenes as they are now, with the changes in effect and how each ends, one
+    /// line for anyone else with a change in effect, the other keys, and the gaps. The DM never saw saved looks
+    /// before, so it rewrote them from memory and they drifted. Capped near `maxChars` (about 1.3k tokens).
+    static func standing(guide: VisualGuide, now: StoryMoment, focus: [String], maxChars: Int = 3_000) -> String? {
+        guard !guide.entries.isEmpty else { return nil }
+        var lines = [lookTag + " The visual guide as saved, at \(now.label.lowercased()). Narrate to match it; change it only with save_looks (add, correct) or change_look (a change in the story)."]
+        var used = lines[0].count
+        var shown = Set<String>()
+        func line(_ e: VisualEntry, full: Bool) -> String {
+            let r = guide.resolved(e, at: now)
+            var s = "- \(e.key) · " + DossierRules.dmLine(name: e.name, kindName: guide.kind(of: e)?.name, resolved: r,
+                                                          layers: e.layers ?? [], at: now)
+            if full { s += ": " + DossierRules.pictureText(r, designs: []) }
+            return s
+        }
+        for key in focus where !shown.contains(key) {
+            guard let e = guide.entry(key) else { continue }
+            let l = line(e, full: true)
+            if used + l.count > maxChars { break }
+            lines.append(l); used += l.count; shown.insert(key)
+        }
+        for e in guide.entries where !shown.contains(e.key) && (e.layers ?? []).contains(where: { $0.applies(at: now) }) {
+            let l = line(e, full: false)
+            if used + l.count > maxChars { break }
+            lines.append(l); used += l.count; shown.insert(e.key)
+        }
+        let rest = guide.entries.filter { !shown.contains($0.key) }.map(\.key)
+        if !rest.isEmpty {
+            let l = "Also saved: " + rest.joined(separator: ", ") + "."
+            if used + l.count <= maxChars + 600 { lines.append(l); used += l.count }
+        }
+        let g = gaps(guide: guide, now: now, limit: 5)
+        if !g.isEmpty { lines.append(note(g)) }
+        return lines.joined(separator: "\n")
+    }
+}
