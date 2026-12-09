@@ -73,6 +73,16 @@ struct TableRules: Codable, Hashable {
         Dial(id: "freedom", page: .story, title: "Who steers", stops: ["Follow the story", "Shared", "Follow the players"], standard: 1,
              forDM: ["Hold to the planned story and steer back to it.", "Follow the plan but bend it to what the players do.",
                      "Let the players set the direction and build the story around them."]),
+        // How much the DM asks to fill in the world's looks, peoples and how things work (Core/LookUpkeep.swift).
+        Dial(id: "worldbuilding", page: .story, title: "World building", stops: ["When it matters", "Now and then", "Thorough"], standard: 0,
+             forDM: ["Fill in looks, peoples, places and how things work as they come up, and ask the table only when the story needs an answer.",
+                     "Fill in looks, peoples, places and how things work as they come up, and now and then ask the table one short question in [brackets] about something new (a people's look and what varies, how a creature behaves, a house's colours), at most one a scene.",
+                     "This table is building its world: after most scenes ask one short question in [brackets] that fills a gap (a character's dossier, a people's rules, life cycle and variety, a house, a place's inside), until the visual guide and the world have none. One question at a time, never in the middle of a tense moment."]),
+        // Whether the DM may decide what isn't settled and keep it hidden until the story reveals it.
+        Dial(id: "surprises", page: .story, title: "Open questions", stops: ["Ask us", "Some surprises", "Surprise us"], standard: 1,
+             forDM: ["Ask the table how open questions about the world are settled (how a creature behaves, what a curse does), and keep none of them secret.",
+                     "Ask about what the table cares about; settle small open questions yourself and keep them secret (`decided_by: dm`, `secret`) until the story reveals them.",
+                     "Settle open questions about creatures, magic and the world yourself unless the host already has, and keep them secret until the story reveals them, so the table is surprised (whether these zombies can run, which ones, whether they learn to)."]),
         Dial(id: "difficulty", page: .challenge, title: "Difficulty", stops: ["Gentle", "Fair", "Hard", "Brutal"], standard: 1,
              forDM: ["Things mostly go the players' way.", "Success takes sensible choices.",
                      "Mistakes cost; success takes planning.", "The world is unforgiving."]),
