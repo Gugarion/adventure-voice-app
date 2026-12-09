@@ -80,6 +80,7 @@ final class GameSession: ObservableObject {
     @Published var rulesWaiting = false
     @Published var lookTips: [String: DescriptionCheck.Checked] = [:]   // "Check every look": tips by visual guide key
     @Published var checkingLooks = false
+    @Published var describingLooks = false             // "Describe the empty looks" is waiting for the DM
     /// Every entry that applies here (this story's, its universe's, every story's); the voices use `effective`.
     @Published private(set) var pronunciations: [Pronunciation] { didSet { narrator.pronunciations = Pronunciation.effective(pronunciations) } }
     var answering: Set<UUID> = []                    // players whose question is being answered now
