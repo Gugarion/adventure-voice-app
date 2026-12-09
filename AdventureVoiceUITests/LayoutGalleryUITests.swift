@@ -41,6 +41,7 @@ final class LayoutGalleryUITests: XCTestCase {
     func testStoryTheme() throws { try check("storyTheme") }
     func testTours() throws { try check("tours") }
     func testWelcome() throws { try check("welcome") }
+    func testUniverse() throws { try check("universe") }
     // The widest type families: Storybook (serif) and Terminal (monospaced).
     func testVoteInParchment() throws { try check("vote", theme: "parchment") }
     func testSharedScreenInStarlight() throws { try check("sharedScreen", theme: "starlight") }
