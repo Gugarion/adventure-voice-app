@@ -27,6 +27,7 @@ extension GameSession {
         var list = visualGuide.entries[i].layers ?? []
         let old = list.firstIndex { $0.id == layer.id }
         var l = layer
+        if story.inSessionZero == true { l.world = true }
         if let old {
             if list[old].paint != l.paint || list[old].sets != l.sets || list[old].text != l.text { l.sheet = nil; deleteSheetFile(list[old].sheet) }
             list[old] = l

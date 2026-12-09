@@ -94,6 +94,8 @@ protocol SettingsPort: AnyObject {
     /// on a phone today), or a scripted one in a test.
     var dm: DMProvider { get }
     var asker: DMProvider { get }
+    /// The stronger model for "Review everything" (one pass over the whole visual guide, with pictures).
+    var reviewer: DMProvider { get }
     var handsFree: Bool { get set }
     var voiceID: String { get }
     var speechRate: Double { get }
@@ -190,4 +192,8 @@ struct SessionRecords {
     var usage: UsageStore = .shared
     var telemetry: TelemetryPort = OffTelemetry()
     var once: OnceFlags = UserDefaults.standard
+}
+
+extension SettingsPort {
+    var reviewer: DMProvider { asker }
 }

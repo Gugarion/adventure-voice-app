@@ -78,9 +78,11 @@ final class GameSession: ObservableObject {
     /// The host changed the table rules since the DM last heard from the table (it plays by them from the next
     /// message either way; this is what Apply now offers to send at once).
     @Published var rulesWaiting = false
-    @Published var lookTips: [String: DescriptionCheck.Checked] = [:]   // "Check every look": tips by visual guide key
+    @Published var lookTips: [String: DescriptionCheck.Checked] = [:]   // "Review everything": tips by visual guide key
     @Published var checkingLooks = false
     @Published var describingLooks = false             // "Describe the empty looks" is waiting for the DM
+    @Published var lookReview: LookReview.Result?          // "Review everything": what Apply all would take
+    @Published var reviewUndo: VisualGuide?                // the guide before Apply all, for Undo
     /// Every entry that applies here (this story's, its universe's, every story's); the voices use `effective`.
     @Published private(set) var pronunciations: [Pronunciation] { didSet { narrator.pronunciations = Pronunciation.effective(pronunciations) } }
     var answering: Set<UUID> = []                    // players whose question is being answered now

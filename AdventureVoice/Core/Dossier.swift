@@ -64,6 +64,10 @@ struct LookLayer: Codable, Hashable, Identifiable {
     var pending: Bool? = nil
     /// The shared designs shown from this layer on, when it changes them (a new livery). Nil: unchanged.
     var shares: [SharedUse]? = nil
+    /// True when the change is part of the world as it stands (set while building the world, in session zero),
+    /// not something begun in play: a world export keeps these and leaves story changes out. Everything else on
+    /// a dossier (the anchor, kind cards, designs, places, the calendar) is the world's.
+    var world: Bool? = nil
 
     enum Kind: String, Codable, CaseIterable {
         case injury, illness, ageing, outfit, disguise, spell, curse, transformation, form, mark, growth, other

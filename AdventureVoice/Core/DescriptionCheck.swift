@@ -49,7 +49,7 @@ enum DescriptionCheck {
         func applies(to current: String) -> Bool { DescriptionCheck.same(text, current) && !review.isEmpty }
     }
 
-    /// The key "Check every look" files the art style's tips under (no visual guide key starts with #).
+    /// The key "Review everything" files the art style's tips under (no visual guide key starts with #).
     static let styleKey = "#style"
 
     // MARK: Quick checks

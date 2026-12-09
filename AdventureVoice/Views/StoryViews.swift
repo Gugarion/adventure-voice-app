@@ -52,17 +52,27 @@ struct VisualGuideView: View {
         NavigationStack {
             List {
                 Section {
-                    Button { session.checkAllLooks() } label: {
+                    Button { session.reviewEverything() } label: {
                         if session.checkingLooks {
                             HStack {
                                 ProgressView().controlSize(.small)
-                                Text("Checking every look...").oneLine()
+                                Text("Reviewing everything...").oneLine()
                             }
                         } else {
-                            Label("Check every look", systemImage: "lightbulb").oneLine()
+                            Label("Review everything", systemImage: "lightbulb").oneLine()
                         }
                     }
                     .disabled(session.checkingLooks || session.visualGuide.entries.isEmpty)
+                    if let r = session.lookReview, r.changes > 0 {
+                        Button { session.applyReview() } label: {
+                            Label(r.changes == 1 ? "Apply the suggestion" : "Apply all \(r.changes) suggestions", systemImage: "checkmark.circle").oneLine()
+                        }
+                    }
+                    if session.reviewUndo != nil {
+                        Button { session.undoReview() } label: {
+                            Label("Undo the suggestions", systemImage: "arrow.uturn.backward").oneLine()
+                        }
+                    }
                     if !session.settings.apiKey.isEmpty, !session.thinLooks.isEmpty {
                         Button { session.describeEmptyLooks() } label: {
                             if session.describingLooks {
@@ -77,7 +87,7 @@ struct VisualGuideView: View {
                         .disabled(session.describingLooks)
                     }
                 } footer: {
-                    Text("The DM reads the art style and every look for things the painter may take too literally, and marks the ones with tips." + emptyLooksFooter)
+                    Text("One pass over the art style, every look, the peoples and designs and their reference pictures, for anything the painter may get wrong or members who look alike. Looks with tips are marked; Apply all takes every suggestion at once." + emptyLooksFooter)
                 }
                 if session.backfillNote != nil, !session.settings.apiKey.isEmpty {
                     Section {
@@ -400,7 +410,7 @@ private struct LookEditor: View {
             .navigationTitle(entry.name)
             .onAppear {
                 look = entry.look
-                if let tips = session.lookTip(entry.key) { review = tips; reviewed = entry.look }   // from "Check every look"
+                if let tips = session.lookTip(entry.key) { review = tips; reviewed = entry.look }   // from "Review everything"
             }
             .onChange(of: session.visualGuide.entry(entry.key)?.look) { _, new in if let new { look = new } }   // rewritten from a photo
             // The Save button stays put while the look is checked: swapping it for a spinner and back closed an
@@ -693,7 +703,7 @@ private struct StyleEditor: View {
             .navigationBarTitleDisplayMode(.inline)
             .onAppear {
                 style = session.visualGuide.style
-                if let tips = session.lookTip(DescriptionCheck.styleKey) { review = tips; reviewed = style }   // from "Check every look"
+                if let tips = session.lookTip(DescriptionCheck.styleKey) { review = tips; reviewed = style }   // from "Review everything"
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
