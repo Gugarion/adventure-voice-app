@@ -79,6 +79,14 @@ struct VisualGuideView: View {
                 } footer: {
                     Text("The DM reads the art style and every look for things the painter may take too literally, and marks the ones with tips." + emptyLooksFooter)
                 }
+                if session.backfillNote != nil, !session.settings.apiKey.isEmpty {
+                    Section {
+                        Button("Bring this story up to date", systemImage: "wand.and.stars") { session.bringUpToDate() }
+                            .disabled(session.hostNotes.contains(session.backfillNote ?? ""))
+                    } footer: {
+                        Text("The DM fills what this story is missing since it began: looks split into parts, changes over time, peoples' rules and what varies between them, and the year. One go, and Undo takes it all back.")
+                    }
+                }
                 Section("Art style") {
                     Button { editingStyle = true } label: {
                         VStack(alignment: .leading, spacing: 4) {

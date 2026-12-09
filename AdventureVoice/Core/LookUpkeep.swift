@@ -98,4 +98,26 @@ enum LookUpkeep {
         if !g.isEmpty { lines.append(note(g)) }
         return lines.joined(separator: "\n")
     }
+
+    /// For a story begun before dossiers (or with gaps since): what the DM is asked to bring up to date in one
+    /// go, or nil when nothing is missing. Prose looks become named traits, looks restated whole at a chapter
+    /// become real changes, peoples get their cards, the story gets its year.
+    static func backfillNote(guide: VisualGuide, now: StoryMoment) -> String? {
+        var asks: [String] = []
+        let prose = guide.entries.filter { ($0.kind == "character") && ($0.traits ?? []).isEmpty && !$0.look.isEmpty }.map(\.key)
+        if !prose.isEmpty {
+            asks.append("Send these characters again with save_looks, their look as first met split into `traits` (same words, nothing new): \(prose.joined(separator: ", ")).")
+        }
+        let restated = guide.entries.flatMap { e in (e.layers ?? []).filter { $0.paint == .restated }.map { "\(e.key) (\($0.id), from \($0.start.label.lowercased()))" } }
+        if !restated.isEmpty {
+            asks.append("These looks were rewritten whole at a chapter, before changes could be recorded: \(restated.joined(separator: "; ")). For each, record what really changed with change_look (an injury, new clothes, ageing; on_top or swap, from that chapter and how long it lasts), then end the rewritten look by its id.")
+        }
+        if guide.clock == nil {
+            asks.append("If the story has an in-world year, set_clock and give the main characters a `born` year. If any character belongs to a made-up people or species without a `species` entry, add it with its card.")
+        }
+        let g = gaps(guide: guide, now: now, limit: 12)
+        guard !asks.isEmpty || !g.isEmpty else { return nil }
+        return "Bring the visual guide up to date with the dossier rules, without changing anything the players have seen: "
+            + (asks + g.map(\.message)).joined(separator: " ") + " Keep every look's meaning; ask in [brackets] only what someone else must decide."
+    }
 }

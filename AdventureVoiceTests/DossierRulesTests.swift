@@ -223,6 +223,18 @@ final class DossierRulesTests: XCTestCase {
         XCTAssertTrue(g.contains { $0.contains("Ael and Bryn look the same") })
     }
 
+    func testAnOlderStoryIsBroughtUpToDate() {
+        var e = VisualEntry(key: "kit", kind: "character", name: "Kit", look: "short copper hair, green eyes")
+        e.layers = [LookLayer(id: "scarred", label: "Scarred", start: at(4), lasts: .permanent, paint: .restated, text: "scarred")]
+        let note = LookUpkeep.backfillNote(guide: VisualGuide(style: "Ink", entries: [e]), now: at(5)) ?? ""
+        XCTAssertTrue(note.contains("split into `traits`"))
+        XCTAssertTrue(note.contains("kit (scarred, from chapter 4)"))
+        XCTAssertTrue(note.contains("set_clock"))
+        e.traits = [LookTrait(key: "hair", text: "short copper hair")]
+        e.layers = nil
+        XCTAssertNil(LookUpkeep.backfillNote(guide: VisualGuide(style: "Ink", entries: [e], clock: StoryClock(years: ["1": 1200])), now: at(5)))
+    }
+
     // MARK: Older stories
 
     func testOlderChapterLooksBecomeTheAnchorAndRestatedChanges() {

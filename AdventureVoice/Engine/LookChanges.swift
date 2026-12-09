@@ -79,6 +79,17 @@ extension GameSession {
         store.saveVisualGuide(visualGuide, for: story)
     }
 
+    /// What "Bring this story up to date" asks the DM for, or nil when the guide has no gaps.
+    var backfillNote: String? { LookUpkeep.backfillNote(guide: visualGuide, now: storyNow) }
+
+    /// Asks the DM, at once with Apply now (or with the next move when it can't go now), to fill every gap in
+    /// the visual guide in one go. Undo after Apply now takes all of it back.
+    func bringUpToDate() {
+        guard let note = backfillNote, !hostNotes.contains(note) else { return }
+        addHostNote(note)
+        if applyNowBlocked == nil { applyNow() } else { notice = "The DM brings the looks up to date with the next move." }
+    }
+
     func deleteSheetFile(_ file: String?) {
         guard let file, file.hasPrefix("sheet-") else { return }
         try? FileManager.default.removeItem(at: store.imageURL(file, story: story))
