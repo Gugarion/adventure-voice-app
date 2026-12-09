@@ -43,7 +43,7 @@ struct TourStep: Hashable, Codable {
     var title: String
     var text: String
     var spot: TourSpot? = nil
-    /// When set, the step goes on by itself once the player does this; the card shows no Next button, only Skip.
+    /// When set, the step goes on by itself once the player does this. Next still works, so nobody is held up.
     var waitsFor: TourEvent? = nil
 }
 

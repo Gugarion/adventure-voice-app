@@ -418,10 +418,8 @@ struct PlayView: View {
 
     /// Tells a running tour what the latest entry was: a new DM turn, or a move (an option or the player's words).
     private func reportTourEvent() {
-        guard TourGuide.shared.run != nil, let last = session.entries.last else { return }
-        if last.role == .dm { TourGuide.shared.happened(.turnArrived); return }
-        let offered = session.entries.last(where: { $0.role == .dm && $0.id < last.id })?.parsed?.options ?? []
-        TourGuide.shared.happened(TourRules.event(forMove: last.text, offered: offered))
+        guard TourGuide.shared.run != nil, let event = session.tourEvent else { return }
+        TourGuide.shared.happened(event)
     }
 
     /// A private screen that came up while another sheet was open couldn't show, so offer it again.

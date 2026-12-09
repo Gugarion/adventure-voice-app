@@ -59,14 +59,14 @@ struct TourCard: View {
             .frame(maxHeight: 180)
             .fixedSize(horizontal: false, vertical: true)
             if step.waitsFor != nil {
-                Label("Try it to go on", systemImage: "hand.tap").font(.caption).foregroundStyle(.theme(.accent))
+                Label("Try it, or tap Next", systemImage: "hand.tap").font(.caption).foregroundStyle(.theme(.accent))
             }
+            // Next is always there, also on a step that waits for the player to try something: a tour never holds
+            // anyone up (build 53: stuck on "Or do anything you like").
             ButtonRow {
                 Button("Skip tour", action: skip).pill()
                 if !run.isFirst { Button("Back", action: back).pill() }
-                if step.waitsFor == nil {
-                    Button(run.isLast ? "Done" : "Next", action: next).pill(prominent: true)
-                }
+                Button(run.isLast ? "Done" : "Next", action: next).pill(prominent: true)
             }
         }
         .padding(12)

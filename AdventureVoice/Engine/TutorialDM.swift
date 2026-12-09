@@ -65,4 +65,13 @@ struct TutorialDM: DMProvider {
 extension GameSession {
     /// This session plays the tutorial story with the scripted DM: no friends can join it and nothing is sent.
     var isTutorial: Bool { settings.dm.info.provider == TutorialDM.provider }
+
+    /// What the latest entry means to a guided tour: a DM turn arrived, or the player sent a move (one of the
+    /// options they were offered, or their own words).
+    var tourEvent: TourEvent? {
+        guard let last = entries.last else { return nil }
+        if last.role == .dm { return .turnArrived }
+        let offered = entries.last(where: { $0.role == .dm && $0.id < last.id })?.parsed?.options ?? []
+        return TourRules.event(forMove: last.text, offered: offered)
+    }
 }

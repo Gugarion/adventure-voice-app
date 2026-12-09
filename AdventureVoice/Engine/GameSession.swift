@@ -386,6 +386,9 @@ final class GameSession: ObservableObject {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         if TypedText.isOverLimit(text) { tooLong(text); return }
+        // A solo story takes one move at a time: sent while the DM is still on the last one, the words stay in the
+        // box instead of being dropped (the keyboard's return key works even while the Send button is greyed out).
+        if phase == .thinking && !party.isMultiplayer { notice = "The DM is still writing. Send it when the turn arrives."; return }
         draft = ""
         send(text)
     }
