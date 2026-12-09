@@ -193,7 +193,7 @@ enum UniverseLibrary {
             }
             cast[key] = p
             if p.engine == .custom, let d = access.designed(p.voice), let id = ZipStore.safePath(p.voice), !id.contains("/") {
-                files[UniversePackage.voiceClipFolder + id + ".m4a"] = d.clip
+                files[UniversePackage.voiceClipFolder + id + ".wav"] = d.clip
                 files[UniversePackage.voiceClipFolder + id + ".json"] = d.info
             }
         }

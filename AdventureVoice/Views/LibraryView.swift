@@ -25,6 +25,10 @@ struct LibraryView: View {
     @State private var renameText = ""
     @State private var tables: [UUID: (friends: Int, waiting: Int)] = [:]   // stories played with friends
     @State private var showTutorial = false
+    @State private var openedUniverse: OpenedUniverse?        // a universe file being previewed
+    @State private var sharingUniverseOf: StoryMeta?           // making a universe file from this story
+    @State private var curated: [UniverseLibrary.Opened] = []
+    @Environment(\.windows) private var windows
     @ObservedObject private var guide = TourGuide.shared
     @State private var welcome = !UserDefaults.standard.bool(forKey: "welcome.seen") && StoryStore.shared.stories().isEmpty
 
@@ -41,11 +45,16 @@ struct LibraryView: View {
             Button("New story in \(u.name)", systemImage: "plus") { newStoryIn = NewStoryTarget(universe: u) }
         } header: {
             HStack {
-                Label(u.name, systemImage: "globe")
+                let shared = StoryStore.shared.libraryInfo(for: u).map { !$0.own } ?? false
+                Label(shared ? "\(u.name) (shared)" : u.name, systemImage: shared ? "globe.americas.fill" : "globe")
                 Spacer()
                 Menu {
                     Button("Rename", systemImage: "pencil") { renameText = u.name; renamingUniverse = u }
                     Button("Universe notes (no spoilers)", systemImage: "book") { notesFor = u }
+                    // A universe file is made from its most recent story, which holds the looks and pictures.
+                    if let latest = stories.filter({ $0.universeID == u.id }).max(by: { $0.updated < $1.updated }) {
+                        Button("Share universe...", systemImage: "square.and.arrow.up") { sharingUniverseOf = latest }
+                    }
                     Button("Delete universe", systemImage: "trash", role: .destructive) { pendingUniverseDelete = u }
                 } label: { Image(systemName: "ellipsis.circle").frame(minWidth: 44, minHeight: 44) }
                 .accessibilityLabel("Actions for \(u.name)")
@@ -83,6 +92,23 @@ struct LibraryView: View {
                 }
             }
     
+            if !curated.isEmpty {
+                Section {
+                    ForEach(curated, id: \.manifest.id) { o in
+                        Button { openedUniverse = OpenedUniverse(opened: o, curated: true) } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(o.manifest.title).font(.headline)
+                                if !o.manifest.blurb.isEmpty { Text(o.manifest.blurb).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
+                            }
+                        }
+                    }
+                } header: {
+                    Text("Curated universes")
+                } footer: {
+                    Text("Ready-made worlds from us. Add one, then start your own stories in it.")
+                }
+            }
+
             let bundled = StoryStore.bundledBibles().filter { b in !stories.contains(where: { $0.title == b.title }) }
             if !bundled.isEmpty {
                 Section("Ready to play") {
@@ -135,6 +161,9 @@ struct LibraryView: View {
                     Menu {
                         Button("New story", systemImage: "sparkles") { newStoryIn = NewStoryTarget(universe: nil) }
                         Button("Import a story from a file", systemImage: "square.and.arrow.down") { importing = true }
+                        Button("Open a universe file", systemImage: "globe") {
+                            windows.importFile([.universeFile]) { openUniverseFile($0) }
+                        }
                     } label: { Image(systemName: "plus").accessibilityLabel("New story") }
                 }
                 ToolbarItem(placement: .secondaryAction) {
@@ -201,6 +230,22 @@ struct LibraryView: View {
                 }
             }
             .window(item: $notesFor) { u in UniverseNotesView(universe: u) }
+            .window(item: $openedUniverse, onDismiss: refresh) { item in
+                UniversePreviewView(item: item) { u, start in
+                    refresh()
+                    if start {
+                        Task {
+                            try? await Task.sleep(nanoseconds: 500_000_000)
+                            newStoryIn = NewStoryTarget(universe: u)
+                        }
+                    }
+                }
+            }
+            .window(item: $sharingUniverseOf, onDismiss: refresh) { s in ShareUniverseView(story: s).environmentObject(settings) }
+            .onReceive(DeepLinks.shared.$universeFile.compactMap { $0 }) { url in
+                DeepLinks.shared.universeFile = nil
+                openUniverseFile(url)
+            }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.plainText, UTType(filenameExtension: "md") ?? .plainText]) { result in
                 guard case .success(let url) = result else { return }
                 let ok = url.startAccessingSecurityScopedResource()
@@ -285,6 +330,7 @@ struct LibraryView: View {
                 }
             }
             Button("Back up this story", systemImage: "square.and.arrow.up") { export(s) }
+            Button("Share as a universe...", systemImage: "globe") { sharingUniverseOf = s }
             Button("Delete story", systemImage: "trash", role: .destructive) { pendingDelete = s }
         }
     }
@@ -312,6 +358,19 @@ struct LibraryView: View {
         }
     }
 
+    /// A universe file picked in Files or opened from another app: checked, then previewed.
+    private func openUniverseFile(_ url: URL) {
+        let ok = url.startAccessingSecurityScopedResource()
+        defer { if ok { url.stopAccessingSecurityScopedResource() } }
+        do {
+            let data = try Data(contentsOf: url)
+            openedUniverse = OpenedUniverse(opened: try UniverseLibrary.open(data))
+        } catch {
+            backupMessage = error.localizedDescription
+        }
+        welcome = false
+    }
+
     /// A join link (already read by JoinLink): open the join screen with it.
     private func openLink(_ i: Invite) {
         invite = i
@@ -323,6 +382,7 @@ struct LibraryView: View {
     private func refresh() {
         stories = StoryStore.shared.stories()
         universes = StoryStore.shared.universes()
+        curated = CuratedUniverses.offered()
         var t: [UUID: (friends: Int, waiting: Int)] = [:]
         for s in stories {
             let party = StoryStore.shared.party(for: s)

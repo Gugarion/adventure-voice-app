@@ -174,7 +174,7 @@ enum UniversePackage {
     /// Paths the app reads. Anything else in a package is ignored.
     static func isKnown(_ path: String) -> Bool {
         [manifestPath, worldPath, guidePath, voicesPath, biblePath, pronunciationsPath, sealedPath, coverPath].contains(path)
-            || (path.hasPrefix(artFolder) && isPicture(path)) || (path.hasPrefix(voiceClipFolder) && (path.hasSuffix(".m4a") || path.hasSuffix(".json")))
+            || (path.hasPrefix(artFolder) && isPicture(path)) || (path.hasPrefix(voiceClipFolder) && (path.hasSuffix(".wav") || path.hasSuffix(".json")))
     }
 
     static func isPicture(_ path: String) -> Bool {
