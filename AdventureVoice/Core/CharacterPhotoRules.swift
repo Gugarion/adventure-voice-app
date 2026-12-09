@@ -43,15 +43,18 @@ enum CharacterPhotoRules {
     /// klein and 2 of 2 Qwen sheets (2026-12-07).
     /// Naming the views without an order or a direction gave Qwen sheets with the views in any order, two
     /// near-identical three-quarter views, and the turned views facing opposite ways; saying the order from left
-    /// to right and which way each view faces gave a front, a half turn and a real profile, facing the same way
-    /// (PC test, 2026-12-09).
+    /// to right and which way each view faces helped the facing, but the half turn still came out as a second
+    /// side profile on real sheets (4 of 4 in a retest, and again with "turned 45 degrees, both eyes
+    /// still show"). Front, side profile and back, the classic turnaround, gave three different views on 4 of 4
+    /// (PC test, Qwen Image Edit, 2026-12-09). The face is in the front and side views; the back keeps the hair
+    /// and the back of the outfit the same in scenes.
     static func sheetLayout(look: String) -> String {
         let (same, rule, below): (String, String, String) = switch feet(look) {
         case .worn: (", outfit and footwear", "Footwear exactly as described and drawn the same way in all three views.", "soles")
         case .bare: (" and outfit", "Bare feet, paws or hooves exactly as described, with no footwear of any kind, the same in all three views.", "feet")
         case .unnamed: (", outfit and footwear", "Plain closed boots, drawn the same way in all three views.", "soles")
         }
-        return "The same character shown three times side by side, identical face, hair\(same) in every view, in this order from left to right: a front view facing the viewer; a three-quarter view turned halfway toward the right edge of the picture; a side profile facing the right edge of the picture, head and body turned fully sideways so only one side of the face shows. Realistic adult proportions, about eight heads tall, long legs, hands in proportion. \(rule) Each full figure fits inside the frame with empty space above the head and below the \(below). Plain flat even grey background, the same grey everywhere, with no floor, horizon, vignette or shading."
+        return "The same character shown three times side by side, identical face, hair\(same) in every view, in this order from left to right: a front view facing the viewer; a full side profile facing the right edge of the picture; a back view showing the back of the head and the back of the outfit. Realistic adult proportions, about eight heads tall, long legs, hands in proportion. \(rule) Each full figure fits inside the frame with empty space above the head and below the \(below). Plain flat even grey background, the same grey everywhere, with no floor, horizon, vignette or shading."
     }
 
     enum Feet { case worn, bare, unnamed }
