@@ -87,5 +87,32 @@ final class SheetBackgroundTests: XCTestCase {
         }
         XCTAssertEqual(pixel(p, 60, 40, w: w), [92, 92, 92], "the grey dress is untouched")
     }
+
+    func testBackgroundClosedInByTheFigureBecomesTheOneGreyButGreyClothStays() {
+        // A red figure with three closed holes: the background seen through a gap, a grey cloth with a weave,
+        // and a darker flat grey.
+        let w = 120, h = 80
+        var p = [UInt8](repeating: 255, count: w * h * 4)
+        for y in 0..<h {
+            for x in 0..<w {
+                var c: [UInt8] = [150, 150, 151]
+                if x >= 20 && x < 100 && y >= 15 && y < 65 {
+                    c = [150, 40, 30]
+                    if y >= 25 && y < 55 {
+                        if x >= 28 && x < 44 { c = [150, 150, 151] }                        // the gap
+                        if x >= 52 && x < 68 { let v: UInt8 = (x + y) % 2 == 0 ? 143 : 157; c = [v, v, v] }   // cloth
+                        if x >= 76 && x < 92 { c = [120, 120, 120] }                        // a darker grey
+                    }
+                }
+                for k in 0..<3 { p[(y * w + x) * 4 + k] = c[k] }
+            }
+        }
+        XCTAssertTrue(SheetBackground.snap(&p, width: w, height: h))
+        XCTAssertEqual(pixel(p, 0, 0, w: w), [128, 128, 128])
+        XCTAssertEqual(pixel(p, 36, 40, w: w), [128, 128, 128], "the gap matches the background")
+        XCTAssertTrue([[143, 143, 143], [157, 157, 157]].contains(pixel(p, 60, 40, w: w)), "the cloth is untouched")
+        XCTAssertEqual(pixel(p, 84, 40, w: w), [120, 120, 120], "a different grey is untouched")
+        XCTAssertEqual(pixel(p, 24, 20, w: w), [150, 40, 30], "the figure is untouched")
+    }
 }
 #endif

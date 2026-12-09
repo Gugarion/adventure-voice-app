@@ -19,6 +19,16 @@ enum KindRules {
         return own.isEmpty ? shared : "\(shared) \(own)"
     }
 
+    /// A member's look without their kind's shared look in front (what `look` added), keeping their own look and
+    /// anything after it (shared designs). With nothing of their own, the kind's look.
+    static func ownLook(_ full: String, kindName: String, kindLook: String?) -> String {
+        guard let kindLook, !kindLook.isEmpty else { return full }
+        let shared = "One of the \(kindName): \(trimmedSentence(kindLook))"
+        guard full.hasPrefix(shared) else { return full }
+        let own = full.dropFirst(shared.count).trimmingCharacters(in: .whitespacesAndNewlines)
+        return own.isEmpty ? kindLook : own
+    }
+
     /// Whether the DM tried to change a kind's look that's already written. Wording only (spaces, case, a final
     /// full stop) isn't a change.
     static func isLockedChange(old: String?, new: String) -> Bool {
@@ -35,8 +45,13 @@ enum KindRules {
     /// Tested in ComfyUI: with the whole kind sheet as picture 1, every member came out a near-copy of it (a
     /// small one not small, an elder losing their staff and robes); the head alone, with this wording, keeps
     /// the species and lets the description set the rest.
+    /// `look` is the member's own (`ownLook`): with the kind's shared look in front as well, the two descriptions
+    /// fought (the kind's grey robes and white masks, the elder's own indigo robes and yellow mask) and the sheet
+    /// showed two different characters, the kind in some views and the member in the others. With their own look
+    /// only, all three views showed the member (PC test, Qwen Image Edit, 2026-12-09).
     static func memberSheetPrompt(look: String, kindName: String, style: String) -> String {
-        let who = look.isEmpty ? "a character" : look         // no name: a name in the prompt gets painted as a label
+        let trimmed = look.trimmingCharacters(in: .whitespacesAndNewlines)
+        let who = trimmed.isEmpty ? "a character" : (trimmed.hasSuffix(".") ? String(trimmed.dropLast()) : trimmed)   // no name: it gets painted as a label
         return "\(style). Full-figure reference painting of \(who). This character is one of the \(kindName), the same species as the being in picture 1: keep only the species traits from picture 1 (the head and face shape, skin, eyes and hands). Everything else follows this description, not picture 1: height, build, posture, age, clothing, colours and anything carried. \(CharacterPhotoRules.sheetLayout(look: look))"
     }
 
