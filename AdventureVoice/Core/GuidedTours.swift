@@ -1,15 +1,15 @@
 import Foundation
 
 // Guided tours: short, skippable walk-throughs that point at parts of a screen one step at a time.
-// Four today: the basics (played in the bundled tutorial story, TutorialStory.swift), building a kingdom (in the
+// Five today: the basics (played in the bundled tutorial story, TutorialStory.swift), building a kingdom (in the
 // kingdom tutorial, KingdomTutorial.swift), one for hosts the first time they host, and one for players the first
-// time they join someone's table. The rules here are plain Swift so
+// time they join someone's table, and one the first time a shared universe opens. The rules here are plain Swift so
 // every platform shares them; each platform's shell only draws the card and the highlight (Views/TourViews.swift
 // on iPhone) and reports what happened.
 
 /// The tours there are.
 enum TourID: String, Codable, CaseIterable, Hashable {
-    case basics, host, player, kingdom
+    case basics, host, player, kingdom, universes
 }
 
 /// What can start a tour. Each tour starts from one of these, once, until it's finished or skipped (or the player
@@ -19,6 +19,7 @@ enum TourTrigger: String, Codable, Hashable {
     case openedKingdomTutorial   // the kingdom tutorial opened
     case startedHosting          // a story on this phone opened a table for friends (or a lobby)
     case joinedTable             // this phone took a seat at someone else's table
+    case openedUniverse          // a shared universe's page opened (a file from a friend, or a curated one)
 }
 
 /// Something the player did that a step can wait for, instead of a Next button ("Tap an option").
@@ -134,7 +135,7 @@ enum TourRules {
 enum TourCatalog {
     static let maxWords = 45
 
-    static let all: [Tour] = [basics, host, player, kingdom]
+    static let all: [Tour] = [basics, host, player, kingdom, universes]
 
     static func tour(_ id: TourID) -> Tour { all.first { $0.id == id }! }
 
@@ -197,6 +198,17 @@ enum TourCatalog {
                  text: "The story menu's Story guide shows everything saved: the world, looks, peoples, designs and changes over time.",
                  spot: .storyMenu),
         TourStep(id: "done", title: "It's yours",
-                 text: "Play to the end. When you leave, you can keep this kingdom and start a real story in it with your own DM."),
+                 text: "Play to the end. When you leave, you can keep this kingdom, start a real story in it, and later share it with friends as a universe from the Library."),
+    ])
+
+    static let universes = Tour(id: .universes, title: "Shared universes", trigger: .openedUniverse, steps: [
+        TourStep(id: "welcome", title: "A shared universe",
+                 text: "A universe is a world made ready for stories: its peoples, places, houses, looks, voices and art style. Add it, and every story you start in it begins from all of that."),
+        TourStep(id: "inside", title: "No spoilers",
+                 text: "This page shows only the setting. Surprises stay sealed for the DM, and nobody's story, players or photos are ever inside."),
+        TourStep(id: "pictures", title: "Ready to play",
+                 text: "Pictures that come with it are painted already, so characters look the same in every story and nobody waits."),
+        TourStep(id: "share", title: "Share your own",
+                 text: "To share a world you made, open the Library and choose Share universe from its menu. You pick what goes in."),
     ])
 }

@@ -87,7 +87,7 @@ extension GameSession {
         for key in ["picture.reactionFaces", "picture.moreReactionFaces", "picture.reactionFaces.toldSetup"] {
             UserDefaults.standard.removeObject(forKey: key)        // their settings went with them
         }
-        let dir = store.imageURL("", story: story)
+        let dir = store.artDir(story)
         guard let files = try? FileManager.default.contentsOfDirectory(atPath: dir.path) else { return }
         let list = try? Data(contentsOf: dir.appendingPathComponent("faces.json"))
         for file in ReactionFaceRules.paintedLeftovers(files: files, facesJSON: list) {

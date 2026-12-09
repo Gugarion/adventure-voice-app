@@ -9,8 +9,11 @@ import UserNotifications
 final class DeepLinks: ObservableObject {
     static let shared = DeepLinks()
     @Published var invite: Invite?
+    /// A shared universe file opened from Files, Mail, Messages or AirDrop (Views/UniverseLibraryViews.swift).
+    @Published var universeFile: URL?
 
     func open(_ url: URL) {
+        if url.isFileURL, url.pathExtension.lowercased() == UniverseManifest.fileExtension { universeFile = url; return }
         if let i = Invite(url) { invite = i }
     }
 

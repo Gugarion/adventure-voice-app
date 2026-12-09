@@ -136,6 +136,21 @@ targets:
             CFBundleURLSchemes: [adventurevoice]
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
+        # Shared universe files (.atworld, Core/UniversePackage.swift): the app's own type, so Files, Mail and
+        # AirDrop open them in the app instead of unpacking them as ZIP files.
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: $(PRODUCT_BUNDLE_IDENTIFIER).universe
+            UTTypeDescription: Adventure Together universe
+            UTTypeConformsTo: [public.data, public.content]
+            UTTypeTagSpecification:
+              public.filename-extension: [atworld]
+              public.mime-type: [application/x-adventure-together-universe]
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Adventure Together universe
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Owner
+            LSItemContentTypes: [$(PRODUCT_BUNDLE_IDENTIFIER).universe]
+        LSSupportsOpeningDocumentsInPlace: false
   # The Live Activity ("Your turn · 2 waiting" on the Lock Screen and in the Dynamic Island).
   AdventureVoiceWidget:
     type: app-extension
