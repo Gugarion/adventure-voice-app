@@ -6,16 +6,19 @@ struct StorySoFarView: View {
     @ObservedObject var session: GameSession
     @Environment(\.dismiss) private var dismiss
     @State private var correcting = false
+    @State private var loreShown: PlayView.LoreLink?
 
     var body: some View {
         NavigationStack {
             StorySoFarList(page: session.storySoFar, table: session.party.isMultiplayer,
                            waiting: session.party.corrections, remove: { session.removeCorrection($0) },
-                           apply: { session.applyNow(); dismiss() }, applyBlocked: session.applyNowBlocked) { correcting = true }
+                           apply: { session.applyNow(); dismiss() }, applyBlocked: session.applyNowBlocked,
+                           links: session.worldLinks, openLore: { loreShown = PlayView.LoreLink(id: $0) }) { correcting = true }
                 .navigationTitle("Story so far")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { Button("Done") { dismiss() } }
         }
+        .window(item: $loreShown) { LoreSheet(session: session, id: $0.id) }
         .window(isPresented: $correcting) {
             StoryCorrectionSheet(table: session.party.isMultiplayer) {
                 session.addCorrection($0, by: session.retoucher?.id ?? session.party.hostID)
@@ -31,17 +34,20 @@ struct GuestStorySoFarView: View {
     @ObservedObject var guest: TableGuest
     @Environment(\.dismiss) private var dismiss
     @State private var correcting = false
+    @State private var loreShown: PlayView.LoreLink?
 
     var body: some View {
         let waiting = (guest.state?.corrections ?? []).map { StoryCorrection(text: $0) }
         NavigationStack {
             StorySoFarList(page: StorySoFar.page(notes: guest.notes, world: guest.world), table: true,
                            waiting: waiting, waitingTitle: "You told the DM",
-                           emptyText: guest.notes.isEmpty ? "The host's phone hasn't sent the story so far yet." : nil) { correcting = true }
+                           emptyText: guest.notes.isEmpty ? "The host's phone hasn't sent the story so far yet." : nil,
+                           links: WorldWire.nameLinks(guest.world), openLore: { loreShown = PlayView.LoreLink(id: $0) }) { correcting = true }
                 .navigationTitle("Story so far")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { Button("Done") { dismiss() } }
         }
+        .window(item: $loreShown) { GuestLoreView(guest: guest, open: $0.id) }
         .window(isPresented: $correcting) {
             StoryCorrectionSheet(table: true) { raw in
                 guard let text = StorySoFar.cleanCorrection(raw) else { return }
@@ -63,6 +69,9 @@ struct StorySoFarList: View {
     var apply: (() -> Void)? = nil
     var applyBlocked: String? = nil         // why Apply now can't be used right now
     var emptyText: String? = nil
+    /// World names this phone may open, linked where the page mentions them, and what opens one.
+    var links: [NameLink] = []
+    var openLore: ((String) -> Void)? = nil
     let correct: () -> Void
 
     var body: some View {
@@ -78,7 +87,7 @@ struct StorySoFarList: View {
                         let recap = page.chapters[i]
                         VStack(alignment: .leading, spacing: 4) {
                             if let n = recap.chapter { Text("Chapter \(n)").font(.headline) }
-                            ForEach(recap.lines.indices, id: \.self) { j in Text(recap.lines[j]) }
+                            ForEach(recap.lines.indices, id: \.self) { j in linked(recap.lines[j]) }
                         }
                     }
                 }
@@ -123,6 +132,12 @@ struct StorySoFarList: View {
                 Text("Only what your characters know. The DM's secret plans are never shown here.")
             }
         }
+        // A world name on the page opens its card.
+        .environment(\.openURL, OpenURLAction { url in
+            guard let id = GameSession.loreID(url), let openLore else { return .systemAction }
+            openLore(id)
+            return .handled
+        })
     }
 
     /// When the waiting notes go, said plainly.
@@ -134,10 +149,15 @@ struct StorySoFarList: View {
         return t
     }
 
+    /// A line with the world names in it linked to their cards (the first mention of each).
+    private func linked(_ text: String) -> Text {
+        Text(GameSession.linked(text, links: openLore == nil ? [] : links))
+    }
+
     @ViewBuilder private func lines(_ title: String, _ items: [String]) -> some View {
         if !items.isEmpty {
             Section(title) {
-                ForEach(items.indices, id: \.self) { i in Text(items[i]) }
+                ForEach(items.indices, id: \.self) { i in linked(items[i]) }
             }
         }
     }
@@ -147,8 +167,8 @@ struct StorySoFarList: View {
             Section(title) {
                 ForEach(items.indices, id: \.self) { i in
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(items[i].name).font(.headline)
-                        if !items[i].about.isEmpty { Text(items[i].about) }
+                        linked(items[i].name).font(.headline)
+                        if !items[i].about.isEmpty { linked(items[i].about) }
                         if items[i].claim { ClaimMark() }
                     }
                 }

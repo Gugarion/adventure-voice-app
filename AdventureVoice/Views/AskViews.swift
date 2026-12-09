@@ -26,6 +26,7 @@ struct AskDMView: View {
     @State private var problem: String?
     @State private var review: DescriptionCheck.Review?
     @State private var reviewed: String?            // the change the tips are about
+    @State private var loreShown: PlayView.LoreLink?   // a world name in an answer, opened
 
     /// Only the host shapes the story out of game; other players at this phone just ask.
     private var isHost: Bool { !session.party.isMultiplayer || session.party.active?.id == session.party.hostID }
@@ -60,7 +61,7 @@ struct AskDMView: View {
                 ForEach(Array(answers.enumerated().reversed()), id: \.offset) { _, qa in
                     Section {
                         Text(qa.q).font(.callout.bold())
-                        Text(qa.a)
+                        Text(GameSession.linked(qa.a, links: session.worldLinks))
                     }
                 }
                 if !session.hostNotes.isEmpty {
@@ -82,7 +83,14 @@ struct AskDMView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
             .onAppear { if question.isEmpty { question = request.question } }
+            // A world name in an answer opens its card.
+            .environment(\.openURL, OpenURLAction { url in
+                guard let id = GameSession.loreID(url) else { return .systemAction }
+                loreShown = PlayView.LoreLink(id: id)
+                return .handled
+            })
         }
+        .window(item: $loreShown) { LoreSheet(session: session, id: $0.id) }
     }
 
     /// When the waiting changes go, said plainly.
@@ -143,6 +151,7 @@ struct GuestAskView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var question = ""
     @State private var lastBeforeAsking: String?     // the newest answer when the question went
+    @State private var loreShown: PlayView.LoreLink?   // a world name in an answer, opened
 
     var body: some View {
         let asked = (guest.state?.you?.inbox ?? []).filter { $0.question != nil }
@@ -173,7 +182,7 @@ struct GuestAskView: View {
                 ForEach(asked.reversed()) { beat in
                     Section {
                         if let q = beat.question { Text(q).font(.callout.bold()).lineLimit(4) }
-                        Text(beat.text)
+                        Text(GameSession.linked(beat.text, links: WorldWire.nameLinks(guest.world)))
                     }
                 }
             }
@@ -181,7 +190,14 @@ struct GuestAskView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
             .onAppear { if question.isEmpty { question = request.question } }
+            // A world name in an answer opens its card.
+            .environment(\.openURL, OpenURLAction { url in
+                guard let id = GameSession.loreID(url) else { return .systemAction }
+                loreShown = PlayView.LoreLink(id: id)
+                return .handled
+            })
         }
+        .window(item: $loreShown) { GuestLoreView(guest: guest, open: $0.id) }
     }
 }
 

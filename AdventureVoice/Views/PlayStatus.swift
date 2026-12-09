@@ -5,23 +5,24 @@ struct HostStatusStrip: View {
     @ObservedObject var session: GameSession
     @ObservedObject var narrator: Narrator
     @ObservedObject private var downloads = VoiceDownloads.shared
-    let showPaintQueue: () -> Void
+    let open: (NoticeLink) -> Void
     let openArc: (UUID) -> Void
 
-    init(session: GameSession, showPaintQueue: @escaping () -> Void, openArc: @escaping (UUID) -> Void) {
+    init(session: GameSession, open: @escaping (NoticeLink) -> Void, openArc: @escaping (UUID) -> Void) {
         self._session = ObservedObject(wrappedValue: session)
         self._narrator = ObservedObject(wrappedValue: session.phoneNarrator)
-        self.showPaintQueue = showPaintQueue
+        self.open = open
         self.openArc = openArc
     }
 
     var body: some View {
         StatusStrip(lines: lines)
             .task(id: session.notice) {
-                // A notice is announced for VoiceOver, and left up longer while it's on.
+                // A notice is announced for VoiceOver, and left up longer while it's on or when it opens something.
                 guard let notice = session.notice else { return }
                 UIAccessibility.post(notification: .announcement, argument: notice)
-                try? await Task.sleep(nanoseconds: UIAccessibility.isVoiceOverRunning ? 20_000_000_000 : 8_000_000_000)
+                let seconds = PictureNotice.seconds(linked: session.noticeOpens != nil, voiceOver: UIAccessibility.isVoiceOverRunning)
+                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
                 if session.notice == notice { session.notice = nil }
             }
     }
@@ -38,7 +39,11 @@ struct HostStatusStrip: View {
         }
         out += undoLines + messageLines + roundLines
         if let n = session.notice {
-            out.append(StatusLine(id: "notice", rank: .notice, icon: "info.circle", text: n, close: { session.notice = nil }))
+            // Tapping a notice that names a picture, a look or a page opens it.
+            let tap: (() -> Void)? = session.noticeOpens.map { link in
+                { session.notice = nil; open(link) }
+            }
+            out.append(StatusLine(id: "notice", rank: .notice, icon: "info.circle", text: n, tap: tap, close: { session.notice = nil }))
         }
         for e in TTSEngine.allCases {
             guard let p = downloads.progress[e] else { continue }
@@ -53,7 +58,7 @@ struct HostStatusStrip: View {
             let n = session.artJobs.count
             out.append(StatusLine(id: "painting", rank: .painting, icon: "paintbrush",
                                   text: PCReachRules.statusLine(count: n, unreachable: session.onPC && session.pcUnreachable),
-                                  tap: showPaintQueue))
+                                  tap: { open(.painting) }))
         }
         return out
     }

@@ -4,6 +4,13 @@ import Foundation
 // (PicturesPort; on iPhone, App/ArtQueue.swift).
 extension GameSession {
     var onPC: Bool { settings.backendKind == .comfyUI }
+    /// A notice that opens what it talks about when it's tapped: the picture that was made, the look it names.
+    func tell(_ text: String, opens link: NoticeLink?) {
+        noticeLink = link.map { LinkedNotice(text: text, link: $0) }
+        notice = text
+    }
+    /// What the notice showing now opens: only the one `tell` gave it, never a later notice's.
+    var noticeOpens: NoticeLink? { noticeLink?.opens(shown: notice) }
     /// What paints the pictures, for status lines: "your PC", "this iPhone", or the web generator.
     var painter: String {
         switch settings.backendKind {

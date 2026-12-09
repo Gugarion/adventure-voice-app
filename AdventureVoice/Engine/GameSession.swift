@@ -63,7 +63,8 @@ final class GameSession: ObservableObject {
     @Published var illustrations: [Illustration]
     @Published var illustrating: Set<Int> = []  // DM turns being drawn
     @Published private(set) var voices: [String: VoiceProfile]  // each speaker's voice, by visual guide key
-    @Published var notice: String?                           // short voice-engine messages
+    @Published var notice: String?                           // a short message in the status strip
+    var noticeLink: LinkedNotice?                            // what it opens, when `tell` said one (NoticeLink.swift)
     var pendingVoiceUndo: UUID?                              // "undo that" said aloud: waits for a yes
     @Published var party: Party                 // the players on this phone (multiplayer from two)
     @Published var declarations: [UUID: String] = [:]   // encounter mode: this round's moves so far

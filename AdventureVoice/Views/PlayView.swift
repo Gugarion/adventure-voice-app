@@ -22,6 +22,8 @@ struct PlayView: View {
     @State private var showSettings = false
     @EnvironmentObject private var settings: AppSettings
     @State private var loreShown: LoreLink?
+    @State private var lookShown: VisualEntry?         // a look opened from a notice (its sheet, a new sheet to compare)
+    @State private var scrollTarget: Int?              // a turn a notice took the reader to
     @FocusState private var typing: Bool
     @State private var confirmLeave = false
     @State private var showRewind = false
@@ -144,6 +146,12 @@ struct PlayView: View {
                         if last.role == .dm { proxy.scrollTo(last.id, anchor: .top) } else { proxy.scrollTo("bottom", anchor: .bottom) }
                     }
                 }
+                // A notice about a scene's picture takes the reader to its turn.
+                .onChange(of: scrollTarget) { _, id in
+                    guard let id else { return }
+                    scrollTarget = nil
+                    withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo(id, anchor: .top) }
+                }
                 // A turn streaming in shows from its start; the reader scrolls on from there.
                 .onChange(of: session.streaming) { _, streaming in
                     if streaming && atBottom { followingTurn = true; withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo("live", anchor: .top) } }
@@ -238,6 +246,7 @@ struct PlayView: View {
         .window(item: $guideTab) { StoryGuideView(session: session, tab: $0) }
         .window(isPresented: $showSettings, onDismiss: session.settingsChanged) { SettingsView(inStory: true).environmentObject(settings) }
         .window(item: $loreShown) { LoreSheet(session: session, id: $0.id) }
+        .window(item: $lookShown) { LookEditor(session: session, entry: $0) }
         .window(item: $picturesTab) { PicturesView(session: session, tab: $0) }
         .window(isPresented: $showVoices) { CastVoicesView(session: session) }
         .window(isPresented: $showParty, onDismiss: reofferPrivateScreen) { PartyView(session: session) }
@@ -337,8 +346,7 @@ struct PlayView: View {
 
     private var controls: some View {
         VStack(spacing: 8) {
-            HostStatusStrip(session: session, showPaintQueue: { picturesTab = .painting },
-                            openArc: { editingArc = ArcTarget(id: $0) })
+            HostStatusStrip(session: session, open: open, openArc: { editingArc = ArcTarget(id: $0) })
             if session.party.isMultiplayer { PartyBar(session: session).tourSpot(.partyBar) }
             if session.phase == .listening {
                 HStack(alignment: .top) {
@@ -405,6 +413,30 @@ struct PlayView: View {
     }
 
     /// Nobody can join the tutorial story: the menu's Invite and Players say so instead.
+    /// Opens what a tapped notice names. A scene's picture opens at its turn in this chapter, or on its own when
+    /// it's from an earlier one; anything gone since opens the list it was in.
+    private func open(_ link: NoticeLink) {
+        switch link {
+        case .scene(let chapter, let turn):
+            if chapter == session.story.chapter, let e = session.entries.first(where: { $0.dmTurn == turn && $0.role == .dm }) {
+                if e.setup { setupOpen = true }
+                scrollTarget = e.id
+            } else if let p = RepaintRules.current(session.pictures(chapter: chapter, turn: turn)),
+                      let image = UIImage(contentsOfFile: session.imageURL(p).path) {
+                windows.show { PictureViewer(image: image) }
+            } else {
+                picturesTab = .timeline
+            }
+        case .look(let key):
+            if let e = session.visualGuide.entry(key) { lookShown = e } else { picturesTab = .looks }
+        case .looks: picturesTab = .looks
+        case .world(let id): loreShown = LoreLink(id: id)
+        case .painting: picturesTab = .painting
+        case .storySoFar: showStorySoFar = true
+        case .settings: showSettings = true
+        }
+    }
+
     private func noFriendsInTutorial() -> Bool {
         guard session.isTutorial else { return false }
         session.notice = TutorialOnPhone.noFriends

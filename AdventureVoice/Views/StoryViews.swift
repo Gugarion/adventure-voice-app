@@ -274,7 +274,8 @@ struct NewDesignSheet: View {
     }
 }
 
-private struct LookEditor: View {
+/// One look's page: its words, reference sheet, changes. Opened from Looks, or from a notice that names it.
+struct LookEditor: View {
     @ObservedObject var session: GameSession
     let entry: VisualEntry
     @Environment(\.windows) private var windows

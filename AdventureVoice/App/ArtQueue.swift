@@ -236,7 +236,12 @@ extension GameSession {
                 // Sent to the PC earlier: collect it.
                 if let image = try await collect(promptID, tag: job.tag) {
                     attach(image, to: job, by: "PC")
-                    if Date().timeIntervalSince(job.created) > 120 { notice = "A picture your PC finished is in the story now." }
+                    // A new sheet to compare says so itself (keepDraft).
+                    if Date().timeIntervalSince(job.created) > 120, job.draft != true {
+                        let link = PictureNotice.link(world: job.world, key: job.key, chapter: job.chapter, turn: job.turn)
+                        let name = job.world.flatMap { world.entry($0)?.name } ?? job.key.flatMap { visualGuide.entry($0)?.name }
+                        tell(PictureNotice.lateFromPC(link, name: name), opens: link)
+                    }
                 } else {
                     finishArt(job.id)            // the PC no longer has it
                 }
