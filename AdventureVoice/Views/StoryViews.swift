@@ -323,7 +323,9 @@ private struct LookEditor: View {
                 }
                 if ["character", "place", "vehicle", "object"].contains(entry.kind) {
                     DossierChangesSection(session: session, entry: entry, adding: $addingChange)
+                    if current?.layers?.isEmpty == false || current?.born != nil { DossierTimelineSection(session: session, entry: entry) }
                 }
+                if entry.kind == KindRules.kind { KindCardSection(session: session, entry: entry) }
                 if entry.kind == "character" {
                     Section {
                         if let photo = current?.photo {

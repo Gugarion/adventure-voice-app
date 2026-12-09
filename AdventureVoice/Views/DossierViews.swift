@@ -151,3 +151,79 @@ struct AddChangeSheet: View {
         dismiss()
     }
 }
+
+/// How someone looks at any moment of the story: a chapter stepper over their timeline, showing the look the
+/// pictures use then and the changes in effect.
+struct DossierTimelineSection: View {
+    @ObservedObject var session: GameSession
+    let entry: VisualEntry
+    @State private var chapter: Int?
+
+    var body: some View {
+        let current = session.visualGuide.entry(entry.key) ?? entry
+        let now = session.storyNow
+        let first = current.firstMet?.chapter ?? 1
+        let shown = chapter ?? now.chapter
+        let moment = shown == now.chapter ? now : StoryMoment(chapter: shown, turn: 999)
+        let r = session.visualGuide.resolved(current, at: moment)
+        Section {
+            Stepper(value: Binding(get: { shown }, set: { chapter = $0 }), in: max(1, first)...max(now.chapter, first)) {
+                Text(shown == now.chapter ? "Now (chapter \(shown))" : "End of chapter \(shown)").oneLine()
+            }
+            Text(DossierRules.pictureText(r, designs: [])).font(.caption)
+            if let age = r.age { Text("Age \(age)").font(.caption2).foregroundStyle(.secondary) }
+            if !r.layers.isEmpty {
+                Text("In effect: " + r.layers.joined(separator: ", ")).font(.caption2).foregroundStyle(.secondary)
+            }
+        } header: {
+            Text("Look over time")
+        } footer: {
+            Text("What pictures of each chapter are painted from. First met in chapter \(first).")
+        }
+    }
+}
+
+/// A people's card: where its rules come from, what every member shows, what varies between members, and what
+/// isn't decided yet. Host only, like the look itself.
+struct KindCardSection: View {
+    @ObservedObject var session: GameSession
+    let entry: VisualEntry
+    @State private var source = ""
+    @State private var mustShow = ""
+    @State private var varies = ""
+    @State private var loaded = false
+
+    var body: some View {
+        let card = session.visualGuide.entry(entry.key)?.card
+        Section {
+            TextField("Rules from, such as: Tolkien dwarves, or new", text: $source)
+            TextField("Every member shows (one per line)", text: $mustShow, axis: .vertical).lineLimit(2...6)
+            TextField("Members differ in, one per line, such as\nhair: black, auburn or silver", text: $varies, axis: .vertical).lineLimit(2...6)
+            Button("Save the card", systemImage: "checkmark") { save() }
+            ForEach(card?.questions ?? [], id: \.question) { q in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(q.question).font(.caption.bold())
+                    Text(q.secret == true ? "The DM decides, kept secret until the story shows it."
+                         : q.answer ?? (q.asks.map { "\($0) decides." } ?? "Not decided yet."))
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
+            }
+        } header: {
+            Text("What makes a \(entry.name)")
+        } footer: {
+            Text("Every member's picture shows these marks, and each member gets their own pick of what varies, so no two look alike.")
+        }
+        .onAppear {
+            guard !loaded else { return }
+            loaded = true
+            source = card?.source ?? ""
+            mustShow = (card?.mustShow ?? []).joined(separator: "\n")
+            varies = (card?.varies ?? [:]).sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }.joined(separator: "\n")
+        }
+    }
+
+    private func save() {
+        let marks = mustShow.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        session.setKindCard(entry.key, source: source, mustShow: marks, varies: DossierRules.sets(fromLines: varies))
+    }
+}

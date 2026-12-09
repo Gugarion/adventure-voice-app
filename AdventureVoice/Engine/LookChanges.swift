@@ -80,6 +80,22 @@ extension GameSession {
         store.saveVisualGuide(visualGuide, for: story)
     }
 
+    /// The host sets a people's card. Members' sheets are painted again with the new marks, and the DM is told.
+    func setKindCard(_ key: String, source: String, mustShow: [String], varies: [String: String]) {
+        guard let i = visualGuide.entries.firstIndex(where: { $0.key == key }) else { return }
+        var c = visualGuide.entries[i].card ?? KindCard()
+        let src = source.trimmingCharacters(in: .whitespacesAndNewlines)
+        c.source = src.isEmpty ? nil : src
+        let marksChanged = c.mustShow != mustShow || c.varies != varies
+        c.mustShow = mustShow
+        c.varies = varies
+        visualGuide.entries[i].card = c == KindCard() ? nil : c
+        store.saveVisualGuide(visualGuide, for: story)
+        let k = visualGuide.entries[i]
+        addHostNote("The host set what makes a \(k.name): rules from \(c.source ?? "not said"); every member shows \(mustShow.isEmpty ? "nothing listed" : mustShow.joined(separator: ", ")); members differ in \(varies.isEmpty ? "nothing listed" : varies.sorted { $0.key < $1.key }.map { "\($0.key) (\($0.value))" }.joined(separator: "; ")). It's saved and locked. Give every member their own pick of each varying trait with save_looks.")
+        if marksChanged { repaintMembers(of: key) }
+    }
+
     /// What "Bring this story up to date" asks the DM for, or nil when the guide has no gaps.
     var backfillNote: String? { LookUpkeep.backfillNote(guide: visualGuide, now: storyNow) }
 
