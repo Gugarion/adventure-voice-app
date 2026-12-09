@@ -1,20 +1,22 @@
 import Foundation
 
 // Guided tours: short, skippable walk-throughs that point at parts of a screen one step at a time.
-// Three today: the basics (played in the bundled tutorial story, TutorialStory.swift), one for hosts the first
-// time they host, and one for players the first time they join someone's table. The rules here are plain Swift so
+// Four today: the basics (played in the bundled tutorial story, TutorialStory.swift), building a kingdom (in the
+// kingdom tutorial, KingdomTutorial.swift), one for hosts the first time they host, and one for players the first
+// time they join someone's table. The rules here are plain Swift so
 // every platform shares them; each platform's shell only draws the card and the highlight (Views/TourViews.swift
 // on iPhone) and reports what happened.
 
 /// The tours there are.
 enum TourID: String, Codable, CaseIterable, Hashable {
-    case basics, host, player
+    case basics, host, player, kingdom
 }
 
 /// What can start a tour. Each tour starts from one of these, once, until it's finished or skipped (or the player
 /// asks to see it again from Settings > Guided tours).
 enum TourTrigger: String, Codable, Hashable {
     case openedTutorial          // the tutorial story opened
+    case openedKingdomTutorial   // the kingdom tutorial opened
     case startedHosting          // a story on this phone opened a table for friends (or a lobby)
     case joinedTable             // this phone took a seat at someone else's table
 }
@@ -132,7 +134,7 @@ enum TourRules {
 enum TourCatalog {
     static let maxWords = 45
 
-    static let all: [Tour] = [basics, host, player]
+    static let all: [Tour] = [basics, host, player, kingdom]
 
     static func tour(_ id: TourID) -> Tour { all.first { $0.id == id }! }
 
@@ -183,5 +185,18 @@ enum TourCatalog {
                  text: "Your character, private messages, secret moves and the story so far are in the menu.", spot: .storyMenu),
         TourStep(id: "done", title: "Enjoy the story",
                  text: "You can see this tour again from Settings > Guided tours."),
+    ])
+
+    static let kingdom = Tour(id: .kingdom, title: "Build a kingdom", trigger: .openedKingdomTutorial, steps: [
+        TourStep(id: "welcome", title: "Build a kingdom",
+                 text: "The DM builds a small kingdom with you, one piece a turn, and saves each piece as it goes. It runs on your phone: no API key, no cost and no pictures."),
+        TourStep(id: "saved", title: "What the DM saved",
+                 text: "Notes in brackets say what the DM just saved, and why. Pick an option to build the next piece.",
+                 spot: .options, waitsFor: .pickedOption),
+        TourStep(id: "guide", title: "See it all",
+                 text: "The story menu's Story guide shows everything saved: the world, looks, peoples, designs and changes over time.",
+                 spot: .storyMenu),
+        TourStep(id: "done", title: "It's yours",
+                 text: "Play to the end. When you leave, you can keep this kingdom and start a real story in it with your own DM."),
     ])
 }

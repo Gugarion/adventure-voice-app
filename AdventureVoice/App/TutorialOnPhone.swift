@@ -6,19 +6,35 @@ import Foundation
 /// closes, so it never shows in the Library, never syncs and leaves nothing behind.
 @MainActor
 enum TutorialOnPhone {
+    /// The tutorials there are: the basics (the Clockwork Orchard) and building a kingdom.
+    enum Kind: Hashable {
+        case basics, kingdom
+
+        var script: TutorialScript { self == .kingdom ? KingdomTutorial.script : TutorialStory.script }
+        var tour: TourID { self == .kingdom ? .kingdom : .basics }
+    }
+
     static var folder: URL { FileManager.default.temporaryDirectory.appendingPathComponent("Tutorial", isDirectory: true) }
 
     static let noFriends = "Friends can't join the tutorial. Start a story of your own to play together."
 
-    static func makeSession(settings: AppSettings) -> GameSession {
+    static var store: StoryStore { StoryStore(root: folder.appendingPathComponent("Stories", isDirectory: true)) }
+
+    static func makeSession(settings: AppSettings, kind: Kind = .basics) -> GameSession {
         cleanUp()
-        let store = StoryStore(root: folder.appendingPathComponent("Stories", isDirectory: true))
-        let story = store.createStory(title: TutorialStory.title, bible: TutorialStory.bible)
-        return GameSession(story: story, settings: TutorialSettings(settings), narrator: Narrator(), listener: Listener(),
+        let store = store
+        let story = store.createStory(title: kind.script.title, bible: kind.script.bible)
+        return GameSession(story: story, settings: TutorialSettings(settings, script: kind.script), narrator: Narrator(), listener: Listener(),
                            table: TableHost(), cloud: CloudHost(), platform: PhonePlatform(), pictures: NoPictures(),
                            records: SessionRecords(usage: UsageStore(url: folder.appendingPathComponent("usage.json")),
                                                    telemetry: OffTelemetry(), once: AlwaysSeen()),
                            store: store)
+    }
+
+    /// "Keep this kingdom": the kingdom the player built becomes a story in their Library (Engine/TutorialKeep.swift).
+    @discardableResult
+    static func keepKingdom(_ session: GameSession) -> StoryMeta {
+        StoryStore.shared.keepKingdom(from: session.story, of: session.store)
     }
 
     static func cleanUp() {
@@ -31,11 +47,13 @@ enum TutorialOnPhone {
 @MainActor
 private final class TutorialSettings: SettingsPort {
     private let s: AppSettings
-    init(_ s: AppSettings) { self.s = s }
+    private let script: TutorialScript
+    init(_ s: AppSettings, script: TutorialScript) { self.s = s; self.script = script }
 
     var apiKey: String { TutorialDM.key }
-    var dm: DMProvider { TutorialDM() }
+    var dm: DMProvider { TutorialDM(script: script) }
     var asker: DMProvider { TutorialDM(job: .questions) }
+    var reviewer: DMProvider { TutorialDM(job: .review) }
     var handsFree: Bool {
         get { s.handsFree }
         set { s.handsFree = newValue }

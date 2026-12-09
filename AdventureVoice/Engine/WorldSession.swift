@@ -93,7 +93,20 @@ extension GameSession {
             world = w
             store.saveWorld(w, for: story)
         }
+        syncWorldDesigns()
         return issues
+    }
+
+    /// The visual guide's designs as design entries of the world, and the design links of entries both know
+    /// (WorldRules.syncDesigns), so a house's sigil reaches its knights in pictures. Run whenever either changes.
+    func syncWorldDesigns() {
+        let designs = visualGuide.entries.filter { $0.kind == SharedDesignRules.kind }
+            .map { WorldRules.GuideDesign(key: $0.key, name: $0.name, form: $0.form) }
+        let uses = visualGuide.entries.compactMap { e in e.shares.map { (key: e.key, shares: $0) } }
+        let w = WorldRules.syncDesigns(designs, uses: uses, in: world)
+        guard w != world else { return }
+        world = w
+        store.saveWorld(w, for: story)
     }
 
     /// A name a player looked up (Ask the DM's look-up), answered only from what the players have seen: a new

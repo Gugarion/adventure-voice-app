@@ -69,6 +69,8 @@ private final class FakeSettings: SettingsPort {
     var apiKey = ""
     var dm: DMProvider = CannedClient([])
     var asker: DMProvider = CannedClient([])
+    var reviewerOverride: DMProvider?
+    var reviewer: DMProvider { reviewerOverride ?? asker }
     var handsFree = false
     var voiceID = ""
     var speechRate = 0.5
@@ -1381,3 +1383,119 @@ extension SessionPortsTests {
         XCTAssertFalse(session.entries.contains { $0.role == .player && $0.text.contains("gate") })
     }
 }
+
+// MARK: The kingdom tutorial (Core/KingdomTutorial.swift): the scripted DM builds the world with the real tools
+
+extension SessionPortsTests {
+    private func kingdomSession() -> GameSession {
+        settings.dm = TutorialDM(script: KingdomTutorial.script, pace: 0)
+        settings.asker = TutorialDM(job: .questions, pace: 0)
+        settings.reviewerOverride = TutorialDM(job: .review, pace: 0)
+        settings.apiKey = TutorialDM.key
+        let story = store.createStory(title: KingdomTutorial.title, bible: KingdomTutorial.bible)
+        return GameSession(story: story, settings: settings, narrator: narrator, listener: listener, table: table,
+                           cloud: cloud, platform: platform, pictures: pictures,
+                           records: SessionRecords(usage: usage, telemetry: OffTelemetry(), once: flags), store: store)
+    }
+
+    private func pick(_ letter: String, _ session: GameSession) async throws {
+        let o = try XCTUnwrap(session.latestDMTurn?.parsed?.options.first { $0.letter == letter }, "no option \(letter)")
+        session.choose(o)
+        await session.turnTask?.value
+        XCTAssertNil(session.error)
+    }
+
+    func testTheKingdomTutorialBuildsTheWorldWithTheRealTools() async throws {
+        let session = kingdomSession()
+        XCTAssertTrue(session.isTutorial)
+        session.start()
+        await session.turnTask?.value
+        XCTAssertNil(session.error)
+        XCTAssertEqual(session.visualGuide.style, KingdomTutorial.style)
+        XCTAssertEqual(session.latestDMTurn?.parsed?.options.count, 3)
+
+        try await pick("A", session)                       // realm
+        XCTAssertEqual(session.world.entry(KingdomTutorial.realm)?.kind, .realm)
+        XCTAssertEqual(session.world.entry(KingdomTutorial.arms)?.kind, .design, "a design saved with save_looks is in the world")
+        XCTAssertEqual(session.visualGuide.clock?.year(in: 1), 412)
+        try await pick("B", session)                       // king
+        XCTAssertEqual(session.visualGuide.entry(KingdomTutorial.king)?.traits?.count, 6)
+        XCTAssertEqual(WorldRules.designs(for: KingdomTutorial.king, in: session.world).map(\.design),
+                       [KingdomTutorial.arms, KingdomTutorial.stone], "the king shows the realm's designs through rules")
+        try await pick("A", session)                       // houses
+        try await pick("B", session)                       // your house: the red fox
+        XCTAssertEqual(session.world.entry(KingdomTutorial.yours)?.name, "House Vixen")
+        XCTAssertEqual(session.visualGuide.entry(KingdomTutorial.yoursSigil)?.look, "a red fox sitting upright, on gold")
+        let hall = try XCTUnwrap(session.visualGuide.entry(KingdomTutorial.hall))
+        XCTAssertEqual(session.visualGuide.inheritedDesigns(hall, world: session.world).map(\.form),
+                       [.building, .emblem],
+                       "the hall flies the house sigil and follows the stonework through the castle; the livery is only worn by people")
+        try await pick("A", session)                       // castle -> people
+        let card = try XCTUnwrap(session.visualGuide.entry(KingdomTutorial.people)?.card)
+        XCTAssertEqual(card.source, "new")
+        XCTAssertFalse(card.varies.isEmpty)
+        XCTAssertNil(card.questions.first?.answer)
+        try await pick("C", session)                       // the DM decides whether they sleep, secretly
+        XCTAssertEqual(session.visualGuide.entry(KingdomTutorial.people)?.card?.questions.first?.secret, true)
+        XCTAssertEqual(session.visualGuide.entry(KingdomTutorial.people)?.card?.questions.first?.by, .dm)
+        try await pick("A", session)                       // Rowan, a knight of House Ash
+        let rowan = try XCTUnwrap(session.visualGuide.entry(KingdomTutorial.hero))
+        XCTAssertEqual(Set(session.visualGuide.inheritedDesigns(rowan, world: session.world).map(\.look)),
+                       ["a silver ash tree with spreading roots, on charcoal grey", "a charcoal grey surcoat with a silver border"],
+                       "a knight wears the house's sigil and livery without them in their own look")
+
+        // Review everything: the scripted reviewer finds the three looks written badly on purpose.
+        session.reviewEverything()
+        for _ in 0..<50 where session.checkingLooks { await Task.yield() }
+        let review = try XCTUnwrap(session.lookReview)
+        XCTAssertEqual(Set(review.items.map(\.key)), [KingdomTutorial.arms, KingdomTutorial.king, KingdomTutorial.hero])
+        session.applyReview()
+        XCTAssertEqual(session.visualGuide.entry(KingdomTutorial.arms)?.look, KingdomTutorial.armsFixed)
+        XCTAssertFalse(session.visualGuide.entry(KingdomTutorial.king)?.look.contains("antler") ?? true)
+        session.reviewEverything()
+        for _ in 0..<50 where session.checkingLooks { await Task.yield() }
+        XCTAssertNil(session.lookReview, "nothing left to find")
+
+        try await pick("A", session)                       // the wound
+        var layers = session.visualGuide.entry(KingdomTutorial.hero)?.layers ?? []
+        XCTAssertEqual(layers.map(\.id), [KingdomTutorial.wound])
+        XCTAssertEqual(layers.first?.lasts, .temporary)
+        try await pick("A", session)                       // the scar
+        layers = session.visualGuide.entry(KingdomTutorial.hero)?.layers ?? []
+        XCTAssertTrue(layers.contains { $0.lasts == .permanent && $0.text == "a thin pale scar across the left forearm" })
+        try await pick("A", session)                       // the raven spell
+        XCTAssertTrue((session.visualGuide.entry(KingdomTutorial.hero)?.layers ?? []).contains { $0.id == KingdomTutorial.spell && $0.paint == .replace })
+        try await pick("B", session)                       // the end: the spell ends
+        let spell = session.visualGuide.entry(KingdomTutorial.hero)?.layers?.first { $0.id == KingdomTutorial.spell }
+        XCTAssertNotNil(spell?.end, "the spell has ended")
+        XCTAssertTrue(session.latestDMTurn?.parsed?.options.isEmpty ?? false)
+        XCTAssertTrue(pictures.illustrated.isEmpty)
+
+        // Keep this kingdom: a new story with the world, the looks and the year, without the tutorial's timeline.
+        let library = StoryStore(root: store.root.deletingLastPathComponent().appendingPathComponent("Library-\(UUID().uuidString)"))
+        let kept = library.keepKingdom(from: session.story, of: store)
+        XCTAssertEqual(kept.inSessionZero, true)
+        XCTAssertEqual(library.world(for: kept), session.world)
+        let guide = library.visualGuide(for: kept)
+        XCTAssertEqual(guide.entries.count, session.visualGuide.entries.count)
+        XCTAssertTrue(guide.entries.allSatisfy { $0.layers == nil })
+        XCTAssertEqual(guide.clock?.year(in: 1), 412)
+    }
+
+    func testTheKingdomTutorialStepsBackLikeARealStory() async throws {
+        let session = kingdomSession()
+        session.start()
+        await session.turnTask?.value
+        try await pick("A", session)
+        try await pick("A", session)
+        try await pick("A", session)
+        try await pick("C", session)                       // House Tor
+        XCTAssertEqual(session.world.entry(KingdomTutorial.yours)?.name, "House Tor")
+        let point = try XCTUnwrap(session.rewindList.last)
+        session.performUndo(point.id, redo: false)
+        XCTAssertNil(session.world.entry(KingdomTutorial.yours), "undo takes the house back out of the world")
+        try await pick("A", session)                       // House Hart instead
+        XCTAssertEqual(session.world.entry(KingdomTutorial.yours)?.name, "House Hart")
+    }
+}
+

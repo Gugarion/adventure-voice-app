@@ -607,6 +607,7 @@ final class GameSession: ObservableObject {
         for key in changedSheets { sheetsTried.remove(key); staleSheets.insert(key) }
         visualGuide = guide
         store.saveVisualGuide(guide, for: story)
+        syncWorldDesigns()
         pictures.dropOrphanDrafts()
         pictures.makeMissingSheets()
     }

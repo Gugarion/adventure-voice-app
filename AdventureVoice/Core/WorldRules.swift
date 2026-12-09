@@ -53,7 +53,9 @@ enum WorldRules {
                 for link in e.links where link.rel.passesDesigns && !seen.contains(link.to) {
                     seen.insert(link.to)
                     next.append(link.to)
-                    via[link.to] = path.union([link.rel.rawValue])
+                    // In worn_by's words: "member of" is "member", "part of" is "part" (it used to keep the whole
+                    // name, so a livery worn by members never reached them).
+                    via[link.to] = path.union([String(link.rel.rawValue.prefix { $0 != " " })])
                 }
             }
             frontier = next
@@ -225,6 +227,10 @@ enum WorldRules {
                     issues.append(Issue(id: id, message: "Link \(l.rel.rawValue) points at \(l.to), which doesn't exist."))
                     continue
                 }
+                if l.rel.isDesign, w.entry(l.to)?.kind != .design {
+                    issues.append(Issue(id: id, message: "Link \(l.rel.rawValue) points at \(l.to), which isn't a design. Save the design with save_looks first."))
+                    continue
+                }
                 if !e.links.contains(where: { $0.rel == l.rel && $0.to == l.to }) { e.links.append(l) }
             }
             if let why = p.retire {
@@ -288,6 +294,57 @@ enum WorldRules {
         return false
     }
 
+    // MARK: Designs from the visual guide
+
+    /// A design of the visual guide, as the world record needs it: a design entry with the same id, so world links
+    /// (a house flies its banner, a guard wears its livery) can point at it and `designs(for:)` can walk to it.
+    struct GuideDesign: Hashable {
+        var key: String
+        var name: String
+        var form: String?
+    }
+
+    /// The link a design is shown by, from its form: a building style is built in, clothing is worn, anything
+    /// else (an emblem, a pattern) is flown or borne.
+    static func designRelation(_ form: String?) -> WorldLink.Relation {
+        switch SharedDesignRules.Form(form) {
+        case .building: .builtInStyle
+        case .clothing: .wears
+        default: .flies
+        }
+    }
+
+    /// Keeps the world record in step with the visual guide's designs: every design gets a design entry (made by
+    /// the DM, open to the table, as the guide is) and keeps its form; every entry that both the guide and the
+    /// world know links to the designs it shares. Nothing is removed: a design the guide no longer has stays as it
+    /// was, and links are only added. Before this, only stories moved over from 1.0 had design entries, so the
+    /// hierarchy (kingdom > house > knight) never passed a design on in a new story.
+    static func syncDesigns(_ designs: [GuideDesign], uses: [(key: String, shares: [SharedUse])], in world: World) -> World {
+        var w = world
+        for d in designs {
+            if let i = w.entries.firstIndex(where: { $0.id == d.key }) {
+                guard w.entries[i].kind == .design else { continue }      // an id clash: leave the other entry alone
+                if let f = d.form, w.entries[i].form != f { w.entries[i].form = f }
+            } else {
+                var e = WorldEntry(id: d.key, kind: .design, name: d.name)
+                e.form = d.form
+                e.source = .dm
+                e.revealed = true
+                w.entries.append(e)
+            }
+        }
+        let forms = Dictionary(designs.map { ($0.key, $0.form) }, uniquingKeysWith: { a, _ in a })
+        for u in uses where !u.shares.isEmpty {
+            guard let i = w.entries.firstIndex(where: { $0.id == u.key }), w.entries[i].kind != .design else { continue }
+            for use in u.shares {
+                guard let target = w.entry(use.key), target.kind == .design else { continue }
+                guard !w.entries[i].links.contains(where: { $0.rel.isDesign && $0.to == use.key }) else { continue }
+                w.entries[i].links.append(WorldLink(rel: designRelation(forms[use.key] ?? target.form), to: use.key, on: use.on))
+            }
+        }
+        return w
+    }
+
     // MARK: From an old story
 
     /// Turns an old story's lore glossary and visual guide into entries: visual guide entries keep their key,
@@ -312,9 +369,7 @@ enum WorldRules {
             e.picture = v.referenceImage
             if let s = v.species { e.links.append(WorldLink(rel: .memberOf, to: s)) }
             for use in v.shares ?? [] {
-                let form = guide.first { $0.key == use.key }.map { SharedDesignRules.Form($0.form) }
-                let rel: WorldLink.Relation = form == .building ? .builtInStyle : (form == .clothing ? .wears : .flies)
-                e.links.append(WorldLink(rel: rel, to: use.key, on: use.on))
+                e.links.append(WorldLink(rel: designRelation(guide.first { $0.key == use.key }?.form), to: use.key, on: use.on))
             }
             w.entries.append(e)
         }

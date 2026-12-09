@@ -104,14 +104,18 @@ private struct TourSpotMark: ViewModifier {
     }
 }
 
-/// The tutorial: the made-up story on the normal play screen, with the basics tour over it. Opened from the
-/// welcome screen, the Library's offer and Settings > Guided tours.
+/// A tutorial: the made-up story on the normal play screen, with its tour over it. The basics open from the welcome
+/// screen, the Library's offer and Settings > Guided tours; the kingdom tutorial from Settings > Guided tours. Leaving
+/// the kingdom tutorial asks whether to keep the kingdom as a story of the player's own.
 struct TutorialView: View {
+    let kind: TutorialOnPhone.Kind
     @StateObject private var session: GameSession
     @Environment(\.dismiss) private var dismiss
+    @State private var askKeep = false
 
-    init(settings: AppSettings) {
-        _session = StateObject(wrappedValue: TutorialOnPhone.makeSession(settings: settings))
+    init(settings: AppSettings, kind: TutorialOnPhone.Kind = .basics) {
+        self.kind = kind
+        _session = StateObject(wrappedValue: TutorialOnPhone.makeSession(settings: settings, kind: kind))
     }
 
     var body: some View {
@@ -119,14 +123,26 @@ struct TutorialView: View {
             PlayView(session: session)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
-                        Button("Leave", systemImage: "xmark") { dismiss() }
-                            .accessibilityLabel("Leave the tutorial")
+                        Button("Leave", systemImage: "xmark") {
+                            if kind == .kingdom && !session.world.entries.isEmpty { askKeep = true } else { dismiss() }
+                        }
+                        .accessibilityLabel("Leave the tutorial")
                     }
                 }
         }
-        .onAppear { TourGuide.shared.start(.basics) }
+        .confirmationDialog("Keep this kingdom?", isPresented: $askKeep, titleVisibility: .visible) {
+            Button("Keep it as a new story") {
+                TutorialOnPhone.keepKingdom(session)
+                dismiss()
+            }
+            Button("Leave without keeping", role: .destructive) { dismiss() }
+            Button("Stay", role: .cancel) {}
+        } message: {
+            Text("Everything the tutorial saved goes into a new story in your Library, played with your own DM. The tutorial's turns stay behind.")
+        }
+        .onAppear { TourGuide.shared.start(kind.tour) }
         .onDisappear {
-            TourGuide.shared.leave(.basics)
+            TourGuide.shared.leave(kind.tour)
             TutorialOnPhone.cleanUp()
         }
     }
@@ -146,10 +162,14 @@ struct GuidedToursSettingsView: View {
                     windows.showFull { TutorialView(settings: s).environmentObject(s) }
                 }
                 .disabled(!canPlayTutorial)
+                Button("Build a kingdom", systemImage: "crown") {
+                    windows.showFull { TutorialView(settings: s, kind: .kingdom).environmentObject(s) }
+                }
+                .disabled(!canPlayTutorial)
             } footer: {
                 Text(canPlayTutorial
-                     ? "A short made-up story that shows the basics. It runs on your phone: no API key, no cost and no pictures."
-                     : "Open Settings from the Library to play the tutorial.")
+                     ? "Two short made-up stories. The first shows the basics; the second builds a kingdom with you and shows how the DM keeps its world, looks and changes. They run on your phone: no API key, no cost and no pictures."
+                     : "Open Settings from the Library to play the tutorials.")
             }
             Section {
                 ForEach([TourID.host, .player], id: \.self) { id in
