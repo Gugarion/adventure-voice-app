@@ -35,7 +35,7 @@ enum LookReview {
     - A member of a people: their own look holds only what's theirs, never contradicts the kind, and always gives their own pick of each varying trait. Two members whose varying traits match look like twins.
     - A character whose look describes a made-up people with no species entry (pointed ears and blue skin written into each of them) should get a kind: propose it in new_kinds with the members.
     - A look rewritten for a change in the story (now scarred, older, cursed, in new clothes) should be the look as first met, with the change on the timeline instead: say so in a tip.
-    - A shared design (sigil, uniform, building style) describes only the design, by shape, colour and material, with at most three of anything. It isn't repeated in the looks of those who wear it.
+    - A shared design (sigil, uniform, building style) describes only the design, by shape, colour and material, with at most three of anything. It isn't repeated in the looks of those who wear it. Check who wears what down the hierarchy (a kingdom's colours, a lord's house, the knights who serve it): someone wearing two clashing liveries, a design on someone who shouldn't wear it, or a look that contradicts a design it inherits.
     - Vague looks change from picture to picture; very long ones crowd out the scene. About 15 to 50 concrete words.
     - If a reference picture is attached for an entry, check it against its look: what it shows that the look doesn't say, or the other way round (a different colour, a missing tail, wrong footwear), and say which to change.
 
@@ -70,7 +70,7 @@ enum LookReview {
     }
 
     /// One entry as the reviewer reads it, with its kind's card and the gaps the app already found.
-    static func entryText(_ e: VisualEntry, in guide: VisualGuide, picture: Int?) -> String {
+    static func entryText(_ e: VisualEntry, in guide: VisualGuide, picture: Int?, world: World? = nil) -> String {
         var s = "- \(e.key) · \(e.kind == KindRules.kind ? "people/species" : e.kind) · \(e.name): \(e.look.isEmpty ? "(no look yet)" : e.look)"
         if let k = guide.kind(of: e) { s += " | one of \(k.name) (\(k.key))" }
         if let c = e.card {
@@ -80,16 +80,23 @@ enum LookReview {
         }
         let designs = guide.designUses(e).map { "\($0.design.name)\($0.on.map { " on \($0)" } ?? "")" }
         if !designs.isEmpty { s += " | wears: " + designs.joined(separator: ", ") }
+        // Designs worn through the world record's links (a house's livery on those who serve it).
+        if let world, world.entry(e.key) != nil {
+            let inherited = WorldRules.designs(for: e.key, in: world, wornBy: { guide.design($0)?.wornBy })
+                .compactMap { guide.design($0.design) }.filter { d in d.key != e.key && !(e.shares ?? []).contains { $0.key == d.key } }.map(\.name)
+            if !inherited.isEmpty { s += " | wears through who they serve or belong to: " + inherited.joined(separator: ", ") }
+        }
+        if e.kind == SharedDesignRules.kind, let w = e.wornBy { s += " | worn by: " + w.joined(separator: ", ") }
         let changes = (e.layers ?? []).map { "\($0.label) (\(DossierRules.span($0)))" }
         if !changes.isEmpty { s += " | changes: " + changes.joined(separator: "; ") }
         if let picture { s += " | reference picture \(picture)" }
         return s
     }
 
-    static func request(guide: VisualGuide, painter: ImageBackendKind, pictured: [String], gaps: [LookUpkeep.Gap]) -> String {
+    static func request(guide: VisualGuide, painter: ImageBackendKind, pictured: [String], gaps: [LookUpkeep.Gap], world: World? = nil) -> String {
         var parts = ["Painter: " + painterNotes(painter)]
         if !guide.style.isEmpty { parts.append("Art style: " + guide.style) }
-        let lines = guide.entries.map { e in entryText(e, in: guide, picture: pictured.firstIndex(of: e.key).map { $0 + 1 }) }
+        let lines = guide.entries.map { e in entryText(e, in: guide, picture: pictured.firstIndex(of: e.key).map { $0 + 1 }, world: world) }
         parts.append("The visual guide:\n" + lines.joined(separator: "\n"))
         if !gaps.isEmpty { parts.append("The app's own checks found:\n" + gaps.map { "- \($0.message)" }.joined(separator: "\n")) }
         if !pictured.isEmpty { parts.append("Reference pictures are attached in order, numbered from 1.") }

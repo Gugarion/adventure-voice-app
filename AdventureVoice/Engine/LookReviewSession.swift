@@ -25,7 +25,7 @@ extension GameSession {
             pictures.append(.picture(DMPicture(data: data, mediaType: file.lowercased().hasSuffix(".png") ? "image/png" : "image/jpeg")))
         }
         let text = LookReview.request(guide: guide, painter: settings.backendKind, pictured: pictured,
-                                      gaps: LookUpkeep.gaps(guide: guide, now: storyNow, limit: 20))
+                                      gaps: LookUpkeep.gaps(guide: guide, now: storyNow, limit: 20), world: world)
         let ask = DMRequest(instructions: DMInstructions(LookReview.rules), messages: [DMMessage(.table, [.text(text)] + pictures)], maxReply: 8000)
         let reviewer = settings.reviewer
         Task {
