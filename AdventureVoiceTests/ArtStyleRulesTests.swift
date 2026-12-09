@@ -15,9 +15,21 @@ final class ArtStyleRulesTests: XCTestCase {
         XCTAssertEqual(ArtStyleRules.forPainting(plain), plain, "a palette without colours stays")
     }
 
+    func testColourItemsWithoutThePaletteWordAreDropped() {
+        XCTAssertEqual(ArtStyleRules.forPainting("Retro airbrushed cover art, chrome machines, deep blues, muted golds, starlight violets, dramatic rim lighting, eerie and epic."),
+                       "Retro airbrushed cover art, chrome machines, dramatic rim lighting, eerie and epic.")
+        XCTAssertEqual(ArtStyleRules.forPainting("Gouache, warm amber tones. Soft light."), "Gouache. Soft light.")
+        XCTAssertEqual(ArtStyleRules.forPainting("Oil painting in crimson and gold, stormy light"), "Oil painting, stormy light")
+        XCTAssertEqual(ArtStyleRules.forPainting("Deep blues, muted golds. Ink drawing."), "Ink drawing.", "a sentence of only colours goes")
+        let kept = ["Black-and-white ink drawing, heavy shadows.", "Epic cinematic concept art, dramatic volumetric light, golden hour",
+                    "Painterly fantasy art, warm palette, soft light", "Monochrome woodcut, bold lines"]
+        for style in kept { XCTAssertEqual(ArtStyleRules.forPainting(style), style) }
+    }
+
     func testTheStyleTipSpotsColours() {
         XCTAssertTrue(ArtStyleRules.namesColours("oil painting, palette of rust, ivory and teal"))
         XCTAssertTrue(ArtStyleRules.namesColours("oil painting in crimson and gold"))
+        XCTAssertTrue(ArtStyleRules.namesColours("cover art, deep blues, muted golds"), "plural colours count")
         XCTAssertFalse(ArtStyleRules.namesColours("Painterly fantasy art, warm palette, soft light"))
         XCTAssertFalse(ArtStyleRules.namesColours("Epic cinematic concept art, dramatic volumetric light, golden hour"), "one colour word is a light")
         let tips = DescriptionCheck.quick("Oil painting, sun-bleached palette of rust, ivory and teal, dramatic light", field: .style)
