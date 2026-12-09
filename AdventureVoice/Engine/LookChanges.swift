@@ -181,7 +181,7 @@ extension GameSession {
         for p in illustrations where ids.contains(p.id) {
             pictures.add(PendingArt(chapter: p.chapter, turn: p.turn, scene: p.sceneLine, redraw: true))
         }
-        notice = "Painting \(ids.count) picture\(ids.count == 1 ? "" : "s"), \(redrawEstimate(ids.count)). The old ones stay a swipe away."
+        tell("Painting \(ids.count) picture\(ids.count == 1 ? "" : "s"), \(redrawEstimate(ids.count)). The old ones stay a swipe away.", opens: .painting)
     }
 
     /// Redraws still on the way.

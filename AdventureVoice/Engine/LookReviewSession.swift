@@ -47,8 +47,8 @@ extension GameSession {
             }
             lookTips = found
             lookReview = r.isEmpty ? nil : r
-            notice = r.isEmpty ? "Every look reads well for the painter."
-                : "\(r.items.count) look\(r.items.count == 1 ? " has" : "s have") tips" + (r.newKinds.isEmpty ? "" : ", and \(r.newKinds.count) new people to add") + ". They're marked in Looks."
+            if r.isEmpty { notice = "Every look reads well for the painter." }
+            else { tell("\(r.items.count) look\(r.items.count == 1 ? " has" : "s have") tips" + (r.newKinds.isEmpty ? "" : ", and \(r.newKinds.count) new people to add") + ". They're marked in Looks.", opens: .looks) }
         }
     }
 
@@ -92,6 +92,7 @@ extension GameSession {
             if !tips.isEmpty { found[e.key] = DescriptionCheck.Checked(text: e.look, review: DescriptionCheck.Review(tips: tips)) }
         }
         lookTips = found
-        notice = found.isEmpty ? "Every look reads well for the painter." : "\(found.count) look\(found.count == 1 ? " has" : "s have") tips. They're marked in Looks."
+        if found.isEmpty { notice = "Every look reads well for the painter." }
+        else { tell("\(found.count) look\(found.count == 1 ? " has" : "s have") tips. They're marked in Looks.", opens: .looks) }
     }
 }

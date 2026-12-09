@@ -33,7 +33,7 @@ extension GameSession {
     /// Draws the character's reference sheet again from its photo (PC with reference sheets only).
     func redrawFromPhoto(_ key: String) {
         guard canMakeSheets else {
-            notice = "Painting from the photo needs On this iPhone pictures or your PC (ComfyUI with Qwen Edit). Pictures follow the description for now."
+            tell("Painting from the photo needs On this iPhone pictures or your PC (ComfyUI with Qwen Edit). Pictures follow the description for now.", opens: .settings)
             return
         }
         sheetsTried.insert(key)
@@ -79,7 +79,10 @@ extension GameSession {
     func receivePhoto(_ data: Data, from id: UUID) {
         guard party.player(id) != nil, let image = UIImage(data: data), let jpeg = PhotoPrep.jpeg(image) else { return }
         setPhoto(jpeg, forPlayer: id)
-        if let p = party.player(id) { notice = "\(p.name) sent a photo for \(p.character.isEmpty ? "their character" : p.character)." }
+        if let p = party.player(id) {
+            let text = "\(p.name) sent a photo for \(p.character.isEmpty ? "their character" : p.character)."
+            tell(text, opens: visualGuide.entry(p.characterKey) != nil ? .look(p.characterKey) : nil)
+        }
     }
 
     /// Photos that waited with a player move to their character once the DM has written it.

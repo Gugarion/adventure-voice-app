@@ -53,7 +53,7 @@ extension GameSession {
     func describeEmptyLooks() {
         let targets = thinLooks
         guard !describingLooks, !targets.isEmpty else { return }
-        guard !settings.apiKey.isEmpty else { notice = "Add your Anthropic API key in Settings first."; return }
+        guard !settings.apiKey.isEmpty else { tell("Add your Anthropic API key in Settings first.", opens: .settings); return }
         describingLooks = true
         let items = targets.map { DMDescribe.Item(key: $0.key, name: $0.name, kind: $0.kind, form: $0.form, current: $0.look) }
         let ask = DMRequest(instructions: describeInstructions(), messages: [.table(DMDescribe.batchRequest(items))],

@@ -63,7 +63,9 @@ final class GameSession: ObservableObject {
     @Published var illustrations: [Illustration]
     @Published var illustrating: Set<Int> = []  // DM turns being drawn
     @Published private(set) var voices: [String: VoiceProfile]  // each speaker's voice, by visual guide key
-    @Published var notice: String?                           // short voice-engine messages
+    /// A short message in the status strip. A new one drops the last one's link (NoticeLink), so use `tell` for one that opens something.
+    @Published var notice: String? { didSet { if notice != oldValue { noticeOpens = nil } } }
+    @Published var noticeOpens: NoticeLink?                  // what tapping the notice opens
     var pendingVoiceUndo: UUID?                              // "undo that" said aloud: waits for a yes
     @Published var party: Party                 // the players on this phone (multiplayer from two)
     @Published var declarations: [UUID: String] = [:]   // encounter mode: this round's moves so far

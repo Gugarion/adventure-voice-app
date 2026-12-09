@@ -18,7 +18,7 @@ extension GameSession {
         let result = RepaintRules.arrive(picture, redraw: redraw, in: illustrations)
         settle(result.list, dropping: result.drop)
         if !redraw, result.list.last?.draft == true {
-            notice = "A new painting is ready. Keep it or the old one."
+            tell("A new painting is ready. Keep it or the old one.", opens: .scene(chapter: picture.chapter, turn: picture.turn))
         }
     }
 

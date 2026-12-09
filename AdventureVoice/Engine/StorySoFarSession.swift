@@ -26,9 +26,9 @@ extension GameSession {
             $0.corrections.append(StoryCorrection(player: p?.id, name: p?.name ?? "", character: p?.character ?? "", text: text))
         }
         if let p, !playsHere(p.id) {
-            notice = "\(p.name) says the story so far isn't right: \u{201C}\(text)\u{201D}. The DM gets it with the next move, or use Apply now on the Story so far page."
+            tell("\(p.name) says the story so far isn't right: \u{201C}\(text)\u{201D}. The DM gets it with the next move, or use Apply now on the Story so far page.", opens: .storySoFar)
         } else {
-            notice = "The DM gets your note with the next move, or tap Apply now."
+            tell("The DM gets your note with the next move, or tap Apply now.", opens: .storySoFar)
         }
     }
 

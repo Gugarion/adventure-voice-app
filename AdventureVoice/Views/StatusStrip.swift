@@ -68,6 +68,11 @@ private struct StatusLineView: View {
             .contentShape(Rectangle())
             .onTapGesture { line.tap?() }
             .accessibilityAddTraits(line.tap == nil ? [] : .isButton)
+            // A line that opens something shows it, unless its own buttons are the way in.
+            if line.tap != nil, line.actions.isEmpty {
+                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
             if let ends = line.ends { CountdownText(ends: ends).font(.caption.monospacedDigit()) }
             ForEach(line.actions.indices, id: \.self) { i in actionButton(line.actions[i]) }
             if let close = line.close {
