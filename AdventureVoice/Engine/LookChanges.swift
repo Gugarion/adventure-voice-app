@@ -38,7 +38,7 @@ extension GameSession {
 
     /// The host corrected a look for the whole story (not a change in the story): tell the DM, and offer to
     /// redraw the pictures that show it.
-    func reimagineLook(key: String, to look: String) {
+    func reimagineLook(key: String, to look: String, offerRedraw offer: Bool = true) {
         let look = look.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let e = visualGuide.entry(key), !look.isEmpty, look != e.look else { return }
         updateLook(key: key, look: look)
@@ -47,7 +47,7 @@ extension GameSession {
         if e.kind == KindRules.kind, pictures.canMakeSheets, e.sheet == true { pictures.queueSheet(key) }
         repaintMembers(of: key)
         pictures.fixUsers(of: key, was: e.look)
-        offerRedraw(key: key)
+        if offer { offerRedraw(key: key) }
     }
 
     /// Forgets an earlier look (it was a mistake). Pictures of its chapters use the next look.

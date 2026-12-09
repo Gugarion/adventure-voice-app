@@ -63,8 +63,21 @@ struct VisualGuideView: View {
                         }
                     }
                     .disabled(session.checkingLooks || session.visualGuide.entries.isEmpty)
+                    if !session.settings.apiKey.isEmpty, !session.thinLooks.isEmpty {
+                        Button { session.describeEmptyLooks() } label: {
+                            if session.describingLooks {
+                                HStack {
+                                    ProgressView().controlSize(.small)
+                                    Text("The DM is writing...").oneLine()
+                                }
+                            } else {
+                                Label("Describe the empty looks", systemImage: "sparkles").oneLine()
+                            }
+                        }
+                        .disabled(session.describingLooks)
+                    }
                 } footer: {
-                    Text("The DM reads the art style and every look for things the painter may take too literally, and marks the ones with tips.")
+                    Text("The DM reads the art style and every look for things the painter may take too literally, and marks the ones with tips." + emptyLooksFooter)
                 }
                 Section("Art style") {
                     Button { editingStyle = true } label: {
@@ -84,7 +97,7 @@ struct VisualGuideView: View {
                                 Button { editing = e } label: {
                                     LookRow(name: e.name,
                                             kindLine: Self.kindLine(e, in: session.visualGuide),
-                                            look: e.look, since: e.since,
+                                            look: e.look.isEmpty ? "No description yet." : e.look, since: e.since,
                                             tips: session.lookTip(e.key)?.tips.count,
                                             painting: session.paintingSheets.contains(e.key),
                                             draft: session.sheetDrafts[e.key] != nil,
@@ -123,6 +136,14 @@ struct VisualGuideView: View {
             .window(item: $editing) { e in LookEditor(session: session, entry: e) }
             .window(isPresented: $editingStyle) { StyleEditor(session: session) }
         }
+    }
+
+    /// What "Describe the empty looks" will do, when it's offered.
+    var emptyLooksFooter: String {
+        let n = session.thinLooks.count
+        guard n > 0, !session.settings.apiKey.isEmpty else { return "" }
+        return " Describe the empty looks has the DM write the " + (n == 1 ? "one look" : "\(n) looks")
+            + " with little or no description, to fit the story."
     }
 
     static func sectionTitle(_ kind: String) -> String {
@@ -216,6 +237,7 @@ struct NewDesignSheet: View {
                 } footer: {
                     Text(form.hint + " Leave it empty and the DM writes it to match the story.")
                 }
+                DMDescribeSection(session: session, name: name, kind: SharedDesignRules.kind, form: form.rawValue, look: $look)
                 DesignFromPictureSection(session: session, name: name, form: form, look: $look)
             }
             .navigationTitle("New shared design")
@@ -274,6 +296,8 @@ private struct LookEditor: View {
                 } footer: {
                     lookFooter(current)
                 }
+                DMDescribeSection(session: session, name: entry.name, kind: entry.kind, form: current?.form, look: $look)
+                    .disabled(checking)
                 if hasTips, let review {
                     DescriptionTipsSection(review: review, use: { look = $0; save(checked: true) }, keep: {
                         session.lookTips[entry.key] = nil
@@ -461,14 +485,25 @@ extension LookEditor {
     func save(checked: Bool) {
         let trimmed = look.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty || trimmed == session.visualGuide.entry(entry.key)?.look { dismiss(); return }
-        if checked || hasTips { askKind = true; return }
+        if checked || hasTips { confirm(trimmed); return }
         checking = true
         Task {
             let r = await session.reviewDescription(trimmed, field: field, key: entry.key)
             checking = false
             reviewed = trimmed
             review = r
-            if r.isEmpty { askKind = true }
+            if r.isEmpty { confirm(trimmed) }
+        }
+    }
+
+    /// A look written for the first time (empty or still a few words, as a new kind or design starts) is the look
+    /// for the whole story, so nothing is asked; a real look asks whether it changed in the story.
+    func confirm(_ trimmed: String) {
+        if DMDescribe.isThin(session.visualGuide.entry(entry.key)?.look ?? "") {
+            session.reimagineLook(key: entry.key, to: trimmed)
+            dismiss()
+        } else {
+            askKind = true
         }
     }
 

@@ -163,6 +163,7 @@ struct WorldCardView: View {
                     }
                     if s.claim { ClaimMark() }
                     if !s.text.isEmpty { Text(s.text) }
+                    if DMDescribe.isThin(s.text) { describeRow(e) }
                     if !e.aliases.isEmpty {
                         Text("Also called " + e.aliases.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary)
                     }
@@ -196,6 +197,24 @@ struct WorldCardView: View {
             .navigationBarTitleDisplayMode(.inline)
         } else {
             Text("This entry is hidden from you.").foregroundStyle(.secondary)
+        }
+    }
+}
+
+extension WorldCardView {
+    /// Nothing (or only a few words) is known about this entry yet: the DM can describe it with the next turn.
+    /// The real DM writes it, since what the players learn is story and only it knows the secrets to stay true to.
+    @ViewBuilder func describeRow(_ e: WorldEntry) -> some View {
+        if session.describeAsked(e.id) {
+            Label("The DM describes it with the next move.", systemImage: "sparkles")
+                .font(.caption).foregroundStyle(.secondary)
+            if session.applyNowBlocked == nil {
+                Button("Apply now", systemImage: "paperplane") { session.applyNow() }
+                    .pill()
+            }
+        } else {
+            Button("Ask the DM to describe it", systemImage: "sparkles") { session.askDMToDescribe(e.id) }
+                .pill()
         }
     }
 }
