@@ -1446,14 +1446,14 @@ extension SessionPortsTests {
 
         // Review everything: the scripted reviewer finds the three looks written badly on purpose.
         session.reviewEverything()
-        for _ in 0..<50 where session.checkingLooks { await Task.yield() }
+        for _ in 0..<500 where session.checkingLooks { try await Task.sleep(nanoseconds: 10_000_000) }   // up to 5 s: 50 yields weren't enough on a busy runner
         let review = try XCTUnwrap(session.lookReview)
         XCTAssertEqual(Set(review.items.map(\.key)), [KingdomTutorial.arms, KingdomTutorial.king, KingdomTutorial.hero])
         session.applyReview()
         XCTAssertEqual(session.visualGuide.entry(KingdomTutorial.arms)?.look, KingdomTutorial.armsFixed)
         XCTAssertFalse(session.visualGuide.entry(KingdomTutorial.king)?.look.contains("antler") ?? true)
         session.reviewEverything()
-        for _ in 0..<50 where session.checkingLooks { await Task.yield() }
+        for _ in 0..<500 where session.checkingLooks { try await Task.sleep(nanoseconds: 10_000_000) }   // up to 5 s: 50 yields weren't enough on a busy runner
         XCTAssertNil(session.lookReview, "nothing left to find")
 
         try await pick("A", session)                       // the wound
