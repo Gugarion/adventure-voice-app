@@ -43,11 +43,19 @@ enum ArtStyleRules {
 
     /// Light and air effects in the style ("dramatic rim lighting", "soft airbrushed haze") are wanted in scenes,
     /// but on a character sheet they became coloured glows, smoke and halos around every figure on the plain
-    /// grey (PC test, Qwen Image Edit, 2026-12-09). Sheets get the style without those items.
+    /// grey (PC test, Qwen Image Edit, 2026-12-09). Sheets get the style without those items, and without the
+    /// subject items below.
     private static let effectWords = #"\b(?:light|lights|lighting|lit|backlit|backlight(?:ing)?|rim[- ]light(?:ing)?|glow\w*|haze|hazy|fog\w*|mist\w*|smoke|smoky|smokey|atmospher\w*|volumetric|bloom|flares?|sparkl\w*|auras?|halos?|rays|neon|shadows?|chiaroscuro|golden hour|sunset|sunrise|dusk|twilight|candle\w*|moonlit|moonlight|starlight|starlit|silhouett\w*)\b"#
 
+    /// Things a style says the world is full of ("retro-futurist machinery with chunky panels and cabling") are
+    /// subject matter, not a way of painting. On a character sheet there is no world to put them in, so the
+    /// painter put them on the people: boxy tech packs and cable harnesses on nearly every back view, which
+    /// scenes then copied from the sheet (build 56; PC test, Qwen Image Edit, 2026-12-10). Sheets get the style
+    /// without those items; scenes and place sheets keep them.
+    private static let subjectWords = #"\b(?:machine\w*|mechanical|mechs?|panel\w*|cabl\w*|wires?|wiring|pipes?|piping|tubes?|tubing|gears?|cogs?|clockwork|gadget\w*|gizmos?|tech|technology|devices?|contraptions?|hardware|engines?|vehicles?|(?:space|star|air)?ships?|spacecraft|robots?|droids?|cit(?:y|ies)|cityscapes?|buildings?|architecture|ruins?|landscapes?|scenery|skies|sky|planets?|forests?|castles?|interiors?)\b"#
+
     static func forSheets(_ style: String) -> String {
-        let t = withoutItems(forPainting(style)) { matches($0, effectWords) }
+        let t = withoutItems(forPainting(style)) { matches($0, effectWords) || matches($0, subjectWords) }
         return t.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters)).isEmpty ? "Painted illustration" : t
     }
 

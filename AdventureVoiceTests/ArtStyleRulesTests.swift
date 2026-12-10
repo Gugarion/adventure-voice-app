@@ -34,11 +34,16 @@ final class ArtStyleRulesTests: XCTestCase {
 
     func testSheetsLeaveOutLightAndAir() {
         XCTAssertEqual(ArtStyleRules.forSheets("Retro airbrushed cover art, chrome machines, dramatic rim lighting, soft airbrushed haze, eerie and epic."),
-                       "Retro airbrushed illustration, chrome machines, eerie and epic.")
+                       "Retro airbrushed illustration, eerie and epic.")
         XCTAssertEqual(ArtStyleRules.forSheets("Moody oil painting, candlelit, heavy shadows"), "Moody oil painting")
         XCTAssertEqual(ArtStyleRules.forSheets("Volumetric light, glowing mist."), "Painted illustration", "never an empty style")
+        XCTAssertEqual(ArtStyleRules.forSheets("1980s airbrushed sci-fi illustration, retro-futurist machinery with chunky panels and cabling, eerie and epic. In the style of an old master."),
+                       "1980s airbrushed sci-fi illustration, eerie and epic. In the style of an old master.", "machinery went onto people's backs")
+        XCTAssertEqual(ArtStyleRules.forSheets("Ink and watercolour, crumbling castles, bold lines"), "Ink and watercolour, bold lines")
         let scene = "Retro airbrushed art, dramatic rim lighting, soft airbrushed haze."
         XCTAssertEqual(ArtStyleRules.forPainting(scene), scene, "scenes keep their light")
+        let world = "Retro airbrushed art, chunky machinery and cabling."
+        XCTAssertEqual(ArtStyleRules.forPainting(world), world, "scenes keep their machinery")
     }
 
     func testTheStyleTipSpotsColours() {
