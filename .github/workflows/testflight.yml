@@ -85,6 +85,12 @@ jobs:
             -authenticationKeyPath "$ASC_KEY_PATH" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
             2>&1 | tee "$RUNNER_TEMP/export.log" | tail -n 80
           exit ${PIPESTATUS[0]}
+      # Each build's fresh machine makes a new development certificate, and the account only allows a few.
+      # The build revokes the one it made (never any other), whether it uploaded or failed.
+      - name: Revoke the development certificate this build made
+        if: always() && env.ASC_KEY_PATH != ''
+        continue-on-error: true
+        run: ruby .github/testflight/revoke_build_certificate.rb
       - name: Remove the key
         if: always()
         run: rm -f "$RUNNER_TEMP"/AuthKey_*.p8
