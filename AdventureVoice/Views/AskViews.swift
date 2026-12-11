@@ -68,7 +68,9 @@ struct AskDMView: View {
                     Section {
                         ForEach(session.hostNotes, id: \.self) { note in
                             Text(note).font(.callout)
-                                .swipeActions { Button("Remove", role: .destructive) { session.removeHostNote(note) } }
+                                .rowActions("this note", [.remove(ask: "Remove this note?", message: "It won't go to the DM.") {
+                                    session.removeHostNote(note)
+                                }])
                         }
                         if isHost {
                             Button { session.applyNow(); dismiss() } label: {
@@ -95,8 +97,8 @@ struct AskDMView: View {
 
     /// When the waiting changes go, said plainly.
     private var waitingFooter: String {
-        guard isHost else { return "Goes to the DM with the next move. Swipe one to take it back." }
-        var t = "Goes to the DM with the next move, or tap Apply now to send everything waiting at once. The options change only if they need to. Swipe one to take it back."
+        guard isHost else { return "Goes to the DM with the next move." }
+        var t = "Goes to the DM with the next move, or tap Apply now to send everything waiting at once. The options change only if they need to."
         if let why = session.applyNowBlocked { t += "\n" + why }
         return t
     }

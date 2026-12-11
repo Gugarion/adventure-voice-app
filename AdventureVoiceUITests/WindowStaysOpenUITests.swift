@@ -126,6 +126,18 @@ final class WindowStaysOpenUITests: XCTestCase {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
         }
         XCTAssertTrue(question.waitForNonExistence(timeout: 5), "Wait for friends didn't close the question")
+
+        // A row's "…" button asks before it removes (Views/RowActions.swift), from the screen's root.
+        let actions = app.buttons["Actions for the sample note"].firstMatch
+        scrollTo(actions, in: app)
+        actions.tap()
+        let remove = app.buttons["Remove"].firstMatch
+        XCTAssertTrue(remove.waitForExistence(timeout: 5), "the row's menu didn't open")
+        remove.tap()
+        let removeQuestion = app.staticTexts["Remove this note?"].firstMatch
+        staysOpen(removeQuestion, "Remove this note?")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
+        XCTAssertTrue(removeQuestion.waitForNonExistence(timeout: 5), "tapping outside didn't close the question")
         app.terminate()
     }
 }

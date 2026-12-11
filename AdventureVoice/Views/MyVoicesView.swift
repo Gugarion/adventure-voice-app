@@ -35,6 +35,7 @@ struct MyVoicesView: View {
                                 Text(v.name).font(.headline)
                                 Spacer()
                                 Text(v.kind == .designed ? "Designed" : "Recorded").font(.caption).foregroundStyle(.secondary)
+                                RowActionsButton(name: v.name, actions: actions(v))
                             }
                             if !v.description.isEmpty {
                                 Text(v.description).font(.caption).foregroundStyle(.secondary).lineLimit(2)
@@ -61,17 +62,7 @@ struct MyVoicesView: View {
                             }
                             .buttonStyle(.borderless).font(.callout).oneLine()
                         }
-                        .swipeActions {
-                            Button("Delete", systemImage: "trash", role: .destructive) { pendingDelete = v }
-                            Button("Rename", systemImage: "pencil") { newName = v.name; renaming = v }
-                        }
-                        .contextMenu {
-                            Button("Rename", systemImage: "pencil") { newName = v.name; renaming = v }
-                            if v.kind == .designed {
-                                Button("Re-roll", systemImage: "dice") { rerolling = v }
-                            }
-                            Button("Delete", systemImage: "trash", role: .destructive) { pendingDelete = v }
-                        }
+                        .rowActions(v.name, actions(v), button: false)
                     }
                     if let note { Text(note).font(.caption).foregroundStyle(.secondary) }
                 }
@@ -116,6 +107,14 @@ struct MyVoicesView: View {
     }
 
     private func refresh() { voices = CustomVoices.all() }
+
+    /// A saved voice: Rename, Re-roll (designed voices) and Delete, which asks on the screen's root (pendingDelete).
+    private func actions(_ v: CustomVoice) -> [RowAction] {
+        var out = [RowAction(title: "Rename", systemImage: "pencil") { newName = v.name; renaming = v }]
+        if v.kind == .designed { out.append(RowAction(title: "Re-roll", systemImage: "dice") { rerolling = v }) }
+        out.append(.removeAsked("Delete") { pendingDelete = v })
+        return out
+    }
 
     private func playSample(_ v: CustomVoice) {
         guard let audio = CustomVoices.load(v.id) else { return }

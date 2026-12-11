@@ -12,6 +12,7 @@ struct LayoutGallery: View {
         case themes, themeEditor, storyTheme
         case tours, welcome
         case universe                     // a shared universe's page, before it's added
+        case rowActions                   // rows with their "…" button
         case lookWindows, rowWindows      // the window tests (WindowStaysOpenUITests), not the layout pictures
     }
 
@@ -44,6 +45,13 @@ struct LayoutGallery: View {
         TurnOption(letter: "A", text: "Slip through the maintenance shaft before the patrol comes back around."),
         TurnOption(letter: "B", text: "Bluff your way past the guards with the stolen badge."),
         TurnOption(letter: "C", text: "Wait in the dark and listen."),
+    ]
+    /// A story row's actions, as the Library gives them.
+    private static let storyRowActions = [
+        RowAction(title: "Rename", systemImage: "pencil"),
+        RowAction(title: "Move to universe", systemImage: "globe", inSwipe: false,
+                  choices: [RowAction(title: "None (standalone)", systemImage: "circle")]),
+        RowAction.removeAsked("Delete") {},
     ]
 
     var body: some View {
@@ -94,6 +102,36 @@ struct LayoutGallery: View {
                     }
                     Section {
                         LobbyCard(players: [(name: "Anastasia", here: true, ownPhone: false)], invite: {}, start: {})
+                    }
+                    Section("Waiting notes") {
+                        Text("Ask the ferryman about the lantern.")
+                            .rowActions("the sample note", [.remove(ask: "Remove this note?", message: "It won't go to the DM.") {}])
+                    }
+                }
+            } else if screen == .rowActions {
+                // Rows with their "…" button: a long name wraps, the button stays one size beside it.
+                NavigationStack {
+                    List {
+                        Section("Plain rows") {
+                            Text("Wilhelmina Ashgrove-Thistlewaite of the Lantern Road")
+                                .rowActions("Wilhelmina", [RowAction(title: "Rename", systemImage: "pencil"),
+                                                           .remove("Delete", ask: "Delete this?") {}])
+                            Text("Wren")
+                                .rowActions("Wren", [.remove(ask: "Remove this?") {}])
+                        }
+                        Section("Rows that open a page") {
+                            NavigationLink {} label: {
+                                HStack {
+                                    VStack(alignment: .leading) {
+                                        Text("The Long Winter Beneath the Salt Gate").font(.headline)
+                                        Text("Chapter 4 · 2 players").font(.caption).foregroundStyle(.theme(.quietText))
+                                    }
+                                    Spacer(minLength: 0)
+                                    RowActionsButton(name: "The Long Winter", actions: Self.storyRowActions)
+                                }
+                            }
+                            .rowActions("The Long Winter", Self.storyRowActions, button: false)
+                        }
                     }
                 }
             } else if screen == .universe {
@@ -240,7 +278,7 @@ struct LayoutGallery: View {
             // longest step, with an outlined spot under them.
             ForEach(Self.tourCards, id: \.self) { run in TourCard(run: run) }
         case .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .lookWindows, .rowWindows, .tableRules, .world,
-             .privacy, .statsQuestion, .sharedScreen, .themes, .themeEditor, .storyTheme, .welcome, .universe:
+             .privacy, .statsQuestion, .sharedScreen, .themes, .themeEditor, .storyTheme, .welcome, .universe, .rowActions:
             EmptyView()
         }
     }

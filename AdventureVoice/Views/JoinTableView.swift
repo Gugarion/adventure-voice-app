@@ -373,6 +373,7 @@ private struct GuestPlayView: View {
                                     }
                                     ReadingText(text: e.text, links: WorldWire.nameLinks(guest.world), narrator: guest.narrator,
                                                 active: e.id == state.entries.last(where: \.dm)?.id)
+                                        // Exempt from row actions (RowActionRulesTests): the visible TurnActionsMenu carries the same actions.
                                         .contextMenu {
                                             Button("Ask about this", systemImage: "questionmark.bubble") { asking = AskRequest(about: e.text) }
                                             Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = e.text }

@@ -299,40 +299,40 @@ struct LibraryView: View {
     private func storyRow(_ s: StoryMeta) -> some View {
         let table = tables[s.id]
         let tableLine = table.flatMap { LibraryRules.tableLine(friends: $0.friends, movesWaiting: $0.waiting) }
+        let actions = storyActions(s)
         return NavigationLink(value: s) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(s.title).font(.headline)
-                HStack(spacing: 4) {
-                    Text(SessionZero.label(chapter: s.chapter, complete: s.chapterComplete, setup: s.inSessionZero == true))
-                    Text("·")
-                    Text(s.updated, format: .relative(presentation: .named))
-                    if let tableLine {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(s.title).font(.headline)
+                    HStack(spacing: 4) {
+                        Text(SessionZero.label(chapter: s.chapter, complete: s.chapterComplete, setup: s.inSessionZero == true))
                         Text("·")
-                        Label(tableLine, systemImage: "person.2.fill").labelStyle(.titleAndIcon)
+                        Text(s.updated, format: .relative(presentation: .named))
+                        if let tableLine {
+                            Text("·")
+                            Label(tableLine, systemImage: "person.2.fill").labelStyle(.titleAndIcon)
+                        }
                     }
+                    .font(.caption).foregroundStyle(.secondary)
                 }
-                .font(.caption).foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                RowActionsButton(name: s.title, actions: actions)
             }
         }
-        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            Button("Delete", systemImage: "trash") { pendingDelete = s }.tint(ThemeStyle.theme(.alert))
-            Button("Back up", systemImage: "square.and.arrow.up") { export(s) }.tint(ThemeStyle.theme(.quietText))
-        }
-        .swipeActions(edge: .leading) {
-            Button("Rename", systemImage: "pencil") { renameText = s.title; renamingStory = s }.tint(ThemeStyle.theme(.accent))
-        }
-        .contextMenu {
-            Button("Rename", systemImage: "pencil") { renameText = s.title; renamingStory = s }
-            Menu("Move to universe", systemImage: "globe") {
-                Button("None (standalone)") { move(s, to: nil) }.disabled(s.universeID == nil)
-                ForEach(universes) { u in
-                    Button(u.name) { move(s, to: u) }.disabled(s.universeID == u.id)
-                }
-            }
-            Button("Back up this story", systemImage: "square.and.arrow.up") { export(s) }
-            Button("Share as a universe...", systemImage: "globe") { sharingUniverseOf = s }
-            Button("Delete story", systemImage: "trash", role: .destructive) { pendingDelete = s }
-        }
+        .rowActions(s.title, actions, button: false)
+    }
+
+    /// A story row's actions. Delete asks on the screen's root (pendingDelete), naming the story.
+    private func storyActions(_ s: StoryMeta) -> [RowAction] {
+        let moves = [RowAction(title: "None (standalone)", systemImage: "circle", disabled: s.universeID == nil) { move(s, to: nil) }]
+            + universes.map { u in RowAction(title: u.name, systemImage: "globe", disabled: s.universeID == u.id) { move(s, to: u) } }
+        return [
+            RowAction(title: "Rename", systemImage: "pencil") { renameText = s.title; renamingStory = s },
+            RowAction(title: "Back up", systemImage: "square.and.arrow.up") { export(s) },
+            RowAction(title: "Move to universe", systemImage: "globe", inSwipe: false, choices: moves),
+            RowAction(title: "Share as a universe...", systemImage: "globe", inSwipe: false) { sharingUniverseOf = s },
+            .removeAsked("Delete") { pendingDelete = s },
+        ]
     }
 
     private func move(_ story: StoryMeta, to universe: UniverseMeta?) {
