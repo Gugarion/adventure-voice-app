@@ -542,7 +542,7 @@ extension LookEditor {
                     .buttonStyle(.borderless)
                     .accessibilityLabel("Take \(name) off \(entry.name)")
                 }
-                // Exempt from row actions (RowActionRulesTests): the red minus is its one action, in sight.
+                // The red minus is its one action, already in sight; VoiceOver gets it as an action too.
                 .accessibilityAction(named: "Take it off") { session.removeDesign(use.key, from: entry.key) }
             }
             ForEach(fromKind, id: \.key) { use in

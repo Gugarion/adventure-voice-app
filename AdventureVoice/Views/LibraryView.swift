@@ -325,7 +325,9 @@ struct LibraryView: View {
     /// A story row's actions. Delete asks on the screen's root (pendingDelete), naming the story.
     private func storyActions(_ s: StoryMeta) -> [RowAction] {
         let moves = [RowAction(title: "None (standalone)", systemImage: "circle", disabled: s.universeID == nil) { move(s, to: nil) }]
-            + universes.map { u in RowAction(title: u.name, systemImage: "globe", disabled: s.universeID == u.id) { move(s, to: u) } }
+            + universes.map { u in RowAction(title: u.name, systemImage: "globe", disabled: s.universeID == u.id, key: u.id.uuidString) {
+                move(s, to: u)
+            } }
         return [
             RowAction(title: "Rename", systemImage: "pencil") { renameText = s.title; renamingStory = s },
             RowAction(title: "Back up", systemImage: "square.and.arrow.up") { export(s) },

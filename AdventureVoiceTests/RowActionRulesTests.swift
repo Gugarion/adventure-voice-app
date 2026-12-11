@@ -69,7 +69,7 @@ final class RowActionRulesTests: XCTestCase {
 
     func testNoSwipeHints() throws {
         // A hint to swipe is a sign of a hidden action. ("A swipe away" about pictures is about paging, not rows.)
-        let hint = try NSRegularExpression(pattern: #""[^"]*\bSwipe (left|right|a|one|it|to|on)\b"#)
+        let hint = try NSRegularExpression(pattern: #"(?i)"[^"]*\bswipe (left|right|a|one|it|to|on)\b"#)
         let bad = code(try appLines()).filter {
             hint.firstMatch(in: $0.text, range: NSRange($0.text.startIndex..., in: $0.text)) != nil
         }

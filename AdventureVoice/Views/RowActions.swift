@@ -24,9 +24,11 @@ struct RowAction: Identifiable {
     var disabled = false
     /// A submenu, in the "…" and long-press menus only.
     var choices: [RowAction] = []
+    /// Tells apart actions whose titles can match (choices named by the player, like two universes of one name).
+    var key: String? = nil
     var run: () -> Void = {}
 
-    var id: String { title }
+    var id: String { key ?? title }
 
     /// A destructive action that asks first: `title` names it ("Delete"), `ask` is the question.
     static func remove(_ title: String = "Remove", systemImage: String = "trash", ask: String, message: String? = nil,
@@ -115,7 +117,8 @@ private struct RowActionsModifier: ViewModifier {
                 }
                 .contextMenu { RowActionItems(actions: actions, windows: windows) }
                 .accessibilityActions {
-                    ForEach(actions.filter { !$0.disabled }) { a in
+                    // VoiceOver already offers the swipe's actions; these add the rest, so none is listed twice.
+                    ForEach(actions.filter { a in !a.disabled && !swipe.contains { $0.id == a.id } }) { a in
                         if a.choices.isEmpty {
                             Button(a.title) { Self.perform(a, windows) }
                         } else {
