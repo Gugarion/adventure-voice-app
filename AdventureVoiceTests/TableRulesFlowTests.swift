@@ -206,6 +206,25 @@ final class TableRulesFlowTests: XCTestCase {
 
     // MARK: The Table rules page (the same values on every phone)
 
+    func testOpenWorldAloneLeavesTheStoryWithoutRules() {
+        // Switched on before any rules were chosen: the record holds only Open world, and the DM still gets nothing.
+        let only = TableRules.settingOpenWorld(true, in: nil)
+        XCTAssertEqual(only?.isOpenWorld, true)
+        XCTAssertNil(TableRules.chosen(only))
+        XCTAssertEqual(TableRules.turnNote(only).count, 0, "the DM still asks about rules in session zero")
+        XCTAssertNil(TableRules.settingOpenWorld(false, in: only), "off again leaves nothing behind")
+        // Rules chosen after it keep Open world and count as rules.
+        var chosen = only!.asChosen
+        chosen.set("tone", to: 4)
+        XCTAssertEqual(TableRules.chosen(chosen)?.isOpenWorld, true)
+        XCTAssertEqual(TableRules.turnNote(chosen).count, 1)
+        // With rules chosen, switching it changes only Open world.
+        let off = TableRules.settingOpenWorld(false, in: chosen)
+        XCTAssertEqual(off?.isOpenWorld, false)
+        XCTAssertEqual(off?.stop("tone"), 4)
+        XCTAssertNotNil(TableRules.chosen(off))
+    }
+
     func testThePageShowsEachWizardPagesValuesAndWords() {
         var rules = TableRules()
         rules.set("tone", to: 4)

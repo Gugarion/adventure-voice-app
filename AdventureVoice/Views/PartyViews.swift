@@ -690,7 +690,7 @@ private struct CloudSection: View {
                         Label("Invite", systemImage: "person.badge.plus")
                     }
                 }
-                // Players on their own time: who has moved (how long a round lasts is in Turns and votes).
+                // Players on their own time: who has moved (how long a round lasts is in Table rules).
                 ForEach(session.party.onOwnTime) { p in
                     LabeledContent(p.name, value: session.party.ownTimeMoves[p.id.uuidString] == nil ? "no move yet" : "moved")
                 }

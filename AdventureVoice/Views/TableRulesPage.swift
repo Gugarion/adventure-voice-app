@@ -56,7 +56,7 @@ struct TableRulesPage: View {
             Form {
                 if values.multiplayer { turnsAndVotes }
                 if let sound { sound }
-                if values.rules == nil { noRulesYet }
+                if rules == nil { noRulesYet }
                 ForEach(TableRules.Page.allCases) { page in pageSection(page) }
                 if host == nil {
                     Section {} footer: { Text("Only the host changes these.") }
@@ -118,6 +118,9 @@ struct TableRulesPage: View {
 
     // MARK: The wizard's pages
 
+    /// The rules the table chose; a record holding only Open world is still "no rules yet".
+    private var rules: TableRules? { TableRules.chosen(values.rules) }
+
     private var noRulesYet: some View {
         Section {
             Text("No table rules yet. The DM plays by its own judgement.").foregroundStyle(.secondary)
@@ -138,7 +141,7 @@ struct TableRulesPage: View {
             } footer: {
                 Text("Your call: before a character does something big their player didn't pick, the DM checks with that player first, and any player can have a passage revised. Open world: everyone sees what can be learned about every name in the world, not only what their own character knows. The DM's secrets stay hidden either way.")
             }
-        } else if values.rules != nil {
+        } else if rules != nil {
             Section {
                 ruleRows(page)
                 changeButton(page)
@@ -153,7 +156,7 @@ struct TableRulesPage: View {
 
     /// The page's values and the table's own words for it.
     @ViewBuilder private func ruleRows(_ page: TableRules.Page) -> some View {
-        if let rules = values.rules {
+        if let rules {
             ForEach(rules.shown(page), id: \.title) { LabeledContent($0.title, value: $0.value) }
             let words = rules.words(page)
             if !words.isEmpty { Text(words).font(.callout) }
@@ -162,7 +165,7 @@ struct TableRulesPage: View {
 
     /// The host opens the wizard at this page; its live values above change only through it.
     @ViewBuilder private func changeButton(_ page: TableRules.Page) -> some View {
-        if host != nil, values.rules != nil {
+        if host != nil, rules != nil {
             Button("Change...") { changing = page }
                 .accessibilityLabel("Change \(page.title)")
         }

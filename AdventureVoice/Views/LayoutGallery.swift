@@ -8,7 +8,7 @@ import UIKit
 struct LayoutGallery: View {
     enum Screen: String, CaseIterable {
         case pictures, vote, summary, moments, lobby, settings, faces, faceEditor, faceSection, optionReactions, tips, looks, sheetFix
-        case tableRules, tableRulesGuest, world, privacy, statsQuestion, sharedScreen
+        case tableRules, tableRulesGuest, tableRulesWizard, world, privacy, statsQuestion, sharedScreen
         case themes, themeEditor, storyTheme
         case tours, welcome
         case universe                     // a shared universe's page, before it's added
@@ -67,6 +67,9 @@ struct LayoutGallery: View {
                 // The host's Table rules page at a table with friends: live controls, house rules in their words,
                 // a "Change..." button per wizard page, and the table's content limits.
                 TableRulesPage(values: Self.tableRulesValues, host: Self.noChanges, proposeStyle: { _ in })
+            } else if screen == .tableRulesWizard {
+                // The first page of the table rules wizard: house rules chosen, with words typed in their box.
+                TableRulesWizard(rules: Self.tableRules, save: { _ in })
             } else if screen == .tableRulesGuest {
                 // The same page on a joined phone: values only, with its own sound switch.
                 TableRulesPage(values: Self.tableRulesValues, host: nil, proposeStyle: { _ in },
@@ -281,7 +284,7 @@ struct LayoutGallery: View {
             // A guided tour's card: a first step (no Back), a step waiting for the player and the
             // longest step, with an outlined spot under them.
             ForEach(Self.tourCards, id: \.self) { run in TourCard(run: run) }
-        case .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .lookWindows, .rowWindows, .tableRules, .tableRulesGuest, .world,
+        case .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .lookWindows, .rowWindows, .tableRules, .tableRulesGuest, .tableRulesWizard, .world,
              .privacy, .statsQuestion, .sharedScreen, .themes, .themeEditor, .storyTheme, .welcome, .universe, .rowActions:
             EmptyView()
         }

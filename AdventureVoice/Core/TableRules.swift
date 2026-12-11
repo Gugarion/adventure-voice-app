@@ -112,6 +112,9 @@ struct TableRules: Codable, Hashable {
     /// only what their own character knows. Secrets stay with the DM either way. Not a dial: it changes what the
     /// app shows, not how the DM tells the story, so the DM's rules note doesn't mention it.
     var openWorld: Bool? = nil
+    /// Set when Open world was switched on before the table chose any rules: the record holds only that, so the
+    /// story still has no rules (the DM gets no rules note and asks in session zero). Cleared by a real save.
+    var openWorldOnly: Bool? = nil
     /// The Rules page's choice (a System raw value). Nil in a record saved before the page existed: its fate dial
     /// then says whether it had fate checks.
     var system: String? = nil
@@ -148,6 +151,33 @@ struct TableRules: Codable, Hashable {
     }
 
     var isOpenWorld: Bool { openWorld == true }
+
+    /// The table chose these rules (the wizard or the DM saved them), rather than only switching Open world on.
+    var isChosen: Bool { openWorldOnly != true }
+
+    /// The rules the table chose, if any: nil for no record or one that holds only Open world.
+    static func chosen(_ r: TableRules?) -> TableRules? { r?.isChosen == true ? r : nil }
+
+    /// The record to keep after switching Open world: the chosen rules with it, or, with none chosen, a record
+    /// holding only Open world (nil when it's off, so nothing is left behind).
+    static func settingOpenWorld(_ on: Bool, in r: TableRules?) -> TableRules? {
+        if var chosen = chosen(r) {
+            chosen.openWorld = on ? true : nil
+            return chosen
+        }
+        guard on else { return nil }
+        var only = TableRules()
+        only.openWorld = true
+        only.openWorldOnly = true
+        return only
+    }
+
+    /// A record the table chose, ready to keep: no longer marked as Open world only.
+    var asChosen: TableRules {
+        var r = self
+        r.openWorldOnly = nil
+        return r
+    }
 
     static func dial(_ id: String) -> Dial? { dials.first { $0.id == id } }
 
