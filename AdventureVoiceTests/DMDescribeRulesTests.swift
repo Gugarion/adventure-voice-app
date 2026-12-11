@@ -67,8 +67,11 @@ final class DMDescribeRulesTests: XCTestCase {
         let cut = "ossari-people: Upright, with slate-grey skin.\nmerrow-sigil: A white wave curling over a"
         XCTAssertEqual(DMDescribe.parseBatch(cut, keys: items.map(\.key)).count, 2)
         XCTAssertEqual(DMDescribe.parseBatch(cut, keys: items.map(\.key), cutOff: true), ["ossari-people": "Upright, with slate-grey skin."])
-        XCTAssertEqual(DMDescribe.parseBatch(cut + "\n ", keys: items.map(\.key), cutOff: true), ["ossari-people": "Upright, with slate-grey skin."])
+        // A blank line at the end is not the cut-off look; a line the DM ended with a line break is whole.
+        XCTAssertEqual(DMDescribe.parseBatch(cut + " field\n ", keys: items.map(\.key), cutOff: true).count, 2)
         XCTAssertEqual(DMDescribe.parseBatch(cut + " field.\n", keys: items.map(\.key), cutOff: true).count, 2)
+        XCTAssertEqual(DMDescribe.parseBatch("ossari-people: Upright.\n\n merrow-sigil: A white", keys: items.map(\.key), cutOff: true),
+                       ["ossari-people": "Upright."])
     }
 
     func testBatchIsCapped() {
