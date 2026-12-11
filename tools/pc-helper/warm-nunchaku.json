@@ -1,0 +1,6 @@
+{
+  "1": {"class_type": "NunchakuQwenImageDiTLoader", "inputs": {
+    "model_name": "nunchaku_qwen_image_edit_2511_best_quality_int4.safetensors",
+    "cpu_offload": "auto", "num_blocks_on_gpu": 1, "use_pin_memory": "disable"}},
+  "2": {"class_type": "PreviewAny", "inputs": {"source": ["1", 0]}}
+}

@@ -30,8 +30,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 class Service:
-    def __init__(self, name, cmd, cwd, port, health_path, log_path):
+    def __init__(self, name, cmd, cwd, port, health_path, log_path, warmup=None):
         self.name, self.cmd, self.cwd, self.port, self.health_path, self.log_path = name, cmd, cwd, port, health_path, log_path
+        self.warmup = warmup  # run once after each start, before the service counts as running
+        self.warmed = threading.Event()
         self.proc = None
         self.last_used = time.time()
         self.lock = threading.Lock()
@@ -46,11 +48,11 @@ class Service:
             return False
 
     def state(self):
+        ours = self.proc and self.proc.poll() is None
         if self.healthy():
-            return "running"
-        if self.proc and self.proc.poll() is None:
-            return "starting"
-        return "stopped"
+            # One we started counts as running only after its warm-up; one started by hand is used as it is.
+            return "running" if not ours or self.warmed.is_set() else "starting"
+        return "starting" if ours else "stopped"
 
     def start(self):
         with self.lock:
@@ -59,7 +61,21 @@ class Service:
                 return
             log = open(self.log_path, "ab")
             flags = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
-            self.proc = subprocess.Popen(self.cmd, cwd=self.cwd, stdout=log, stderr=subprocess.STDOUT, creationflags=flags)
+            self.warmed.clear()
+            proc = subprocess.Popen(self.cmd, cwd=self.cwd, stdout=log, stderr=subprocess.STDOUT, creationflags=flags)
+            self.proc = proc
+            threading.Thread(target=self._warm, args=(proc,), daemon=True).start()
+
+    def _warm(self, proc):
+        while proc.poll() is None and not self.healthy():
+            time.sleep(1)
+        if proc.poll() is None and self.warmup:
+            try:
+                self.warmup()
+            except Exception as e:  # pictures are never critical: a failed warm-up still lets the app in
+                print(f"{self.name} warm-up failed: {e}", flush=True)
+        if self.proc is proc:  # not a leftover thread of an earlier start
+            self.warmed.set()
 
     def stop(self):
         with self.lock:
@@ -81,6 +97,23 @@ def comfy_busy(port):
         return False
 
 
+def run_comfy_job(port, graph, limit=600):
+    """Queues a ComfyUI job and waits for it to finish; raises if it fails or takes longer than `limit` seconds."""
+    base = f"http://127.0.0.1:{port}"
+    req = urllib.request.Request(base + "/prompt", json.dumps({"prompt": graph}).encode(),
+                                 {"Content-Type": "application/json"})
+    job = json.load(urllib.request.urlopen(req, timeout=30))["prompt_id"]
+    end = time.time() + limit
+    while time.time() < end:
+        done = json.load(urllib.request.urlopen(f"{base}/history/{job}", timeout=10)).get(job)
+        if done:
+            if done.get("status", {}).get("status_str") == "error":
+                raise RuntimeError(json.dumps(done["status"].get("messages"))[:500])
+            return
+        time.sleep(1)
+    raise TimeoutError(f"job still running after {limit} s")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8789)
@@ -89,6 +122,9 @@ def main():
                     help="the Python that runs ComfyUI (default: the portable build's python_embeded); "
                          "give a venv's python.exe for a ComfyUI set up with its own environment, e.g. for Nunchaku")
     ap.add_argument("--comfy-port", type=int, default=8188)
+    ap.add_argument("--warm-graph", default="",
+                    help="a ComfyUI API job run after each start, before the app is let in (e.g. warm-nunchaku.json, "
+                         "which loads the Nunchaku model before anything else is in memory)")
     ap.add_argument("--idle-minutes", type=float, default=20, help="stop a service after this long unused")
     ap.add_argument("--log-dir", default=HERE)
     ap.add_argument("--picture-prefix", default="adventure", help="file name prefix of the app's pictures in ComfyUI's output folder")
@@ -101,11 +137,13 @@ def main():
     token = a.token.strip()
 
     comfy_python = a.comfy_python or os.path.join(a.comfy_dir, "python_embeded", "python.exe")
+    warm_graph = json.load(open(a.warm_graph, encoding="utf-8")) if a.warm_graph else None
     comfy = Service("comfy",
-                    [comfy_python,"-s", os.path.join("ComfyUI", "main.py"), "--windows-standalone-build",
+                    [comfy_python, "-s", os.path.join("ComfyUI", "main.py"), "--windows-standalone-build",
                      "--listen", "127.0.0.1", "--port", str(a.comfy_port), "--disable-auto-launch",
                      "--reserve-vram", str(a.reserve_vram)],
-                    a.comfy_dir, a.comfy_port, "/system_stats", os.path.join(a.log_dir, "comfy.log"))
+                    a.comfy_dir, a.comfy_port, "/system_stats", os.path.join(a.log_dir, "comfy.log"),
+                    warmup=(lambda: run_comfy_job(a.comfy_port, warm_graph)) if warm_graph else None)
     services = {"comfy": comfy}
 
     def watchdog():

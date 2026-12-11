@@ -179,6 +179,8 @@ struct QwenEditBackend: ImageBackend {
         func out(_ id: String, _ index: Int = 0) -> JSON { .array([.string(id), .number(Double(index))]) }
 
         // Nunchaku int4 model: about twice as fast per step as the GGUF one at the same quality (tested 2026-12-11).
+        // Keep the loader's inputs identical to tools/pc-helper/warm-nunchaku.json: the helper loads the model with
+        // them at start, and any difference makes ComfyUI load it again next to the text encoder (out of memory).
         let unet = node("NunchakuQwenImageDiTLoader", ["model_name": .string(models.unet), "cpu_offload": "auto",
                                                        "num_blocks_on_gpu": 1, "use_pin_memory": "disable"])
         let lora = node("NunchakuQwenImageLoraStackV3", ["model": out(unet), "lora_count": 1, "cpu_offload": "auto",
