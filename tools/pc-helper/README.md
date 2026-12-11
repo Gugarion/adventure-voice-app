@@ -4,7 +4,7 @@ A tiny always-light program that starts ComfyUI when the app asks for it, and st
 
     python pc_helper.py --comfy-dir "<ComfyUI_Windows_portable folder>"
 
-Options: `--port` (default 8789), `--comfy-port` (8188), `--idle-minutes` (20), `--log-dir`, `--token`.
+Options: `--port` (default 8789), `--comfy-port` (8188), `--idle-minutes` (20), `--log-dir`, `--debug-dir`, `--token`.
 
 Set a token (any long random string) with `--token` or the `ADVENTURE_HELPER_TOKEN` environment variable, and type the same token in the app under Settings > Your PC. The app sends it in the `X-Adventure-Token` header; requests without it get 401. Keep the token out of shared files and the repository.
 
@@ -13,3 +13,5 @@ Make it reachable from your phone only through your tailnet:
     tailscale serve --bg --https=8444 8789
 
 The app calls `POST /start?what=comfy` before it needs ComfyUI and polls `GET /status` until it says `running`. `POST /stop` stops it now. ComfyUI counts as used while it has jobs queued.
+
+Debug mirror (off unless turned on in the app under Settings > Developer): the host phone sends each picture it paints to `POST /debug/picture` (JSON: the prompt fields, the final words the painter got, the picture and its reference pictures), and "Send this story to my PC" sends one story's backup to `POST /debug/story`. They are saved under `--debug-dir` (default `<log-dir>/debug`), one folder per story: `<time>_<tag>.png`, `.json` and `_refN.jpg`, and `story_<time>.json`. The debug routes work only when a token is set. A story backup holds the whole story, its secrets and pictures included (up to 1 GB). Keep the debug folder out of shared places. Tests: `python -m unittest -v` here.

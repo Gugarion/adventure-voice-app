@@ -9,6 +9,7 @@ import UniformTypeIdentifiers
 struct SettingsView: View {
     var inStory = false
     var joined = false                  // opened from a friend's table
+    var story: StoryMeta? = nil         // the story it was opened from, for "Send this story to my PC"
     @EnvironmentObject var s: AppSettings
     @Environment(\.dismiss) private var dismiss
     @Environment(\.windows) private var windows
@@ -19,6 +20,9 @@ struct SettingsView: View {
     @State private var keyCheck: String?
     @State private var checkingKey = false
     @State private var showDeveloper = false
+    @AppStorage(DebugMirrorRules.key) private var mirrorPictures = false
+    @State private var sendingStory = false
+    @State private var storySent: String?
     @AppStorage("highlightReading") private var highlightReading = true
     @AppStorage("preciseWords") private var preciseWords = true
     @AppStorage(NarrationStart.key) private var narrationStart = NarrationStart.smart.rawValue
@@ -55,6 +59,7 @@ struct SettingsView: View {
                     DisclosureGroup("Developer", isExpanded: $showDeveloper) {
                         NavigationLink("Voice model names") { ModelNamesView() }
                         NavigationLink("Test voice engines") { VoiceEngineTestView() }
+                        if !joined { debugMirror }
                     }
                 } footer: {
                     Text("For testing. The defaults are the tested ones.")
@@ -65,6 +70,35 @@ struct SettingsView: View {
             .toolbar { Button("Done") { dismiss() } }
         }
         .appThemed()                    // settings are always in the player's own theme, even opened from a story
+    }
+
+    // MARK: Developer: the debug mirror (DebugMirrorRules)
+
+    @ViewBuilder private var debugMirror: some View {
+        Toggle("Send pictures to my PC (for debugging)", isOn: $mirrorPictures)
+        if mirrorPictures {
+            Text("Each picture this phone paints, with its prompt and reference pictures, goes to the helper on Your PC.")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+        if let story {
+            Button {
+                sendingStory = true
+                storySent = nil
+                Task {
+                    let ok = await DebugMirror.sendStory(story, near: s.comfyBaseURL)
+                    storySent = ok ? "Sent." : "Your PC didn't take it."
+                    sendingStory = false
+                }
+            } label: {
+                HStack {
+                    Text("Send this story to my PC").oneLine()
+                    Spacer()
+                    if sendingStory { ProgressView() }
+                }
+            }
+            .disabled(sendingStory)
+            if let storySent { Text(storySent).font(.footnote).foregroundStyle(.secondary) }
+        }
     }
 
     // MARK: The DM
