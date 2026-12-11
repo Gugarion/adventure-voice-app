@@ -69,6 +69,14 @@ final class CharacterPhotoRulesTests: XCTestCase {
         XCTAssertEqual(CharacterPhotoRules.cleanLook("Look: \"lean build, short dark curls,\nwarm brown skin\"\n"),
                        "lean build, short dark curls, warm brown skin")
         XCTAssertEqual(CharacterPhotoRules.cleanLook(String(repeating: "a", count: 900)).count, 500)
+        // Over the limit, the look ends at its last whole phrase, never mid-phrase.
+        let long = (1...40).map { "trait number \($0) here" }.joined(separator: ", ")
+        let kept = CharacterPhotoRules.cleanLook(long)
+        XCTAssertLessThanOrEqual(kept.count, 500)
+        XCTAssertTrue(long.hasPrefix(kept))
+        XCTAssertTrue(kept.hasSuffix(" here"), kept)
+        let sentences = String(repeating: "A plain grey cloak. ", count: 30)
+        XCTAssertTrue(CharacterPhotoRules.cleanLook(sentences).hasSuffix("grey cloak."))
         XCTAssertEqual(CharacterPhotoRules.cleanLook("  \n "), "")
     }
 

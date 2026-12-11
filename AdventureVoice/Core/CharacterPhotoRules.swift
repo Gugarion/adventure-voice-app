@@ -105,12 +105,21 @@ enum CharacterPhotoRules {
     }
 
     /// Claude's reply as a look: one line, no quotes or label, not too long. Empty when it didn't give one.
+    /// A look over the limit ends at its last whole phrase: cut at 500 characters, a player's photo look was saved
+    /// ending "... at the hip, long knife on" and every sheet was painted from that broken phrase.
     static func cleanLook(_ reply: String) -> String {
         var s = reply.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }.joined(separator: " ")
         for label in ["Look:", "look:", "Fixed look:"] where s.hasPrefix(label) { s = String(s.dropFirst(label.count)) }
         s = s.trimmingCharacters(in: CharacterSet(charactersIn: "\"“” ").union(.whitespaces))
-        if s.count > 500 { s = String(s.prefix(500)) }
-        return s
+        guard s.count > maxLook else { return s }
+        let cut = String(s.prefix(maxLook))
+        guard let end = cut.lastIndex(where: { ",.;".contains($0) }),
+              cut.distance(from: cut.startIndex, to: end) >= maxLook / 2 else { return cut }
+        let whole = cut[..<end].trimmingCharacters(in: .whitespaces)
+        return cut[end] == "." ? whole + "." : whole
     }
+
+    /// The longest look kept.
+    static let maxLook = 500
 }

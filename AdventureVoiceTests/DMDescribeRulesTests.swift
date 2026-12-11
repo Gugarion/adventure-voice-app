@@ -62,6 +62,11 @@ final class DMDescribeRulesTests: XCTestCase {
         XCTAssertEqual(looks.count, 2)
         XCTAssertEqual(looks["ossari-people"], "Upright, a head taller than a human, with smooth slate-grey skin and pale gold eyes.")
         XCTAssertEqual(looks["merrow-sigil"], "A white wave curling over a sea-green field: two crests.")
+
+        // A reply that ran out of room: its last look stops mid-phrase and is not kept.
+        let cut = "ossari-people: Upright, with slate-grey skin.\nmerrow-sigil: A white wave curling over a"
+        XCTAssertEqual(DMDescribe.parseBatch(cut, keys: items.map(\.key)).count, 2)
+        XCTAssertEqual(DMDescribe.parseBatch(cut, keys: items.map(\.key), cutOff: true), ["ossari-people": "Upright, with slate-grey skin."])
     }
 
     func testBatchIsCapped() {

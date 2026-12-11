@@ -76,11 +76,13 @@ enum DMDescribe {
     }
 
     /// The looks in a batch reply, by key. Unknown keys and empty looks are dropped; a key may come wrapped in
-    /// backticks or with a leading dash or "key".
-    static func parseBatch(_ reply: String, keys: [String]) -> [String: String] {
+    /// backticks or with a leading dash or "key". `cutOff`: the reply ran out of room, so its last line is a look
+    /// cut off mid-phrase and is dropped (the player asks again for it).
+    static func parseBatch(_ reply: String, keys: [String], cutOff: Bool = false) -> [String: String] {
         let wanted = Set(keys)
         var out: [String: String] = [:]
-        for raw in reply.split(whereSeparator: \.isNewline) {
+        let lines = reply.split(whereSeparator: \.isNewline)
+        for raw in cutOff ? lines.dropLast() : lines[...] {
             var line = raw.trimmingCharacters(in: .whitespaces)
             while let f = line.first, f == "-" || f == "*" || f == "•" { line = String(line.dropFirst()).trimmingCharacters(in: .whitespaces) }
             if line.lowercased().hasPrefix("key ") { line = String(line.dropFirst(4)) }

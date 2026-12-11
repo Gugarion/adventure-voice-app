@@ -66,7 +66,7 @@ extension GameSession {
                 notice = "The DM couldn't write the looks just now. Try again in a moment."
                 return
             }
-            let looks = DMDescribe.parseBatch(reply.text, keys: items.map(\.key))
+            let looks = DMDescribe.parseBatch(reply.text, keys: items.map(\.key), cutOff: reply.stop == .cutOff)
             for item in items {
                 guard let look = looks[item.key] else { continue }
                 reimagineLook(key: item.key, to: look, offerRedraw: false)
