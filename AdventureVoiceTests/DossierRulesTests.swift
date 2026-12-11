@@ -26,6 +26,14 @@ final class DossierRulesTests: XCTestCase {
         XCTAssertEqual(look, "Green eyes. A white surcoat.")
     }
 
+    func testATraitThatDoesntSayWhatItIsIsNamed() {
+        let look = DossierRules.text([LookTrait(key: "hair", text: "long black hair"), LookTrait(key: "eyes", text: "dark blue"),
+                                      LookTrait(key: "feather colour", text: "slate-blue flecked with white"),
+                                      LookTrait(key: "age", text: "young woman")])
+        XCTAssertEqual(look, "Young woman. Eyes: dark blue. Long black hair. Feather colour: slate-blue flecked with white.")
+        XCTAssertEqual(DossierRules.named(LookTrait(key: "scales", text: "moss-green scale pattern")), "moss-green scale pattern")
+    }
+
     func testASwapReplacesTheTraitInsteadOfAddingOne() {
         let wolf = LookLayer(id: "wolf", label: "Wolf bite fever", type: .curse, start: at(2, 3), lasts: .progressing, paint: .swap,
                              sets: ["eyes": "amber wolf eyes", "marks": "coarse grey fur along the jaw"])

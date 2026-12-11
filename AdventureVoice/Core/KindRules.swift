@@ -12,9 +12,34 @@ enum KindRules {
     /// The visual guide entry kind for a people, species or creature type.
     static let kind = "species"
 
+    /// A kind's words as the painter gets them. Every word is drawn, so two kinds of words go:
+    /// - what members lack ("no tusks, scales or wings"), which brings the very things it rules out;
+    /// - for a human kind, ears that are just human ("round ears"): FLUX.2 klein drew them as big round animal
+    ///   ears on the Humans sheet, and every human member painted from its head copied them (build 57).
+    /// The stored look and must-show traits keep their words; only the picture prompts change.
+    static func paintable(_ text: String, kindName: String) -> String {
+        var t = text
+        func cut(_ pattern: String) {
+            t = t.replacingOccurrences(of: pattern, with: "", options: [.regularExpression, .caseInsensitive])
+        }
+        cut(#"(?:^|,\s*|\s+)(?:and\s+)?(?:with\s+)?(?:no|without)\s+[^.;]*"#)
+        if isHuman(kindName) {
+            cut(#"(?:^|,\s*|\s+)(?:and\s+)?(?:with\s+)?(?:(?:round|rounded|ordinary|normal|human)[ -]+)+ears\b"#)
+        }
+        t = t.replacingOccurrences(of: #"\s*,\s*(?=[.;]|$)"#, with: "", options: .regularExpression)
+        t = t.replacingOccurrences(of: #"\s{2,}"#, with: " ", options: .regularExpression)
+        t = t.replacingOccurrences(of: #"(?:^|(?<=[.;]))\s*[.;]"#, with: "", options: .regularExpression)
+        return t.trimmingCharacters(in: .whitespaces.union(CharacterSet(charactersIn: ",")))
+    }
+
+    /// A kind that is plain humans ("Humans", "Humankind"), whose ears and faces need no words.
+    static func isHuman(_ kindName: String) -> Bool {
+        kindName.range(of: #"^\s*(?:the\s+)?(?:humans?|humankind|mankind|men)\s*$"#, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
     /// A member's look with their kind's in front: "One of the Ashkin: <shared traits>. <their own look>".
     static func look(_ own: String, kindName: String?, kindLook: String?) -> String {
-        guard let kindName, let kindLook, !kindLook.isEmpty else { return own }
+        guard let kindName, let kindLook = kindLook.map({ paintable($0, kindName: kindName) }), !kindLook.isEmpty else { return own }
         let shared = "One of the \(kindName): \(trimmedSentence(kindLook))"
         return own.isEmpty ? shared : "\(shared) \(own)"
     }
@@ -22,7 +47,7 @@ enum KindRules {
     /// A member's look without their kind's shared look in front (what `look` added), keeping their own look and
     /// anything after it (shared designs). With nothing of their own, the kind's look.
     static func ownLook(_ full: String, kindName: String, kindLook: String?) -> String {
-        guard let kindLook, !kindLook.isEmpty else { return full }
+        guard let kindLook = kindLook.map({ paintable($0, kindName: kindName) }), !kindLook.isEmpty else { return full }
         let shared = "One of the \(kindName): \(trimmedSentence(kindLook))"
         guard full.hasPrefix(shared) else { return full }
         let own = full.dropFirst(shared.count).trimmingCharacters(in: .whitespacesAndNewlines)

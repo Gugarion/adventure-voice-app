@@ -13,6 +13,26 @@ final class KindRulesTests: XCTestCase {
         XCTAssertEqual(KindRules.look("", kindName: "Ashkin", kindLook: "tall."), "One of the Ashkin: tall.")
     }
 
+    func testHumanEarsAndMissingThingsStayOutOfPictures() {
+        XCTAssertEqual(KindRules.paintable("Humans: upright people of ordinary human height, with round ears.", kindName: "Humans"),
+                       "Humans: upright people of ordinary human height.")
+        XCTAssertEqual(KindRules.paintable("round ears", kindName: "Humans"), "")
+        XCTAssertEqual(KindRules.paintable("no tusks, scales or wings", kindName: "Humans"), "")
+        XCTAssertEqual(KindRules.paintable("tall people, no tails. Grey skin", kindName: "Ashkin"), "tall people. Grey skin")
+        // Only plain human ears go, and only for humans: a bear-folk's round ears are theirs.
+        XCTAssertEqual(KindRules.paintable("small round ears, brown fur", kindName: "Ursani"), "small round ears, brown fur")
+        XCTAssertEqual(KindRules.paintable("long pointed ears", kindName: "Humans"), "long pointed ears")
+        XCTAssertTrue(KindRules.isHuman("humans") && KindRules.isHuman("Humankind") && !KindRules.isHuman("Half-humans"))
+        let member = KindRules.look("dark blue eyes", kindName: "Humans", kindLook: "Humans: upright people, with round ears.")
+        XCTAssertEqual(member, "One of the Humans: Humans: upright people. dark blue eyes")
+        XCTAssertEqual(KindRules.ownLook(member, kindName: "Humans", kindLook: "Humans: upright people, with round ears."), "dark blue eyes")
+        var card = KindCard()
+        card.mustShow = ["round ears", "no tusks, scales or wings"]
+        XCTAssertNil(DossierRules.mustShowLine(kindName: "Humans", card: card))
+        card.mustShow = ["an ordinary human face and body", "no wings"]
+        XCTAssertEqual(DossierRules.mustShowLine(kindName: "Humans", card: card), "Like every Humans, this character has an ordinary human face and body.")
+    }
+
     func testOnlyARealChangeIsLocked() {
         XCTAssertFalse(KindRules.isLockedChange(old: nil, new: "tall"))
         XCTAssertFalse(KindRules.isLockedChange(old: "Tall,  silver skin.", new: "tall, silver skin"))

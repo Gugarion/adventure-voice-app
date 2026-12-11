@@ -51,13 +51,25 @@ enum CharacterPhotoRules {
     static func sheetLayout(look: String) -> String {
         let (same, rule, below): (String, String, String) = switch feet(look) {
         case .worn: (", outfit and footwear", "Footwear exactly as described and drawn the same way in all three views.", "soles")
-        case .bare: (" and outfit", "Bare feet, paws or hooves exactly as described, with no footwear of any kind, the same in all three views.", "feet")
+        case .bare: (" and outfit", "\(bareFeet(look)) exactly as described, with no footwear of any kind, the same in all three views.", "feet")
         case .unnamed: (", outfit and footwear", "Plain closed boots, drawn the same way in all three views.", "soles")
         }
         return "The same character shown three times side by side, identical face, hair\(same) in every view, in this order from left to right: a front view facing the viewer; a full side profile facing the right edge of the picture; a back view showing the back of the head and the back of the outfit. Realistic adult proportions, about eight heads tall, long legs, hands in proportion. \(rule) Each full figure fits inside the frame with empty space above the head and below the \(below). Plain flat even grey background, the same grey everywhere, with no floor, horizon, vignette or shading."
     }
 
     enum Feet { case worn, bare, unnamed }
+
+    /// What bare feet are, named only as the look names them. "Bare feet, paws or hooves" for everyone gave a
+    /// barefoot human woman hoof-like stumps in the back view (build 57).
+    static func bareFeet(_ look: String) -> String {
+        func has(_ pattern: String) -> Bool { look.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil }
+        if has(#"\b(hoof|hooves|hoofed)\b"#) { return "Hooves" }
+        if has(#"\b(paws?|pawed)\b"#) { return "Bare paws" }
+        if has(#"\btalons?\b"#) { return "Taloned feet" }
+        if has(#"\bwebbed feet\b"#) { return "Webbed feet" }
+        if has(#"\bclawed feet\b"#) { return "Clawed feet" }
+        return "Bare human feet"
+    }
 
     /// What a look puts on the feet. Named footwear wins over paws or hooves (a fox-person in boots).
     static func feet(_ look: String) -> Feet {
