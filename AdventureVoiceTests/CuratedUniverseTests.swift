@@ -205,7 +205,7 @@ enum Myrrhavel: CuratedSource {
         return VisualGuide(style: "Richly painted high-fantasy illustration, luminous golden-hour light, clear readable silhouettes, detailed costumes and textures, colourful and adventurous",
                            entries: [
             kind("humans", "Humans", "people of every build and colouring, in practical wool and linen, with river-trade jewellery",
-                 mustShow: ["round ears", "no tusks, scales or wings"],
+                 mustShow: ["an ordinary human face and body"],
                  varies: ["skin": "pale to deep brown", "hair": "black, brown, red, blond or grey, any length", "build": "slight to heavy"],
                  lifespan: "about 80 years", speech: "ordinary human voices"),
             kind("orcs", "Orcs", "tall heavily muscled people with tusks and strong brows",

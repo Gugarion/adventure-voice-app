@@ -224,7 +224,22 @@ enum DossierRules {
             let ib = order.firstIndex(of: b.element.key) ?? order.count + b.offset
             return ia < ib
         }.map(\.element)
-        return sorted.map { sentence($0.text) }.filter { !$0.isEmpty }.joined(separator: " ")
+        return sorted.map { sentence(named($0)) }.filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    /// Parts whose words always say what they are ("young woman", "a white surcoat").
+    private static let selfNamed: Set<String> = ["age", "build", "face", "marks", "clothing", "footwear", "carried", "look"]
+
+    /// A trait's words, with the part named when they don't say it: an eyes trait of only "dark blue" became
+    /// a sentence of its own ("Dark blue.") and the painter gave her dark blue hair (build 57). It's "Eyes: dark
+    /// blue" now.
+    static func named(_ t: LookTrait) -> String {
+        let text = t.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let key = t.key.replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespaces)
+        guard !text.isEmpty, !key.isEmpty, !selfNamed.contains(key.lowercased()) else { return text }
+        let words = text.lowercased()
+        let stems = key.lowercased().split(separator: " ").map { $0.count > 3 && $0.hasSuffix("s") ? String($0.dropLast()) : String($0) }
+        return stems.contains(where: { words.contains($0) }) ? text : "\(key): \(text)"
     }
 
     /// Traits with some replaced by key; keys not there yet are added.
@@ -303,7 +318,7 @@ enum DossierRules {
     /// ending in a tuft, small swept-back black horns."), or nil. Without it, traits below the head (tails,
     /// wings, height) were lost: the member sheet's picture 1 is only the kind's head.
     static func mustShowLine(kindName: String, card: KindCard?) -> String? {
-        let traits = (card?.mustShow ?? []).map(trimmed).filter { !$0.isEmpty }
+        let traits = (card?.mustShow ?? []).map { trimmed(KindRules.paintable($0, kindName: kindName)) }.filter { !$0.isEmpty }
         guard !traits.isEmpty else { return nil }
         return "Like every \(kindName), this character has \(traits.joined(separator: ", "))."
     }
@@ -324,7 +339,7 @@ enum DossierRules {
         let keys = varyingKeys(card)
         guard let card, !keys.isEmpty else { return nil }
         let ranges = keys.map { "\($0) \(trimmed(card.varies[$0] ?? ""))" }.joined(separator: "; ")
-        let kind = shared.map(trimmed).flatMap { $0.isEmpty ? nil : $0 }
+        let kind = shared.map { trimmed(KindRules.paintable($0, kindName: kindName)) }.flatMap { $0.isEmpty ? nil : $0 }
             .map { "Every \(kindName) in the picture, onlookers included, is one of them: \(lowered($0)). Apart from that, each" } ?? "Each"
         return "\(kind) \(kindName) who isn't described above looks different from the others: \(ranges)."
     }

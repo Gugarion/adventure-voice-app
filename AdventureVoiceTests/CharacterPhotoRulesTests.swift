@@ -50,6 +50,12 @@ final class CharacterPhotoRulesTests: XCTestCase {
             XCTAssertTrue(l.contains("about eight heads tall"), l)
         }
         XCTAssertTrue(CharacterPhotoRules.sheetLayout(look: "young man, green tunic").contains("Plain closed boots"))
+        // Bare feet are only what the look says: no paws or hooves for a barefoot woman.
+        let barefoot = CharacterPhotoRules.sheetLayout(look: "young woman, linen shift, barefoot")
+        XCTAssertTrue(barefoot.contains("Bare human feet exactly as described"), barefoot)
+        XCTAssertFalse(barefoot.contains("paws") || barefoot.contains("hooves"), barefoot)
+        XCTAssertEqual(CharacterPhotoRules.bareFeet("horned goat-man with cloven hooves"), "Hooves")
+        XCTAssertEqual(CharacterPhotoRules.bareFeet("fox-person, bare paws"), "Bare paws")
     }
 
     func testDescriptionKeepsCostumeAndNeverIdentifies() {

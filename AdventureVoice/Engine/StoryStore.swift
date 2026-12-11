@@ -194,7 +194,7 @@ struct VisualGuide: Codable, Hashable {
                      viewer: String? = nil) -> String {
         let k = kind(of: e)
         let r = resolved(e, at: m, viewer: viewer)
-        let own = r.look
+        let own = e.kind == KindRules.kind ? KindRules.ownSheetLook(r.look, kindName: e.name) : r.look   // the kind's own sheet
         let withKind = r.replacedBy == nil ? (k.map { KindRules.look(own, kindName: $0.name, kindLook: $0.look) } ?? own) : own
         var lines: [String] = []
         if designs, r.showsDesigns {
