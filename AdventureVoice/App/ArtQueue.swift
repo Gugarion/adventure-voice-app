@@ -236,6 +236,7 @@ extension GameSession {
                 // Sent to the PC earlier: collect it.
                 if let image = try await collect(promptID, tag: job.tag) {
                     attach(image, to: job, by: "PC")
+                    mirror(image, job: job, prompt: nil, backend: backend, by: "PC")
                     // A new sheet to compare says so itself (keepDraft).
                     if Date().timeIntervalSince(job.created) > 120, job.draft != true {
                         let link = PictureNotice.link(world: job.world, key: job.key, chapter: job.chapter, turn: job.turn)
@@ -285,6 +286,7 @@ extension GameSession {
             let fallback = job.key == nil       // the web generator can't draw from a picture
             let (image, by) = try await draw(prompt, with: backend, fallback: fallback)
             attach(image, to: job, by: by)
+            mirror(image, job: job, prompt: prompt, backend: backend, by: by)
         } catch {
             guard artJobs.contains(where: { $0.id == job.id }) else { return }     // cancelled meanwhile
             let sent = artJobs.first { $0.id == job.id }?.promptID != nil

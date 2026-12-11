@@ -244,7 +244,7 @@ struct PlayView: View {
         }
         .window(item: $asking) { AskDMView(session: session, request: $0) }
         .window(item: $guideTab) { StoryGuideView(session: session, tab: $0) }
-        .window(isPresented: $showSettings, onDismiss: session.settingsChanged) { SettingsView(inStory: true).environmentObject(settings) }
+        .window(isPresented: $showSettings, onDismiss: session.settingsChanged) { SettingsView(inStory: true, story: session.story).environmentObject(settings) }
         .window(item: $loreShown) { LoreSheet(session: session, id: $0.id) }
         .window(item: $lookShown) { LookEditor(session: session, entry: $0) }
         .window(item: $picturesTab) { PicturesView(session: session, tab: $0) }

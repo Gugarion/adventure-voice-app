@@ -123,6 +123,23 @@ enum PCHelper {
         return await picture(match.name, near: service)
     }
 
+    /// Sends a JSON body to the helper (with the token). True when it answered 200. For the debug mirror
+    /// (DebugMirrorRules): a failure is only reported, never thrown.
+    @discardableResult
+    static func post(_ path: String, query: [URLQueryItem] = [], json body: Data, near service: URL?,
+                     timeout: TimeInterval = 30) async -> Bool {
+        guard let helper = base(near: service),
+              var c = URLComponents(url: helper.appendingPathComponent(path), resolvingAgainstBaseURL: false) else { return false }
+        if !query.isEmpty { c.queryItems = query }
+        guard let url = c.url else { return false }
+        var req = request(url)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.timeoutInterval = timeout
+        guard let reply = try? await URLSession.shared.upload(for: req, from: body) else { return false }
+        return (reply.1 as? HTTPURLResponse)?.statusCode == 200
+    }
+
     private static func call(_ helper: URL, _ action: String, _ what: String?) async -> JSON? {
         guard var c = URLComponents(url: helper.appendingPathComponent(action), resolvingAgainstBaseURL: false) else { return nil }
         if let what { c.queryItems = [URLQueryItem(name: "what", value: what)] }

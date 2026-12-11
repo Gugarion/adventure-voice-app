@@ -3,7 +3,7 @@
 name: Shared rules on Linux and Android
 on:
   push:
-    paths: ["host/**", "AdventureVoice/Core/**", "AdventureVoice/Engine/**", "AdventureVoiceTests/**", "Package.swift", ".github/workflows/core-portability.yml"]
+    paths: ["host/**", "tools/pc-helper/**", "AdventureVoice/Core/**", "AdventureVoice/Engine/**", "AdventureVoiceTests/**", "Package.swift", ".github/workflows/core-portability.yml"]
   workflow_dispatch:
 jobs:
   linux:
@@ -17,6 +17,9 @@ jobs:
         run: apt-get update && apt-get install -y --no-install-recommends python3
       - name: Run the table service's own tests
         working-directory: host/table-service
+        run: python3 -m unittest -v
+      - name: Run the PC helper's own tests
+        working-directory: tools/pc-helper
         run: python3 -m unittest -v
       - name: Run the rules tests on Linux, with HTTPDrop talking to a real table service
         run: |
