@@ -33,6 +33,14 @@ final class KindRulesTests: XCTestCase {
         XCTAssertEqual(DossierRules.mustShowLine(kindName: "Humans", card: card), "Like every Humans, this character has an ordinary human face and body.")
     }
 
+    func testAHumanKindSheetWithoutClothesGetsOnePlainOutfit() {
+        let plain = KindRules.ownSheetLook("Humans: upright people of ordinary human height, with round ears.", kindName: "Humans")
+        XCTAssertEqual(plain, "Humans: upright people of ordinary human height. Dressed in one simple everyday outfit: a plain shirt, a plain jerkin and plain trousers.")
+        XCTAssertEqual(KindRules.ownSheetLook("people of every build, in practical wool and linen", kindName: "Humans"),
+                       "people of every build, in practical wool and linen")
+        XCTAssertEqual(KindRules.ownSheetLook("lizard folk with scaled skin", kindName: "Saurin"), "lizard folk with scaled skin")
+    }
+
     func testOnlyARealChangeIsLocked() {
         XCTAssertFalse(KindRules.isLockedChange(old: nil, new: "tall"))
         XCTAssertFalse(KindRules.isLockedChange(old: "Tall,  silver skin.", new: "tall, silver skin"))

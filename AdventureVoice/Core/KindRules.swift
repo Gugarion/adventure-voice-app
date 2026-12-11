@@ -32,6 +32,19 @@ enum KindRules {
         return t.trimmingCharacters(in: .whitespaces.union(CharacterSet(charactersIn: ",")))
     }
 
+    /// A kind's own look for its pictures: `paintable`, and for a human kind whose look names no clothes, one
+    /// plain outfit. Left to invent clothes, FLUX.2 klein dressed the Humans sheet in a busy costume that
+    /// changed colour between the views (2 of 3); this outfit stayed the same in 3 of 3 (PC test, 2026-12-11).
+    static func ownSheetLook(_ look: String, kindName: String) -> String {
+        let t = paintable(look, kindName: kindName)
+        guard isHuman(kindName), t.range(of: clothes, options: [.regularExpression, .caseInsensitive]) == nil else { return t }
+        let end = t.isEmpty || t.hasSuffix(".") ? "" : "."
+        return (t + end + " Dressed in one simple everyday outfit: a plain shirt, a plain jerkin and plain trousers.")
+            .trimmingCharacters(in: .whitespaces)
+    }
+
+    private static let clothes = #"\b(?:cloth\w*|clad|dressed|wear\w*|garb|attire|outfit\w*|shirts?|tunics?|robes?|dress(?:es)?|gowns?|coats?|cloaks?|capes?|armou?r\w*|jerkins?|vests?|trousers|breeches|skirts?|kilts?|wool\w*|linen|leather|silk\w*|furs?|uniforms?|livery)\b"#
+
     /// A kind that is plain humans ("Humans", "Humankind"), whose ears and faces need no words.
     static func isHuman(_ kindName: String) -> Bool {
         kindName.range(of: #"^\s*(?:the\s+)?(?:humans?|humankind|mankind|men)\s*$"#, options: [.regularExpression, .caseInsensitive]) != nil
