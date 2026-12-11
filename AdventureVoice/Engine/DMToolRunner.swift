@@ -112,7 +112,7 @@ extension GameSession {
             guard turnFromHost else { return result(DMToolRules.onlyHostChangesRules, error: true) }
             let update = DMToolRules.applyTableRules(input, to: store.tableRules(for: story))
             guard let rules = update.rules else { return result(update.summary, error: true) }
-            store.saveTableRules(rules, for: story)
+            store.saveTableRules(rules.asChosen, for: story)
             return result(update.summary)
 
         case TableTheme.toolName:

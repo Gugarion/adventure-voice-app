@@ -49,7 +49,7 @@ struct SettingsView: View {
                 stories
                 Section {
                     NavigationLink("Guided tours") { GuidedToursSettingsView(canPlayTutorial: !inStory) }
-                    NavigationLink("Theme") { ThemeSettingsView() }
+                    NavigationLink("App theme") { ThemeSettingsView() }
                     NavigationLink("On this phone") { ThisPhoneView() }
                     NavigationLink("Storage") { StorageView() }
                     NavigationLink("Privacy") { PrivacySettingsView(model: PhoneStats.model) }

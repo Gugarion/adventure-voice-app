@@ -11,7 +11,7 @@ extension TableRules {
     /// message; ContextBuilder.history leaves those copies out. Nothing when the story has no rules yet (the DM
     /// then asks about them in session zero).
     static func turnNote(_ rules: TableRules?) -> [DMPart] {
-        guard let rules else { return [] }
+        guard let rules = chosen(rules) else { return [] }
         return [.text(rules.forDM)]
     }
 

@@ -168,7 +168,7 @@ enum TourCatalog {
                  text: "This shows who's here and whose turn it is. Players can come and go; the story waits for big personal choices.",
                  spot: .partyBar),
         TourStep(id: "menu", title: "Host controls",
-                 text: "Players, table rules and the story's theme are in the story menu. Only the host can change them.",
+                 text: "In the story menu: players under Table, table rules and the story's theme under Settings. Only you can change them.",
                  spot: .storyMenu),
         TourStep(id: "done", title: "Have fun",
                  text: "Keep the story open while you play together. You can see this tour again from Settings > Guided tours."),

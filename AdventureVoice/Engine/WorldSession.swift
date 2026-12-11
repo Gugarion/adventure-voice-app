@@ -7,9 +7,10 @@ extension GameSession {
     var openWorld: Bool { tableRules?.isOpenWorld ?? false }
 
     func setOpenWorld(_ on: Bool) {
-        var r = tableRules ?? TableRules()
-        r.openWorld = on ? true : nil
-        saveTableRules(r)
+        // Kept with the table rules but not part of what the DM reads, so it never waits for Apply now. With no
+        // rules chosen yet the record holds only Open world, and the story still has no rules.
+        if let r = TableRules.settingOpenWorld(on, in: tableRules) { store.saveTableRules(r, for: story) }
+        else { store.removeTableRules(for: story) }
         objectWillChange.send()
     }
 

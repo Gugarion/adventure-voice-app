@@ -2,8 +2,8 @@ import SwiftUI
 
 /// The table rules a page at a time: first what decides outcomes (story only, fate checks or house rules), then a
 /// slider for each rule, stopping only on its named stops, and a box on every page for anything else in the
-/// player's own words. Offered (never required) when a new story is set up, and opened again from the story's
-/// menu. Nothing is kept until Save; Cancel leaves the rules as they were.
+/// player's own words. Offered (never required) when a new story is set up, and opened again at any page from
+/// the Table rules page (TableRulesPage). Nothing is kept until Save; Cancel leaves the rules as they were.
 /// Only the host's phone has it: a joined phone doesn't run the story, so it has nothing to change.
 struct TableRulesWizard: View {
     let save: (TableRules) -> Void
@@ -13,9 +13,11 @@ struct TableRulesWizard: View {
     @State private var houseRules: String                    // typed freely; never cut, Save waits until it fits
     @Environment(\.dismiss) private var dismiss
 
-    init(rules: TableRules, save: @escaping (TableRules) -> Void) {
+    /// `start`: the page it opens on (the Table rules page opens it at the section the host is changing).
+    init(rules: TableRules, start: TableRules.Page = .rules, save: @escaping (TableRules) -> Void) {
         self.save = save
         _rules = State(initialValue: rules)
+        _page = State(initialValue: TableRules.Page.allCases.firstIndex(of: start) ?? 0)
         _words = State(initialValue: Dictionary(uniqueKeysWithValues: TableRules.notePages.map { ($0, rules.note($0)) }))
         _houseRules = State(initialValue: rules.houseRulesText)
     }

@@ -1,7 +1,7 @@
 import SwiftUI
 
 // The host's World screen: the story's world as the host may see it (WorldRules.view for .host), with a look-up,
-// Open world for the table, and each hidden entry listed only as there, which the host can choose to see.
+// and each hidden entry listed only as there, which the host can choose to see. (Open world is in Table rules.)
 
 /// One entry in a list: its name, what this person knows of it, and a mark when it's still a player's claim.
 struct WorldRow: View {
@@ -32,8 +32,6 @@ struct WorldList: View {
     let seen: [WorldRules.Seen]
     let hidden: [WorldEntry]
     let unlocked: Set<String>
-    let openWorld: Bool
-    let setOpenWorld: (Bool) -> Void
     let reveal: (WorldEntry) -> Void
     var lookUp: AnyView? = nil
     var card: (String) -> AnyView = { _ in AnyView(EmptyView()) }
@@ -41,11 +39,6 @@ struct WorldList: View {
     var body: some View {
         List {
             if let lookUp { lookUp }
-            Section {
-                Toggle("Open world", isOn: Binding(get: { openWorld }, set: setOpenWorld))
-            } footer: {
-                Text("On: everyone at the table sees what can be learned about every entry, not only what their own character knows. The DM's secrets stay hidden either way.")
-            }
             Section {
                 if seen.isEmpty {
                     Text("No lore yet. The DM adds names and places here as you meet them.").foregroundStyle(.secondary)
@@ -89,8 +82,7 @@ struct WorldListView: View {
 
     var body: some View {
         NavigationStack {
-            WorldList(seen: filtered, hidden: session.hiddenFromHost, unlocked: session.worldSpoilers,
-                      openWorld: session.openWorld, setOpenWorld: { session.setOpenWorld($0) }, reveal: ask,
+            WorldList(seen: filtered, hidden: session.hiddenFromHost, unlocked: session.worldSpoilers, reveal: ask,
                       lookUp: AnyView(lookUpSection), card: { AnyView(WorldCardView(session: session, id: $0)) })
                 .navigationTitle("World")
                 .navigationBarTitleDisplayMode(.inline)

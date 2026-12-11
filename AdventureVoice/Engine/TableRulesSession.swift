@@ -9,9 +9,11 @@ extension GameSession {
     /// The host saved the wizard. The DM plays by the new rules from the next message on; once the story has begun,
     /// changed rules also count as waiting for the DM, so the host can send them at once with Apply now.
     func saveTableRules(_ r: TableRules) {
+        let r = r.asChosen
         let changed = tableRules != r
         store.saveTableRules(r, for: story)
         if changed && latestDMTurn != nil { rulesWaiting = true }
+        objectWillChange.send()      // the store isn't observed: screens showing the rules read them again
     }
 
     /// The rules for the DM, sent with each turn as its standing block (never kept in the chapter); nothing
