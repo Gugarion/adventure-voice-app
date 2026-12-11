@@ -85,6 +85,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8789)
     ap.add_argument("--comfy-dir", required=True, help="the ComfyUI_Windows_portable folder")
+    ap.add_argument("--comfy-python", default="",
+                    help="the Python that runs ComfyUI (default: the portable build's python_embeded); "
+                         "give a venv's python.exe for a ComfyUI set up with its own environment, e.g. for Nunchaku")
     ap.add_argument("--comfy-port", type=int, default=8188)
     ap.add_argument("--idle-minutes", type=float, default=20, help="stop a service after this long unused")
     ap.add_argument("--log-dir", default=HERE)
@@ -97,9 +100,9 @@ def main():
     a = ap.parse_args()
     token = a.token.strip()
 
-    py_embedded = os.path.join(a.comfy_dir, "python_embeded", "python.exe")
+    comfy_python = a.comfy_python or os.path.join(a.comfy_dir, "python_embeded", "python.exe")
     comfy = Service("comfy",
-                    [py_embedded, "-s", os.path.join("ComfyUI", "main.py"), "--windows-standalone-build",
+                    [comfy_python,"-s", os.path.join("ComfyUI", "main.py"), "--windows-standalone-build",
                      "--listen", "127.0.0.1", "--port", str(a.comfy_port), "--disable-auto-launch",
                      "--reserve-vram", str(a.reserve_vram)],
                     a.comfy_dir, a.comfy_port, "/system_stats", os.path.join(a.log_dir, "comfy.log"))

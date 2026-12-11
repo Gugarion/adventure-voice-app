@@ -178,8 +178,12 @@ struct QwenEditBackend: ImageBackend {
         }
         func out(_ id: String, _ index: Int = 0) -> JSON { .array([.string(id), .number(Double(index))]) }
 
-        let unet = node("UnetLoaderGGUF", ["unet_name": .string(models.unet)])
-        let lora = node("LoraLoaderModelOnly", ["model": out(unet), "lora_name": .string(models.lora), "strength_model": .number(1.0)])
+        // Nunchaku int4 model: about twice as fast per step as the GGUF one at the same quality (tested 2026-12-11).
+        let unet = node("NunchakuQwenImageDiTLoader", ["model_name": .string(models.unet), "cpu_offload": "auto",
+                                                       "num_blocks_on_gpu": 1, "use_pin_memory": "disable"])
+        let lora = node("NunchakuQwenImageLoraStackV3", ["model": out(unet), "lora_count": 1, "cpu_offload": "auto",
+                                                         "toggle_all": true, "enabled_1": true,
+                                                         "lora_name_1": .string(models.lora), "lora_strength_1": .number(1.0)])
         let shift = node("ModelSamplingAuraFlow", ["model": out(lora), "shift": .number(3.1)])
         let norm = node("CFGNorm", ["model": out(shift), "strength": .number(1.0)])
         let clip = node("CLIPLoader", ["clip_name": .string(models.clip), "type": "qwen_image"])
@@ -293,8 +297,9 @@ struct ComfyClient {
             }
             return found
         }
-        let unet = try await pick("UnetLoaderGGUF", "unet_name", "edit-2511", "Qwen Image Edit 2511 model")
-        let lora = try await pick("LoraLoaderModelOnly", "lora_name", "Lightning-4steps", "Lightning 4-step LoRA")
+        let unet = try await pick("NunchakuQwenImageDiTLoader", "model_name", "nunchaku_qwen_image_edit_2511",
+                                  "Nunchaku Qwen Image Edit 2511 model")
+        let lora = try await pick("NunchakuQwenImageLoraStackV3", "lora_name_1", "Lightning-4steps", "Lightning 4-step LoRA")
         let clip = try await pick("CLIPLoader", "clip_name", "qwen_2.5_vl", "Qwen 2.5 VL text encoder")
         let vae = try await pick("VAELoader", "vae_name", "qwen_image_vae", "Qwen Image VAE")
         return QwenModels(unet: unet, lora: lora, clip: clip, vae: vae)
@@ -323,11 +328,12 @@ struct ComfyClient {
             throw URLError(.cannotConnectToHost)
         }
         guard let info = all[node] else {
-            throw ImageError(message: "The PC's ComfyUI doesn't have the \(node) node. Is the ComfyUI-GGUF custom node installed?")
+            throw ImageError(message: "The PC's ComfyUI doesn't have the \(node) node. Are the ComfyUI-nunchaku and ComfyUI-QwenImageLoraLoader custom nodes installed?")
         }
-        let spec = info["input"]?["required"]?[field]?.arrayValue?.first
+        // The LoRA stack lists its slots (lora_name_1...) as optional inputs.
+        let input = info["input"]?["required"]?[field] ?? info["input"]?["optional"]?[field]
         // Older ComfyUI lists the choices directly; newer versions wrap them as ["COMBO", {"options": [...]}].
-        let list = spec?.arrayValue ?? info["input"]?["required"]?[field]?.arrayValue?.dropFirst().first?["options"]?.arrayValue ?? []
+        let list = input?.arrayValue?.first?.arrayValue ?? input?.arrayValue?.dropFirst().first?["options"]?.arrayValue ?? []
         return list.compactMap(\.stringValue)
     }
 
