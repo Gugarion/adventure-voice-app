@@ -231,3 +231,30 @@ extension TableRules {
         }
     }
 }
+
+// MARK: What the Table rules page shows (the same on every phone; the host changes a page in the wizard)
+
+extension TableRules {
+    /// One value on the Table rules page: a rule's name and its current stop or choice.
+    struct Shown: Hashable {
+        var title: String
+        var value: String
+    }
+
+    /// A wizard page's values as the Table rules page lists them: the Rules page's choice (with how often fate is
+    /// drawn), or the page's sliders.
+    func shown(_ page: Page) -> [Shown] {
+        if page == .rules {
+            var rows = [Shown(title: "Rules", value: choice.title)]
+            if choice == .fateChecks, let d = Self.dial("fate") { rows.append(Shown(title: "How often", value: d.stops[stop(d.id)])) }
+            return rows
+        }
+        return Self.dials.filter { $0.page == page }.map { Shown(title: $0.title, value: $0.stops[stop($0.id)]) }
+    }
+
+    /// The table's own words on a page: the house rules on the Rules page (only while they're the choice), the
+    /// page's box anywhere else. Empty when there are none.
+    func words(_ page: Page) -> String {
+        page == .rules ? (choice == .houseRules ? houseRulesText : "") : note(page)
+    }
+}

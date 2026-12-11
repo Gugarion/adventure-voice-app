@@ -129,55 +129,34 @@ struct InviteSheet: View {
     }
 }
 
-/// How turns and votes work at a table with friends: what's happening right now (the DM switches it), and the
-/// host's standing choices. (How the story is told is the story's table rules, in TableRulesWizard.)
-struct TableRulesView: View {
+/// The host's Table rules page: the one page every phone has (TableRulesPage), with the host's live controls.
+struct HostTableRulesPage: View {
     @ObservedObject var session: GameSession
-    @State private var pickingStyle = false
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.windows) private var windows
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    Picker("Right now", selection: Binding(get: { session.party.mode }, set: { session.setMode($0) })) {
-                        ForEach(Party.Mode.allCases) { Text($0.label).tag($0) }
-                    }
-                } footer: {
-                    Text(session.party.mode.explanation + " The DM changes this as the story needs.")
-                }
-                Section {
-                    Button { pickingStyle = true } label: {
-                        LabeledContent("Table style", value: session.party.style.label)
-                    }
-                    Picker("Time limit for votes", selection: Binding(get: { session.party.voteLimit }, set: { session.setVoteLimit($0) })) {
-                        Text("None, wait for everyone").tag(Int?.none)
-                        ForEach([2, 5, 10, 30], id: \.self) { Text("\($0) minutes").tag(Int?.some($0)) }
-                    }
-                    Toggle("Hide votes until everyone has voted", isOn: Binding(get: { session.party.hiddenVotes }, set: { session.setHiddenVotes($0) }))
-                    Toggle("Table mood line", isOn: Binding(get: { session.party.tableMood }, set: { session.setTableMood($0) }))
-                    if session.cloud.isConnected || !session.party.onOwnTime.isEmpty {
-                        Picker("Each round, on their own time", selection: Binding(get: { session.party.turnHours }, set: { session.setTurnHours($0) })) {
-                            ForEach(TableRoundRules.choices, id: \.self) { Text(TableRoundRules.label($0)).tag($0) }
-                            if !TableRoundRules.choices.contains(session.party.turnHours) {
-                                Text(TableRoundRules.label(session.party.turnHours)).tag(session.party.turnHours)
-                            }
-                        }
-                    }
-                } header: {
-                    Text("Turns and votes")
-                } footer: {
-                    Text("A new style is put to the players here first. You can always go on without anyone who hasn't voted.")
-                }
-                ScreenSoundSection(table: session.phoneTable, session: session)
-            }
-            .navigationTitle("Turns and votes")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-            .window(isPresented: $pickingStyle) {
-                StylePicker(current: session.party.style) { session.proposeStyle($0, by: session.party.hostID) }
-            }
-        }
+        let p = session.party
+        TableRulesPage(
+            values: TableRulesValues(rules: session.tableRules, multiplayer: p.isMultiplayer, mode: p.mode, style: p.style,
+                                     voteLimit: p.voteLimit, hiddenVotes: p.hiddenVotes, tableMood: p.tableMood,
+                                     turnHours: session.cloud.isConnected || !p.onOwnTime.isEmpty ? p.turnHours : nil,
+                                     yourCall: p.yourCall, ceiling: p.ceiling),
+            host: TableRulesChanges(mode: { session.setMode($0) }, voteLimit: { session.setVoteLimit($0) },
+                                    hiddenVotes: { session.setHiddenVotes($0) }, tableMood: { session.setTableMood($0) },
+                                    turnHours: { session.setTurnHours($0) }, yourCall: { session.setYourCall($0) },
+                                    ceiling: { session.setCeiling($0, $1) }, openWorld: { session.setOpenWorld($0) },
+                                    save: { session.saveTableRules($0) }, wizardClosed: offerApplyNow),
+            proposeStyle: { session.proposeStyle($0, by: session.party.hostID) },
+            sound: AnyView(ScreenSoundSection(table: session.phoneTable, session: session)))
+    }
+
+    /// Saved rules wait for the DM's next move; the host can send them at once instead.
+    private func offerApplyNow() {
+        guard session.rulesWaiting, session.applyNowBlocked == nil else { return }
+        windows.ask(Question(title: "Use the new rules now?",
+                             message: "The DM plays by them from the next move. Apply now sends them at once, with anything else waiting, and the options change if they need to.",
+                             choices: [Question.Choice(title: "Apply now") { session.applyNow() }, .cancel("With the next move")],
+                             alert: true))
     }
 }
 
@@ -199,41 +178,6 @@ struct MyCharacterSheet: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
         .onAppear { session.ensureHost() }
-    }
-}
-
-/// This story's own rules: Your call, and the content limits for everyone at the table.
-struct StoryRulesView: View {
-    @ObservedObject var session: GameSession
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    Toggle("Your call", isOn: Binding(get: { session.party.yourCall }, set: { session.setYourCall($0) }))
-                } footer: {
-                    Text("Before a character does something big their player didn't pick, the DM checks with that player first. Any player can also have a passage revised: \"that's not what my character would do\".")
-                }
-                if session.party.isMultiplayer {
-                    Section {
-                        ForEach(ContentDial.allCases) { d in
-                            DialPicker(title: d.label, level: Binding(
-                                get: { session.party.ceiling[d.rawValue] },
-                                set: { session.setCeiling(d, $0) }),
-                                unsetLabel: "No limit")
-                        }
-                    } header: {
-                        Text("Content limits for the whole table")
-                    } footer: {
-                        Text("The story plays at the strictest of these and the limits of the players who are here.")
-                    }
-                }
-            }
-            .navigationTitle("Story rules")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-        }
     }
 }
 
@@ -389,7 +333,7 @@ struct PlayerEditor: View {
     }
 }
 
-private struct DialPicker: View {
+struct DialPicker: View {
     let title: String
     @Binding var level: Int?
     let unsetLabel: String

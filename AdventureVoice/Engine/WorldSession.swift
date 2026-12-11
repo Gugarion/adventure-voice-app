@@ -9,7 +9,8 @@ extension GameSession {
     func setOpenWorld(_ on: Bool) {
         var r = tableRules ?? TableRules()
         r.openWorld = on ? true : nil
-        saveTableRules(r)
+        // Kept with the table rules but not part of what the DM reads, so it never waits for Apply now.
+        store.saveTableRules(r, for: story)
         objectWillChange.send()
     }
 

@@ -309,7 +309,6 @@ private struct GuestPlayView: View {
     @State private var showInbox = false
     @State private var showSecret = false
     @State private var showPlayers = false
-    @State private var showRules = false
     @State private var showTableRules = false
     @State private var showTheme = false
     @State private var showMyCharacter = false
@@ -530,7 +529,7 @@ private struct GuestPlayView: View {
             GuestStoryMenu(chapter: state.chapter, unread: me?.unread.count ?? 0, handsFree: settings.handsFree, canTakeBack: state.takeBack == true,
                            setHandsFree: { settings.handsFree = $0; if !$0 { talk.cancelAutoListen() } },
                            ask: { asking = AskRequest() }, guide: { showGuide = true }, pictures: { showPictures = true },
-                           takeBack: { confirmTakeBack = true }, players: { showPlayers = true }, rules: { showRules = true },
+                           takeBack: { confirmTakeBack = true }, players: { showPlayers = true },
                            tableRules: { showTableRules = true },
                            myCharacter: { showMyCharacter = true }, inbox: { showInbox = true }, secret: { showSecret = true },
                            confess: { showConfess = true }, skip: { windows.ask(SkipConfirmation.question { guest.send(.skip) }) }, commands: { showCommands = true },
@@ -548,12 +547,12 @@ private struct GuestPlayView: View {
         .window(isPresented: $showStorySoFar) { GuestStorySoFarView(guest: guest) }
         .window(item: $loreShown) { GuestLoreView(guest: guest, open: $0.id) }
         .window(isPresented: $showPlayers) { GuestPlayersView(seats: state.seats, me: me?.id) }
-        .window(isPresented: $showRules) {
-            GuestTableRulesView(state: state, inRoom: Binding(get: { guest.inRoomWithScreen }, set: { guest.inRoomWithScreen = $0 })) {
-                guest.send(.proposeStyle($0.rawValue))
-            }
+        .window(isPresented: $showTableRules) {
+            TableRulesPage(values: TableRulesValues(guest: state), host: nil, proposeStyle: { guest.send(.proposeStyle($0.rawValue)) },
+                           sound: state.screenPlaysSound == true
+                               ? AnyView(GuestScreenSound(inRoom: Binding(get: { guest.inRoomWithScreen }, set: { guest.inRoomWithScreen = $0 })))
+                               : nil)
         }
-        .window(isPresented: $showTableRules) { GuestStoryRulesView(rules: state.tableRules) }
         .window(isPresented: $showTheme) { GuestThemeView(storyID: state.storyID, table: state.theme) }
         .window(isPresented: $showMyCharacter) { GuestMyCharacterView(guest: guest) }
         .confirmationDialog("Take back your last move?", isPresented: $confirmTakeBack, titleVisibility: .visible) {
@@ -1136,7 +1135,7 @@ struct TableDownloadsBar: View {
 }
 
 /// A joined phone's "..." menu, with the same sections and items as the host's (anything host-only is left
-/// out, never moved): Talk, Story, Table, This story. Equal when what it shows is the same, so an open menu isn't
+/// out, never moved): Talk, Story, Table, Settings. Equal when what it shows is the same, so an open menu isn't
 /// rebuilt mid-scroll as the story moves on.
 private struct GuestStoryMenu: View, Equatable {
     let chapter: Int
@@ -1144,7 +1143,7 @@ private struct GuestStoryMenu: View, Equatable {
     let handsFree: Bool
     let canTakeBack: Bool
     let setHandsFree: (Bool) -> Void
-    let ask, guide, pictures, takeBack, players, rules, tableRules, myCharacter, inbox, secret: () -> Void
+    let ask, guide, pictures, takeBack, players, tableRules, myCharacter, inbox, secret: () -> Void
     let confess, skip, commands, voices, settings, storySoFar, theme: () -> Void
 
     static func == (a: GuestStoryMenu, b: GuestStoryMenu) -> Bool {
@@ -1169,15 +1168,14 @@ private struct GuestStoryMenu: View, Equatable {
             }
             Section("Table") {
                 Button("Players", systemImage: "person.3", action: players)
-                Button("Turns and votes", systemImage: "list.bullet.rectangle", action: rules)
-                Button("Table rules", systemImage: "slider.horizontal.below.rectangle", action: tableRules)
                 Button("My character", systemImage: "person.crop.square", action: myCharacter)
                 Button(unread > 0 ? "Private messages (\(unread))" : "Private messages", systemImage: "lock", action: inbox)
                 Button("Secret move", systemImage: "eye.slash", action: secret)
             }
-            Section("This story") {
+            Section("Settings") {
+                Button("Table rules", systemImage: "slider.horizontal.below.rectangle", action: tableRules)
                 Button("Voices", systemImage: "person.wave.2", action: voices)
-                Button("Theme", systemImage: "swatchpalette", action: theme)
+                Button("Story theme", systemImage: "swatchpalette", action: theme)
                 Button("App settings", systemImage: "gearshape", action: settings)
             }
         } label: {

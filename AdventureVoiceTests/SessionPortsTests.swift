@@ -1052,6 +1052,10 @@ extension SessionPortsTests {
         XCTAssertNil(session.applyNowBlocked)
         session.removeHostNote("Make the river louder.")
         XCTAssertEqual(session.applyNowBlocked, "Nothing is waiting for the DM.")
+        // Open world changes what the app shows, not what the DM reads, so it isn't waiting for the DM.
+        session.setOpenWorld(true)
+        XCTAssertFalse(session.rulesWaiting)
+        XCTAssertEqual(session.applyNowBlocked, "Nothing is waiting for the DM.")
         // Changed table rules count as waiting; saving them sends nothing by itself.
         var rules = TableRules()
         rules.set("tone", to: 4)

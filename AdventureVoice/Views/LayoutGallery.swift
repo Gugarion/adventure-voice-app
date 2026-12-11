@@ -8,7 +8,7 @@ import UIKit
 struct LayoutGallery: View {
     enum Screen: String, CaseIterable {
         case pictures, vote, summary, moments, lobby, settings, faces, faceEditor, faceSection, optionReactions, tips, looks, sheetFix
-        case tableRules, world, privacy, statsQuestion, sharedScreen
+        case tableRules, tableRulesGuest, world, privacy, statsQuestion, sharedScreen
         case themes, themeEditor, storyTheme
         case tours, welcome
         case universe                     // a shared universe's page, before it's added
@@ -64,8 +64,13 @@ struct LayoutGallery: View {
             } else if screen == .statsQuestion {
                 StatsQuestionView(model: Self.stats)
             } else if screen == .tableRules {
-                // The first page of the table rules wizard: house rules chosen, with words typed in their box.
-                TableRulesWizard(rules: Self.tableRules, save: { _ in })
+                // The host's Table rules page at a table with friends: live controls, house rules in their words,
+                // a "Change..." button per wizard page, and the table's content limits.
+                TableRulesPage(values: Self.tableRulesValues, host: Self.noChanges, proposeStyle: { _ in })
+            } else if screen == .tableRulesGuest {
+                // The same page on a joined phone: values only, with its own sound switch.
+                TableRulesPage(values: Self.tableRulesValues, host: nil, proposeStyle: { _ in },
+                               sound: AnyView(GuestScreenSound(inRoom: .constant(true))))
             } else if screen == .sharedScreen {
                 // The room's shared screen mid-vote: the scene's picture, the story, a move with its fate check,
                 // whose turn it is and the options with live votes.
@@ -74,8 +79,7 @@ struct LayoutGallery: View {
             } else if screen == .world {
                 // The host's World screen: entries they know (a claim, a spoiler they chose), hidden ones by count.
                 NavigationStack {
-                    WorldList(seen: Self.worldSeen, hidden: Self.worldHidden, unlocked: ["salt-gate"], openWorld: false,
-                              setOpenWorld: { _ in }, reveal: { _ in })
+                    WorldList(seen: Self.worldSeen, hidden: Self.worldHidden, unlocked: ["salt-gate"], reveal: { _ in })
                         .navigationTitle("World")
                         .navigationBarTitleDisplayMode(.inline)
                 }
@@ -277,7 +281,7 @@ struct LayoutGallery: View {
             // A guided tour's card: a first step (no Back), a step waiting for the player and the
             // longest step, with an outlined spot under them.
             ForEach(Self.tourCards, id: \.self) { run in TourCard(run: run) }
-        case .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .lookWindows, .rowWindows, .tableRules, .world,
+        case .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .lookWindows, .rowWindows, .tableRules, .tableRulesGuest, .world,
              .privacy, .statsQuestion, .sharedScreen, .themes, .themeEditor, .storyTheme, .welcome, .universe, .rowActions:
             EmptyView()
         }
@@ -318,6 +322,17 @@ struct LayoutGallery: View {
         r.setHouseRules("Once a session, anyone can spend their lucky coin to change one detail of a scene. Nobody's character dies without their player agreeing first.")
         return r
     }()
+
+    /// The made-up rules at a table with friends: a time limit, rounds on their own time and two content limits.
+    private static let tableRulesValues = TableRulesValues(
+        rules: tableRules, multiplayer: true, mode: .narrative, style: .party, voteLimit: 10, hiddenVotes: true,
+        tableMood: false, turnHours: 24, yourCall: true,
+        ceiling: [ContentDial.allCases[0].rawValue: 1, ContentDial.allCases[1].rawValue: 2])
+
+    /// The host's controls, doing nothing: the gallery only draws the page.
+    private static let noChanges = TableRulesChanges(
+        mode: { _ in }, voteLimit: { _ in }, hiddenVotes: { _ in }, tableMood: { _ in }, turnHours: { _ in },
+        yourCall: { _ in }, ceiling: { _, _ in }, openWorld: { _ in }, save: { _ in })
 
     /// A made-up table as the shared screen gets it: a vote under way after a move with a fate check.
     private static var screenState: TableState {

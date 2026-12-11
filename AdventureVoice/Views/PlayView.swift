@@ -13,8 +13,6 @@ struct PlayView: View {
     @State private var showInvite = false
     @State private var showTableRules = false
     @State private var showMyCharacter = false
-    @State private var showStoryRules = false
-    @State private var showRulesWizard = false
     @State private var showTheme = false
     @State private var tableTheme: TableTheme?         // the story's theme, read when the story opens and kept here
     @State private var asking: AskRequest?
@@ -179,9 +177,9 @@ struct PlayView: View {
                       secret: { id in session.openSecret(for: id) }, askFirst: { session.askEveryoneFirst() },
                       confess: { showConfess = true }, skip: { windows.ask(SkipConfirmation.question { session.requestSkip(by: session.party.active?.id) }) },
                       commands: { showCommands = true }, myCharacter: { showMyCharacter = true },
-                      voices: { showVoices = true }, looks: { picturesTab = .looks }, storyRules: { showStoryRules = true },
+                      voices: { showVoices = true }, looks: { picturesTab = .looks },
                       settings: { showSettings = true }, storySoFar: { PhoneStats.used(.storySoFar); showStorySoFar = true },
-                      rulesWizard: { showRulesWizard = true }, theme: { showTheme = true })
+                      theme: { showTheme = true })
                 .equatable()
                 .tourSpot(.storyMenu)
         }
@@ -251,10 +249,8 @@ struct PlayView: View {
         .window(isPresented: $showVoices) { CastVoicesView(session: session) }
         .window(isPresented: $showParty, onDismiss: reofferPrivateScreen) { PartyView(session: session) }
         .window(isPresented: $showMyCharacter) { MyCharacterSheet(session: session) }
-        .window(isPresented: $showStoryRules) { StoryRulesView(session: session) }
-        .window(isPresented: $showRulesWizard, onDismiss: offerApplyForRules) { TableRulesWizard(rules: session.tableRules ?? TableRules(), save: { session.saveTableRules($0) }) }
         .window(isPresented: $showInvite) { InviteSheet(session: session) }
-        .window(isPresented: $showTableRules) { TableRulesView(session: session) }
+        .window(isPresented: $showTableRules) { HostTableRulesPage(session: session) }
         .window(item: $session.privateScreen) { PrivateScreenView(session: session, screen: $0).presentationDetents([.large]) }
         .window(isPresented: $showConfess) {
             ConfessionalSheet(character: session.retoucher.map { $0.character.isEmpty ? $0.name : $0.character } ?? "your character",
@@ -455,16 +451,6 @@ struct PlayView: View {
     }
 
     /// A private screen that came up while another sheet was open couldn't show, so offer it again.
-    /// After the host changed the table rules: the DM plays by them from the next move, and Apply now is offered to
-    /// send them at once (never sent by themselves; it spends the host's DM use).
-    private func offerApplyForRules() {
-        guard session.rulesWaiting, session.applyNowBlocked == nil else { return }
-        windows.ask(Question(title: "Use the new rules now?",
-                             message: "The DM plays by them from the next move. Apply now sends them at once, with anything else waiting, and the options change if they need to.",
-                             choices: [Question.Choice(title: "Apply now") { session.applyNow() }, .cancel("With the next move")],
-                             alert: true))
-    }
-
     private func reofferPrivateScreen() {
         guard let waiting = session.privateScreen else { session.offerPrivateScreen(); return }
         session.privateScreen = nil
@@ -1043,7 +1029,7 @@ private struct RedrawCard: View {
     }
 }
 
-/// The play screen's "..." menu, the same sections and items on every phone: Talk, Story, Table, This story. Equal when
+/// The play screen's "..." menu, the same sections and items on every phone: Talk, Story, Table, Settings. Equal when
 /// what it shows is the same, so the screen updating (narration moving to the next line or voice) leaves an
 /// open menu alone instead of rebuilding it mid-scroll.
 private struct StoryMenu: View, Equatable {
@@ -1058,8 +1044,7 @@ private struct StoryMenu: View, Equatable {
     let setHandsFree: (Bool) -> Void
     let ask, guide, pictures, undoLast, redoLast, stepBack, players, invite, tableRules: () -> Void
     let privateMessages, secret: (UUID) -> Void
-    let askFirst, confess, skip, commands, myCharacter, voices, looks, storyRules, settings, storySoFar: () -> Void
-    let rulesWizard: () -> Void    // the story's table rules (pace, tone, difficulty...); this menu is on the host's phone only
+    let askFirst, confess, skip, commands, myCharacter, voices, looks, settings, storySoFar: () -> Void
     let theme: () -> Void          // the story's theme and how the table shares it
 
     static func == (a: StoryMenu, b: StoryMenu) -> Bool {
@@ -1089,9 +1074,6 @@ private struct StoryMenu: View, Equatable {
             Section("Table") {
                 Button("Players", systemImage: "person.3", action: players)
                 Button("Invite", systemImage: "person.crop.circle.badge.plus", action: invite)
-                if multiplayer {
-                    Button("Turns and votes", systemImage: "slider.horizontal.3", action: tableRules)
-                }
                 Button("My character", systemImage: "person.crop.square", action: myCharacter)
                 // The same as on a joined phone, for the character whose turn it is on this phone.
                 if let me {
@@ -1103,12 +1085,11 @@ private struct StoryMenu: View, Equatable {
                     }
                 }
             }
-            Section("This story") {
+            Section("Settings") {
+                Button("Table rules", systemImage: "slider.horizontal.below.rectangle", action: tableRules)
                 Button("Voices", systemImage: "person.wave.2", action: voices)
                 Button("Looks", systemImage: "paintpalette", action: looks)
-                Button("Theme", systemImage: "swatchpalette", action: theme)
-                Button("Table rules", systemImage: "slider.horizontal.below.rectangle", action: rulesWizard)
-                Button("Story rules", systemImage: "checklist", action: storyRules)
+                Button("Story theme", systemImage: "swatchpalette", action: theme)
                 Button("App settings", systemImage: "gearshape", action: settings)
             }
         } label: {

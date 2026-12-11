@@ -203,4 +203,26 @@ final class TableRulesFlowTests: XCTestCase {
         XCTAssertTrue(DMToolRules.applyTableRules(["rules": "Dice"], to: nil).summary.contains("rules is one of Story only, Fate checks, House rules"))
         XCTAssertNil(DMToolRules.applyTableRules(["notes": ["rules": "x"]], to: nil).rules, "no words box on the Rules page")
     }
+
+    // MARK: The Table rules page (the same values on every phone)
+
+    func testThePageShowsEachWizardPagesValuesAndWords() {
+        var rules = TableRules()
+        rules.set("tone", to: 4)
+        rules.setNote("A rival crew keeps turning up.", for: .story)
+        rules.setHouseRules("Anyone can spend a lucky coin once a session.")
+        XCTAssertEqual(rules.shown(.rules), [TableRules.Shown(title: "Rules", value: "Story only")])
+        XCTAssertEqual(rules.words(.rules), "", "house rules show only while they're the choice")
+        XCTAssertEqual(rules.shown(.story).map(\.title), ["Pace", "Tone", "Who steers", "World building", "Open questions"])
+        XCTAssertEqual(rules.shown(.story)[1].value, "Grim")
+        XCTAssertEqual(rules.words(.story), "A rival crew keeps turning up.")
+        XCTAssertTrue(rules.shown(.content).isEmpty, "the Content page has words and the table's limits, no sliders")
+        XCTAssertEqual(rules.shown(.table).map(\.title), ["Secrets between players"])
+
+        rules.choose(.fateChecks)
+        XCTAssertEqual(rules.shown(.rules).map(\.value), ["Fate checks", "Big moments"])
+        rules.choose(.houseRules)
+        XCTAssertEqual(rules.words(.rules), "Anyone can spend a lucky coin once a session.")
+        XCTAssertEqual(rules.shown(.rules).map(\.value), ["House rules"])
+    }
 }

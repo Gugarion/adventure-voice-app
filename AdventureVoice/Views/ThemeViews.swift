@@ -1,11 +1,11 @@
 import SwiftUI
 import UIKit
 
-// Themes on screen: Settings > Theme (the player's app theme, light or dark, plain story text, their own themes),
-// the theme editor (exact colours, or quick mode from two), and a story's Theme page (the host's Off, Suggest or
-// Lock, and each player's own pick). The rules are Core/ThemeRules.swift and Core/ThemeChoice.swift.
+// Themes on screen: Settings > App theme (the player's app theme, light or dark, plain story text, their own themes),
+// the theme editor (exact colours, or quick mode from two), and a story's Story theme page (the host's Off, Suggest
+// or Lock, each player's own pick, and a link to App theme). The rules are Core/ThemeRules.swift and Core/ThemeChoice.swift.
 
-/// Settings > Theme.
+/// Settings > App theme.
 struct ThemeSettingsView: View {
     @ObservedObject private var themes = Themes.shared
     @AppStorage(AppAppearance.key) private var appearance = AppAppearance.dark.rawValue
@@ -51,7 +51,7 @@ struct ThemeSettingsView: View {
                 }
             }
         }
-        .navigationTitle("Theme")
+        .navigationTitle("App theme")
     }
 
     /// A new theme starts as a copy of the app theme, to change from there.
@@ -301,7 +301,7 @@ struct ThemePreview: View {
     }
 }
 
-/// A story's Theme page on the host's phone (and in a story played alone, where the player is the host): the
+/// A story's Story theme page on the host's phone (and in a story played alone, where the player is the host): the
 /// story's theme, how it's shared with the table, and this player's own pick.
 struct StoryThemeView: View {
     let storyID: UUID
@@ -363,8 +363,9 @@ struct StoryThemeView: View {
                     }
                 }
                 OwnStoryPick(storyID: storyID, table: table)
+                AppThemeLink()
             }
-            .navigationTitle("Theme")
+            .navigationTitle("Story theme")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
         }
@@ -377,7 +378,7 @@ struct StoryThemeView: View {
     }
 }
 
-/// A story's Theme page on a joined phone: this player's own pick, and the host's theme to keep a copy of.
+/// A story's Story theme page on a joined phone: this player's own pick, and the host's theme to keep a copy of.
 struct GuestThemeView: View {
     let storyID: UUID?
     let table: TableTheme?
@@ -401,8 +402,9 @@ struct GuestThemeView: View {
                     }
                 }
                 if let storyID { OwnStoryPick(storyID: storyID, table: table) }
+                AppThemeLink()
             }
-            .navigationTitle("Theme")
+            .navigationTitle("Story theme")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
         }
@@ -432,5 +434,17 @@ private struct OwnStoryPick: View {
             Text("Your own theme for this story, on this phone.")
         }
         .disabled(locked)
+    }
+}
+
+/// The way from a story's Story theme page to the player's App theme in App settings: the same page, not a copy,
+/// drawn in the player's own theme as App settings is.
+private struct AppThemeLink: View {
+    var body: some View {
+        Section {
+            NavigationLink("App theme") { ThemeSettingsView().appThemed() }
+        } footer: {
+            Text("Light or dark, the app's theme and plain story text, for every story.")
+        }
     }
 }
