@@ -10,3 +10,5 @@ AdventureVoice/Resources/story-*.md
 __pycache__/
 *.pyc
 .build/
+# The PC helper's debug mirror (pictures and story backups from the phone)
+tools/pc-helper/debug/

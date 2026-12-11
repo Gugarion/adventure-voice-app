@@ -14,8 +14,12 @@ Endpoints (listens on 127.0.0.1; put it behind `tailscale serve` so only your ta
     POST /stop?what=comfy   -> stops it now
     GET  /pictures          -> recent app pictures in ComfyUI's output folder, newest first
     GET  /picture?name=...  -> one of those pictures (PNG)
+    POST /debug/picture     -> a picture the phone painted, with its prompt and references (JSON, the app's
+                               debug mirror); saved in --debug-dir/<story>/ as <UTC time>_<tag>.png/.json
+    POST /debug/story?id=..&title=..  -> one story's backup (JSON); saved as <story>/story_<UTC time>.json
 """
 import argparse
+import base64
 import hmac
 import json
 import os
@@ -27,6 +31,62 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+DEBUG_LIMIT = 60 * 1024 * 1024      # largest debug body taken (a picture, three references, a story backup)
+
+
+def safe_part(text, fallback):
+    """Letters, digits, - and _ only, so a name from the phone can't leave the debug folder."""
+    kept = "".join(c if c.isalnum() or c in "-_" else "_" for c in str(text or ""))[:60].strip("_")
+    return kept or fallback
+
+
+def story_folder(debug_dir, story_id, title):
+    return os.path.join(debug_dir, f"{safe_part(title, 'story')}_{safe_part(story_id, 'story')[:8]}")
+
+
+def utc_stamp():
+    now = time.time()
+    return time.strftime("%Y%m%d-%H%M%S", time.gmtime(now)) + f"-{int(now * 1000) % 1000:03d}"
+
+
+def save_debug_picture(debug_dir, body):
+    """Saves one mirrored picture: the PNG, each reference as a JPEG, and the rest as JSON. Returns the JSON path.
+    Raises ValueError for a body that isn't the app's JSON."""
+    data = json.loads(body)
+    if not isinstance(data, dict):
+        raise ValueError("not a JSON object")
+    story = data.get("story") if isinstance(data.get("story"), dict) else {}
+    folder = story_folder(debug_dir, story.get("id"), story.get("title"))
+    os.makedirs(folder, exist_ok=True)
+    stem = os.path.join(folder, f"{utc_stamp()}_{safe_part(data.get('tag'), 'picture')}")
+    files = {}
+    picture = data.pop("picture", None)
+    if isinstance(picture, str) and picture:
+        with open(stem + ".png", "wb") as f:
+            f.write(base64.b64decode(picture, validate=True))
+        files["picture"] = os.path.basename(stem + ".png")
+    refs = []
+    for i, ref in enumerate(data.pop("references", None) or [], 1):
+        if isinstance(ref, str) and ref:
+            with open(f"{stem}_ref{i}.jpg", "wb") as f:
+                f.write(base64.b64decode(ref, validate=True))
+            refs.append(os.path.basename(f"{stem}_ref{i}.jpg"))
+    files["references"] = refs
+    data["files"] = files
+    with open(stem + ".json", "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2, ensure_ascii=False)
+    return stem + ".json"
+
+
+def save_debug_story(debug_dir, story_id, title, body):
+    """Saves one story's backup as it came. Returns its path. Raises ValueError when it isn't JSON."""
+    json.loads(body)
+    folder = story_folder(debug_dir, story_id, title)
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, f"story_{utc_stamp()}.json")
+    with open(path, "wb") as f:
+        f.write(body)
+    return path
 
 
 class Service:
@@ -88,6 +148,8 @@ def main():
     ap.add_argument("--comfy-port", type=int, default=8188)
     ap.add_argument("--idle-minutes", type=float, default=20, help="stop a service after this long unused")
     ap.add_argument("--log-dir", default=HERE)
+    ap.add_argument("--debug-dir", default=None,
+                    help="where pictures and stories the app sends for debugging are saved (default: <log-dir>/debug)")
     ap.add_argument("--picture-prefix", default="adventure", help="file name prefix of the app's pictures in ComfyUI's output folder")
     ap.add_argument("--reserve-vram", default="3",
                     help="GB of video memory ComfyUI leaves free; without it a 12 GB card overfills, spills into "
@@ -96,6 +158,7 @@ def main():
                     help="shared secret the app must send in the X-Adventure-Token header")
     a = ap.parse_args()
     token = a.token.strip()
+    debug_dir = a.debug_dir or os.path.join(a.log_dir, "debug")
 
     py_embedded = os.path.join(a.comfy_dir, "python_embeded", "python.exe")
     comfy = Service("comfy",
@@ -175,12 +238,36 @@ def main():
             path = urlsplit(self.path).path
             if not self.allowed():
                 return
+            if path in ("/debug/picture", "/debug/story"):
+                return self.debug(path)
             ts = self.targets()
             if ts is None or path not in ("/start", "/stop", "/touch"):
                 return self.reply(404, {"error": "use /start, /stop or /touch with what=comfy|all"})
             for s in ts:
                 s.start() if path == "/start" else s.stop() if path == "/stop" else setattr(s, "last_used", time.time())
             self.reply(200, self.status())
+
+        def debug(self, path):
+            """The app's debug mirror: saves what it sent under the debug folder."""
+            try:
+                length = int(self.headers.get("Content-Length", ""))
+            except ValueError:
+                return self.reply(411, {"error": "Content-Length needed"})
+            if length <= 0 or length > DEBUG_LIMIT:
+                return self.reply(413, {"error": f"body must be 1 byte to {DEBUG_LIMIT} bytes"})
+            body = self.rfile.read(length)
+            try:
+                if path == "/debug/picture":
+                    saved = save_debug_picture(debug_dir, body)
+                else:
+                    q = parse_qs(urlsplit(self.path).query)
+                    saved = save_debug_story(debug_dir, q.get("id", [""])[0], q.get("title", [""])[0], body)
+            except (ValueError, TypeError) as e:          # bad JSON or base64 (binascii.Error is a ValueError)
+                return self.reply(400, {"error": f"not saved: {e}"})
+            except OSError as e:
+                return self.reply(500, {"error": f"not saved: {e}"})
+            print(f"debug: saved {saved}", flush=True)
+            self.reply(200, {"saved": os.path.basename(saved)})
 
         def log_message(self, fmt, *args):
             pass
