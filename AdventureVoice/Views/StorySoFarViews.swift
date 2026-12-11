@@ -104,9 +104,9 @@ struct StorySoFarList: View {
                             Text(c.text)
                             if !c.name.isEmpty { Text(c.name).font(.caption).foregroundStyle(.secondary) }
                         }
-                        .swipeActions {
-                            if let remove { Button("Remove", role: .destructive) { remove(c.id) } }
-                        }
+                        .rowActions("this correction", remove.map { remove in
+                            [.remove(ask: "Remove this correction?", message: "It won't go to the DM.") { remove(c.id) }]
+                        } ?? [])
                     }
                     if let apply {
                         Button(action: apply) {
@@ -144,7 +144,6 @@ struct StorySoFarList: View {
     private var waitingFooter: String {
         guard apply != nil else { return "Goes to the DM with the next move, or sooner if the host sends it." }
         var t = "Goes to the DM with the next move, or tap Apply now to send everything waiting at once. The options change only if they need to."
-        if remove != nil { t += " Swipe left on a note to take it back." }
         if let applyBlocked { t += "\n" + applyBlocked }
         return t
     }

@@ -573,6 +573,7 @@ private struct EntryView: View {
                 ReadingText(text: passage, links: session.worldLinks, narrator: session.phoneNarrator,
                             active: isLatest && !session.streaming)
                     .tourSpot(.story, active: isLatest)
+                    // Exempt from row actions (RowActionRulesTests): the visible TurnActionsMenu carries the same actions.
                     .contextMenu {
                         Button("Ask about this", systemImage: "questionmark.bubble") { ask(passage) }
                         Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = passage }

@@ -122,11 +122,8 @@ struct VisualGuideView: View {
                                             picture: e.referenceImage.map { StoryStore.shared.imageURL($0, story: session.story) })
                                 }
                                 .buttonStyle(.plain)
-                                .swipeActions {
-                                    if e.kind == SharedDesignRules.kind {
-                                        Button("Delete", systemImage: "trash", role: .destructive) { deletingDesign = e }
-                                    }
-                                }
+                                // A shared design can be deleted; the screen asks first (deletingDesign).
+                                .rowActions(e.name, e.kind == SharedDesignRules.kind ? [.removeAsked("Delete design") { deletingDesign = e }] : [])
                             }
                         }
                     }
@@ -545,8 +542,9 @@ extension LookEditor {
                     .buttonStyle(.borderless)
                     .accessibilityLabel("Take \(name) off \(entry.name)")
                 }
+                // The red minus is its one action, already in sight; VoiceOver gets it as an action too.
+                .accessibilityAction(named: "Take it off") { session.removeDesign(use.key, from: entry.key) }
             }
-            .onDelete { set in set.map { mine[$0].key }.forEach { session.removeDesign($0, from: entry.key) } }
             ForEach(fromKind, id: \.key) { use in
                 LabeledContent(guide.entry(use.key)?.name ?? use.key, value: "From the \(current.flatMap { guide.kind(of: $0) }?.name ?? "kind")")
             }

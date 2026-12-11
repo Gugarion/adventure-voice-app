@@ -9,7 +9,6 @@ import UIKit
 struct ThemeSettingsView: View {
     @ObservedObject private var themes = Themes.shared
     @AppStorage(AppAppearance.key) private var appearance = AppAppearance.dark.rawValue
-    @Environment(\.windows) private var windows
 
     var body: some View {
         Form {
@@ -37,11 +36,13 @@ struct ThemeSettingsView: View {
                     NavigationLink {
                         ThemeEditor(start: t) { _ = themes.save($0) }
                     } label: {
-                        ThemeLabel(theme: t)
+                        HStack {
+                            ThemeLabel(theme: t)
+                            Spacer(minLength: 0)
+                            RowActionsButton(name: t.name, actions: actions(t))
+                        }
                     }
-                    .swipeActions {
-                        Button("Delete", systemImage: "trash") { confirmDelete(t) }.tint(ThemeStyle.theme(.alert))
-                    }
+                    .rowActions(t.name, actions(t), button: false)
                 }
                 NavigationLink {
                     ThemeEditor(start: newTheme) { _ = themes.save($0) }
@@ -61,10 +62,9 @@ struct ThemeSettingsView: View {
         return t
     }
 
-    private func confirmDelete(_ t: Theme) {
-        windows.ask(Question(title: "Delete \u{201C}\(t.name)\u{201D}?",
-                             message: "Anything using it goes back to Ember.",
-                             choices: [Question.Choice(title: "Delete", role: .destructive) { themes.delete(t.id) }, .cancel()]))
+    /// A theme of your own: Delete, asked first.
+    private func actions(_ t: Theme) -> [RowAction] {
+        [.remove("Delete", ask: "Delete \u{201C}\(t.name)\u{201D}?", message: "Anything using it goes back to Ember.") { themes.delete(t.id) }]
     }
 }
 

@@ -97,9 +97,14 @@ struct PronunciationsView: View {
                                         Text(p.term).font(.headline)
                                         Text(p.sounds + (p.ipa.map { " · /\($0)/" } ?? "")).font(.caption).foregroundStyle(.secondary)
                                     }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
-                                .swipeActions { Button("Delete", role: .destructive) { session.removePronunciation(p.id) } }
+                                .rowActions(p.term, [.remove("Delete", ask: "Delete how to say \u{201C}\(p.term)\u{201D}?",
+                                                             message: "The voices go back to their own guess.") {
+                                    session.removePronunciation(p.id)
+                                }])
                             }
                         }
                     }

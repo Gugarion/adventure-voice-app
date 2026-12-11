@@ -22,15 +22,10 @@ struct PartyView: View {
                                 }
                                 Spacer()
                                 if p.id == session.party.hostID { Text("Host").font(.caption).foregroundStyle(.secondary) }
-                                Menu { actions(p) } label: {
-                                    Image(systemName: "ellipsis.circle").frame(minWidth: 44, minHeight: 44)
-                                }
-                                .buttonStyle(.borderless)      // its own tap, not the row's
-                                .accessibilityLabel("Actions for \(p.name)")
+                                RowActionsButton(name: p.name, actions: actions(p))
                             }
                         }
-                        .swipeActions { actions(p) }
-                        .contextMenu { actions(p) }
+                        .rowActions(p.name, actions(p), button: false)
                     }
                     Button("Add a player", systemImage: "person.badge.plus") { adding = true }
                     if !session.party.removedPhones.isEmpty {
@@ -94,15 +89,16 @@ struct PartyView: View {
     }
 
     /// Step away or come back, make host, remove from the table: from the row's "..." button, a swipe or a long press.
-    @ViewBuilder private func actions(_ p: PartyPlayer) -> some View {
-        Button(p.present ? "Step away" : "I'm back", systemImage: "figure.walk") { session.setPresent(p.id, !p.present) }.tint(ThemeStyle.theme(.accent))
+    /// Remove from table asks on the screen's root (removing).
+    private func actions(_ p: PartyPlayer) -> [RowAction] {
+        var out = [RowAction(title: p.present ? "Step away" : "I'm back", systemImage: "figure.walk") { session.setPresent(p.id, !p.present) }]
         if p.id != session.party.hostID {
-            Button("Make host", systemImage: "crown") { session.makeHost(p.id, withMainCharacter: false) }.tint(ThemeStyle.theme(.quietText))
+            out.append(RowAction(title: "Make host", systemImage: "crown") { session.makeHost(p.id, withMainCharacter: false) })
         }
         if session.playsOnOwnPhone(p) {
-            // No destructive role: in a swipe that would slide the row away before the confirmation.
-            Button("Remove from table", systemImage: "person.crop.circle.badge.xmark") { removing = p }.tint(ThemeStyle.theme(.alert))
+            out.append(.removeAsked("Remove from table", systemImage: "person.crop.circle.badge.xmark") { removing = p })
         }
+        return out
     }
 
     private func status(_ p: PartyPlayer) -> String {
@@ -335,8 +331,11 @@ struct PlayerEditor: View {
             }
             if !player.held.isEmpty {
                 Section("Waiting for them") {
-                    ForEach(player.held, id: \.self) { Text($0) }
-                        .onDelete { player.held.remove(atOffsets: $0) }
+                    ForEach(player.held, id: \.self) { d in
+                        Text(d).rowActions("this message", [.remove("Delete", ask: "Delete this waiting message?") {
+                            player.held.removeAll { $0 == d }
+                        }])
+                    }
                 }
             }
             if !isNew, mine {
@@ -481,6 +480,12 @@ struct PartyBar: View {
         .disabled(!p.present)
         .accessibilityAddTraits(active ? .isSelected : [])
         .accessibilityAction(named: "Secret move") { session.openSecret(for: p.id) }
+        .accessibilityActions {
+            if !p.inbox.isEmpty {
+                Button("Private messages") { session.privateScreen = GameSession.PrivateScreen(playerID: p.id) }
+            }
+        }
+        // Exempt from row actions (RowActionRulesTests): a chip is too small for a "…" button at large text sizes.
         .contextMenu {
             Button("Secret move", systemImage: "eye.slash") { session.openSecret(for: p.id) }
             if !p.inbox.isEmpty {

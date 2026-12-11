@@ -22,22 +22,29 @@ struct DossierChangesSection: View {
                         .font(.caption2).foregroundStyle(.secondary)
                     if let words = Self.words(l) { Text(words).font(.caption) }
                 }
-                .swipeActions {
-                    Button("Remove", systemImage: "trash", role: .destructive) { session.removeLayer(l.id, on: entry.key) }
-                    if l.applies(at: now) && l.end == nil && l.lasts != .permanent {
-                        Button("End now", systemImage: "stop.circle") { session.endLayer(l.id, on: entry.key) }
-                        Button("Lasting", systemImage: "pin") { session.makeLayerPermanent(l.id, on: entry.key) }
-                    }
-                }
+                .rowActions(l.label, actions(l, now: now))
             }
             Button("Add a change", systemImage: "plus") { adding = true }
         } header: {
             Text("Changes over time")
         } footer: {
-            Text(layers.isEmpty
-                 ? "An injury, a spell, ageing or a new outfit goes here, from the moment it happens. Earlier pictures keep the look above."
-                 : "Swipe a change to end it now, make it lasting, or remove it if it was a mistake.")
+            if layers.isEmpty {
+                Text("An injury, a spell, ageing or a new outfit goes here, from the moment it happens. Earlier pictures keep the look above.")
+            }
         }
+    }
+
+    /// End now and Make it lasting while a change applies and has no end yet; Remove always.
+    private func actions(_ l: LookLayer, now: StoryMoment) -> [RowAction] {
+        var out: [RowAction] = []
+        if l.applies(at: now) && l.end == nil && l.lasts != .permanent {
+            out.append(RowAction(title: "End now", systemImage: "stop.circle") { session.endLayer(l.id, on: entry.key) })
+            out.append(RowAction(title: "Make it lasting", systemImage: "pin") { session.makeLayerPermanent(l.id, on: entry.key) })
+        }
+        out.append(.remove(ask: "Remove this change?", message: "Use this for a mistake. To stop a change from now on, use End now.") {
+            session.removeLayer(l.id, on: entry.key)
+        })
+        return out
     }
 
     /// What a change paints, in a line.
