@@ -81,8 +81,10 @@ enum DMDescribe {
     static func parseBatch(_ reply: String, keys: [String], cutOff: Bool = false) -> [String: String] {
         let wanted = Set(keys)
         var out: [String: String] = [:]
-        let lines = reply.split(whereSeparator: \.isNewline)
-        for raw in cutOff ? lines.dropLast() : lines[...] {
+        let lines = reply.split(whereSeparator: \.isNewline).filter { !$0.allSatisfy(\.isWhitespace) }
+        // A reply cut right after a line break ends on a whole look.
+        let endsClean = reply.trimmingCharacters(in: .whitespaces).last?.isNewline ?? false
+        for raw in cutOff && !endsClean ? lines.dropLast() : lines[...] {
             var line = raw.trimmingCharacters(in: .whitespaces)
             while let f = line.first, f == "-" || f == "*" || f == "•" { line = String(line.dropFirst()).trimmingCharacters(in: .whitespaces) }
             if line.lowercased().hasPrefix("key ") { line = String(line.dropFirst(4)) }

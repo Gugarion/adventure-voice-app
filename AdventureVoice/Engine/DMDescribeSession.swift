@@ -75,6 +75,7 @@ extension GameSession {
             }
             notice = looks.isEmpty ? "The DM couldn't write the looks just now. Try again in a moment."
                 : "The DM wrote \(looks.count) look\(looks.count == 1 ? "" : "s"). Tap one to change it or ask again."
+                    + (reply.stop == .cutOff && looks.count < items.count ? " The last one ran out of room: ask again for it." : "")
         }
     }
 

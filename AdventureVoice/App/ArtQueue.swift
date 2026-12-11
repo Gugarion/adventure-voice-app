@@ -269,7 +269,13 @@ extension GameSession {
                 let photo = e.kind == "character" ? characterPhoto(e) : nil
                 let kind = photo == nil ? kindSheet(e) : nil
                 let figure = e.kind == "character" || e.kind == KindRules.kind
-                prompt = ImagePrompt(scene: e.name, style: visualGuide.style, looks: [(e.name, visualGuide.pictureLook(e, world: world))],
+                var look = visualGuide.pictureLook(e, world: world)
+                // A human kind's member is painted from words (see kindSheet): its traits every member shows go in them.
+                if photo == nil, kind == nil, let k = visualGuide.kind(of: e), KindRules.isHuman(k.name),
+                   let line = DossierRules.mustShowLine(kindName: k.name, card: k.card) {
+                    look += (look.isEmpty ? "" : " ") + line
+                }
+                prompt = ImagePrompt(scene: e.name, style: visualGuide.style, looks: [(e.name, look)],
                                      references: (photo ?? kind?.image).map { [$0] } ?? [], seed: 0,
                                      kind: figure ? .characterSheet : .placeSheet)
                 prompt.kindName = kind?.name

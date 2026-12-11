@@ -45,9 +45,11 @@ enum KindRules {
 
     private static let clothes = #"\b(?:cloth\w*|clad|dressed|wear\w*|garb|attire|outfit\w*|shirts?|tunics?|robes?|dress(?:es)?|gowns?|coats?|cloaks?|capes?|armou?r\w*|jerkins?|vests?|trousers|breeches|skirts?|kilts?|wool\w*|linen|leather|silk\w*|furs?|uniforms?|livery)\b"#
 
-    /// A kind that is plain humans ("Humans", "Humankind"), whose ears and faces need no words.
+    /// A kind that is plain humans ("Humans", "Northern Humans", "Humans of the Vale", "Humankind"), whose ears and
+    /// faces need no words. One word may go in front ("Lowland Humans") but not "half"; "Men" counts only alone.
     static func isHuman(_ kindName: String) -> Bool {
-        kindName.range(of: #"^\s*(?:the\s+)?(?:humans?|humankind|mankind|men)\s*$"#, options: [.regularExpression, .caseInsensitive]) != nil
+        kindName.range(of: #"^\s*(?:the\s+)?(?:(?:(?!half\b)[\p{L}'-]+\s+)?(?:humans?|humankind|human\s*folk)|mankind|men)(?:\s+of\s+.+)?\s*$"#,
+                       options: [.regularExpression, .caseInsensitive]) != nil
     }
 
     /// A member's look with their kind's in front: "One of the Ashkin: <shared traits>. <their own look>".

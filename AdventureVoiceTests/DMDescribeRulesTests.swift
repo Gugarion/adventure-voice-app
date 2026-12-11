@@ -67,6 +67,8 @@ final class DMDescribeRulesTests: XCTestCase {
         let cut = "ossari-people: Upright, with slate-grey skin.\nmerrow-sigil: A white wave curling over a"
         XCTAssertEqual(DMDescribe.parseBatch(cut, keys: items.map(\.key)).count, 2)
         XCTAssertEqual(DMDescribe.parseBatch(cut, keys: items.map(\.key), cutOff: true), ["ossari-people": "Upright, with slate-grey skin."])
+        XCTAssertEqual(DMDescribe.parseBatch(cut + "\n ", keys: items.map(\.key), cutOff: true), ["ossari-people": "Upright, with slate-grey skin."])
+        XCTAssertEqual(DMDescribe.parseBatch(cut + " field.\n", keys: items.map(\.key), cutOff: true).count, 2)
     }
 
     func testBatchIsCapped() {

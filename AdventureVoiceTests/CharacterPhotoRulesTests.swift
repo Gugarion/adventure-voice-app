@@ -77,6 +77,15 @@ final class CharacterPhotoRulesTests: XCTestCase {
         XCTAssertTrue(kept.hasSuffix(" here"), kept)
         let sentences = String(repeating: "A plain grey cloak. ", count: 30)
         XCTAssertTrue(CharacterPhotoRules.cleanLook(sentences).hasSuffix("grey cloak."))
+        // A cut right on a phrase break keeps the last phrase.
+        let exact = String(repeating: "x", count: 486) + ", a grey cloak"
+        XCTAssertEqual(exact.count, 500)
+        XCTAssertEqual(CharacterPhotoRules.cleanLook(exact + ", more words here"), exact)
+        // A point between digits is no phrase break; one long phrase ends at a whole word, not "with".
+        let tall = String(repeating: "z", count: 200) + ", 5.5 feet tall " + String(repeating: "worn with ", count: 40)
+        let kept2 = CharacterPhotoRules.cleanLook(tall)
+        XCTAssertTrue(kept2.hasSuffix("worn"), kept2)
+        XCTAssertTrue(kept2.contains("5.5 feet"))
         XCTAssertEqual(CharacterPhotoRules.cleanLook("  \n "), "")
     }
 

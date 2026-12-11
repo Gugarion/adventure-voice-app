@@ -114,10 +114,26 @@ enum CharacterPhotoRules {
         s = s.trimmingCharacters(in: CharacterSet(charactersIn: "\"“” ").union(.whitespaces))
         guard s.count > maxLook else { return s }
         let cut = String(s.prefix(maxLook))
-        guard let end = cut.lastIndex(where: { ",.;".contains($0) }),
-              cut.distance(from: cut.startIndex, to: end) >= maxLook / 2 else { return cut }
-        let whole = cut[..<end].trimmingCharacters(in: .whitespaces)
-        return cut[end] == "." ? whole + "." : whole
+        let next = s[s.index(s.startIndex, offsetBy: maxLook)]
+        // The cut already falls on a phrase break: the last phrase is whole.
+        if ",;".contains(next) { return cut.trimmingCharacters(in: CharacterSet(charactersIn: ",; ")) }
+        if next == ".", !(cut.last?.isNumber ?? false) { return cut.trimmingCharacters(in: .whitespaces) + "." }
+        let chars = Array(cut)
+        let breaks = chars.indices.filter { i in
+            guard ",.;".contains(chars[i]) else { return false }
+            // "5.5 ft": a point between digits is not a phrase break.
+            return !(chars[i] == "." && i > 0 && i + 1 < chars.count && chars[i - 1].isNumber && chars[i + 1].isNumber)
+        }
+        if let end = breaks.last, end >= maxLook / 2 {
+            let whole = String(chars[..<end]).trimmingCharacters(in: .whitespaces)
+            return chars[end] == "." ? whole + "." : whole
+        }
+        // One long phrase: end at its last whole word, without a dangling joining word.
+        guard let space = cut.lastIndex(where: \.isWhitespace) else { return cut }
+        var words = cut[..<space].split(separator: " ")
+        let joining: Set<String> = ["and", "with", "on", "in", "of", "at", "a", "an", "the", "or"]
+        while let w = words.last, joining.contains(w.lowercased()) { words.removeLast() }
+        return words.joined(separator: " ")
     }
 
     /// The longest look kept.
