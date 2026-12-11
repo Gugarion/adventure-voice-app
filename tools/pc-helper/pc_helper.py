@@ -31,7 +31,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DEBUG_LIMIT = 60 * 1024 * 1024      # largest debug body taken (a picture, three references, a story backup)
+DEBUG_LIMIT = 60 * 1024 * 1024      # largest mirrored picture taken (a picture and its references)
+STORY_LIMIT = 1024 * 1024 * 1024    # largest story backup taken (it holds every picture of the story)
 
 
 def safe_part(text, fallback):
@@ -78,14 +79,30 @@ def save_debug_picture(debug_dir, body):
     return stem + ".json"
 
 
-def save_debug_story(debug_dir, story_id, title, body):
-    """Saves one story's backup as it came. Returns its path. Raises ValueError when it isn't JSON."""
-    json.loads(body)
+def save_debug_story(debug_dir, story_id, title, stream, length):
+    """Saves one story's backup as it came, read from `stream` in chunks (a backup carries every picture of the
+    story, so it can be hundreds of MB). Returns its path. Raises ValueError when it isn't a JSON object or is cut
+    short."""
     folder = story_folder(debug_dir, story_id, title)
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, f"story_{utc_stamp()}.json")
-    with open(path, "wb") as f:
-        f.write(body)
+    part = path + ".part"
+    try:
+        left, first = length, True
+        with open(part, "wb") as f:
+            while left > 0:
+                chunk = stream.read(min(left, 1024 * 1024))
+                if not chunk:
+                    raise ValueError("the backup was cut short")
+                if first and not chunk.lstrip().startswith(b"{"):
+                    raise ValueError("not a JSON object")
+                first = False
+                f.write(chunk)
+                left -= len(chunk)
+        os.replace(part, path)
+    finally:
+        if os.path.exists(part):
+            os.remove(part)
     return path
 
 
@@ -248,21 +265,24 @@ def main():
             self.reply(200, self.status())
 
         def debug(self, path):
-            """The app's debug mirror: saves what it sent under the debug folder."""
+            """The app's debug mirror: saves what it sent under the debug folder. Only with a token set, since it
+            writes large files to disk."""
+            if not token:
+                return self.reply(403, {"error": "set a token (--token) to take debug uploads"})
             try:
                 length = int(self.headers.get("Content-Length", ""))
             except ValueError:
                 return self.reply(411, {"error": "Content-Length needed"})
-            if length <= 0 or length > DEBUG_LIMIT:
-                return self.reply(413, {"error": f"body must be 1 byte to {DEBUG_LIMIT} bytes"})
-            body = self.rfile.read(length)
+            limit = DEBUG_LIMIT if path == "/debug/picture" else STORY_LIMIT
+            if length <= 0 or length > limit:
+                return self.reply(413, {"error": f"body must be 1 byte to {limit} bytes"})
             try:
                 if path == "/debug/picture":
-                    saved = save_debug_picture(debug_dir, body)
+                    saved = save_debug_picture(debug_dir, self.rfile.read(length))
                 else:
                     q = parse_qs(urlsplit(self.path).query)
-                    saved = save_debug_story(debug_dir, q.get("id", [""])[0], q.get("title", [""])[0], body)
-            except (ValueError, TypeError) as e:          # bad JSON or base64 (binascii.Error is a ValueError)
+                    saved = save_debug_story(debug_dir, q.get("id", [""])[0], q.get("title", [""])[0], self.rfile, length)
+            except (ValueError, TypeError, RecursionError) as e:  # bad JSON or base64 (binascii.Error is a ValueError)
                 return self.reply(400, {"error": f"not saved: {e}"})
             except OSError as e:
                 return self.reply(500, {"error": f"not saved: {e}"})

@@ -31,11 +31,28 @@ enum DebugMirror {
 
     /// A JPEG no bigger than `side` on its longer edge.
     static func jpeg(_ image: CGImage, side: Int) -> Data? {
+        let scale = min(1, Double(side) / Double(max(image.width, image.height, 1)))
+        let w = max(1, Int(Double(image.width) * scale)), h = max(1, Int(Double(image.height) * scale))
+        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        ctx.interpolationQuality = .high
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        guard let small = ctx.makeImage() else { return nil }
         let data = NSMutableData()
         guard let dest = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
-        let options: [CFString: Any] = [kCGImageDestinationImageMaxPixelSize: side, kCGImageDestinationLossyCompressionQuality: 0.85]
-        CGImageDestinationAddImage(dest, image, options as CFDictionary)
+        CGImageDestinationAddImage(dest, small, [kCGImageDestinationLossyCompressionQuality: 0.85] as CFDictionary)
         return CGImageDestinationFinalize(dest) ? data as Data : nil
+    }
+
+    /// The reference pictures the painter actually got: none on the web, the first in a custom ComfyUI
+    /// workflow (only with %REF_IMAGE%), up to three on the PC's built-in graph and on the iPhone.
+    static func sentReferences(_ p: ImagePrompt, backend: ImageBackend, by: String) -> [CGImage] {
+        if by == PollinationsBackend().name { return [] }
+        if let custom = backend as? ComfyUIBackend {
+            return custom.workflowTemplate.contains("%REF_IMAGE%") ? Array(p.references.prefix(1)) : []
+        }
+        if backend is PhonePainter { return Array(p.references.prefix(PhonePainter.paintsSmaller ? 2 : 3)) }
+        return Array(p.references.prefix(3))
     }
 }
 
@@ -48,7 +65,7 @@ extension ImagePrompt {
             "looks": DebugMirrorRules.pairs(looks),
             "referenceLooks": DebugMirrorRules.pairs(referenceLooks),
             "referenceKeys": .array(referenceKeys.map(JSON.string)),
-            "referenceCount": .number(Double(references.count)),
+            "referenceCount": .number(Double(references.count)),     // all asked for; "references" holds those sent
             "seed": .number(Double(seed)),
             "kind": .string(String(describing: kind)),
             "background": .array(background.map(JSON.string)),
@@ -74,7 +91,7 @@ extension GameSession {
         guard DebugMirror.isOn else { return }
         let fields = prompt?.debugFields
         let text = prompt.map { DebugMirror.sentText($0, backend: backend, by: by) }
-        let references = prompt?.references ?? []
+        let references = prompt.map { DebugMirror.sentReferences($0, backend: backend, by: by) } ?? []
         let storyID = story.id, title = story.title
         let service = phoneSettings.comfyBaseURL
         Task.detached(priority: .utility) {

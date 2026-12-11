@@ -1,5 +1,6 @@
 """Tests for the PC helper's debug mirror (saving what the app sends). Run: python -m unittest -v"""
 import base64
+import io
 import json
 import os
 import tempfile
@@ -10,6 +11,10 @@ import pc_helper
 
 def b64(data):
     return base64.b64encode(data).decode()
+
+
+def story(directory, story_id, title, body, length=None):
+    return pc_helper.save_debug_story(directory, story_id, title, io.BytesIO(body), len(body) if length is None else length)
 
 
 class DebugMirrorTests(unittest.TestCase):
@@ -44,14 +49,15 @@ class DebugMirrorTests(unittest.TestCase):
         path = pc_helper.save_debug_picture(self.dir, body)
         self.assertTrue(os.path.realpath(path).startswith(os.path.realpath(self.dir) + os.sep))
         self.assertEqual(os.path.dirname(os.path.dirname(path)), self.dir)
-        story = pc_helper.save_debug_story(self.dir, "/etc", "../..", b"{}")
-        self.assertEqual(os.path.dirname(os.path.dirname(story)), self.dir)
+        saved = story(self.dir, "/etc", "../..", b"{}")
+        self.assertEqual(os.path.dirname(os.path.dirname(saved)), self.dir)
 
     def test_a_story_backup_is_kept_as_it_came(self):
-        path = pc_helper.save_debug_story(self.dir, "5678efgh-1111", "Harbour Lights", b'{"stories": []}')
+        body = b'{"stories": [' + b'"x",' * 500_000 + b'"y"]}'           # bigger than one chunk
+        path = story(self.dir, "5678efgh-1111", "Harbour Lights", body)
         self.assertEqual(os.path.basename(os.path.dirname(path)), "Harbour_Lights_5678efgh")
         self.assertTrue(os.path.basename(path).startswith("story_"))
-        self.assertEqual(open(path, "rb").read(), b'{"stories": []}')
+        self.assertEqual(open(path, "rb").read(), body)
 
     def test_bodies_that_are_not_the_apps_json_are_refused(self):
         with self.assertRaises(ValueError):
@@ -61,7 +67,11 @@ class DebugMirrorTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             pc_helper.save_debug_picture(self.dir, json.dumps({"picture": "%%%"}).encode())
         with self.assertRaises(ValueError):
-            pc_helper.save_debug_story(self.dir, "id", "t", b"not json")
+            story(self.dir, "id", "t", b"not json")
+        with self.assertRaises(ValueError):                         # cut short: nothing is left behind
+            story(self.dir, "id", "t", b'{"a": 1}', length=100)
+        leftovers = [f for _, _, files in os.walk(self.dir) for f in files if f.startswith("story_")]
+        self.assertEqual(leftovers, [])
 
 
 if __name__ == "__main__":
