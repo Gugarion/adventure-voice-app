@@ -23,6 +23,12 @@ final class KindRulesTests: XCTestCase {
         XCTAssertEqual(KindRules.paintable("small round ears, brown fur", kindName: "Ursani"), "small round ears, brown fur")
         XCTAssertEqual(KindRules.paintable("long pointed ears", kindName: "Humans"), "long pointed ears")
         XCTAssertTrue(KindRules.isHuman("humans") && KindRules.isHuman("Humankind") && !KindRules.isHuman("Half-humans"))
+        for name in ["Northern Humans", "Humans of the Vale", "Humanfolk", "Human folk", "The Men", "Mankind"] {
+            XCTAssertTrue(KindRules.isHuman(name), name)
+        }
+        for name in ["Half humans", "Stone Men", "Humanoid lizards", "Elves", "Beast-men", "Human-eaters"] {
+            XCTAssertFalse(KindRules.isHuman(name), name)
+        }
         let member = KindRules.look("dark blue eyes", kindName: "Humans", kindLook: "Humans: upright people, with round ears.")
         XCTAssertEqual(member, "One of the Humans: Humans: upright people. dark blue eyes")
         XCTAssertEqual(KindRules.ownLook(member, kindName: "Humans", kindLook: "Humans: upright people, with round ears."), "dark blue eyes")
