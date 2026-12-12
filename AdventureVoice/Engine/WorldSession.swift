@@ -56,7 +56,7 @@ extension GameSession {
     /// Names in the story text that open an entry on this phone.
     var worldLinks: [NameLink] { WorldWire.nameLinks(hostWorldCards) }
 
-    // MARK: The host's World screen
+    // MARK: The world on the host's phone (the Codex)
 
     /// What the host may see: their own character's view plus the entries they unlocked with Spoilers (secrets
     /// included for those). Designs stay with the visual guide.

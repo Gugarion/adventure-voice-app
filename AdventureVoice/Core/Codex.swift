@@ -110,6 +110,18 @@ enum Codex {
         return Contents(shelves: shelve(items), hidden: rows)
     }
 
+    /// The visual guide's characters and places with a picture, for the Codex's Characters and places, without
+    /// any that would name an entry hidden from the host.
+    static func sheets(guide: [VisualEntry], hidden: [WorldEntry]) -> [VisualEntry] {
+        let ids = Set(hidden.map(\.id))
+        let names = Set(hidden.flatMap { [$0.name] + $0.aliases }.map(WorldRules.fold))
+        return guide.filter { e in
+            (e.kind == "character" || e.kind == "place") && e.referenceImage != nil
+                && !ids.contains(e.key) && !names.contains(WorldRules.fold(e.name))
+        }
+        .sorted { byName($0.name, $1.name) }
+    }
+
     /// A joined phone's lists, from the cards the host sent it.
     static func guest(cards: [WorldCard]) -> Contents {
         Contents(shelves: shelve(cards.map { c in

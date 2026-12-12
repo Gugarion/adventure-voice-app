@@ -12,8 +12,11 @@ extension GameSession {
     /// chose to reveal, the visual guide's characters and places with no entry yet, and the entries hidden from
     /// them, listed only as there. Never a world secret or another character's version.
     var codex: Codex.Contents {
-        Codex.host(seen: hostWorldView, cards: hostWorldCards, world: world, hidden: hiddenFromHost,
-                   unlocked: worldSpoilers, guide: visualGuide.entries)
+        let seen = hostWorldView                    // built once: it's the costly part
+        let ids = Set(seen.map(\.id))
+        let hidden = world.entries.filter { !$0.isRetired && $0.kind != .design && !ids.contains($0.id) }
+        return Codex.host(seen: seen, cards: hostWorldCards, world: world, hidden: hidden,
+                          unlocked: worldSpoilers, guide: visualGuide.entries)
     }
 
     /// A player's corrections still waiting for the DM, for their own phone.

@@ -370,5 +370,3 @@ struct GuestVoicesView: View {
         guest.objectWillChange.send()
     }
 }
-
-/

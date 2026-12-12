@@ -94,6 +94,14 @@ final class CodexTests: XCTestCase {
         XCTAssertTrue(kit.hidden.isEmpty, "a joined phone never hears what's hidden from it")
     }
 
+    func testCharactersAndPlacesNeverNameAHiddenEntry() {
+        var g = guide
+        for i in g.indices { g[i].referenceImage = "\(g[i].key).png" }
+        g.append(VisualEntry(key: "vow", kind: "place", name: "Ford shrine", look: "", referenceImage: "vow.png"))
+        let hidden = world().entries.filter { ["cave", "vow"].contains($0.id) }
+        XCTAssertEqual(Codex.sheets(guide: g, hidden: hidden).map(\.name), ["Kit", "Mira"])
+    }
+
     func testFind() {
         let c = host()
         XCTAssertEqual(Codex.find("tom", in: c).names.map(\.id), ["bell"])

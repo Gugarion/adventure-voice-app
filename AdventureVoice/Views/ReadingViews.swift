@@ -180,7 +180,7 @@ private struct PronunciationEditor: View {
     }
 }
 
-//// "Preparing narration..." while a turn is voiced before it plays (Settings > Reading aloud > Start reading when).
+/// "Preparing narration..." while a turn is voiced before it plays (Settings > Reading aloud > Start reading when).
 struct NarrationPrep: View {
     @ObservedObject var narrator: Narrator
 

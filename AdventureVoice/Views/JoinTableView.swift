@@ -1052,7 +1052,7 @@ struct GuestLimits: View {
     }
 }
 
-//// The host's voices and pictures arriving on this phone, with how far along they are. Play never waits:
+/// The host's voices and pictures arriving on this phone, with how far along they are. Play never waits:
 /// lines in a voice that isn't in yet are skipped, and pictures fill in as they come.
 struct TableDownloadsBar: View {
     @ObservedObject var guest: TableGuest

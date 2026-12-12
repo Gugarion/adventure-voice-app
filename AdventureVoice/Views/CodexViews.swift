@@ -276,9 +276,7 @@ struct CodexSheetsView: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        let sheets = session.visualGuide.entries
-            .filter { ($0.kind == "character" || $0.kind == "place") && $0.referenceImage != nil }
-            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        let sheets = Codex.sheets(guide: session.visualGuide.entries, hidden: session.hiddenFromHost)
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 16) {
