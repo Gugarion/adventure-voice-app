@@ -399,7 +399,7 @@ final class TableGuest: NSObject, ObservableObject {
     @Published var state: TableState?
     /// This phone's reactions on options that the host doesn't have yet (it may not be open): shown here meanwhile.
     @Published var waitingTaps: [(turn: Int, letter: String, emoji: String)] = []
-    @Published private(set) var notes = ""               // the story notes, kept from the last state that had them
+    @Published private(set) var storySoFar: StorySoFar.Page?   // the Story so far page, kept from the last state that had it
     @Published private(set) var world: [WorldCard] = []  // the world as this player knows it, kept between updates
     @Published var notice: String?
     // Playing over iCloud instead (see CloudHost.swift)
@@ -534,10 +534,10 @@ final class TableGuest: NSObject, ObservableObject {
             StayActive.alert(s.title, body, id: "table-turn", link: s.storyID.map { RejoinLink(table: $0, mode: rejoinMode).url })
         }
         lastAlerted = s.entries.last?.id ?? lastAlerted
-        if s.storyID != state?.storyID { notes = ""; world = [] }    // another table's notes and world never stay
+        if s.storyID != state?.storyID { storySoFar = nil; world = [] }    // another table's story so far and world never stay
         if let w = s.world { world = WorldWire.merge(w, into: world) }
         if let story = s.storyID, story != state?.storyID { removePaintedFaces(story: story) }
-        if let n = s.notes, n != notes { notes = n }
+        if let p = s.storySoFar, p != storySoFar { storySoFar = p }
         state = s
         updateQuiet()
         showNotices(s)
@@ -837,13 +837,13 @@ extension GameSession {
         }
         let creating = party.interviews.filter { !$0.value.done }.compactMap { UUID(uuidString: $0.key) }
         state.creating = creating.isEmpty ? nil : creating
-        // The notes can be long, so they go between turns rather than with every streamed word.
+        // The Story so far page can be long, so it goes between turns rather than with every streamed word.
         if phase != .thinking && liveText.isEmpty {
             if let id = playerID {
                 let mine = confessionals(by: id)
                 state.confessions = mine.isEmpty ? nil : mine
             }
-            state.notes = StoryStore.playerView(of: StoryStore.shared.bible(for: story)).trimmingCharacters(in: .whitespacesAndNewlines)
+            state.storySoFar = StorySoFar.page(notes: StoryStore.shared.bible(for: story))
         }
         return state
     }

@@ -120,7 +120,7 @@ final class WorldWireTests: XCTestCase {
                            live: "", busy: false, seats: [], mode: .narrative, spotlight: nil, reaction: nil,
                            you: you, yourMove: Self.secret, skipVote: nil)
         s.rejoinToken = Self.secret
-        s.notes = Self.secret
+        s.storySoFar = StorySoFar.Page(about: [Self.secret])
         s.confessions = [Self.secret]
         s.interview = [InterviewLine(dm: false, text: Self.secret)]
         s.corrections = [Self.secret]

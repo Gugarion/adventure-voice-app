@@ -68,7 +68,8 @@
         "reviewLore",
         "linkJoin",
         "listenCancelled",
-        "narrationSkipped"
+        "narrationSkipped",
+        "codex"
       ]
     },
     "picture" : {

@@ -6,7 +6,7 @@ import Foundation
 enum TableWire {
     static let service = "adv-table"           // also listed under NSBonjourServices in project.yml
     /// Raise when phones on different builds could misunderstand each other. Builds before this had none (1).
-    static let version = 13                    // 3: planning rounds; 4: undo with objections; 6: character photos; 7: iCloud only; 8: undo asks the players it affects; 9: Party choice, Your call, arc cards; 10: reaction faces drawn from recipes; 11: a reaction face of the player themself; 12: reactions on options outside a vote; 13: the world record instead of the lore glossary, table rules, corrections, the display role, fate results
+    static let version = 13                    // 3: planning rounds; 4: undo with objections; 6: character photos; 7: iCloud only; 8: undo asks the players it affects; 9: Party choice, Your call, arc cards; 10: reaction faces drawn from recipes; 11: a reaction face of the player themself; 12: reactions on options outside a vote; 13: the world record instead of the lore glossary, table rules, corrections, the display role, fate results, the Story so far page instead of the story notes
     static let mismatch = "The phones at this table have different versions of Adventure Together. Update every phone to the latest build so nothing goes missing."
 
     static func encode(_ m: TableMessage) -> Data? {
@@ -76,7 +76,7 @@ struct TableState: Codable {
     var voices: TableVoiceSet? = nil   // the host's voices, and whether players may change them
     var pronunciations: [Pronunciation]? = nil   // the story's pronunciation guide, so every phone says names the same
     var version: Int? = nil                      // the host's TableWire.version
-    var notes: String? = nil                     // the story notes without the DM Vault; sent between turns only
+    var storySoFar: StorySoFar.Page? = nil       // the Story so far page, built on the host (never the notes); between turns only
     var planSpan: String? = nil                  // planning round: the stretch of story time it covers
     var planEnds: Date? = nil                    // planning round: when the DM gets the plans that are in
     var undo: UndoProposal? = nil                // the host wants to step back past these players' turns
@@ -127,7 +127,7 @@ extension TableWire {
         d.you = nil
         d.yourMove = nil
         d.rejoinToken = nil
-        d.notes = nil
+        d.storySoFar = nil
         d.interview = nil
         d.interviewThinking = nil
         d.arcSuggestion = nil

@@ -1,0 +1,145 @@
+import Foundation
+
+/// The Codex: one place for everything the story has saved that this reader may see. Story so far first
+/// (StorySoFar.swift), then the world's names on shelves (people, places, groups and so on), then, on the host's
+/// phone, the entries hidden from them, listed only as there.
+///
+/// The lists are built here, from data that is already this reader's own view: the host's WorldRules.view for
+/// their character (plus the entries they chose to reveal), or a joined phone's WorldWire cards. An item never
+/// carries what only the DM knows: the revealed entry's card shows that, on the host's phone only.
+enum Codex {
+    /// A shelf of names, in the order the Codex shows them.
+    enum Shelf: String, CaseIterable, Identifiable {
+        case people, places, groups, peoplesAndCreatures, things, events, otherNames
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .people: return "People"
+            case .places: return "Places"
+            case .groups: return "Groups"
+            case .peoplesAndCreatures: return "Peoples and creatures"
+            case .things: return "Things"
+            case .events: return "Events"
+            case .otherNames: return "Other names"
+            }
+        }
+    }
+
+    /// The shelf a world entry goes on.
+    static func shelf(of kind: WorldEntry.Kind) -> Shelf {
+        switch kind {
+        case .person, .ruler: return .people
+        case .land, .realm, .settlement, .place: return .places
+        case .house, .faction: return .groups
+        case .people, .creature: return .peoplesAndCreatures
+        case .item, .vehicle: return .things
+        case .event: return .events
+        case .custom, .thread, .design: return .otherNames
+        }
+    }
+
+    /// One name on a shelf.
+    struct Item: Equatable, Identifiable {
+        var id: String
+        var name: String
+        var about: String = ""
+        var aliases: [String] = []
+        /// A player said so and the story hasn't confirmed it yet.
+        var claim = false
+        /// The host chose to see this entry in full (a spoiler, on their phone only).
+        var unlocked = false
+        /// False for a character or place that has a look in the visual guide but no world entry: a name only.
+        var entry = true
+    }
+
+    struct ShelfItems: Equatable, Identifiable {
+        var shelf: Shelf
+        var items: [Item]
+        var id: String { shelf.rawValue }
+    }
+
+    /// An entry hidden from the host: its name once the story showed it to the table, otherwise only that it's there.
+    struct Hidden: Equatable, Identifiable {
+        var id: String
+        var name: String
+    }
+
+    static let hiddenName = "Hidden entry"
+
+    struct Contents: Equatable {
+        var shelves: [ShelfItems] = []
+        var hidden: [Hidden] = []
+
+        var isEmpty: Bool { shelves.isEmpty && hidden.isEmpty }
+        var names: [Item] { shelves.flatMap(\.items) }
+    }
+
+    // MARK: Building the lists
+
+    /// The host's lists. `seen` is the host's own view (WorldRules.view for .host, designs left out) and `cards`
+    /// their character's wire cards, whose aliases are the ones that character may know; an entry the host
+    /// unlocked shows all its aliases. `hidden` are the entries the host can't see. `guide` adds the visual guide's
+    /// characters and places that have no entry the host can see, as names only, unless the name belongs to a
+    /// hidden entry.
+    static func host(seen: [WorldRules.Seen], cards: [WorldCard], world: World, hidden: [WorldEntry],
+                     unlocked: Set<String>, guide: [VisualEntry]) -> Contents {
+        let cardAliases = Dictionary(cards.map { ($0.id, $0.aliases ?? []) }, uniquingKeysWith: { a, _ in a })
+        var items: [(Shelf, Item)] = seen.map { s in
+            let open = unlocked.contains(s.id)
+            let aliases = open ? (world.entry(s.id)?.aliases ?? []) : (cardAliases[s.id] ?? [])
+            return (shelf(of: s.kind), Item(id: s.id, name: s.name, about: s.text, aliases: aliases, claim: s.claim, unlocked: open))
+        }
+        var taken = Set(items.flatMap { [$0.1.name] + $0.1.aliases }.map(WorldRules.fold))
+        // A hidden entry's names, so a guide look never names it.
+        taken.formUnion(hidden.flatMap { [$0.name] + $0.aliases }.map(WorldRules.fold))
+        for e in guide {
+            let name = e.name.trimmingCharacters(in: .whitespaces)
+            guard !name.isEmpty, !taken.contains(WorldRules.fold(name)) else { continue }
+            let shelf: Shelf
+            switch e.kind {
+            case "character": shelf = .people
+            case "place": shelf = .places
+            default: continue                     // species, designs, vehicles, objects and new kinds: not listed
+            }
+            taken.insert(WorldRules.fold(name))
+            items.append((shelf, Item(id: "guide:" + e.key, name: name, entry: false)))
+        }
+        let rows = hidden.map { Hidden(id: $0.id, name: $0.revealed ? $0.name : hiddenName) }
+            .sorted { byName($0.name, $1.name) }
+        return Contents(shelves: shelve(items), hidden: rows)
+    }
+
+    /// A joined phone's lists, from the cards the host sent it.
+    static func guest(cards: [WorldCard]) -> Contents {
+        Contents(shelves: shelve(cards.map { c in
+            (shelf(of: c.entryKind), Item(id: c.id, name: c.name, about: c.text, aliases: c.aliases ?? [], claim: c.isClaim))
+        }))
+    }
+
+    /// Find a name: the items whose name, other names or known text contain the words, and the hidden rows whose
+    /// shown name does. Empty words keep everything.
+    static func find(_ query: String, in contents: Contents) -> Contents {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return contents }
+        let has: (String) -> Bool = { $0.localizedCaseInsensitiveContains(q) }
+        let shelves = contents.shelves.compactMap { s -> ShelfItems? in
+            let found = s.items.filter { i in has(i.name) || i.aliases.contains(where: has) || has(i.about) }
+            return found.isEmpty ? nil : ShelfItems(shelf: s.shelf, items: found)
+        }
+        let hidden = contents.hidden.filter { $0.name != hiddenName && has($0.name) }
+        return Contents(shelves: shelves, hidden: hidden)
+    }
+
+    private static func byName(_ a: String, _ b: String) -> Bool {
+        a.localizedCaseInsensitiveCompare(b) == .orderedAscending
+    }
+
+    private static func shelve(_ items: [(Shelf, Item)]) -> [ShelfItems] {
+        let named = items.filter { !$0.1.name.trimmingCharacters(in: .whitespaces).isEmpty }
+        return Shelf.allCases.compactMap { shelf in
+            let on = named.filter { $0.0 == shelf }.map(\.1).sorted { byName($0.name, $1.name) }
+            return on.isEmpty ? nil : ShelfItems(shelf: shelf, items: on)
+        }
+    }
+}

@@ -154,7 +154,7 @@ enum TourCatalog {
                  text: "Tap the mic to say your move. Touch and hold it to turn on hands-free: the mic then opens by itself after each turn, so you can play without touching the phone.",
                  spot: .mic),
         TourStep(id: "menu", title: "Everything else",
-                 text: "The story menu has undo, the story so far, voices, pictures and settings.", spot: .storyMenu),
+                 text: "The story menu has undo, voices and settings, and the Codex: the story so far, names and pictures.", spot: .storyMenu),
         TourStep(id: "done", title: "That's the basics",
                  text: "Play on to the end of this little story, or leave any time. You can play the tutorial again from Settings > Guided tours."),
     ])
@@ -183,7 +183,7 @@ enum TourCatalog {
         TourStep(id: "own-words", title: "Your own move",
                  text: "Type or speak anything your character does or says.", spot: .typeBox),
         TourStep(id: "menu", title: "Your menu",
-                 text: "Your character, private messages, secret moves and the story so far are in the menu.", spot: .storyMenu),
+                 text: "Your character, private messages, secret moves and the Codex (the story so far, names and pictures) are in the menu.", spot: .storyMenu),
         TourStep(id: "done", title: "Enjoy the story",
                  text: "You can see this tour again from Settings > Guided tours."),
     ])
@@ -195,7 +195,7 @@ enum TourCatalog {
                  text: "Notes in brackets say what the DM just saved, and why. Pick an option to build the next piece.",
                  spot: .options, waitsFor: .pickedOption),
         TourStep(id: "guide", title: "See it all",
-                 text: "The story menu's Story guide shows everything saved: the world, looks, peoples, designs and changes over time.",
+                 text: "The story menu's Codex shows everything saved: the story so far, the world, looks, peoples and changes over time.",
                  spot: .storyMenu),
         TourStep(id: "done", title: "It's yours",
                  text: "Play to the end. When you leave, you can keep this kingdom, start a real story in it, and later share it with friends as a universe from the Library."),

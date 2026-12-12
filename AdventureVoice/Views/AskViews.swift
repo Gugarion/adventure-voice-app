@@ -203,56 +203,24 @@ struct GuestAskView: View {
     }
 }
 
-/// The story's lore on a joined phone: the world as this player's character knows it, from the host, with look-ups.
+/// A world entry on a joined phone, opened from a name in the story. The whole list is in the Codex.
 struct GuestLoreView: View {
     @ObservedObject var guest: TableGuest
-    var open: String? = nil
+    let open: String
     @Environment(\.dismiss) private var dismiss
-    @State private var search = ""
-    @State private var sent: String?
 
     var body: some View {
-        let lore = guest.world.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         NavigationStack {
-            Group {
-                if let open {
-                    GuestLoreCard(guest: guest, id: open)
-                } else {
-                    List {
-                        Section {
-                            HStack {
-                                TextField("Look up a name or term", text: $search).autocorrectionDisabled()
-                                Button("Look up") {
-                                    let t = search.trimmingCharacters(in: .whitespacesAndNewlines)
-                                    guard !t.isEmpty else { return }
-                                    guest.send(.ask(question: "", term: t))
-                                    sent = t
-                                }
-                                .disabled(search.trimmingCharacters(in: .whitespaces).isEmpty)
-                            }
-                            if let sent {
-                                let answer = (guest.state?.you?.inbox ?? []).last { $0.question == "Look up: \(sent)" }
-                                if let answer { Text(answer.text).font(.callout) } else { ProgressView("Asking the DM...") }
-                            }
-                        }
-                        if lore.isEmpty { Text("No lore yet. The DM adds names and places here as you meet them.").foregroundStyle(.secondary) }
-                        ForEach(lore.filter { c in search.isEmpty || ([c.name] + (c.aliases ?? [])).contains { $0.localizedCaseInsensitiveContains(search) } }) { c in
-                            NavigationLink { GuestLoreCard(guest: guest, id: c.id) } label: {
-                                WorldRow(name: c.name, text: c.text, claim: c.isClaim)
-                            }
-                        }
-                    }
-                }
-            }
-            .navigationTitle(open == nil ? "Lore" : "")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Done") { dismiss() } }
+            GuestLoreCard(guest: guest, id: open)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { Button("Done") { dismiss() } }
         }
-        .presentationDetents(open == nil ? [.large] : [.medium, .large])
+        .presentationDetents([.medium, .large])
     }
 }
 
-private struct GuestLoreCard: View {
+/// One world entry on a joined phone, as this player's character knows it.
+struct GuestLoreCard: View {
     @ObservedObject var guest: TableGuest
     let id: String
 
@@ -403,51 +371,4 @@ struct GuestVoicesView: View {
     }
 }
 
-/// The Story guide on a joined phone, with the same tabs as the host's: the story notes (nothing from the
-/// DM Vault), the world as their character knows it, and the pronunciation guide (the host keeps it, so it's read-only here).
-struct GuestStoryGuide: View {
-    @ObservedObject var guest: TableGuest
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        TabView {
-            NavigationStack {
-                ScrollView {
-                    Text(guest.notes.isEmpty ? "The host's phone hasn't sent the story notes yet." : guest.notes)
-                        .font(.callout)
-                        .foregroundStyle(guest.notes.isEmpty ? .secondary : .primary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding()
-                }
-                .navigationTitle("Story notes")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar { Button("Done") { dismiss() } }
-            }
-            .tabItem { Label("Notes", systemImage: "book") }
-            GuestLoreView(guest: guest)
-                .tabItem { Label("Lore", systemImage: "character.book.closed") }
-            NavigationStack {
-                let list = (guest.state?.pronunciations ?? [])
-                    .sorted { $0.term.localizedCaseInsensitiveCompare($1.term) == .orderedAscending }
-                List {
-                    if list.isEmpty {
-                        Text("Nothing here yet. The DM adds invented names as they come up.").foregroundStyle(.secondary)
-                    }
-                    ForEach(list) { p in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(p.term).font(.headline)
-                            Text(p.sounds + (p.ipa.map { " · /\($0)/" } ?? "")).font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                    Section {} footer: {
-                        Text("The host keeps this guide, and every phone at the table says names this way.")
-                    }
-                }
-                .navigationTitle("Pronunciations")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar { Button("Done") { dismiss() } }
-            }
-            .tabItem { Label("Pronunciations", systemImage: "textformat.abc") }
-        }
-    }
-}
+/

@@ -1,0 +1,121 @@
+import Foundation
+import XCTest
+#if canImport(AdventureCore)
+@testable import AdventureCore
+#endif
+
+/// The Codex lists only what this reader may see: the host's own view, or a joined phone's cards. Every name here
+/// is made up.
+final class CodexTests: XCTestCase {
+    static let planted = "PLANTED-CODEX-TEXT"
+    static let hiddenName = "Cave of PLANTED-CODEX-NAME"
+
+    /// A world with a secret on every kind of hiding place: an entry's DM-only text, another character's version,
+    /// an entry nobody knows (its name too), one only another character knows, and a design.
+    private func world() -> World {
+        var w = World()
+        w.entries = [
+            WorldEntry(id: "bell", kind: .item, name: "The bell", aliases: ["Old Tom"], known: "It rang at dawn.",
+                       secret: Self.planted, revealed: true),
+            WorldEntry(id: "ford", kind: .place, name: "The ford", known: "A shallow crossing.", revealed: true,
+                       knownBy: [WorldEntry.Knowing(character: "kit", version: "Kit thinks \(Self.planted)"),
+                                 WorldEntry.Knowing(character: "mira")]),
+            WorldEntry(id: "cave", kind: .place, name: Self.hiddenName, known: "A dark hollow.", secret: Self.planted),
+            WorldEntry(id: "vow", kind: .event, name: "The vow", known: "Sworn at the ford.", secret: Self.planted,
+                       revealed: true, knownBy: [WorldEntry.Knowing(character: "kit", version: Self.planted)]),
+            WorldEntry(id: "kit", kind: .person, name: "Kit", known: "A ferryman.", common: true),
+            WorldEntry(id: "wren-arms", kind: .design, name: "Wren arms", known: Self.planted, common: true,
+                       look: Self.planted),
+        ]
+        return w
+    }
+
+    /// The visual guide: a character with no world entry, a look that would name the hidden cave, a vehicle.
+    private let guide = [
+        VisualEntry(key: "mira", kind: "character", name: "Mira", look: PLANTED_LOOK),
+        VisualEntry(key: "kit", kind: "character", name: "Kit", look: "short"),
+        VisualEntry(key: "cave", kind: "place", name: CodexTests.hiddenName, look: "dark"),
+        VisualEntry(key: "boat", kind: "vehicle", name: "The Skiff", look: "small"),
+    ]
+
+    /// The host's lists, as CodexView builds them (StorySoFarSession.codex), for a host playing Mira.
+    private func host(spoilers: Set<String> = []) -> Codex.Contents {
+        let w = world()
+        let seen = WorldRules.view(w, for: .host(character: "mira", spoilers: spoilers), openWorld: false)
+            .filter { $0.kind != .design }
+        let ids = Set(seen.map(\.id))
+        let hidden = w.entries.filter { !$0.isRetired && $0.kind != .design && !ids.contains($0.id) }
+        return Codex.host(seen: seen, cards: WorldWire.cards(w, for: .player(character: "mira"), openWorld: false),
+                          world: w, hidden: hidden, unlocked: spoilers, guide: guide)
+    }
+
+    private func text(_ c: Codex.Contents) -> String {
+        (c.names.flatMap { [$0.name, $0.about] + $0.aliases } + c.hidden.map(\.name)).joined(separator: "\n")
+    }
+
+    func testNoListShowsASecret() {
+        let lists = [host(), host(spoilers: ["cave", "vow"]),
+                     Codex.guest(cards: WorldWire.cards(world(), for: .player(character: "mira"), openWorld: false)),
+                     Codex.guest(cards: WorldWire.cards(world(), for: .player(character: "mira"), openWorld: true)),
+                     Codex.guest(cards: WorldWire.cards(world(), for: .table, openWorld: false))]
+        for (i, list) in lists.enumerated() {
+            XCTAssertFalse(text(list).contains(Self.planted), "list \(i) showed a secret: \(text(list))")
+            XCTAssertFalse(text(list).contains(PLANTED_LOOK), "list \(i) showed a look")
+            XCTAssertFalse(text(list).contains("Wren arms"), "list \(i) listed a design")
+        }
+        // The hidden cave isn't named, not even by its look in the guide.
+        XCTAssertFalse(text(host()).contains("PLANTED-CODEX-NAME"))
+    }
+
+    func testTheHostsShelves() {
+        let c = host()
+        XCTAssertEqual(c.shelves.map(\.shelf), [.people, .places, .things])
+        XCTAssertEqual(c.shelves[0].items.map(\.name), ["Kit", "Mira"])
+        XCTAssertFalse(c.shelves[0].items[1].entry, "Mira has a look but no world entry: a name only")
+        XCTAssertEqual(c.shelves[1].items.map(\.name), ["The ford"])
+        XCTAssertEqual(c.shelves[2].items.first?.aliases, ["Old Tom"])
+        // The cave is hidden and never shown, so only that it's there; the vow was shown to the table, so its name.
+        XCTAssertEqual(c.hidden.map(\.name).sorted(), [Codex.hiddenName, "The vow"])
+        XCTAssertFalse(text(c).contains("Skiff"), "guide entries of other kinds aren't listed")
+    }
+
+    func testARevealedEntryOpensOnTheHostsPhoneOnly() {
+        let c = host(spoilers: ["cave"])
+        let cave = c.names.first { $0.id == "cave" }
+        XCTAssertEqual(cave?.about, "A dark hollow.")
+        XCTAssertEqual(cave?.unlocked, true)
+        XCTAssertFalse(c.hidden.contains { $0.id == "cave" })
+    }
+
+    func testAJoinedPhoneSeesItsOwnVersion() {
+        let kit = Codex.guest(cards: WorldWire.cards(world(), for: .player(character: "kit"), openWorld: false))
+        XCTAssertEqual(kit.names.first { $0.id == "ford" }?.about, "Kit thinks \(Self.planted)")
+        XCTAssertEqual(kit.shelves.first { $0.shelf == .events }?.items.first?.name, "The vow")
+        XCTAssertTrue(kit.hidden.isEmpty, "a joined phone never hears what's hidden from it")
+    }
+
+    func testFind() {
+        let c = host()
+        XCTAssertEqual(Codex.find("tom", in: c).names.map(\.id), ["bell"])
+        XCTAssertEqual(Codex.find("shallow", in: c).names.map(\.id), ["ford"])
+        XCTAssertEqual(Codex.find("vow", in: c).hidden.map(\.id), ["vow"])
+        XCTAssertTrue(Codex.find("hidden", in: c).isEmpty, "\"Hidden entry\" is not a name")
+        XCTAssertTrue(Codex.find("PLANTED", in: c).isEmpty)
+        XCTAssertEqual(Codex.find("  ", in: c), c)
+    }
+
+    /// The Story so far page goes over the wire built, never as the notes: no vault, no other section.
+    func testTheStorySoFarTravelsWithoutTheNotes() throws {
+        let notes = "## Premise\nA road.\n## Cast\nKit \(Self.planted)\n## Open threads\n- The bell.\n## DM Vault\n\(Self.planted)"
+        var s = TableState(storyID: UUID(), title: "The Lantern Road", chapter: 2, entries: [], live: "", busy: false,
+                           seats: [], mode: .narrative, spotlight: nil, reaction: nil, you: nil, yourMove: nil, skipVote: nil)
+        s.storySoFar = StorySoFar.page(notes: notes)
+        let data = try XCTUnwrap(TableWire.encode(.state(s)))
+        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains(Self.planted))
+        guard case .state(let back)? = TableWire.decode(data) else { return XCTFail("not read back") }
+        XCTAssertEqual(back.storySoFar?.about, ["A road."])
+        XCTAssertEqual(back.storySoFar?.threads, ["The bell."])
+    }
+}
+
+private let PLANTED_LOOK = "PLANTED-CODEX-LOOK"

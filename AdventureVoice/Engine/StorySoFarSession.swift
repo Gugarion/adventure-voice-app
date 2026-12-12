@@ -3,11 +3,17 @@ import Foundation
 // MARK: Story so far and "That's not right" (the rules are in Core/StorySoFar.swift)
 
 extension GameSession {
-    /// The Story so far page as the host's phone shows it: the player-safe parts of the bible, the world as the
-    /// host's character knows it and the names of the characters and places in the visual guide. Never the DM
-    /// Vault, a world secret or another character's version.
+    /// The Story so far page as every phone shows it: the player-safe parts of the bible, never the DM Vault.
     var storySoFar: StorySoFar.Page {
-        StorySoFar.page(notes: store.bible(for: story), world: hostWorldCards, guide: visualGuide.entries)
+        StorySoFar.page(notes: store.bible(for: story))
+    }
+
+    /// The Codex's lists on the host's phone: the world as the host's character knows it plus the entries they
+    /// chose to reveal, the visual guide's characters and places with no entry yet, and the entries hidden from
+    /// them, listed only as there. Never a world secret or another character's version.
+    var codex: Codex.Contents {
+        Codex.host(seen: hostWorldView, cards: hostWorldCards, world: world, hidden: hiddenFromHost,
+                   unlocked: worldSpoilers, guide: visualGuide.entries)
     }
 
     /// A player's corrections still waiting for the DM, for their own phone.
@@ -26,7 +32,7 @@ extension GameSession {
             $0.corrections.append(StoryCorrection(player: p?.id, name: p?.name ?? "", character: p?.character ?? "", text: text))
         }
         if let p, !playsHere(p.id) {
-            tell("\(p.name) says the story so far isn't right: \u{201C}\(text)\u{201D}. The DM gets it with the next move, or use Apply now on the Story so far page.", opens: .storySoFar)
+            tell("\(p.name) says the story so far isn't right: \u{201C}\(text)\u{201D}. The DM gets it with the next move, or use Apply now in the Codex's Story so far.", opens: .storySoFar)
         } else {
             tell("The DM gets your note with the next move, or tap Apply now.", opens: .storySoFar)
         }
