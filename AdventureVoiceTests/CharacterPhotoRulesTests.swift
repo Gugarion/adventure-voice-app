@@ -69,6 +69,23 @@ final class CharacterPhotoRulesTests: XCTestCase {
         XCTAssertEqual(CharacterPhotoRules.cleanLook("Look: \"lean build, short dark curls,\nwarm brown skin\"\n"),
                        "lean build, short dark curls, warm brown skin")
         XCTAssertEqual(CharacterPhotoRules.cleanLook(String(repeating: "a", count: 900)).count, 500)
+        // Over the limit, the look ends at its last whole phrase, never mid-phrase.
+        let long = (1...40).map { "trait number \($0) here" }.joined(separator: ", ")
+        let kept = CharacterPhotoRules.cleanLook(long)
+        XCTAssertLessThanOrEqual(kept.count, 500)
+        XCTAssertTrue(long.hasPrefix(kept))
+        XCTAssertTrue(kept.hasSuffix(" here"), kept)
+        let sentences = String(repeating: "A plain grey cloak. ", count: 30)
+        XCTAssertTrue(CharacterPhotoRules.cleanLook(sentences).hasSuffix("grey cloak."))
+        // A cut right on a phrase break keeps the last phrase.
+        let exact = String(repeating: "x", count: 486) + ", a grey cloak"
+        XCTAssertEqual(exact.count, 500)
+        XCTAssertEqual(CharacterPhotoRules.cleanLook(exact + ", more words here"), exact)
+        // A point between digits is no phrase break; one long phrase ends at a whole word, not "with".
+        let tall = String(repeating: "z", count: 200) + ", 5.5 feet tall " + String(repeating: "worn with ", count: 40)
+        let kept2 = CharacterPhotoRules.cleanLook(tall)
+        XCTAssertTrue(kept2.hasSuffix("worn"), kept2)
+        XCTAssertTrue(kept2.contains("5.5 feet"))
         XCTAssertEqual(CharacterPhotoRules.cleanLook("  \n "), "")
     }
 

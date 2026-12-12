@@ -89,7 +89,10 @@ extension GameSession {
 
     /// A member's kind and the head of its reference picture, to paint the member's own sheet from.
     func kindSheet(_ e: VisualEntry) -> (name: String, image: CGImage)? {
-        guard let k = visualGuide.kind(of: e), let file = k.referenceImage,
+        // A human kind has no species marks to carry, only a face: with its head as picture 1 the painter copied
+        // that face, sex and ears onto every member (a young woman painted as the kind's bearded man in 3 of 3;
+        // from words alone 3 of 3 right, PC test, Qwen Image Edit, 2026-12-11). Non-human kinds keep it.
+        guard let k = visualGuide.kind(of: e), !KindRules.isHuman(k.name), let file = k.referenceImage,
               let image = ImageFiles.cgImage(at: store.imageURL(file, story: story)) else { return nil }
         // A picture the player gave is used whole; a painted sheet only by the front view's head.
         guard k.sheet == true else { return (k.name, image) }
@@ -266,7 +269,13 @@ extension GameSession {
                 let photo = e.kind == "character" ? characterPhoto(e) : nil
                 let kind = photo == nil ? kindSheet(e) : nil
                 let figure = e.kind == "character" || e.kind == KindRules.kind
-                prompt = ImagePrompt(scene: e.name, style: visualGuide.style, looks: [(e.name, visualGuide.pictureLook(e, world: world))],
+                var look = visualGuide.pictureLook(e, world: world)
+                // A human kind's member is painted from words (see kindSheet): its traits every member shows go in them.
+                if photo == nil, kind == nil, let k = visualGuide.kind(of: e), KindRules.isHuman(k.name),
+                   let line = DossierRules.mustShowLine(kindName: k.name, card: k.card) {
+                    look += (look.isEmpty ? "" : " ") + line
+                }
+                prompt = ImagePrompt(scene: e.name, style: visualGuide.style, looks: [(e.name, look)],
                                      references: (photo ?? kind?.image).map { [$0] } ?? [], seed: 0,
                                      kind: figure ? .characterSheet : .placeSheet)
                 prompt.kindName = kind?.name
