@@ -1,24 +1,5 @@
 import SwiftUI
 
-/// The bible with the DM Vault cut out. The full bible is never shown anywhere in the app.
-struct StoryNotesView: View {
-    let story: StoryMeta
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                Text(StoryStore.playerView(of: StoryStore.shared.bible(for: story)))
-                    .font(.callout)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding()
-            }
-            .navigationTitle("Story notes")
-            .toolbar { Button("Done") { dismiss() } }
-        }
-    }
-}
-
 /// The universe bible with its Universe Vault cut out.
 struct UniverseNotesView: View {
     let universe: UniverseMeta
@@ -761,7 +742,7 @@ struct MemoriesView: View {
                 }
                 .padding()
             }
-            .navigationTitle("Timeline")
+            .navigationTitle("Scenes")
             .toolbar { Button("Done") { dismiss() } }
         }
     }

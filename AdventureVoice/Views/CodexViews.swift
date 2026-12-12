@@ -1,0 +1,450 @@
+import SwiftUI
+
+// The Codex: everything the story has saved that this phone may see, in one place (Core/Codex.swift builds the
+// lists). Story so far, the world's names on shelves, on the host's phone the entries hidden from them, then the
+// pictures, the looks (host) and the pronunciations.
+
+/// A page of the Codex, opened from its contents.
+enum CodexPage: Hashable {
+    case storySoFar
+    case shelf(Codex.Shelf)
+    case hidden
+    case card(String)
+}
+
+/// Where the Codex opens: its contents, or straight at Story so far (from a notice about a correction).
+enum CodexStart: String, Identifiable {
+    case contents, storySoFar
+    var id: String { rawValue }
+}
+
+extension Codex.Shelf {
+    var symbol: String {
+        switch self {
+        case .people: return "person.2"
+        case .places: return "map"
+        case .groups: return "flag"
+        case .peoplesAndCreatures: return "pawprint"
+        case .things: return "shippingbox"
+        case .events: return "calendar"
+        case .otherNames: return "tag"
+        }
+    }
+}
+
+/// The Codex's contents, from plain data, so the layout gallery can show it without a story. With words in
+/// Find a name it lists the names that match instead, and offers to ask the DM when nothing does.
+struct CodexList: View {
+    let contents: Codex.Contents
+    @Binding var search: String
+    /// "Ask the DM about it", with the words typed.
+    let lookUp: (String) -> Void
+    /// The DM's answer (or that it's coming), once asked.
+    var answer: AnyView? = nil
+    var reveal: (Codex.Hidden) -> Void = { _ in }
+    /// Pictures, looks and pronunciations: different on the host's phone and a joined one.
+    var more: AnyView = AnyView(EmptyView())
+
+    private var query: String { search.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        List {
+            Section {
+                TextField("Find a name", text: $search)
+                    .autocorrectionDisabled()
+                    .submitLabel(.search)
+                if let answer { answer }
+            } footer: {
+                if query.isEmpty { Text("Names in the story with a dotted underline open their entry too.") }
+            }
+            if query.isEmpty { contentsSections } else { found }
+        }
+    }
+
+    @ViewBuilder private var contentsSections: some View {
+        Section {
+            NavigationLink(value: CodexPage.storySoFar) {
+                Label("Story so far", systemImage: "text.book.closed").oneLine()
+            }
+        }
+        Section("Names") {
+            if contents.shelves.isEmpty {
+                Text("No names yet. The DM adds people and places here as you meet them.").foregroundStyle(.secondary)
+            }
+            ForEach(contents.shelves) { s in
+                NavigationLink(value: CodexPage.shelf(s.shelf)) {
+                    Label(s.shelf.title, systemImage: s.shelf.symbol).oneLine()
+                }
+                .badge(s.items.count)
+            }
+            if !contents.hidden.isEmpty {
+                NavigationLink(value: CodexPage.hidden) {
+                    Label("Hidden from you", systemImage: "eye.slash").oneLine()
+                }
+                .badge(contents.hidden.count)
+            }
+        }
+        more
+    }
+
+    @ViewBuilder private var found: some View {
+        let matches = Codex.find(query, in: contents)
+        if matches.isEmpty {
+            Section {
+                Text("Nothing here is called that yet.").foregroundStyle(.secondary)
+                Button { lookUp(query) } label: {
+                    Label("Ask the DM about it", systemImage: "questionmark.bubble").oneLine()
+                }
+            } footer: {
+                Text("The DM explains it from what you've seen, and adds it here.")
+            }
+        }
+        ForEach(matches.shelves) { s in
+            Section(s.shelf.title) { CodexItems(items: s.items) }
+        }
+        if !matches.hidden.isEmpty {
+            Section("Hidden from you") { CodexHiddenRows(rows: matches.hidden, reveal: reveal) }
+        }
+    }
+}
+
+/// The names on one shelf: each opens its card; a look with no world entry is a name only.
+struct CodexItems: View {
+    let items: [Codex.Item]
+
+    var body: some View {
+        ForEach(items) { i in
+            if i.entry {
+                NavigationLink(value: CodexPage.card(i.id)) {
+                    WorldRow(name: i.name, text: i.about, claim: i.claim, unlocked: i.unlocked)
+                }
+            } else {
+                WorldRow(name: i.name, text: "")
+            }
+        }
+    }
+}
+
+/// Entries hidden from the host, listed only as there; each offers to reveal it on this phone.
+struct CodexHiddenRows: View {
+    let rows: [Codex.Hidden]
+    let reveal: (Codex.Hidden) -> Void
+
+    var body: some View {
+        ForEach(rows) { h in
+            Button { reveal(h) } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(h.name).foregroundStyle(.primary)
+                    Label("Reveal to me (spoiler)", systemImage: "eye").font(.caption).oneLine()
+                }
+            }
+        }
+    }
+}
+
+/// A shelf or the hidden entries as a page of their own.
+struct CodexShelfPage: View {
+    let title: String
+    var items: [Codex.Item] = []
+    var hidden: [Codex.Hidden] = []
+    var reveal: (Codex.Hidden) -> Void = { _ in }
+
+    var body: some View {
+        List {
+            if items.isEmpty && hidden.isEmpty { Text("Nothing here now.").foregroundStyle(.secondary) }
+            CodexItems(items: items)
+            if !hidden.isEmpty {
+                Section {
+                    CodexHiddenRows(rows: hidden, reveal: reveal)
+                } footer: {
+                    Text("Things your character hasn't learned. Revealing one shows you everything the DM knows about it, on this phone only.")
+                }
+            }
+        }
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+// MARK: The host's phone
+
+/// The Codex on the host's phone (or in a story with one player).
+struct CodexView: View {
+    @ObservedObject var session: GameSession
+    var start: CodexStart = .contents
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.windows) private var windows
+    @State private var path: [CodexPage] = []
+    @State private var search = ""
+    @State private var asked: String?
+    @State private var answer: String?
+
+    var body: some View {
+        let contents = session.codex
+        NavigationStack(path: $path) {
+            CodexList(contents: contents, search: $search, lookUp: lookUp, answer: answerRow, reveal: ask,
+                      more: AnyView(more))
+                .navigationTitle("Codex")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { Button("Done") { dismiss() } }
+                .navigationDestination(for: CodexPage.self) { page in
+                    switch page {
+                    case .storySoFar: storySoFar
+                    case .shelf(let s):
+                        CodexShelfPage(title: s.title, items: contents.shelves.first { $0.shelf == s }?.items ?? [])
+                    case .hidden:
+                        CodexShelfPage(title: "Hidden from you", hidden: contents.hidden, reveal: ask)
+                    case .card(let id): WorldCardView(session: session, id: id)
+                    }
+                }
+        }
+        .onAppear { if start == .storySoFar && path.isEmpty { path = [.storySoFar] } }
+        .onChange(of: path) { old, new in
+            if new.count > old.count, new.last == .storySoFar { PhoneStats.used(.storySoFar) }
+        }
+    }
+
+    private var storySoFar: some View {
+        StorySoFarList(page: session.storySoFar, table: session.party.isMultiplayer,
+                       waiting: session.party.corrections, remove: { session.removeCorrection($0) },
+                       apply: { session.applyNow(); dismiss() }, applyBlocked: session.applyNowBlocked,
+                       links: session.worldLinks, openLore: { path.append(.card($0)) }) {
+            windows.show {
+                StoryCorrectionSheet(table: session.party.isMultiplayer) {
+                    session.addCorrection($0, by: session.retoucher?.id ?? session.party.hostID)
+                }
+            }
+        }
+        .navigationTitle("Story so far")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    @ViewBuilder private var more: some View {
+        Section("Pictures") {
+            if !session.artJobs.isEmpty {
+                Button { windows.show { PaintQueueView(session: session) } } label: {
+                    Label("Painting now", systemImage: "paintbrush").oneLine()
+                }
+                .badge(session.artJobs.count)
+            }
+            Button { windows.show { MemoriesView(session: session) } } label: {
+                Label("Scenes", systemImage: "photo.stack").oneLine()
+            }
+            Button { windows.show { CodexSheetsView(session: session) } } label: {
+                Label("Characters and places", systemImage: "person.crop.rectangle.stack").oneLine()
+            }
+        }
+        Section {
+            Button { windows.show { VisualGuideView(session: session) } } label: {
+                Label("Looks", systemImage: "paintpalette").oneLine()
+            }
+            Button { windows.show { PronunciationsView(session: session) } } label: {
+                Label("Pronunciations", systemImage: "textformat.abc").oneLine()
+            }
+        }
+    }
+
+    private var answerRow: AnyView? {
+        guard let asked else { return nil }
+        return AnyView(Group {
+            if let answer { Text(answer).font(.callout) } else { ProgressView("Asking the DM about \(asked)...") }
+        })
+    }
+
+    private func lookUp(_ term: String) {
+        guard !term.isEmpty, asked == nil || answer != nil else { return }
+        asked = term
+        answer = nil
+        Task {
+            do { answer = try await session.askDM("", term: term) }
+            catch { answer = error.localizedDescription }
+        }
+    }
+
+    private func ask(_ h: Codex.Hidden) {
+        windows.ask(Question(
+            title: "Reveal this to you?",
+            message: "You'll see everything the DM knows about it, secrets included. This can spoil the story for you. Nobody else sees it.",
+            choices: [Question.Choice(title: "Reveal to me", role: .destructive) { session.revealToHost(h.id) }, .cancel()],
+            alert: true))
+    }
+}
+
+/// The reference pictures of the story's characters and places.
+struct CodexSheetsView: View {
+    @ObservedObject var session: GameSession
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let sheets = Codex.sheets(guide: session.visualGuide.entries, hidden: session.hiddenFromHost)
+        NavigationStack {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 16) {
+                    if sheets.isEmpty { Text("Pictures of characters and places collect here as they're painted.").foregroundStyle(.secondary) }
+                    ForEach(sheets) { e in
+                        if let file = e.referenceImage {
+                            VStack(alignment: .leading, spacing: 4) {
+                                StoredImage(url: StoryStore.shared.imageURL(file, story: session.story), fit: true, viewable: true,
+                                            description: e.name).frame(height: 200)
+                                Text(e.name).font(.headline)
+                            }
+                        }
+                    }
+                }
+                .padding()
+            }
+            .navigationTitle("Characters and places")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Done") { dismiss() } }
+        }
+    }
+}
+
+// MARK: A joined phone
+
+/// The Codex on a joined phone, from what the host's phone sends it: the Story so far page (built there, never the
+/// story notes) and the world as this player's character knows it. A correction goes to the host's phone, which
+/// shows it to the host, passes it to the DM, and shows it back here until it has gone.
+struct GuestCodexView: View {
+    @ObservedObject var guest: TableGuest
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.windows) private var windows
+    @State private var path: [CodexPage] = []
+    @State private var search = ""
+    @State private var asked: String?
+
+    var body: some View {
+        let contents = Codex.guest(cards: guest.world)
+        NavigationStack(path: $path) {
+            CodexList(contents: contents, search: $search, lookUp: lookUp, answer: answerRow, more: AnyView(more))
+                .navigationTitle("Codex")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { Button("Done") { dismiss() } }
+                .navigationDestination(for: CodexPage.self) { page in
+                    switch page {
+                    case .storySoFar: storySoFar
+                    case .shelf(let s):
+                        CodexShelfPage(title: s.title, items: contents.shelves.first { $0.shelf == s }?.items ?? [])
+                    case .hidden: CodexShelfPage(title: "Hidden from you")
+                    case .card(let id): GuestLoreCard(guest: guest, id: id)
+                    }
+                }
+        }
+        .onChange(of: path) { old, new in
+            if new.count > old.count, new.last == .storySoFar { PhoneStats.used(.storySoFar) }
+        }
+    }
+
+    private var storySoFar: some View {
+        let waiting = (guest.state?.corrections ?? []).map { StoryCorrection(text: $0) }
+        return StorySoFarList(page: guest.storySoFar ?? StorySoFar.Page(), table: true,
+                              waiting: waiting, waitingTitle: "You told the DM",
+                              emptyText: guest.storySoFar == nil ? "The host's phone hasn't sent the story so far yet." : nil,
+                              links: WorldWire.nameLinks(guest.world), openLore: { path.append(.card($0)) }) {
+            windows.show {
+                StoryCorrectionSheet(table: true) { raw in
+                    guard let text = StorySoFar.cleanCorrection(raw) else { return }
+                    guest.send(.correct(text))
+                    guest.notice = "Sent. The host can see it, and the DM gets it with the next move."
+                }
+            }
+        }
+        .navigationTitle("Story so far")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    @ViewBuilder private var more: some View {
+        if let story = guest.state?.storyID {
+            Section("Pictures") {
+                Button { windows.show { GuestPictureList(guest: guest, story: story, sheets: false) } } label: {
+                    Label("Scenes", systemImage: "photo.stack").oneLine()
+                }
+                Button { windows.show { GuestPictureList(guest: guest, story: story, sheets: true) } } label: {
+                    Label("Characters and places", systemImage: "person.crop.rectangle.stack").oneLine()
+                }
+            }
+        }
+        Section {
+            Button { windows.show { GuestPronunciationsView(guest: guest) } } label: {
+                Label("Pronunciations", systemImage: "textformat.abc").oneLine()
+            }
+        }
+    }
+
+    private var answerRow: AnyView? {
+        guard let asked else { return nil }
+        let answer = (guest.state?.you?.inbox ?? []).last { $0.question == "Look up: \(asked)" }
+        return AnyView(Group {
+            if let answer { Text(answer.text).font(.callout) } else { ProgressView("Asking the DM about \(asked)...") }
+        })
+    }
+
+    private func lookUp(_ term: String) {
+        guard !term.isEmpty else { return }
+        guest.send(.ask(question: "", term: term))
+        asked = term
+    }
+}
+
+/// The pictures that came from the host's phone: the scenes, newest first, or the characters' and places' sheets.
+struct GuestPictureList: View {
+    @ObservedObject var guest: TableGuest
+    let story: UUID
+    let sheets: Bool
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let all = TablePictures.saved(story)
+        let shown = sheets ? all.filter { $0.key != nil } : all.filter { $0.key == nil }.sorted { $0.saved > $1.saved }
+        NavigationStack {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 16) {
+                    if shown.isEmpty { Text("Pictures from the host's phone collect here as you play.").foregroundStyle(.secondary) }
+                    ForEach(shown) { p in
+                        VStack(alignment: .leading, spacing: 4) {
+                            StoredImage(url: TablePictures.url(p.id, story: story), fit: true, viewable: true,
+                                        description: sheets ? p.name : p.caption).frame(height: sheets ? 200 : 240)
+                            if sheets, let n = p.name { Text(n).font(.headline) }
+                            if !sheets, let c = p.caption { Text(c).font(.caption).foregroundStyle(.secondary).lineLimit(3) }
+                        }
+                    }
+                }
+                .padding()
+                .id(guest.pictureTick)
+            }
+            .navigationTitle(sheets ? "Characters and places" : "Scenes")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Done") { dismiss() } }
+        }
+    }
+}
+
+/// The pronunciation guide on a joined phone: the host keeps it, so it's read-only here.
+struct GuestPronunciationsView: View {
+    @ObservedObject var guest: TableGuest
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let list = (guest.state?.pronunciations ?? [])
+            .sorted { $0.term.localizedCaseInsensitiveCompare($1.term) == .orderedAscending }
+        NavigationStack {
+            List {
+                if list.isEmpty {
+                    Text("Nothing here yet. The DM adds invented names as they come up.").foregroundStyle(.secondary)
+                }
+                ForEach(list) { p in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(p.term).font(.headline)
+                        Text(p.sounds + (p.ipa.map { " · /\($0)/" } ?? "")).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                Section {} footer: {
+                    Text("The host keeps this guide, and every phone at the table says names this way.")
+                }
+            }
+            .navigationTitle("Pronunciations")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Done") { dismiss() } }
+        }
+    }
+}

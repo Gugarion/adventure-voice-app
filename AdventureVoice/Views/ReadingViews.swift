@@ -180,26 +180,6 @@ private struct PronunciationEditor: View {
     }
 }
 
-// MARK: Story guide
-
-/// The story's notes (no spoilers), its world as the host may see it and how names are said, as tabs of one screen.
-struct StoryGuideView: View {
-    enum Tab: String, Identifiable { case notes, lore, sayings; var id: String { rawValue } }
-    @ObservedObject var session: GameSession
-    @State var tab: Tab
-
-    var body: some View {
-        TabView(selection: $tab) {
-            StoryNotesView(story: session.story)
-                .tabItem { Label("Notes", systemImage: "book") }.tag(Tab.notes)
-            WorldListView(session: session)
-                .tabItem { Label("World", systemImage: "character.book.closed") }.tag(Tab.lore)
-            PronunciationsView(session: session)
-                .tabItem { Label("Pronunciations", systemImage: "textformat.abc") }.tag(Tab.sayings)
-        }
-    }
-}
-
 /// "Preparing narration..." while a turn is voiced before it plays (Settings > Reading aloud > Start reading when).
 struct NarrationPrep: View {
     @ObservedObject var narrator: Narrator

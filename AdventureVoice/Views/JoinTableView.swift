@@ -317,11 +317,9 @@ private struct GuestPlayView: View {
     @State private var showCommands = false
     @AccessibilityFocusState private var focusedTurn: Int?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var showPictures = false
+    @State private var showCodex = false
     @State private var asking: AskRequest?
     @State private var showVoices = false
-    @State private var showGuide = false
-    @State private var showStorySoFar = false
     @State private var statsAsked = false
     @State private var loreShown: PlayView.LoreLink?
     @State private var atBottom = true
@@ -528,12 +526,12 @@ private struct GuestPlayView: View {
             // Built only from the few values it shows, so narration moving on doesn't rebuild it while it's open.
             GuestStoryMenu(chapter: state.chapter, unread: me?.unread.count ?? 0, handsFree: settings.handsFree, canTakeBack: state.takeBack == true,
                            setHandsFree: { settings.handsFree = $0; if !$0 { talk.cancelAutoListen() } },
-                           ask: { asking = AskRequest() }, guide: { showGuide = true }, pictures: { showPictures = true },
+                           ask: { asking = AskRequest() }, codex: { PhoneStats.used(.codex); showCodex = true },
                            takeBack: { confirmTakeBack = true }, players: { showPlayers = true },
                            tableRules: { showTableRules = true },
                            myCharacter: { showMyCharacter = true }, inbox: { showInbox = true }, secret: { showSecret = true },
                            confess: { showConfess = true }, skip: { windows.ask(SkipConfirmation.question { guest.send(.skip) }) }, commands: { showCommands = true },
-                           voices: { showVoices = true }, settings: { showSettings = true }, storySoFar: { PhoneStats.used(.storySoFar); showStorySoFar = true },
+                           voices: { showVoices = true }, settings: { showSettings = true },
                            theme: { showTheme = true })
                 .equatable()
                 .tourSpot(.storyMenu)
@@ -543,8 +541,7 @@ private struct GuestPlayView: View {
         .window(item: $asking) { GuestAskView(guest: guest, request: $0) }
         .window(isPresented: $showVoices) { GuestVoicesView(guest: guest) }
         .window(isPresented: $showSettings) { SettingsView(inStory: true, joined: true).environmentObject(settings) }
-        .window(isPresented: $showGuide) { GuestStoryGuide(guest: guest) }
-        .window(isPresented: $showStorySoFar) { GuestStorySoFarView(guest: guest) }
+        .window(isPresented: $showCodex) { GuestCodexView(guest: guest) }
         .window(item: $loreShown) { GuestLoreView(guest: guest, open: $0.id) }
         .window(isPresented: $showPlayers) { GuestPlayersView(seats: state.seats, me: me?.id) }
         .window(isPresented: $showTableRules) {
@@ -578,9 +575,6 @@ private struct GuestPlayView: View {
             RetouchSheet(character: myCharacter, canChangeOutcome: state.outcomeEntry == t.id) { fix, outcome in
                 guest.send(.retouch(entry: t.id, fix: fix, outcome: outcome))
             }
-        }
-        .window(isPresented: $showPictures) {
-            if let story = state.storyID { GuestPicturesView(story: story, tick: guest.pictureTick) }
         }
         .window(isPresented: $showCommands) { CommandsSheet(showHost: false) }
         // A chime and a tap when something new waits on this player (felt in a pocket, hands-free).
@@ -1058,47 +1052,6 @@ struct GuestLimits: View {
     }
 }
 
-/// The pictures from a table on this phone: the cast's reference sheets and every scene so far.
-private struct GuestPicturesView: View {
-    let story: UUID
-    let tick: Int
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        let all = TablePictures.saved(story)
-        let sheets = all.filter { $0.key != nil }
-        let scenes = all.filter { $0.key == nil }.sorted { $0.saved > $1.saved }
-        NavigationStack {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 16) {
-                    if all.isEmpty { Text("Pictures from the host's phone collect here as you play.").foregroundStyle(.secondary) }
-                    if !sheets.isEmpty {
-                        Text("Characters and places").font(.title3.bold())
-                        ForEach(sheets) { p in
-                            VStack(alignment: .leading, spacing: 4) {
-                                StoredImage(url: TablePictures.url(p.id, story: story), fit: true, viewable: true, description: p.name).frame(height: 200)
-                                if let n = p.name { Text(n).font(.headline) }
-                            }
-                        }
-                    }
-                    if !scenes.isEmpty {
-                        Text("Scenes").font(.title3.bold())
-                        ForEach(scenes) { p in
-                            VStack(alignment: .leading, spacing: 4) {
-                                StoredImage(url: TablePictures.url(p.id, story: story), fit: true, viewable: true, description: p.caption).frame(height: 240)
-                                if let c = p.caption { Text(c).font(.caption).foregroundStyle(.secondary).lineLimit(3) }
-                            }
-                        }
-                    }
-                }
-                .padding()
-            }
-            .navigationTitle("Pictures")
-            .toolbar { Button("Done") { dismiss() } }
-        }
-    }
-}
-
 /// The host's voices and pictures arriving on this phone, with how far along they are. Play never waits:
 /// lines in a voice that isn't in yet are skipped, and pictures fill in as they come.
 struct TableDownloadsBar: View {
@@ -1143,8 +1096,8 @@ private struct GuestStoryMenu: View, Equatable {
     let handsFree: Bool
     let canTakeBack: Bool
     let setHandsFree: (Bool) -> Void
-    let ask, guide, pictures, takeBack, players, tableRules, myCharacter, inbox, secret: () -> Void
-    let confess, skip, commands, voices, settings, storySoFar, theme: () -> Void
+    let ask, codex, takeBack, players, tableRules, myCharacter, inbox, secret: () -> Void
+    let confess, skip, commands, voices, settings, theme: () -> Void
 
     static func == (a: GuestStoryMenu, b: GuestStoryMenu) -> Bool {
         a.chapter == b.chapter && a.unread == b.unread && a.handsFree == b.handsFree && a.canTakeBack == b.canTakeBack
@@ -1161,9 +1114,8 @@ private struct GuestStoryMenu: View, Equatable {
                 Button("Voice commands", systemImage: "waveform.and.mic", action: commands)
             }
             Section("Story") {
-                Button("Story so far", systemImage: "text.book.closed", action: storySoFar)
-                Button("Story guide", systemImage: "book", action: guide)
-                Button("Pictures", systemImage: "photo.stack", action: pictures)
+                // Story so far, the world's names, pictures and pronunciations, in one place.
+                Button("Codex", systemImage: "books.vertical", action: codex)
                 Button("Take back my last move", systemImage: "arrow.uturn.backward", action: takeBack).disabled(!canTakeBack)
             }
             Section("Table") {

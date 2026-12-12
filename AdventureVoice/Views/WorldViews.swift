@@ -1,7 +1,7 @@
 import SwiftUI
 
-// The host's World screen: the story's world as the host may see it (WorldRules.view for .host), with a look-up,
-// and each hidden entry listed only as there, which the host can choose to see. (Open world is in Table rules.)
+// A world entry as the host may see it (WorldRules.view for .host), and its rows. The lists are in the Codex
+// (CodexViews.swift). (Open world is in Table rules.)
 
 /// One entry in a list: its name, what this person knows of it, and a mark when it's still a player's claim.
 struct WorldRow: View {
@@ -24,118 +24,6 @@ struct WorldRow: View {
 struct ClaimMark: View {
     var body: some View {
         Label("Not confirmed by the story yet", systemImage: "questionmark.circle").font(.caption2).foregroundStyle(.secondary)
-    }
-}
-
-/// The list itself, from plain data, so the layout gallery can show it without a story.
-struct WorldList: View {
-    let seen: [WorldRules.Seen]
-    let hidden: [WorldEntry]
-    let unlocked: Set<String>
-    let reveal: (WorldEntry) -> Void
-    var lookUp: AnyView? = nil
-    var card: (String) -> AnyView = { _ in AnyView(EmptyView()) }
-
-    var body: some View {
-        List {
-            if let lookUp { lookUp }
-            Section {
-                if seen.isEmpty {
-                    Text("No lore yet. The DM adds names and places here as you meet them.").foregroundStyle(.secondary)
-                }
-                ForEach(seen, id: \.id) { s in
-                    NavigationLink { card(s.id) } label: {
-                        WorldRow(name: s.name, text: s.text, claim: s.claim, unlocked: unlocked.contains(s.id))
-                    }
-                }
-            } header: {
-                Text("What you know")
-            }
-            if !hidden.isEmpty {
-                Section {
-                    ForEach(hidden, id: \.id) { e in
-                        Button { reveal(e) } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(e.revealed ? e.name : "Hidden entry").foregroundStyle(.primary)
-                                Label("Reveal to me (spoiler)", systemImage: "eye").font(.caption).oneLine()
-                            }
-                        }
-                    }
-                } header: {
-                    Text("Hidden from you")
-                } footer: {
-                    Text("Things your character hasn't learned. Revealing one shows you everything the DM knows about it, on this phone only.")
-                }
-            }
-        }
-    }
-}
-
-/// The host's World screen, a tab of the Story guide.
-struct WorldListView: View {
-    @ObservedObject var session: GameSession
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.windows) private var windows
-    @State private var search = ""
-    @State private var lookingUp = false
-    @State private var lookupAnswer: String?
-
-    var body: some View {
-        NavigationStack {
-            WorldList(seen: filtered, hidden: session.hiddenFromHost, unlocked: session.worldSpoilers, reveal: ask,
-                      lookUp: AnyView(lookUpSection), card: { AnyView(WorldCardView(session: session, id: $0)) })
-                .navigationTitle("World")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar { Button("Done") { dismiss() } }
-        }
-    }
-
-    private var lookUpSection: some View {
-        Section {
-            HStack {
-                TextField("Look up a name or term", text: $search)
-                    .autocorrectionDisabled()
-                    .onSubmit(lookUp)
-                if lookingUp { ProgressView() }
-                else {
-                    Button("Look up", action: lookUp)
-                        .disabled(search.trimmingCharacters(in: .whitespaces).isEmpty)
-                }
-            }
-            if let lookupAnswer { Text(lookupAnswer).font(.callout) }
-        } footer: {
-            Text("The DM explains it from what you've seen, and adds it here. Names in the story with a dotted underline open their entry.")
-        }
-    }
-
-    private var filtered: [WorldRules.Seen] {
-        let q = search.trimmingCharacters(in: .whitespaces)
-        let all = session.hostWorldView.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-        guard !q.isEmpty else { return all }
-        let aliases = Dictionary(session.world.entries.map { ($0.id, $0.aliases) }, uniquingKeysWith: { a, _ in a })
-        return all.filter { s in
-            ([s.name] + (aliases[s.id] ?? [])).contains { $0.localizedCaseInsensitiveContains(q) } || s.text.localizedCaseInsensitiveContains(q)
-        }
-    }
-
-    private func ask(_ e: WorldEntry) {
-        windows.ask(Question(
-            title: "Reveal this to you?",
-            message: "You'll see everything the DM knows about it, secrets included. This can spoil the story for you. Nobody else sees it.",
-            choices: [Question.Choice(title: "Reveal to me", role: .destructive) { session.revealToHost(e.id) }, .cancel()],
-            alert: true))
-    }
-
-    private func lookUp() {
-        let term = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !term.isEmpty, !lookingUp else { return }
-        lookingUp = true
-        lookupAnswer = nil
-        Task {
-            do { lookupAnswer = try await session.askDM("", term: term) }
-            catch { lookupAnswer = error.localizedDescription }
-            lookingUp = false
-        }
     }
 }
 

@@ -5,7 +5,7 @@ struct PlayView: View {
     @StateObject var session: GameSession
     @State private var atBottom = true
     @State private var followingTurn = false       // a turn started streaming while the reader was at the latest
-    @State private var picturesTab: PicturesView.Tab?
+    @State private var codexAt: CodexStart?             // the Codex, and where it opens
     @State private var countWhenLeft = 0
     @State private var setupOpen = false           // session zero's turns shown above Chapter 1
     @State private var showVoices = false
@@ -16,7 +16,6 @@ struct PlayView: View {
     @State private var showTheme = false
     @State private var tableTheme: TableTheme?         // the story's theme, read when the story opens and kept here
     @State private var asking: AskRequest?
-    @State private var guideTab: StoryGuideView.Tab?
     @State private var showSettings = false
     @EnvironmentObject private var settings: AppSettings
     @State private var loreShown: LoreLink?
@@ -32,7 +31,6 @@ struct PlayView: View {
     @State private var editingArc: ArcTarget?
     @Environment(\.windows) private var windows
     @State private var showCommands = false
-    @State private var showStorySoFar = false
     @State private var statsAsked = false
     @AccessibilityFocusState private var focusedTurn: Int?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -168,7 +166,7 @@ struct PlayView: View {
                       me: session.party.isMultiplayer ? session.party.active?.id : nil, canAskFirst: session.party.mode != .plan,
                       multiplayer: session.party.isMultiplayer,
                       setHandsFree: { session.handsFreeActive = $0 },
-                      ask: { asking = AskRequest() }, guide: { guideTab = .notes }, pictures: { picturesTab = .timeline },
+                      ask: { asking = AskRequest() }, codex: { PhoneStats.used(.codex); codexAt = .contents },
                       undoLast: { if let last = session.rewindList.last { confirmLast = (false, last) } },
                       redoLast: { if let last = session.rewindList.last { confirmLast = (true, last) } },
                       stepBack: { showRewind = true }, players: { if !noFriendsInTutorial() { showParty = true } },
@@ -177,8 +175,7 @@ struct PlayView: View {
                       secret: { id in session.openSecret(for: id) }, askFirst: { session.askEveryoneFirst() },
                       confess: { showConfess = true }, skip: { windows.ask(SkipConfirmation.question { session.requestSkip(by: session.party.active?.id) }) },
                       commands: { showCommands = true }, myCharacter: { showMyCharacter = true },
-                      voices: { showVoices = true }, looks: { picturesTab = .looks },
-                      settings: { showSettings = true }, storySoFar: { PhoneStats.used(.storySoFar); showStorySoFar = true },
+                      voices: { showVoices = true }, settings: { showSettings = true },
                       theme: { showTheme = true })
                 .equatable()
                 .tourSpot(.storyMenu)
@@ -241,11 +238,10 @@ struct PlayView: View {
             Text("Players on other phones are connected. Leaving closes the table for them until you open the story again.")
         }
         .window(item: $asking) { AskDMView(session: session, request: $0) }
-        .window(item: $guideTab) { StoryGuideView(session: session, tab: $0) }
+        .window(item: $codexAt) { CodexView(session: session, start: $0) }
         .window(isPresented: $showSettings, onDismiss: session.settingsChanged) { SettingsView(inStory: true, story: session.story).environmentObject(settings) }
         .window(item: $loreShown) { LoreSheet(session: session, id: $0.id) }
         .window(item: $lookShown) { LookEditor(session: session, entry: $0) }
-        .window(item: $picturesTab) { PicturesView(session: session, tab: $0) }
         .window(isPresented: $showVoices) { CastVoicesView(session: session) }
         .window(isPresented: $showParty, onDismiss: reofferPrivateScreen) { PartyView(session: session) }
         .window(isPresented: $showMyCharacter) { MyCharacterSheet(session: session) }
@@ -272,7 +268,6 @@ struct PlayView: View {
             }
         }
         .window(isPresented: $showCommands) { CommandsSheet(showHost: true) }
-        .window(isPresented: $showStorySoFar) { StorySoFarView(session: session) }
         .modifier(AppleImageSheet(session: session))
         .window(isPresented: $showTheme) {
             StoryThemeView(storyID: session.story.id, multiplayer: session.party.isMultiplayer, table: tableTheme) {
@@ -421,14 +416,14 @@ struct PlayView: View {
                       let image = UIImage(contentsOfFile: session.imageURL(p).path) {
                 windows.show { PictureViewer(image: image) }
             } else {
-                picturesTab = .timeline
+                windows.show { MemoriesView(session: session) }
             }
         case .look(let key):
-            if let e = session.visualGuide.entry(key) { lookShown = e } else { picturesTab = .looks }
-        case .looks: picturesTab = .looks
+            if let e = session.visualGuide.entry(key) { lookShown = e } else { windows.show { VisualGuideView(session: session) } }
+        case .looks: windows.show { VisualGuideView(session: session) }
         case .world(let id): loreShown = LoreLink(id: id)
-        case .painting: picturesTab = .painting
-        case .storySoFar: showStorySoFar = true
+        case .painting: windows.show { PaintQueueView(session: session) }
+        case .storySoFar: codexAt = .storySoFar
         case .settings: showSettings = true
         }
     }
@@ -1042,9 +1037,9 @@ private struct StoryMenu: View, Equatable {
     let canAskFirst: Bool
     let multiplayer: Bool
     let setHandsFree: (Bool) -> Void
-    let ask, guide, pictures, undoLast, redoLast, stepBack, players, invite, tableRules: () -> Void
+    let ask, codex, undoLast, redoLast, stepBack, players, invite, tableRules: () -> Void
     let privateMessages, secret: (UUID) -> Void
-    let askFirst, confess, skip, commands, myCharacter, voices, looks, settings, storySoFar: () -> Void
+    let askFirst, confess, skip, commands, myCharacter, voices, settings: () -> Void
     let theme: () -> Void          // the story's theme and how the table shares it
 
     static func == (a: StoryMenu, b: StoryMenu) -> Bool {
@@ -1063,9 +1058,8 @@ private struct StoryMenu: View, Equatable {
                 Button("Voice commands", systemImage: "waveform.and.mic", action: commands)
             }
             Section("Story") {
-                Button("Story so far", systemImage: "text.book.closed", action: storySoFar)
-                Button("Story guide", systemImage: "book", action: guide)
-                Button("Pictures", systemImage: "photo.stack", action: pictures)
+                // Story so far, the world's names, pictures, looks and pronunciations, in one place.
+                Button("Codex", systemImage: "books.vertical", action: codex)
                 // Always listed, greyed out until there's something to go back to, so the menu keeps its shape.
                 Button("Undo last turn", systemImage: "arrow.uturn.backward", action: undoLast).disabled(!canUndo || !canStepBack)
                 Button("New DM reply", systemImage: "arrow.clockwise", action: redoLast).disabled(!canUndo || !canStepBack)
@@ -1088,7 +1082,6 @@ private struct StoryMenu: View, Equatable {
             Section("Settings") {
                 Button("Table rules", systemImage: "slider.horizontal.below.rectangle", action: tableRules)
                 Button("Voices", systemImage: "person.wave.2", action: voices)
-                Button("Looks", systemImage: "paintpalette", action: looks)
                 Button("Story theme", systemImage: "swatchpalette", action: theme)
                 Button("App settings", systemImage: "gearshape", action: settings)
             }

@@ -1,64 +1,8 @@
 import SwiftUI
 
-/// Story so far on the host's phone (or in a story with one player): what the DM remembers that the players may
-/// see, built by Core/StorySoFar.swift. Never anything from the DM Vault.
-struct StorySoFarView: View {
-    @ObservedObject var session: GameSession
-    @Environment(\.dismiss) private var dismiss
-    @State private var correcting = false
-    @State private var loreShown: PlayView.LoreLink?
-
-    var body: some View {
-        NavigationStack {
-            StorySoFarList(page: session.storySoFar, table: session.party.isMultiplayer,
-                           waiting: session.party.corrections, remove: { session.removeCorrection($0) },
-                           apply: { session.applyNow(); dismiss() }, applyBlocked: session.applyNowBlocked,
-                           links: session.worldLinks, openLore: { loreShown = PlayView.LoreLink(id: $0) }) { correcting = true }
-                .navigationTitle("Story so far")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar { Button("Done") { dismiss() } }
-        }
-        .window(item: $loreShown) { LoreSheet(session: session, id: $0.id) }
-        .window(isPresented: $correcting) {
-            StoryCorrectionSheet(table: session.party.isMultiplayer) {
-                session.addCorrection($0, by: session.retoucher?.id ?? session.party.hostID)
-            }
-        }
-    }
-}
-
-/// Story so far on a joined phone, from what the host's phone already sends it: the story notes (without the DM
-/// Vault) and the world as this player's character knows it. A correction goes to the host's phone, which shows it
-/// to the host, passes it to the DM, and shows it back here until it has gone.
-struct GuestStorySoFarView: View {
-    @ObservedObject var guest: TableGuest
-    @Environment(\.dismiss) private var dismiss
-    @State private var correcting = false
-    @State private var loreShown: PlayView.LoreLink?
-
-    var body: some View {
-        let waiting = (guest.state?.corrections ?? []).map { StoryCorrection(text: $0) }
-        NavigationStack {
-            StorySoFarList(page: StorySoFar.page(notes: guest.notes, world: guest.world), table: true,
-                           waiting: waiting, waitingTitle: "You told the DM",
-                           emptyText: guest.notes.isEmpty ? "The host's phone hasn't sent the story so far yet." : nil,
-                           links: WorldWire.nameLinks(guest.world), openLore: { loreShown = PlayView.LoreLink(id: $0) }) { correcting = true }
-                .navigationTitle("Story so far")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar { Button("Done") { dismiss() } }
-        }
-        .window(item: $loreShown) { GuestLoreView(guest: guest, open: $0.id) }
-        .window(isPresented: $correcting) {
-            StoryCorrectionSheet(table: true) { raw in
-                guard let text = StorySoFar.cleanCorrection(raw) else { return }
-                guest.send(.correct(text))
-                guest.notice = "Sent. The host can see it, and the DM gets it with the next move."
-            }
-        }
-    }
-}
-
-/// The page itself, the same on every phone. Plain rows in a list, so every line wraps at any text size.
+/// Story so far, the Codex's first page, the same on every phone: what the DM remembers that the players may see,
+/// built by Core/StorySoFar.swift, never anything from the DM Vault. Plain rows in a list, so every line wraps at
+/// any text size. The Codex (CodexViews.swift) opens it on the host's phone and on joined ones.
 struct StorySoFarList: View {
     let page: StorySoFar.Page
     let table: Bool
@@ -81,6 +25,7 @@ struct StorySoFarList: View {
                     Text(emptyText ?? "Nothing here yet. It fills in as the story goes.").foregroundStyle(.secondary)
                 }
             }
+            lines("About this story", page.about)
             if !page.chapters.isEmpty {
                 Section("What has happened") {
                     ForEach(page.chapters.indices, id: \.self) { i in
@@ -93,9 +38,6 @@ struct StorySoFarList: View {
                 }
             }
             lines("Where things stand", page.now)
-            names("People you've met", page.people)
-            names("Places", page.places)
-            ForEach(page.others) { g in names(g.title, g.names) }
             lines("Still open", page.threads)
             if !waiting.isEmpty {
                 Section {
@@ -157,20 +99,6 @@ struct StorySoFarList: View {
         if !items.isEmpty {
             Section(title) {
                 ForEach(items.indices, id: \.self) { i in linked(items[i]) }
-            }
-        }
-    }
-
-    @ViewBuilder private func names(_ title: String, _ items: [StorySoFar.Name]) -> some View {
-        if !items.isEmpty {
-            Section(title) {
-                ForEach(items.indices, id: \.self) { i in
-                    VStack(alignment: .leading, spacing: 2) {
-                        linked(items[i].name).font(.headline)
-                        if !items[i].about.isEmpty { linked(items[i].about) }
-                        if items[i].claim { ClaimMark() }
-                    }
-                }
             }
         }
     }

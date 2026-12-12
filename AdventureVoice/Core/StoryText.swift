@@ -19,7 +19,7 @@ enum StoryText {
 
     static func isOptionLine(_ s: String) -> Bool { OptionLine.match(s) != nil }
 
-    /// The bible with the DM Vault section cut out, for the player's Story guide.
+    /// The bible with the DM Vault section cut out, for Story so far (StorySoFar.page reads only its allowed sections).
     static func playerView(of bible: String) -> String {
         var out: [Substring] = []
         var skippingLevel: Int?

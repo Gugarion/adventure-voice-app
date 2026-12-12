@@ -141,7 +141,7 @@ enum KingdomTutorial {
         under steep blue roofs. Crimson banners hang from every gate.
 
         [The DM just saved the kingdom in the world record, with two designs everything in it can share: the royal \
-        arms, and the way its buildings look. Open the story menu, then Story guide, to see them. The royal arms \
+        arms, and the way its buildings look. Open the story menu, then Codex, to see them. The royal arms \
         are written badly on purpose; you'll fix them later.]
         """, options: [
             TutorialOption(letter: "A", text: "Ride to the capital to meet the king", leadIn: "The road climbs to the capital.", next: "king"),
@@ -268,7 +268,7 @@ enum KingdomTutorial {
         TutorialScene(id: "review", text: """
         {narrator}Days pass at Ashford, and all is quiet.
 
-        [Now try the review: story menu, then Story guide, then Looks, then Review everything. It reads every look \
+        [Now try the review: story menu, then Codex, then Looks, then Review everything. It reads every look \
         together, the way the painter will, and tells you what would come out wrong. In the tutorial a scripted \
         reviewer answers, so it costs nothing. Three looks here were written badly on purpose. Tap Apply all to fix \
         them in one go; Undo puts them back.]
@@ -283,7 +283,7 @@ enum KingdomTutorial {
         before they scatter.
 
         [The DM put the wound on Rowan's timeline: a temporary change, painted on top of Rowan's look, that could \
-        heal into a scar. Earlier moments keep the old look. See it in Looks, Rowan, Changes over time.]
+        heal into a scar. Earlier moments keep the old look. See it in the Codex: Looks, Rowan, Changes over time.]
         """, options: [
             TutorialOption(letter: "A", text: "Bind it and ride home", leadIn: "You bind it tight and ride home.", next: "scar"),
             TutorialOption(letter: "B", text: "Chase the raiders", leadIn: "They're gone into the hills. You ride home bleeding.", next: "scar"),
@@ -298,7 +298,7 @@ enum KingdomTutorial {
         {narrator}Weeks go by. The cut heals, but it leaves a thin pale line you'll carry for life.
 
         [The DM made the wound lasting: from now on Rowan has the scar, and the bandage is gone. Move through \
-        Rowan's look over time in Looks to see before, during and after.]
+        Rowan's look over time in the Codex's Looks to see before, during and after.]
         """, options: [
             TutorialOption(letter: "A", text: "Visit the hedge witch in the woods", leadIn: "The hedge witch's hut leans in the woods.", next: "spell"),
             TutorialOption(letter: "B", text: "Thank the healer with a gift", leadIn: "The healer sends you to her sister, the hedge witch, with a basket of bread.", next: "spell"),
@@ -327,7 +327,7 @@ enum KingdomTutorial {
         TutorialScene(id: "end", text: """
         {narrator}You walk back to Ashford under a wide evening sky. Brennmark is yours to play in now.
 
-        [That's the kingdom tutorial. Everything you saw saved is in the story guide: the kingdom, its king, two \
+        [That's the kingdom tutorial. Everything you saw saved is in the Codex: the kingdom, its king, two \
         houses, a castle and its hall, the Mossborn and Rowan's timeline. When you leave, you can keep this kingdom \
         and start a real story in it with your own DM.]
         """, options: [], ownWords: """

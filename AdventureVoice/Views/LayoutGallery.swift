@@ -8,7 +8,7 @@ import UIKit
 struct LayoutGallery: View {
     enum Screen: String, CaseIterable {
         case pictures, vote, summary, moments, lobby, settings, faces, faceEditor, faceSection, optionReactions, tips, looks, sheetFix
-        case tableRules, tableRulesGuest, tableRulesWizard, world, privacy, statsQuestion, sharedScreen
+        case tableRules, tableRulesGuest, tableRulesWizard, codex, codexGuest, storySoFar, privacy, statsQuestion, sharedScreen
         case themes, themeEditor, storyTheme
         case tours, welcome
         case universe                     // a shared universe's page, before it's added
@@ -79,11 +79,23 @@ struct LayoutGallery: View {
                 // whose turn it is and the options with live votes.
                 SharedScreenBoard(view: SharedScreen.view(Self.screenState), picture: Self.sample(.sheet),
                                   joinCode: Invite(.nearby).qrImage())
-            } else if screen == .world {
-                // The host's World screen: entries they know (a claim, a spoiler they chose), hidden ones by count.
+            } else if screen == .codex || screen == .codexGuest {
+                // The Codex's contents: Story so far, the shelves with counts, on the host's phone the hidden
+                // entries and the pictures, looks and pronunciations; on a joined phone the pictures it was sent.
                 NavigationStack {
-                    WorldList(seen: Self.worldSeen, hidden: Self.worldHidden, unlocked: ["salt-gate"], reveal: { _ in })
-                        .navigationTitle("World")
+                    CodexList(contents: screen == .codex ? Self.codexHost : Self.codexGuest, search: .constant(""),
+                              lookUp: { _ in }, more: AnyView(Self.codexMore(host: screen == .codex)))
+                        .navigationTitle("Codex")
+                        .navigationBarTitleDisplayMode(.inline)
+                }
+            } else if screen == .storySoFar {
+                // The Story so far page: about this story, chapters, where things stand, open threads and a
+                // correction waiting to go to the DM.
+                NavigationStack {
+                    StorySoFarList(page: Self.storyPage, table: true,
+                                   waiting: [StoryCorrection(name: "Ben", text: "Mira still has the harbour master's key from chapter one.")],
+                                   remove: { _ in }, apply: {}, correct: {})
+                        .navigationTitle("Story so far")
                         .navigationBarTitleDisplayMode(.inline)
                 }
             } else if screen == .faceEditor {
@@ -284,7 +296,7 @@ struct LayoutGallery: View {
             // A guided tour's card: a first step (no Back), a step waiting for the player and the
             // longest step, with an outlined spot under them.
             ForEach(Self.tourCards, id: \.self) { run in TourCard(run: run) }
-        case .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .lookWindows, .rowWindows, .tableRules, .tableRulesGuest, .tableRulesWizard, .world,
+        case .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .lookWindows, .rowWindows, .tableRules, .tableRulesGuest, .tableRulesWizard, .codex, .codexGuest, .storySoFar,
              .privacy, .statsQuestion, .sharedScreen, .themes, .themeEditor, .storyTheme, .welcome, .universe, .rowActions:
             EmptyView()
         }
@@ -371,6 +383,36 @@ struct LayoutGallery: View {
         WorldEntry(id: "lantern-guild", kind: .faction, name: "The Lantern Guild", revealed: true),
         WorldEntry(id: "drowned-bell", kind: .item, name: "The Drowned Bell"),
     ]
+
+    /// The Codex as the host sees it, from the world above, a look with no entry and a spoiler they chose.
+    private static var codexHost: Codex.Contents {
+        Codex.host(seen: worldSeen, cards: [], world: World(), hidden: worldHidden, unlocked: ["salt-gate"],
+                   guide: [VisualEntry(key: "harbour-master", kind: "character", name: "The Harbour Master of Greywater Sound", look: "")])
+    }
+
+    private static var codexGuest: Codex.Contents {
+        Codex.guest(cards: worldSeen.map { WorldCard(id: $0.id, kind: $0.kind.rawValue, name: $0.name, text: $0.text, claim: $0.claim ? true : nil) })
+    }
+
+    /// The Codex's own rows below the names, as CodexView and GuestCodexView show them.
+    @ViewBuilder private static func codexMore(host: Bool) -> some View {
+        Section("Pictures") {
+            if host { Label("Painting now", systemImage: "paintbrush").oneLine().badge(2) }
+            Label("Scenes", systemImage: "photo.stack").oneLine()
+            Label("Characters and places", systemImage: "person.crop.rectangle.stack").oneLine()
+        }
+        Section {
+            if host { Label("Looks", systemImage: "paintpalette").oneLine() }
+            Label("Pronunciations", systemImage: "textformat.abc").oneLine()
+        }
+    }
+
+    private static let storyPage = StorySoFar.Page(
+        about: ["A ferry pilot and a disgraced knight search the drowned coast for the bell that keeps the sea back."],
+        chapters: [StorySoFar.ChapterRecap(chapter: 1, lines: ["Mira takes the knight across the marsh at night.", "The Salt Gate is shut to them."]),
+                   StorySoFar.ChapterRecap(chapter: 2, lines: ["Lord Bram offers help, at a price nobody names."])],
+        now: ["Chapter 3, at the Salt Gate, at low tide, with the guards changing watch."],
+        threads: ["Who cut the portcullis chain?", "What does Lord Bram really want from the knight's family?"])
 
     /// A made-up story with a character, a shared design he shows and a place. Kept in memory only.
     @MainActor private static let session: GameSession = {

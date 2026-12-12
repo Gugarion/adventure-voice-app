@@ -1,30 +1,5 @@
 import SwiftUI
 
-/// One place for a story's pictures: the timeline of kept pictures, the looks they're painted from (characters,
-/// places and the art style), and what's painting now. Paint stays under each turn.
-struct PicturesView: View {
-    enum Tab: Hashable, Identifiable {
-        case timeline, looks, painting
-        var id: Self { self }
-    }
-
-    @ObservedObject var session: GameSession
-    @State var tab: Tab
-
-    var body: some View {
-        TabView(selection: $tab) {
-            MemoriesView(session: session)
-                .tabItem { Label("Timeline", systemImage: "photo.stack") }.tag(Tab.timeline)
-            VisualGuideView(session: session)
-                .tabItem { Label("Looks", systemImage: "paintpalette") }.tag(Tab.looks)
-            PaintQueueView(session: session)
-                .tabItem { Label("Painting now", systemImage: "paintbrush") }
-                .badge(session.artJobs.count)
-                .tag(Tab.painting)
-        }
-    }
-}
-
 /// What's being painted, in order, with Cancel on each.
 struct PaintQueueView: View {
     @ObservedObject var session: GameSession

@@ -112,7 +112,7 @@ extension GameSession {
         sheetDrafts[key] = SheetDraft(key: key, file: file, base: base, edit: job.fix, changes: job.changes ?? [],
                                       look: job.newLook ?? e.look, lookBefore: e.look)
         saveSheetDrafts()
-        tell("A new sheet for \(e.name) is ready to compare in Looks.", opens: .look(key))
+        tell("A new sheet for \(e.name) is ready to compare in the Codex's Looks.", opens: .look(key))
     }
 
     /// The host keeps the new sheet: it's used from now on, the old one is deleted, and the look is saved with
@@ -180,7 +180,7 @@ extension GameSession {
                                       changes: [SheetFixRules.designChange(d.name)], newLook: u.look))
             }
         }
-        if count > 0 { tell("\(painterAtStart) is painting the new \(d.name) onto \(count) sheet\(count == 1 ? "" : "s"). You compare each one in Looks before it's used.", opens: .looks) }
+        if count > 0 { tell("\(painterAtStart) is painting the new \(d.name) onto \(count) sheet\(count == 1 ? "" : "s"). You compare each one in the Codex's Looks before it's used.", opens: .looks) }
     }
 
     private func deleteDraftFiles(_ d: SheetDraft, keepFile: Bool) {

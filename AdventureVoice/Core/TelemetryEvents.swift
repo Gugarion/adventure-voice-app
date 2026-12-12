@@ -67,7 +67,7 @@ enum StatsLoreReview: String, Codable, CaseIterable { case off, list, auto }
 enum StatsDesignCards: String, Codable, CaseIterable { case onRequest, auto, off }
 
 enum StatsFeature: String, Codable, CaseIterable {
-    case redoPicture, fixDetail, rewind, storySoFar, fateCheck, reviewLore, linkJoin, listenCancelled, narrationSkipped
+    case redoPicture, fixDetail, rewind, storySoFar, fateCheck, reviewLore, linkJoin, listenCancelled, narrationSkipped, codex
 }
 
 /// Numbers turned into bands, so no single phone stands out.

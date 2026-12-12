@@ -475,7 +475,7 @@ final class StoryStore {
         writeText(text, to: url)
     }
 
-    /// The bible with the DM Vault section cut out, for the "Story notes" screen.
+    /// The bible with the DM Vault section cut out (Story so far reads only its allowed sections).
     static func playerView(of bible: String) -> String { StoryText.playerView(of: bible) }
 
     // MARK: Chapters (the whole conversation with the DM, so a chapter resumes exactly)

@@ -156,7 +156,7 @@ final class SharedScreenTests: XCTestCase {
         var s = state(turn())
         s.you = you
         s.yourMove = Self.secret
-        s.notes = Self.secret
+        s.storySoFar = StorySoFar.Page(about: [Self.secret])
         s.confessions = [Self.secret]
         var c = PartyChoice.start(turn: 2, options: options.map { TurnOption(letter: $0.letter, text: $0.text) },
                                   voters: [kit, mira], limitMinutes: nil, hidden: false)

@@ -634,8 +634,9 @@ extension SessionPortsTests {
         session.setOpenWorld(true)
         XCTAssertEqual(session.worldCards(for: nil).first { $0.id == "vow" }?.text, "A promise at the ford.")
         XCTAssertTrue(store.tableRules(for: session.story)?.isOpenWorld ?? false)
-        // Story so far on the host's phone reads the host's own view.
-        XCTAssertEqual(session.storySoFar.others.flatMap(\.names).map(\.name).sorted(), ["The Ferry", "The vow"])
+        // The Codex on the host's phone reads the host's own view.
+        XCTAssertEqual(session.codex.shelves.filter { $0.shelf != .people }.flatMap(\.items).map(\.name).sorted(), ["The Ferry", "The vow"])
+        XCTAssertTrue(session.codex.hidden.isEmpty)
     }
 
     func testAFailedTurnPutsTheWorldBack() {
