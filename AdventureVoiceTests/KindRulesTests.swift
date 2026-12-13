@@ -67,6 +67,22 @@ final class KindRulesTests: XCTestCase {
         XCTAssertFalse(p.contains("Ithren"), "a name in the prompt gets painted as a label")
     }
 
+    func testAHoovedKindsMemberIsNotGivenBoots() {
+        let kindLook = "Vell: tall, goat-legged people with hooves."
+        let p = KindRules.memberSheetPrompt(look: "an old man, grey cloak.", kindName: "Vell", kindLook: kindLook, style: "Ink")
+        XCTAssertTrue(p.contains("Hooves exactly as described"), p)
+        XCTAssertFalse(p.contains("Plain closed boots"), p)
+        let shod = KindRules.memberSheetPrompt(look: "an old man in tall riding boots.", kindName: "Vell", kindLook: kindLook, style: "Ink")
+        XCTAssertTrue(shod.contains("Footwear exactly as described"), "boots in their own look still win")
+    }
+
+    func testAMemberWithNothingOfTheirOwnSaysTheKindOnce() {
+        let kindLook = "Ashkin: tall people with porcelain-white synthetic skin."
+        let own = KindRules.ownLook(KindRules.look("", kindName: "Ashkin", kindLook: kindLook), kindName: "Ashkin", kindLook: kindLook)
+        let p = KindRules.memberSheetPrompt(look: own, kindName: "Ashkin", kindLook: kindLook, style: "Ink")
+        XCTAssertTrue(p.hasPrefix("Ink. Full-figure reference painting of a character. This character is one of the Ashkin: tall people with porcelain-white synthetic skin. The same character"), p)
+    }
+
     func testAHumanMemberIsOneOfTheHumansWithoutEars() {
         XCTAssertEqual(KindRules.sharedWords("Humans: upright people of ordinary human height, with round ears.", kindName: "Humans"),
                        "upright people of ordinary human height")

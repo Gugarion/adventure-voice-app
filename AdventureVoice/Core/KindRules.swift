@@ -86,11 +86,15 @@ enum KindRules {
     /// `look` is the member's own (`ownLook`) and leads, so the sheet shows them and not a typical member.
     static func memberSheetPrompt(look: String, kindName: String, kindLook: String?, style: String, mustShow: String? = nil) -> String {
         let trimmed = look.trimmingCharacters(in: .whitespacesAndNewlines)
-        let who = trimmed.isEmpty ? "a character" : (trimmed.hasSuffix(".") ? String(trimmed.dropLast()) : trimmed)   // no name: it gets painted as a label
         let kind = sharedWords(kindLook, kindName: kindName)
+        // With nothing of their own, `ownLook` gives the kind's look: say it once, in the kind's sentence.
+        let nothingOwn = trimmed.isEmpty || (!kind.isEmpty && sharedWords(trimmed, kindName: kindName) == kind)
+        let who = nothingOwn ? "a character" : (trimmed.hasSuffix(".") ? String(trimmed.dropLast()) : trimmed)   // no name: it gets painted as a label
         let sentence = kind.isEmpty ? "This character is one of the \(kindName)." : "This character is one of the \(kindName): \(kind)."
         let shown = mustShow.map { " " + $0 } ?? ""
-        return "\(style). Full-figure reference painting of \(who). \(sentence)\(shown) \(CharacterPhotoRules.sheetLayout(look: look))"
+        // Feet are judged on everything the sheet says, so a hooved kind isn't given "plain closed boots".
+        let all = [trimmed, kind, mustShow ?? ""].joined(separator: " ")
+        return "\(style). Full-figure reference painting of \(who). \(sentence)\(shown) \(CharacterPhotoRules.sheetLayout(look: all))"
     }
 
     /// A kind's look as one clause after "one of the <kind>:": `paintable`, without the kind's name in front
