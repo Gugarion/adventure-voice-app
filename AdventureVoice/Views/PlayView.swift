@@ -240,7 +240,7 @@ struct PlayView: View {
         .window(item: $asking) { AskDMView(session: session, request: $0) }
         .window(item: $codexAt) { CodexView(session: session, start: $0) }
         .window(isPresented: $showSettings, onDismiss: session.settingsChanged) { SettingsView(inStory: true, story: session.story).environmentObject(settings) }
-        .window(item: $loreShown) { LoreSheet(session: session, id: $0.id) }
+        .window(item: $loreShown) { NamePageWindow(session: session, target: .name($0.id)) }
         .window(item: $lookShown) { LookEditor(session: session, entry: $0) }
         .window(isPresented: $showVoices) { CastVoicesView(session: session) }
         .window(isPresented: $showParty, onDismiss: reofferPrivateScreen) { PartyView(session: session) }
@@ -419,8 +419,8 @@ struct PlayView: View {
                 windows.show { MemoriesView(session: session) }
             }
         case .look(let key):
-            if let e = session.visualGuide.entry(key) { lookShown = e } else { windows.show { VisualGuideView(session: session) } }
-        case .looks: windows.show { VisualGuideView(session: session) }
+            if let e = session.hostLooks.first(where: { $0.key == key }) { lookShown = e } else { windows.show { LookChecksView(session: session) } }
+        case .looks: windows.show { LookChecksView(session: session) }
         case .world(let id): loreShown = LoreLink(id: id)
         case .painting: windows.show { PaintQueueView(session: session) }
         case .storySoFar: codexAt = .storySoFar

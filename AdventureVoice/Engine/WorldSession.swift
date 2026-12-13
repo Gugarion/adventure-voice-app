@@ -66,10 +66,16 @@ extension GameSession {
     }
 
     /// Entries the host can't see yet: listed only as there, with the name only once the story showed it.
-    var hiddenFromHost: [WorldEntry] {
+    var hiddenFromHost: [WorldEntry] { unseenByHost.filter { !$0.isRetired } }
+
+    /// Every entry the host can't see, retired ones too: none of their looks shows on the host's phone.
+    var unseenByHost: [WorldEntry] {
         let seen = Set(hostWorldView.map(\.id))
-        return world.entries.filter { !$0.isRetired && $0.kind != .design && !seen.contains($0.id) }
+        return world.entries.filter { $0.kind != .design && !seen.contains($0.id) }
     }
+
+    /// The visual guide's looks the host may see (Codex.visibleLooks): the lists, pages and menus use only these.
+    var hostLooks: [VisualEntry] { Codex.visibleLooks(visualGuide.entries, hidden: unseenByHost) }
 
     /// "Reveal to me (spoiler)": the host chose to see one entry in full, secret included. Only on this phone.
     func revealToHost(_ id: String) {

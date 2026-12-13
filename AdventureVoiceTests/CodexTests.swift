@@ -44,9 +44,28 @@ final class CodexTests: XCTestCase {
         let seen = WorldRules.view(w, for: .host(character: "mira", spoilers: spoilers), openWorld: false)
             .filter { $0.kind != .design }
         let ids = Set(seen.map(\.id))
-        let hidden = w.entries.filter { !$0.isRetired && $0.kind != .design && !ids.contains($0.id) }
+        let unseen = w.entries.filter { $0.kind != .design && !ids.contains($0.id) }
         return Codex.host(seen: seen, cards: WorldWire.cards(w, for: .player(character: "mira"), openWorld: false),
-                          world: w, hidden: hidden, unlocked: spoilers, guide: guide)
+                          world: w, hidden: unseen.filter { !$0.isRetired }, unlocked: spoilers, guide: guide,
+                          unseen: unseen)
+    }
+
+    /// A retired entry the host never saw: not listed as hidden, and its look never shows either.
+    func testARetiredEntrysLookStaysHidden() {
+        var w = world()
+        var gone = WorldEntry(id: "tower", kind: .place, name: "Old tower", known: "Fallen.")
+        gone.status = .retired
+        w.entries.append(gone)
+        let seen = WorldRules.view(w, for: .host(character: "mira", spoilers: []), openWorld: false)
+            .filter { $0.kind != .design }
+        let ids = Set(seen.map(\.id))
+        let unseen = w.entries.filter { $0.kind != .design && !ids.contains($0.id) }
+        let g = guide + [VisualEntry(key: "tower", kind: "place", name: "Old tower", look: "tall")]
+        let c = Codex.host(seen: seen, cards: [], world: w, hidden: unseen.filter { !$0.isRetired },
+                           unlocked: [], guide: g, unseen: unseen)
+        XCTAssertFalse(c.names.contains { $0.name == "Old tower" })
+        XCTAssertFalse(c.hidden.contains { $0.id == "tower" })
+        XCTAssertFalse(Codex.visibleLooks(g, hidden: unseen).contains { $0.key == "tower" })
     }
 
     private func text(_ c: Codex.Contents) -> String {
@@ -71,12 +90,25 @@ final class CodexTests: XCTestCase {
         let c = host()
         XCTAssertEqual(c.shelves.map(\.shelf), [.people, .places, .things])
         XCTAssertEqual(c.shelves[0].items.map(\.name), ["Kit", "Mira"])
-        XCTAssertFalse(c.shelves[0].items[1].entry, "Mira has a look but no world entry: a name only")
+        XCTAssertEqual(c.shelves[0].items[1].id, "guide:mira", "Mira has a look but no world entry: her look's page")
         XCTAssertEqual(c.shelves[1].items.map(\.name), ["The ford"])
+        XCTAssertEqual(c.shelves[2].items.map(\.name), ["The bell", "The Skiff"], "a vehicle's look is a thing")
         XCTAssertEqual(c.shelves[2].items.first?.aliases, ["Old Tom"])
         // The cave is hidden and never shown, so only that it's there; the vow was shown to the table, so its name.
         XCTAssertEqual(c.hidden.map(\.name).sorted(), [Codex.hiddenName, "The vow"])
-        XCTAssertFalse(text(c).contains("Skiff"), "guide entries of other kinds aren't listed")
+    }
+
+    /// A look the DM wrote for an entry hidden from the host never shows: by the entry's id or by its names.
+    func testALookOfAHiddenEntryNeverShows() {
+        let g = guide + [VisualEntry(key: "shrine", kind: "place", name: "Ford shrine", look: Self.planted)]
+        var w = world()
+        w.entries.append(WorldEntry(id: "vow2", kind: .place, name: "The far shrine", aliases: ["Ford shrine"],
+                                    known: "", secret: Self.planted))
+        let hidden = w.entries.filter { ["cave", "vow2"].contains($0.id) }
+        let looks = Codex.visibleLooks(g, hidden: hidden).map(\.key)
+        XCTAssertFalse(looks.contains("cave"), "hidden by id")
+        XCTAssertFalse(looks.contains("shrine"), "hidden by another name")
+        XCTAssertTrue(looks.contains("mira"))
     }
 
     func testARevealedEntryOpensOnTheHostsPhoneOnly() {

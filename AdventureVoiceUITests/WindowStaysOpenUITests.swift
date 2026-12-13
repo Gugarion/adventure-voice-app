@@ -44,30 +44,31 @@ final class WindowStaysOpenUITests: XCTestCase {
         app.terminate()
     }
 
-    /// Looks: New shared design; a character's look; Add a shared design > New shared design... inside it (build 47
-    /// closed it at once); and Where on... for a design the character shows.
+    /// A character's page: Designs > New shared design; the look editor from Change the look...; Add a shared
+    /// design > New shared design... inside it (build 47 closed it at once); and Where on... for a design the
+    /// character shows.
     func testLookWindowsStayOpen() throws {
         let app = launch("lookWindows")
-        let looks = app.navigationBars["Looks"]
-        XCTAssertTrue(looks.waitForExistence(timeout: 10), "Looks didn't open")
+        let change = app.buttons["Change the look..."].firstMatch
+        XCTAssertTrue(app.navigationBars["Ser Aldous Brook"].waitForExistence(timeout: 10), "the name's page didn't open")
 
+        app.navigationBars["Ser Aldous Brook"].buttons["Designs"].tap()
+        let designs = app.navigationBars["Designs"]
+        XCTAssertTrue(designs.waitForExistence(timeout: 5), "Designs didn't open")
         let newDesign = app.buttons["New shared design"].firstMatch
         scrollTo(newDesign, in: app)
         newDesign.tap()
         let designSheet = app.navigationBars["New shared design"]
-        staysOpen(designSheet, "New shared design from Looks")
+        staysOpen(designSheet, "New shared design from Designs")
         designSheet.buttons["Cancel"].tap()
         XCTAssertTrue(designSheet.waitForNonExistence(timeout: 5), "Cancel didn't close New shared design")
-        XCTAssertTrue(looks.exists, "Looks closed too")
+        XCTAssertTrue(designs.exists, "Designs closed too")
+        designs.buttons.firstMatch.tap()               // back to the page
 
-        for _ in 0..<4 { app.swipeDown() }
-        let aldous = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Ser Aldous Brook'")).firstMatch
-        scrollTo(aldous, in: app)
-        aldous.tap()
-        let editor = app.navigationBars["Ser Aldous Brook"]
-        staysOpen(editor, "the look editor")
-
+        scrollTo(change, in: app)
+        change.tap()
         let add = app.buttons["Add a shared design"].firstMatch
+        staysOpen(add, "the look editor")
         scrollTo(add, in: app)
         add.tap()
         let fromMenu = app.buttons["New shared design..."].firstMatch
@@ -77,17 +78,16 @@ final class WindowStaysOpenUITests: XCTestCase {
         designSheet.buttons["Cancel"].tap()
         XCTAssertTrue(designSheet.waitForNonExistence(timeout: 5), "Cancel didn't close New shared design")
         sleep(1)
-        XCTAssertTrue(editor.exists, "the look editor closed too")
+        XCTAssertTrue(add.exists, "the look editor closed too")
 
-        // The editor's row, not the Looks list row under the sheet ("House Corrin sigil, Emblem or sigil · Shown by ...").
-        let design = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'House Corrin sigil' AND NOT (label CONTAINS 'Emblem or sigil')")).firstMatch
+        let design = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'House Corrin sigil'")).firstMatch
         scrollTo(design, in: app)
         design.tap()
         let whereOn = app.alerts["Where on Ser Aldous Brook?"]
         staysOpen(whereOn, "Where on...")
         whereOn.buttons["Cancel"].tap()
         XCTAssertTrue(whereOn.waitForNonExistence(timeout: 5), "Cancel didn't close Where on...")
-        XCTAssertTrue(editor.exists, "the look editor closed with the question")
+        XCTAssertTrue(add.exists, "the look editor closed with the question")
         app.terminate()
     }
 

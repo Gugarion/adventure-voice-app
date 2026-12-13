@@ -7,7 +7,7 @@ import XCTest
 /// covers any text (a wide character sheet once spilled over the names in Looks); labels
 /// wrapping onto two lines is ruled out in the source (ButtonLabelRulesTests), and the pictures show the rest.
 final class LayoutGalleryUITests: XCTestCase {
-    static let screens = ["pictures", "vote", "summary", "moments", "lobby", "settings", "faces", "faceEditor", "faceSection", "optionReactions", "tips", "looks", "sheetFix", "tableRules", "tableRulesGuest", "tableRulesWizard", "codex", "codexGuest", "storySoFar", "privacy", "statsQuestion", "sharedScreen", "themes", "themeEditor", "storyTheme", "tours", "welcome", "universe", "rowActions"]
+    static let screens = ["pictures", "vote", "summary", "moments", "lobby", "settings", "faces", "faceEditor", "faceSection", "optionReactions", "tips", "looks", "sheetFix", "namePage", "namePageGuest","tableRules", "tableRulesGuest", "tableRulesWizard", "codex", "codexGuest", "storySoFar", "privacy", "statsQuestion", "sharedScreen", "themes", "themeEditor", "storyTheme", "tours", "welcome", "universe", "rowActions"]
     static let sizes = [
         "UICTContentSizeCategoryL",                     // the default
         "UICTContentSizeCategoryXXXL",                  // the largest before the accessibility sizes
@@ -31,6 +31,8 @@ final class LayoutGalleryUITests: XCTestCase {
     func testTips() throws { try check("tips") }
     func testLooks() throws { try check("looks") }
     func testSheetFix() throws { try check("sheetFix") }
+    func testNamePage() throws { try check("namePage") }
+    func testNamePageGuest() throws { try check("namePageGuest") }
     func testTableRules() throws { try check("tableRules") }
     func testTableRulesGuest() throws { try check("tableRulesGuest") }
     func testTableRulesWizard() throws { try check("tableRulesWizard") }

@@ -13,6 +13,7 @@ struct LayoutGallery: View {
         case tours, welcome
         case universe                     // a shared universe's page, before it's added
         case rowActions                   // rows with their "…" button
+        case namePage, namePageGuest      // a name's page on the host's phone and on a joined phone
         case lookWindows, rowWindows      // the window tests (WindowStaysOpenUITests), not the layout pictures
     }
 
@@ -106,10 +107,17 @@ struct LayoutGallery: View {
                     FaceEditorSection(face: Self.faces[Self.ben], isOwn: true, ofPlayer: true, about: "",
                                       choose: { _, _ in }, save: { _ in })
                 }
-            } else if screen == .lookWindows {
-                // A story's Looks, with a character showing a shared design: the look editor, New shared design
-                // and Where on... open from here.
-                VisualGuideView(session: Self.session)
+            } else if screen == .namePage || screen == .lookWindows {
+                // A character's page on the host's phone: who plays them, the look, the photo place, painting and
+                // the player's sections. The window tests open the look editor (its New shared design and Where
+                // on...) from here, and Designs from the bar.
+                NavigationStack {
+                    NamePageView(session: Self.session, target: .name("guide:aldous"))
+                        .toolbar { NavigationLink("Designs") { DesignsView(session: Self.session) } }
+                }
+            } else if screen == .namePageGuest {
+                // The player's own character's page on a joined phone: look, photo, faces, arc card, stepping away.
+                NavigationStack { GuestNamePage(guest: Self.guest, id: nil) }
             } else if screen == .rowWindows {
                 // Pieces that open a window or ask from inside a form's rows.
                 Form {
@@ -199,7 +207,7 @@ struct LayoutGallery: View {
                     }
                 }
             } else if screen == .looks {
-                // The Looks list as it is in a story: reference pictures of every shape beside long and short looks.
+                // Look rows (Check every look, Designs): reference pictures of every shape beside long and short looks.
                 List {
                     Section("Characters") {
                         LookRow(name: "Ser Aldous Brook", look: Self.longLook, changes: 2, tips: 2, picture: Self.sample(.sheet))
@@ -296,7 +304,7 @@ struct LayoutGallery: View {
             // A guided tour's card: a first step (no Back), a step waiting for the player and the
             // longest step, with an outlined spot under them.
             ForEach(Self.tourCards, id: \.self) { run in TourCard(run: run) }
-        case .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .lookWindows, .rowWindows, .tableRules, .tableRulesGuest, .tableRulesWizard, .codex, .codexGuest, .storySoFar,
+        case .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .namePage, .namePageGuest, .lookWindows, .rowWindows, .tableRules, .tableRulesGuest, .tableRulesWizard, .codex, .codexGuest, .storySoFar,
              .privacy, .statsQuestion, .sharedScreen, .themes, .themeEditor, .storyTheme, .welcome, .universe, .rowActions:
             EmptyView()
         }
@@ -400,9 +408,13 @@ struct LayoutGallery: View {
             if host { Label("Painting now", systemImage: "paintbrush").oneLine().badge(2) }
             Label("Scenes", systemImage: "photo.stack").oneLine()
             Label("Characters and places", systemImage: "person.crop.rectangle.stack").oneLine()
+            if host {
+                Label("Art style", systemImage: "paintpalette").oneLine()
+                Label("Check every look", systemImage: "lightbulb").oneLine().badge(3)
+            }
         }
         Section {
-            if host { Label("Looks", systemImage: "paintpalette").oneLine() }
+            if host { Label("Designs", systemImage: "seal").oneLine() }
             Label("Pronunciations", systemImage: "textformat.abc").oneLine()
         }
     }
@@ -424,7 +436,20 @@ struct LayoutGallery: View {
                         look: "A large silver crescent moon above three wavy black lines, on a deep blue field.", form: "emblem"),
             VisualEntry(key: "gate", kind: "place", name: "The Salt Gate", look: "A sea wall of black stone with a rusted portcullis."),
         ])
+        s.party.players = [PartyPlayer(name: "Anastasia", character: "Ser Aldous Brook", characterKey: "aldous"),
+                           PartyPlayer(name: "Ben", character: "Mira of the Fens")]
         return s
+    }()
+
+    /// A joined phone seated as Mira, with no card for her yet.
+    @MainActor private static let guest: TableGuest = {
+        let g = TableGuest()
+        let me = PartyPlayer(name: "Ben", character: "Mira of the Fens")
+        g.state = TableState(storyID: UUID(), title: "Sample story", chapter: 2, entries: [], live: "", busy: false,
+                             seats: [TableSeat(id: me.id, name: "Ben", character: "Mira of the Fens", present: true, active: true,
+                                               declared: false, taken: true)],
+                             mode: .narrative, spotlight: nil, reaction: nil, you: me, yourMove: nil, skipVote: nil)
+        return g
     }()
 
     // Made-up reference pictures, painted here and saved as files the way a story keeps them.

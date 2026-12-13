@@ -20,16 +20,18 @@ struct UniverseNotesView: View {
     }
 }
 
-/// Fixed looks for characters, places and vehicles. The player can edit a look or pin a reference picture.
-struct VisualGuideView: View {
+/// Check every look (Codex, Pictures): one pass over the art style and every look the host may see, for anything
+/// the painter may get wrong; then the looks that have tips or a new sheet to compare. Each look's own place is
+/// its name's page; a look of an entry hidden from the host never shows here (Codex.visibleLooks).
+struct LookChecksView: View {
     @ObservedObject var session: GameSession
     @Environment(\.dismiss) private var dismiss
     @State private var editing: VisualEntry?
     @State private var editingStyle = false
-    @State private var makingDesign = false
-    @State private var deletingDesign: VisualEntry?
 
     var body: some View {
+        let looks = session.hostLooks
+        let marked = looks.filter { session.lookTip($0.key) != nil || session.sheetDrafts[$0.key] != nil || session.paintingSheets.contains($0.key) }
         NavigationStack {
             List {
                 Section {
@@ -68,7 +70,7 @@ struct VisualGuideView: View {
                         .disabled(session.describingLooks)
                     }
                 } footer: {
-                    Text("One pass over the art style, every look, the peoples and designs and their reference pictures, for anything the painter may get wrong or members who look alike. Looks with tips are marked; Apply all takes every suggestion at once." + emptyLooksFooter)
+                    Text("One pass over the art style, every look, the peoples and designs and their reference pictures, for anything the painter may get wrong or members who look alike. Looks with tips show below; Apply all takes every suggestion at once." + emptyLooksFooter)
                 }
                 if session.backfillNote != nil, !session.settings.apiKey.isEmpty {
                     Section {
@@ -78,57 +80,29 @@ struct VisualGuideView: View {
                         Text("The DM fills what this story is missing since it began: looks split into parts, changes over time, peoples' rules and what varies between them, and the year. One go, and Undo takes it all back.")
                     }
                 }
-                Section("Art style") {
-                    Button { editingStyle = true } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(session.visualGuide.style.isEmpty ? "The DM sets this when the story starts." : session.visualGuide.style)
-                            if let tips = session.lookTip(DescriptionCheck.styleKey) { TipBadge(count: tips.tips.count) }
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(session.visualGuide.style.isEmpty)
-                }
-                ForEach(["character", KindRules.kind, SharedDesignRules.kind, "place", "vehicle", "object"], id: \.self) { kind in
-                    let items = session.visualGuide.entries.filter { $0.kind == kind }
-                    if !items.isEmpty {
-                        Section(Self.sectionTitle(kind)) {
-                            ForEach(items) { e in
-                                Button { editing = e } label: {
-                                    LookRow(name: e.name,
-                                            kindLine: Self.kindLine(e, in: session.visualGuide),
-                                            look: e.look.isEmpty ? "No description yet." : e.look, changes: e.layers?.filter { $0.secret != true }.count,
-                                            tips: session.lookTip(e.key)?.tips.count,
-                                            painting: session.paintingSheets.contains(e.key),
-                                            draft: session.sheetDrafts[e.key] != nil,
-                                            picture: e.referenceImage.map { StoryStore.shared.imageURL($0, story: session.story) })
-                                }
-                                .buttonStyle(.plain)
-                                // A shared design can be deleted; the screen asks first (deletingDesign).
-                                .rowActions(e.name, e.kind == SharedDesignRules.kind ? [.removeAsked("Delete design") { deletingDesign = e }] : [])
+                if let tips = session.lookTip(DescriptionCheck.styleKey) {
+                    Section("Art style") {
+                        Button { editingStyle = true } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(session.visualGuide.style)
+                                TipBadge(count: tips.tips.count)
                             }
                         }
+                        .buttonStyle(.plain)
                     }
                 }
-                Section {
-                    Button("New shared design", systemImage: "plus") { makingDesign = true }
-                } footer: {
-                    Text("A sigil, uniform, pattern or building style that several characters, peoples or places share, painted the same everywhere.")
+                if !marked.isEmpty {
+                    Section("To look at") {
+                        ForEach(marked) { e in
+                            Button { editing = e } label: { LookRow.of(e, session: session) }
+                                .buttonStyle(.plain)
+                        }
+                    }
                 }
             }
-            .navigationTitle("Looks")
+            .navigationTitle("Check every look")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
-            .window(isPresented: $makingDesign) { NewDesignSheet(session: session) }
-            .confirmationDialog("Delete \(deletingDesign?.name ?? "this design")?",
-                                isPresented: Binding(get: { deletingDesign != nil }, set: { if !$0 { deletingDesign = nil } }),
-                                titleVisibility: .visible) {
-                Button("Delete design", role: .destructive) {
-                    if let d = deletingDesign { session.deleteDesign(d.key) }
-                    deletingDesign = nil
-                }
-                Button("Cancel", role: .cancel) { deletingDesign = nil }
-            } message: {
-                Text("It comes off every character, people and place that shows it, and their reference sheets are painted again without it.")
-            }
             .window(item: $editing) { e in LookEditor(session: session, entry: e) }
             .window(isPresented: $editingStyle) { StyleEditor(session: session) }
         }
@@ -141,26 +115,45 @@ struct VisualGuideView: View {
         return " Describe the empty looks has the DM write the " + (n == 1 ? "one look" : "\(n) looks")
             + " with little or no description, to fit the story."
     }
+}
 
-    static func sectionTitle(_ kind: String) -> String {
-        switch kind {
-        case KindRules.kind: "Peoples and creatures"
-        case SharedDesignRules.kind: "Shared designs"
-        default: kind.capitalized + "s"
-        }
-    }
+/// Shared designs (Codex, host only): sigils, uniforms, patterns and building styles several characters, peoples
+/// or places share, painted the same everywhere. A design has no world entry, so it is edited and deleted here.
+struct DesignsView: View {
+    @ObservedObject var session: GameSession
+    @State private var editing: VisualEntry?
+    @State private var makingDesign = false
+    @State private var deletingDesign: VisualEntry?
 
-    /// The small line under a row's name: its kind and the designs it shows, or who shows a design.
-    static func kindLine(_ e: VisualEntry, in guide: VisualGuide) -> String? {
-        if e.kind == SharedDesignRules.kind {
-            let users = guide.users(of: e.key).map(\.name)
-            let form = SharedDesignRules.Form(e.form).label
-            return users.isEmpty ? form : form + " · Shown by " + users.joined(separator: ", ")
+    var body: some View {
+        List {
+            Section {
+                ForEach(session.visualGuide.entries.filter { $0.kind == SharedDesignRules.kind }) { e in
+                    Button { editing = e } label: { LookRow.of(e, session: session) }
+                        .buttonStyle(.plain)
+                        // The screen asks first (deletingDesign).
+                        .rowActions(e.name, [.removeAsked("Delete design") { deletingDesign = e }])
+                }
+                Button("New shared design", systemImage: "plus") { makingDesign = true }
+            } footer: {
+                Text("A sigil, uniform, pattern or building style that several characters, peoples or places share, painted the same everywhere.")
+            }
         }
-        let parts = [guide.kind(of: e).map { "One of the \($0.name)" },
-                     guide.designUses(e).isEmpty ? nil : "Shows " + guide.designUses(e).map(\.design.name).joined(separator: ", ")]
-        let line = parts.compactMap { $0 }.joined(separator: " · ")
-        return line.isEmpty ? nil : line
+        .navigationTitle("Designs")
+        .navigationBarTitleDisplayMode(.inline)
+        .window(isPresented: $makingDesign) { NewDesignSheet(session: session) }
+        .window(item: $editing) { e in LookEditor(session: session, entry: e) }
+        .confirmationDialog("Delete \(deletingDesign?.name ?? "this design")?",
+                            isPresented: Binding(get: { deletingDesign != nil }, set: { if !$0 { deletingDesign = nil } }),
+                            titleVisibility: .visible) {
+            Button("Delete design", role: .destructive) {
+                if let d = deletingDesign { session.deleteDesign(d.key) }
+                deletingDesign = nil
+            }
+            Button("Cancel", role: .cancel) { deletingDesign = nil }
+        } message: {
+            Text("It comes off every character, people and place that shows it, and their reference sheets are painted again without it.")
+        }
     }
 }
 
@@ -179,6 +172,17 @@ struct LookRow: View {
 
     /// The size of a character sheet (1248 by 832) at the height of a row's first two lines.
     static let thumbnail = CGSize(width: 84, height: 56)
+
+    /// A story's look as a row.
+    static func of(_ e: VisualEntry, session: GameSession) -> LookRow {
+        LookRow(name: e.name,
+                kindLine: NamePageView.kindLine(e, in: session.visualGuide),
+                look: e.look.isEmpty ? "No description yet." : e.look, changes: e.layers?.filter { $0.secret != true }.count,
+                tips: session.lookTip(e.key)?.tips.count,
+                painting: session.paintingSheets.contains(e.key),
+                draft: session.sheetDrafts[e.key] != nil,
+                picture: e.referenceImage.map { StoryStore.shared.imageURL($0, story: session.story) })
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -305,33 +309,6 @@ struct LookEditor: View {
                     if current?.layers?.isEmpty == false || current?.born != nil { DossierTimelineSection(session: session, entry: entry) }
                 }
                 if entry.kind == KindRules.kind { KindCardSection(session: session, entry: entry) }
-                if entry.kind == "character" {
-                    Section {
-                        if let photo = current?.photo {
-                            StoredImage(url: StoryStore.shared.imageURL(photo, story: session.story), fit: true, viewable: true)
-                                .frame(maxWidth: .infinity).frame(height: 180)
-                        }
-                        CharacterPhotoButtons(hasPhoto: current?.photo != nil) { jpeg in
-                            session.updateLook(key: entry.key, look: look)
-                            session.setPhoto(jpeg, forEntry: entry.key)
-                        }
-                        if current?.photo != nil {
-                            if session.canMakeSheets, !session.paintingSheets.contains(entry.key) {
-                                Button("Paint again from the photo", systemImage: "paintbrush") {
-                                    session.updateLook(key: entry.key, look: look)
-                                    session.redrawFromPhoto(entry.key)
-                                }
-                            }
-                            Button("Remove photo", systemImage: "trash", role: .destructive) { session.removePhoto(key: entry.key) }
-                        }
-                    } header: {
-                        Text("Painted from a photo")
-                    } footer: {
-                        Text(session.canMakeSheets
-                             ? "\(session.painterAtStart) paints \(entry.name) to look like the person in the photo, and the look above is rewritten to match. \(PhotoConsent.footer)"
-                             : "Painting from a photo needs On this iPhone pictures or your PC (ComfyUI with Qwen Edit). Until then the look above is rewritten to match the photo, and pictures follow it. \(PhotoConsent.footer)")
-                    }
-                }
                 if entry.kind == KindRules.kind { kindPictureSection(current) }
                 if entry.kind == "character" { kindSection(current) }
                 if entry.kind == SharedDesignRules.kind {
@@ -378,15 +355,19 @@ struct LookEditor: View {
                              : "Scenes are painted to match this picture.")
                     }
                 }
-                Section {
-                    Button("Paint pictures with \(entry.name) again", systemImage: "arrow.triangle.2.circlepath") {
-                        session.offerRedraw(key: entry.key)
-                        if session.redrawOffer == nil { session.notice = "No kept pictures show \(entry.name) yet." } else { dismiss() }
+                if entry.kind == SharedDesignRules.kind {
+                    // A design has no name page, so its repaint stays here (a name's is on its page).
+                    Section {
+                        Button("Paint pictures with this design again", systemImage: "arrow.triangle.2.circlepath") {
+                            session.offerRedraw(key: entry.key)
+                            if session.redrawOffer == nil { session.notice = "No kept pictures show \(entry.name) yet." } else { dismiss() }
+                        }
+                    } footer: {
+                        Text("You choose all of them or from a chapter on. The old pictures stay a swipe away.")
                     }
-                } footer: {
-                    Text("You choose all of them or from a chapter on. The old pictures stay a swipe away.")
+                } else {
+                    sceneReferenceSection()
                 }
-                if entry.kind != SharedDesignRules.kind { sceneReferenceSection() }
             }
             .navigationTitle(entry.name)
             .onAppear {
@@ -639,7 +620,7 @@ extension LookEditor {
 }
 
 /// The host changes the story's art style, and can redraw every picture in it.
-private struct StyleEditor: View {
+struct StyleEditor: View {
     @ObservedObject var session: GameSession
     @State private var style = ""
     @State private var review: DescriptionCheck.Review?
