@@ -542,7 +542,7 @@ private struct GuestPlayView: View {
         .window(isPresented: $showVoices) { GuestVoicesView(guest: guest) }
         .window(isPresented: $showSettings) { SettingsView(inStory: true, joined: true).environmentObject(settings) }
         .window(isPresented: $showCodex) { GuestCodexView(guest: guest) }
-        .window(item: $loreShown) { GuestLoreView(guest: guest, open: $0.id) }
+        .window(item: $loreShown) { GuestNamePageWindow(guest: guest, id: $0.id) }
         .window(isPresented: $showPlayers) { GuestPlayersView(seats: state.seats, me: me?.id) }
         .window(isPresented: $showTableRules) {
             TableRulesPage(values: TableRulesValues(guest: state), host: nil, proposeStyle: { guest.send(.proposeStyle($0.rawValue)) },
@@ -551,7 +551,7 @@ private struct GuestPlayView: View {
                                : nil)
         }
         .window(isPresented: $showTheme) { GuestThemeView(storyID: state.storyID, table: state.theme) }
-        .window(isPresented: $showMyCharacter) { GuestMyCharacterView(guest: guest) }
+        .window(isPresented: $showMyCharacter) { GuestNamePageWindow(guest: guest, id: GuestNamePageWindow.mine(guest)) }
         .confirmationDialog("Take back your last move?", isPresented: $confirmTakeBack, titleVisibility: .visible) {
             Button("Take it back", role: .destructive) { guest.send(.takeBack) }
         } message: {
@@ -946,72 +946,6 @@ private struct SecretMove: View {
                 }
             }
         }
-    }
-}
-
-/// The player's own character's look: a photo the host's phone draws them from (sent once, not kept here),
-/// and changes over the story (older, injured, a new outfit) or fixes, which the DM writes into the looks.
-struct GuestLookView: View {
-    @ObservedObject var guest: TableGuest
-    let character: String
-    @State private var sentPhoto = false
-    @State private var picked: Data?                 // a photo chosen and not yet sent: the player is asked first
-    @State private var change = ""
-    @State private var inStory = true
-    @State private var sentChange = false
-
-    private var who: String { character.isEmpty ? "Your character" : character }
-
-    var body: some View {
-            Form {
-                Section {
-                    CharacterPhotoButtons(hasPhoto: sentPhoto) { jpeg in picked = jpeg }
-                    if sentPhoto { Label("Sent to the host", systemImage: "checkmark.circle").foregroundStyle(.theme(.success)) }
-                } header: {
-                    Text("Painted from a photo")
-                } footer: {
-                    Text(CharacterPhotoRules.toHostFooter(who: who))
-                }
-                // The host's phone works the face out and sends it back: `you` and the table's faces follow.
-                let you = guest.state?.you
-                FaceEditorSection(face: (you?.id).flatMap { guest.faceRecipe(player: $0.uuidString) },
-                                  isOwn: you.map { $0.faceOfPlayer && $0.myFace != nil || !$0.faceOfPlayer && $0.face != nil } ?? false,
-                                  ofPlayer: you?.faceOfPlayer ?? false, about: you?.aboutMe ?? "",
-                                  choose: { guest.send(.faceSource(ofPlayer: $0, about: $1)) },
-                                  save: { guest.send(.face($0)) })
-                Section {
-                    TextField("e.g. cut her hair short, lost his left arm, five years older", text: $change, axis: .vertical)
-                        .lineLimit(2...4)
-                    QuickTipRows(text: change, field: .lookChange)
-                    Picker("This is", selection: $inStory) {
-                        Text("A change in the story").tag(true)
-                        Text("A fix for the whole story").tag(false)
-                    }
-                    Button("Send to the DM", systemImage: "paperplane") {
-                        guest.send(.characterLook(change, changed: inStory))
-                        change = ""
-                        sentChange = true
-                    }
-                    .disabled(change.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    if sentChange { Label("The DM adds it with the next turn", systemImage: "checkmark.circle").foregroundStyle(.theme(.success)) }
-                } header: {
-                    Text(character.isEmpty ? "How your character looks now" : "How \(character) looks now")
-                } footer: {
-                    Text("A change in the story keeps the old look for earlier pictures. After a fix, the host can paint the old pictures again.")
-                }
-            }
-            .navigationTitle("Look and photo")
-            .navigationBarTitleDisplayMode(.inline)
-            // Nothing leaves this phone until the player has read who gets the photo and said yes.
-            .alert(CharacterPhotoRules.toHostTitle, isPresented: Binding(get: { picked != nil }, set: { if !$0 { picked = nil } })) {
-                Button("Send to the host") {
-                    if let jpeg = picked { guest.send(.characterPhoto(jpeg)); sentPhoto = true }
-                    picked = nil
-                }
-                Button("Cancel", role: .cancel) { picked = nil }
-            } message: {
-                Text(CharacterPhotoRules.toHostMessage)
-            }
     }
 }
 

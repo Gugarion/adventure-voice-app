@@ -49,8 +49,6 @@ enum Codex {
         var claim = false
         /// The host chose to see this entry in full (a spoiler, on their phone only).
         var unlocked = false
-        /// False for a character or place that has a look in the visual guide but no world entry: a name only.
-        var entry = true
     }
 
     struct ShelfItems: Equatable, Identifiable {
@@ -80,8 +78,8 @@ enum Codex {
     /// The host's lists. `seen` is the host's own view (WorldRules.view for .host, designs left out) and `cards`
     /// their character's wire cards, whose aliases are the ones that character may know; an entry the host
     /// unlocked shows all its aliases. `hidden` are the entries the host can't see. `guide` adds the visual guide's
-    /// characters and places that have no entry the host can see, as names only, unless the name belongs to a
-    /// hidden entry.
+    /// characters, places, peoples and creatures, vehicles and objects that have no entry the host can see (id
+    /// "guide:<key>", opening the look's page), never a look of an entry hidden from the host (visibleLooks).
     static func host(seen: [WorldRules.Seen], cards: [WorldCard], world: World, hidden: [WorldEntry],
                      unlocked: Set<String>, guide: [VisualEntry]) -> Contents {
         let cardAliases = Dictionary(cards.map { ($0.id, $0.aliases ?? []) }, uniquingKeysWith: { a, _ in a })
@@ -93,17 +91,19 @@ enum Codex {
         var taken = Set(items.flatMap { [$0.1.name] + $0.1.aliases }.map(WorldRules.fold))
         // A hidden entry's names, so a guide look never names it.
         taken.formUnion(hidden.flatMap { [$0.name] + $0.aliases }.map(WorldRules.fold))
-        for e in guide {
+        for e in visibleLooks(guide, hidden: hidden) {
             let name = e.name.trimmingCharacters(in: .whitespaces)
             guard !name.isEmpty, !taken.contains(WorldRules.fold(name)) else { continue }
             let shelf: Shelf
             switch e.kind {
             case "character": shelf = .people
             case "place": shelf = .places
-            default: continue                     // species, designs, vehicles, objects and new kinds: not listed
+            case KindRules.kind: shelf = .peoplesAndCreatures
+            case "vehicle", "object": shelf = .things
+            default: continue                     // designs (their own Designs row) and new kinds: not listed
             }
             taken.insert(WorldRules.fold(name))
-            items.append((shelf, Item(id: "guide:" + e.key, name: name, entry: false)))
+            items.append((shelf, Item(id: "guide:" + e.key, name: name)))
         }
         let rows = hidden.map { Hidden(id: $0.id, name: $0.revealed ? $0.name : hiddenName) }
             .sorted { byName($0.name, $1.name) }
@@ -113,13 +113,9 @@ enum Codex {
     /// The visual guide's characters and places with a picture, for the Codex's Characters and places, without
     /// any that would name an entry hidden from the host.
     static func sheets(guide: [VisualEntry], hidden: [WorldEntry]) -> [VisualEntry] {
-        let ids = Set(hidden.map(\.id))
-        let names = Set(hidden.flatMap { [$0.name] + $0.aliases }.map(WorldRules.fold))
-        return guide.filter { e in
-            (e.kind == "character" || e.kind == "place") && e.referenceImage != nil
-                && !ids.contains(e.key) && !names.contains(WorldRules.fold(e.name))
-        }
-        .sorted { byName($0.name, $1.name) }
+        visibleLooks(guide, hidden: hidden)
+            .filter { ($0.kind == "character" || $0.kind == "place") && $0.referenceImage != nil }
+            .sorted { byName($0.name, $1.name) }
     }
 
     /// A joined phone's lists, from the cards the host sent it.

@@ -9,7 +9,8 @@ enum CodexPage: Hashable {
     case storySoFar
     case shelf(Codex.Shelf)
     case hidden
-    case card(String)
+    case card(String)       // a name's page: a world entry's id, or "guide:<key>" for a look
+    case designs            // the host's shared designs
 }
 
 /// Where the Codex opens: its contents, or straight at Story so far (from a notice about a correction).
@@ -108,18 +109,14 @@ struct CodexList: View {
     }
 }
 
-/// The names on one shelf: each opens its card; a look with no world entry is a name only.
+/// The names on one shelf: each opens its page.
 struct CodexItems: View {
     let items: [Codex.Item]
 
     var body: some View {
         ForEach(items) { i in
-            if i.entry {
-                NavigationLink(value: CodexPage.card(i.id)) {
-                    WorldRow(name: i.name, text: i.about, claim: i.claim, unlocked: i.unlocked)
-                }
-            } else {
-                WorldRow(name: i.name, text: "")
+            NavigationLink(value: CodexPage.card(i.id)) {
+                WorldRow(name: i.name, text: i.about, claim: i.claim, unlocked: i.unlocked)
             }
         }
     }
@@ -194,7 +191,8 @@ struct CodexView: View {
                         CodexShelfPage(title: s.title, items: contents.shelves.first { $0.shelf == s }?.items ?? [])
                     case .hidden:
                         CodexShelfPage(title: "Hidden from you", hidden: contents.hidden, reveal: ask)
-                    case .card(let id): WorldCardView(session: session, id: id)
+                    case .card(let id): NamePageView(session: session, target: .name(id))
+                    case .designs: DesignsView(session: session)
                     }
                 }
         }
@@ -233,10 +231,18 @@ struct CodexView: View {
             Button { windows.show { CodexSheetsView(session: session) } } label: {
                 Label("Characters and places", systemImage: "person.crop.rectangle.stack").oneLine()
             }
+            Button { windows.show { StyleEditor(session: session) } } label: {
+                Label("Art style", systemImage: "paintpalette").oneLine()
+            }
+            .disabled(session.visualGuide.style.isEmpty)
+            Button { windows.show { LookChecksView(session: session) } } label: {
+                Label("Check every look", systemImage: "lightbulb").oneLine()
+            }
+            .badge(Codex.visibleLooks(session.visualGuide.entries, hidden: session.hiddenFromHost).filter { session.lookTip($0.key) != nil }.count)
         }
         Section {
-            Button { windows.show { VisualGuideView(session: session) } } label: {
-                Label("Looks", systemImage: "paintpalette").oneLine()
+            NavigationLink(value: CodexPage.designs) {
+                Label("Designs", systemImage: "seal").oneLine()
             }
             Button { windows.show { PronunciationsView(session: session) } } label: {
                 Label("Pronunciations", systemImage: "textformat.abc").oneLine()
@@ -286,7 +292,10 @@ struct CodexSheetsView: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 StoredImage(url: StoryStore.shared.imageURL(file, story: session.story), fit: true, viewable: true,
                                             description: e.name).frame(height: 200)
-                                Text(e.name).font(.headline)
+                                // The name opens its page; the picture opens full size.
+                                NavigationLink(value: "guide:" + e.key) {
+                                    Label(e.name, systemImage: "chevron.right").labelStyle(.titleAndIcon).font(.headline).oneLine()
+                                }
                             }
                         }
                     }
@@ -296,6 +305,7 @@ struct CodexSheetsView: View {
             .navigationTitle("Characters and places")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
+            .navigationDestination(for: String.self) { NamePageView(session: session, target: .name($0)) }
         }
     }
 }
@@ -326,7 +336,8 @@ struct GuestCodexView: View {
                     case .shelf(let s):
                         CodexShelfPage(title: s.title, items: contents.shelves.first { $0.shelf == s }?.items ?? [])
                     case .hidden: CodexShelfPage(title: "Hidden from you")
-                    case .card(let id): GuestLoreCard(guest: guest, id: id)
+                    case .card(let id): GuestNamePage(guest: guest, id: id)
+                    case .designs: EmptyView()          // host only
                     }
                 }
         }

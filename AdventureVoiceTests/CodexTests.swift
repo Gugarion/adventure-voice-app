@@ -71,12 +71,25 @@ final class CodexTests: XCTestCase {
         let c = host()
         XCTAssertEqual(c.shelves.map(\.shelf), [.people, .places, .things])
         XCTAssertEqual(c.shelves[0].items.map(\.name), ["Kit", "Mira"])
-        XCTAssertFalse(c.shelves[0].items[1].entry, "Mira has a look but no world entry: a name only")
+        XCTAssertEqual(c.shelves[0].items[1].id, "guide:mira", "Mira has a look but no world entry: her look's page")
         XCTAssertEqual(c.shelves[1].items.map(\.name), ["The ford"])
+        XCTAssertEqual(c.shelves[2].items.map(\.name), ["The bell", "The Skiff"], "a vehicle's look is a thing")
         XCTAssertEqual(c.shelves[2].items.first?.aliases, ["Old Tom"])
         // The cave is hidden and never shown, so only that it's there; the vow was shown to the table, so its name.
         XCTAssertEqual(c.hidden.map(\.name).sorted(), [Codex.hiddenName, "The vow"])
-        XCTAssertFalse(text(c).contains("Skiff"), "guide entries of other kinds aren't listed")
+    }
+
+    /// A look the DM wrote for an entry hidden from the host never shows: by the entry's id or by its names.
+    func testALookOfAHiddenEntryNeverShows() {
+        let g = guide + [VisualEntry(key: "shrine", kind: "place", name: "Ford shrine", look: Self.planted)]
+        var w = world()
+        w.entries.append(WorldEntry(id: "vow2", kind: .place, name: "The far shrine", aliases: ["Ford shrine"],
+                                    known: "", secret: Self.planted))
+        let hidden = w.entries.filter { ["cave", "vow2"].contains($0.id) }
+        let looks = Codex.visibleLooks(g, hidden: hidden).map(\.key)
+        XCTAssertFalse(looks.contains("cave"), "hidden by id")
+        XCTAssertFalse(looks.contains("shrine"), "hidden by another name")
+        XCTAssertTrue(looks.contains("mira"))
     }
 
     func testARevealedEntryOpensOnTheHostsPhoneOnly() {

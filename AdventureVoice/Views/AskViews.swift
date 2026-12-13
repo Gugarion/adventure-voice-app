@@ -92,7 +92,7 @@ struct AskDMView: View {
                 return .handled
             })
         }
-        .window(item: $loreShown) { LoreSheet(session: session, id: $0.id) }
+        .window(item: $loreShown) { NamePageWindow(session: session, target: .name($0.id)) }
     }
 
     /// When the waiting changes go, said plainly.
@@ -199,58 +199,7 @@ struct GuestAskView: View {
                 return .handled
             })
         }
-        .window(item: $loreShown) { GuestLoreView(guest: guest, open: $0.id) }
-    }
-}
-
-/// A world entry on a joined phone, opened from a name in the story. The whole list is in the Codex.
-struct GuestLoreView: View {
-    @ObservedObject var guest: TableGuest
-    let open: String
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            GuestLoreCard(guest: guest, id: open)
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar { Button("Done") { dismiss() } }
-        }
-        .presentationDetents([.medium, .large])
-    }
-}
-
-/// One world entry on a joined phone, as this player's character knows it.
-struct GuestLoreCard: View {
-    @ObservedObject var guest: TableGuest
-    let id: String
-
-    var body: some View {
-        if let c = guest.world.first(where: { $0.id == id }) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    if let url = pictureURL(c) { StoredImage(url: url, fit: true, viewable: true).frame(height: 260) }
-                    if c.isClaim { ClaimMark() }
-                    Text(c.text)
-                    if let aliases = c.aliases, !aliases.isEmpty {
-                        Text("Also called " + aliases.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding()
-                .id(guest.pictureTick)
-            }
-            .navigationTitle(c.name)
-        } else {
-            Text("This entry isn't here any more.").foregroundStyle(.secondary)
-        }
-    }
-
-    /// Its own picture, or its character's or place's reference picture, once it has arrived from the host.
-    private func pictureURL(_ c: WorldCard) -> URL? {
-        guard let state = guest.state, let story = state.storyID else { return nil }
-        let match = state.pictures.first { $0.key == TablePictures.worldKey(c.id) } ?? state.pictures.first { $0.key == c.id }
-        guard let p = match, TablePictures.has(p.id, story: story) else { return nil }
-        return TablePictures.url(p.id, story: story)
+        .window(item: $loreShown) { GuestNamePageWindow(guest: guest, id: $0.id) }
     }
 }
 

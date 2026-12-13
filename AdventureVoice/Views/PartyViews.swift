@@ -13,7 +13,7 @@ struct PartyView: View {
                 Section {
                     ForEach(session.party.players) { p in
                         NavigationLink {
-                            PlayerEditor(session: session, player: p, isNew: false)
+                            NamePageView(session: session, target: .player(p.id))
                         } label: {
                             HStack {
                                 VStack(alignment: .leading) {
@@ -83,7 +83,7 @@ struct PartyView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
             .navigationDestination(isPresented: $adding) {
-                PlayerEditor(session: session, player: PartyPlayer(name: ""), isNew: true)
+                NewPlayerView(session: session)
             }
         }
     }
@@ -160,8 +160,8 @@ struct HostTableRulesPage: View {
     }
 }
 
-/// The character of whoever is playing on this phone now: look and photo, reaction faces, arc card, limits,
-/// autopilot and stepping away, the same things a joined phone has under My character.
+/// My character: the page of whoever is playing on this phone now (NamePageViews.swift), with their look and
+/// photo, reaction faces, arc card, limits, autopilot and stepping away, as a joined phone has it.
 struct MyCharacterSheet: View {
     @ObservedObject var session: GameSession
     @Environment(\.dismiss) private var dismiss
@@ -170,7 +170,7 @@ struct MyCharacterSheet: View {
         NavigationStack {
             Group {
                 if let me = session.party.active ?? session.party.player(session.party.hostID) {
-                    PlayerEditor(session: session, player: me, isNew: false, mine: true)
+                    NamePageView(session: session, target: .player(me.id), mine: true)
                 } else {
                     Text("Nobody is playing on this phone yet.").foregroundStyle(.secondary)
                 }
@@ -181,124 +181,18 @@ struct MyCharacterSheet: View {
     }
 }
 
-/// One player's name, character, autopilot, limits and profile. `mine`: it's the player on this phone, opened
-/// from My character, so it reads as theirs and can't remove them.
-struct PlayerEditor: View {
+/// Adding a player on this phone: their name, character, limits and wishes. Everything else is on their page
+/// once they're in.
+struct NewPlayerView: View {
     @ObservedObject var session: GameSession
-    @State var player: PartyPlayer
-    let isNew: Bool
-    var mine = false
+    @State private var player = PartyPlayer(name: "")
     @Environment(\.dismiss) private var dismiss
-    @State private var confirmRemove = false
-    @State private var editingArc = false
-
-    /// The arc card: its player edits it (here, when they play on this phone); others only see it.
-    private var arcSection: some View {
-        let arc = session.party.player(player.id)?.arc
-        let names = { (id: UUID) -> String? in session.party.player(id).map { $0.character.isEmpty ? $0.name : $0.character } }
-        return Section {
-            if let arc { Text(arc.forDM(name: names)).font(.callout) }
-            if session.playsHere(player.id) {
-                Button(arc == nil ? "Fill in the arc card" : "Change the arc card", systemImage: "point.topleft.down.to.point.bottomright.curvepath") {
-                    editingArc = true
-                }
-            } else if arc == nil {
-                Text("Not filled in yet.").foregroundStyle(.secondary)
-            }
-        } header: {
-            Text("Arc card")
-        } footer: {
-            Text("What \(player.character) wants, a flaw or fear, a line they won't cross, and bonds. Only their player changes it.")
-        }
-    }
 
     var body: some View {
-        Form {
-            Section {
-                TextField("Name", text: $player.name)
-                HStack {
-                    TextField(player.id == session.party.hostID ? "The story's main character" : "Character (the DM can fill this in)",
-                              text: $player.character)
-                    Menu {
-                        if let main = session.mainCharacter {
-                            Button("\(main.name) (main character)") { player.character = main.name; player.characterKey = main.key }
-                        }
-                        ForEach(session.visualGuide.entries.filter { $0.kind == "character" }) { e in
-                            Button(e.name) { player.character = e.name; player.characterKey = e.key }
-                        }
-                    } label: { Image(systemName: "person.crop.circle.badge.questionmark").frame(minWidth: 44, minHeight: 44) }
-                    .accessibilityLabel("Choose a character")
-                }
-                Toggle("Here", isOn: $player.present)
-            }
-            if !isNew { photoSection }
-            if !isNew, session.party.isMultiplayer {
-                // Part of this page's draft: kept when the page is saved, like the fields above.
-                FaceEditorSection(face: session.faceRecipe(for: player), isOwn: session.faceIsHandMade(player),
-                                  ofPlayer: player.faceOfPlayer, about: player.aboutMe,
-                                  choose: { ofPlayer, about in
-                                      let about = ReactionFaceRules.cleanAboutMe(about)
-                                      player.faceOfPlayer = ofPlayer
-                                      if about != player.aboutMe { player.aboutMe = about; player.myFace = nil }
-                                  },
-                                  save: { made in
-                                      if player.faceOfPlayer && (made != nil || player.myFace != nil) { player.myFace = made } else { player.face = made }
-                                  })
-            }
-            if !isNew, !player.character.isEmpty { arcSection }
-            Section {
-                TextField("e.g. stays near Mira, avoids fights, never spends money", text: $player.autopilot, axis: .vertical)
-                    .lineLimit(1...4)
-            } header: {
-                Text("While away, their character...")
-            } footer: {
-                Text("On autopilot a character follows these wishes and their profile. They can't die or make an irreversible choice while their player is away.")
-            }
-            Section {
-                ForEach(ContentDial.allCases) { d in
-                    DialPicker(title: d.label, level: $player.dials[d.rawValue], unsetLabel: "Story default")
-                }
-                TextField("Leave out entirely, e.g. spiders, harm to animals", text: $player.hardLines, axis: .vertical)
-                    .lineLimit(1...3)
-            } header: {
-                Text("Their limits")
-            } footer: {
-                Text("While they're here, the story stays within these. Hard lines always apply. Anyone can also say or tap \"skip\" to ask to move past a moment, without saying why. The players here vote on it, and nobody sees who asked.")
-            }
-            Section {
-                TextField("How they like to play, and how their character tends to act", text: $player.profile, axis: .vertical)
-                    .lineLimit(2...6)
-            } header: {
-                Text("Personality profile")
-            } footer: {
-                Text("The DM writes and updates this as it gets to know them. Edit it any time.")
-            }
-            if !player.held.isEmpty {
-                Section("Waiting for them") {
-                    ForEach(player.held, id: \.self) { d in
-                        Text(d).rowActions("this message", [.remove("Delete", ask: "Delete this waiting message?") {
-                            player.held.removeAll { $0 == d }
-                        }])
-                    }
-                }
-            }
-            if !isNew, mine {
-                Section {
-                    Button(player.present ? "Step away" : "I'm back", systemImage: "figure.walk") { player.present.toggle() }
-                } footer: {
-                    Text("While you're away, your character stays with the group on autopilot, and big personal choices wait for you.")
-                }
-            }
-            if !isNew, !mine {
-                Section {
-                    Button("Remove from this story", role: .destructive) { confirmRemove = true }
-                }
-            }
-        }
-        .navigationTitle(isNew ? "New player" : player.name)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if isNew {
+        Form { PlayerSections(session: session, player: $player, isNew: true) }
+            .navigationTitle("New player")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
                 Button("Add") {
                     player.name = player.name.trimmingCharacters(in: .whitespaces)
                     session.addPlayer(player)
@@ -306,30 +200,6 @@ struct PlayerEditor: View {
                 }
                 .disabled(player.name.trimmingCharacters(in: .whitespaces).isEmpty)
             }
-        }
-        .onDisappear {
-            guard !isNew, session.party.player(player.id) != nil else { return }
-            let before = session.party.player(player.id)
-            if let before, before.present != player.present { session.setPresent(player.id, player.present) }
-            var p = player
-            p.inbox = session.party.player(player.id)?.inbox ?? p.inbox    // don't undo messages that arrived meanwhile
-            p.turns = session.party.player(player.id)?.turns ?? p.turns
-            p.photo = session.party.player(player.id)?.photo      // set or removed from the photo buttons
-            p.arc = session.party.player(player.id)?.arc          // changed in its own sheet, by its player
-            p.arcOffered = session.party.player(player.id)?.arcOffered ?? p.arcOffered
-            session.updatePlayer(p)
-        }
-        .confirmationDialog("Remove \(player.name)?", isPresented: $confirmRemove) {
-            Button("Remove", role: .destructive) { session.removePlayer(player.id); dismiss() }
-        } message: {
-            Text("The DM writes their character out or keeps them in the background.")
-        }
-        .window(isPresented: $editingArc) {
-            ArcCardEditor(character: player.character, others: session.arcOthers(for: player.id),
-                          card: session.party.player(player.id)?.arc ?? ArcCard()) {
-                session.setArc($0, for: player.id)
-            }
-        }
     }
 }
 
@@ -727,38 +597,5 @@ private struct CloudSection: View {
         guard let url = session.party.cloudShareURL.flatMap(URL.init(string:)) else { return nil }
         guard let invite = ICloudInvite(url) else { return url }
         return Invite(.cloud(invite)).shareable
-    }
-}
-
-private extension PlayerEditor {
-    /// The character's photo: on the character's visual guide entry once there is one, else waiting with the player.
-    var entryKey: String? {
-        player.characterKey.isEmpty || session.visualGuide.entry(player.characterKey) == nil ? nil : player.characterKey
-    }
-
-    var photoFile: String? {
-        entryKey.flatMap { session.visualGuide.entry($0)?.photo } ?? session.party.player(player.id)?.photo
-    }
-
-    var photoSection: some View {
-        Section {
-            if let file = photoFile {
-                StoredImage(url: StoryStore.shared.imageURL(file, story: session.story), fit: true, viewable: true)
-                    .frame(maxWidth: .infinity).frame(height: 160)
-            }
-            CharacterPhotoButtons(hasPhoto: photoFile != nil) { jpeg in
-                if let key = entryKey { session.setPhoto(jpeg, forEntry: key) } else { session.setPhoto(jpeg, forPlayer: player.id) }
-            }
-            if photoFile != nil {
-                Button("Remove photo", systemImage: "trash", role: .destructive) {
-                    if let key = entryKey { session.removePhoto(key: key) }
-                    session.removePhoto(forPlayer: player.id)
-                }
-            }
-        } header: {
-            Text("Character photo")
-        } footer: {
-            Text("Their character is painted to look like the person in the photo (with On this iPhone pictures or your PC with Qwen Edit; otherwise from a description of it). \(PhotoConsent.footer)")
-        }
     }
 }
