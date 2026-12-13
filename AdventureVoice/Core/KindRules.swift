@@ -49,19 +49,25 @@ enum KindRules {
                        options: [.regularExpression, .caseInsensitive]) != nil
     }
 
-    /// A member's look with their kind's in front: "One of the Ashkin: <shared traits>. <their own look>".
+    /// A member's look with their kind's in front: "One of the Ashkin: <shared traits>. <their own look>". The
+    /// kind's words go in as `sharedWords`, so a kind look the DM began with its own name ("Ashkin: tall, ...")
+    /// doesn't read "One of the Ashkin: Ashkin: tall" in scenes.
     static func look(_ own: String, kindName: String?, kindLook: String?) -> String {
-        guard let kindName, let kindLook = kindLook.map({ paintable($0, kindName: kindName) }), !kindLook.isEmpty else { return own }
-        let shared = "One of the \(kindName): \(trimmedSentence(kindLook))"
+        guard let kindName else { return own }
+        let words = sharedWords(kindLook, kindName: kindName)
+        guard !words.isEmpty else { return own }
+        let shared = "One of the \(kindName): \(words)."
         return own.isEmpty ? shared : "\(shared) \(own)"
     }
 
     /// A member's look without their kind's shared look in front (what `look` added), keeping their own look and
-    /// anything after it (shared designs). With nothing of their own, the kind's look.
+    /// anything after it (shared designs). With nothing of their own, the kind's look. Also takes off the front
+    /// that builds before `sharedWords` wrote ("One of the Ashkin: Ashkin: tall."), which queued jobs may still hold.
     static func ownLook(_ full: String, kindName: String, kindLook: String?) -> String {
         guard let kindLook = kindLook.map({ paintable($0, kindName: kindName) }), !kindLook.isEmpty else { return full }
-        let shared = "One of the \(kindName): \(trimmedSentence(kindLook))"
-        guard full.hasPrefix(shared) else { return full }
+        let words = sharedWords(kindLook, kindName: kindName)
+        let fronts = (words.isEmpty ? [] : ["One of the \(kindName): \(words)."]) + ["One of the \(kindName): \(trimmedSentence(kindLook))"]
+        guard let shared = fronts.first(where: { full.hasPrefix($0) }) else { return full }
         let own = full.dropFirst(shared.count).trimmingCharacters(in: .whitespacesAndNewlines)
         return own.isEmpty ? kindLook : own
     }
@@ -102,7 +108,7 @@ enum KindRules {
     static func sharedWords(_ kindLook: String?, kindName: String) -> String {
         var t = paintable(kindLook ?? "", kindName: kindName).trimmingCharacters(in: .whitespacesAndNewlines)
         if t.lowercased().hasPrefix(kindName.lowercased() + ":") {
-            t = String(t.dropFirst(kindName.count + 1)).trimmingCharacters(in: .whitespaces)
+            t = String(t.dropFirst(kindName.count + 1)).trimmingCharacters(in: .whitespaces.union(CharacterSet(charactersIn: ",;:")))
         }
         while t.hasSuffix(".") { t.removeLast() }
         return t
