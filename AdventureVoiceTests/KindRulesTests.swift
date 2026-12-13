@@ -30,8 +30,11 @@ final class KindRulesTests: XCTestCase {
             XCTAssertFalse(KindRules.isHuman(name), name)
         }
         let member = KindRules.look("dark blue eyes", kindName: "Humans", kindLook: "Humans: upright people, with round ears.")
-        XCTAssertEqual(member, "One of the Humans: Humans: upright people. dark blue eyes")
+        XCTAssertEqual(member, "One of the Humans: upright people. dark blue eyes", "the kind's name is said once")
         XCTAssertEqual(KindRules.ownLook(member, kindName: "Humans", kindLook: "Humans: upright people, with round ears."), "dark blue eyes")
+        // What older builds wrote ("One of the X: X: ...") still comes off, for jobs queued by them.
+        XCTAssertEqual(KindRules.ownLook("One of the Humans: Humans: upright people. dark blue eyes", kindName: "Humans",
+                                         kindLook: "Humans: upright people, with round ears."), "dark blue eyes")
         var card = KindCard()
         card.mustShow = ["round ears", "no tusks, scales or wings"]
         XCTAssertNil(DossierRules.mustShowLine(kindName: "Humans", card: card))
