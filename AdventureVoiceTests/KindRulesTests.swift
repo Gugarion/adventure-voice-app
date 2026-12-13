@@ -35,6 +35,13 @@ final class KindRulesTests: XCTestCase {
         // What older builds wrote ("One of the X: X: ...") still comes off, for jobs queued by them.
         XCTAssertEqual(KindRules.ownLook("One of the Humans: Humans: upright people. dark blue eyes", kindName: "Humans",
                                          kindLook: "Humans: upright people, with round ears."), "dark blue eyes")
+        // A kind look that is only its name and ears adds nothing; a cut leaves no stray comma.
+        XCTAssertEqual(KindRules.look("x", kindName: "Humans", kindLook: "Humans: round ears."), "x")
+        XCTAssertEqual(KindRules.ownLook("x", kindName: "Humans", kindLook: "Humans: round ears."), "x")
+        XCTAssertEqual(KindRules.sharedWords("Humans: round ears, tall people", kindName: "Humans"), "tall people")
+        let plain = KindRules.look("young", kindName: "Ashkin", kindLook: "tall, grey skin.")
+        XCTAssertEqual(plain, "One of the Ashkin: tall, grey skin. young")
+        XCTAssertEqual(KindRules.ownLook(plain, kindName: "Ashkin", kindLook: "tall, grey skin."), "young")
         var card = KindCard()
         card.mustShow = ["round ears", "no tusks, scales or wings"]
         XCTAssertNil(DossierRules.mustShowLine(kindName: "Humans", card: card))

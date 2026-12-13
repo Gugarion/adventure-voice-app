@@ -66,8 +66,8 @@ enum KindRules {
     static func ownLook(_ full: String, kindName: String, kindLook: String?) -> String {
         guard let kindLook = kindLook.map({ paintable($0, kindName: kindName) }), !kindLook.isEmpty else { return full }
         let words = sharedWords(kindLook, kindName: kindName)
-        let fronts = ["One of the \(kindName): \(words).", "One of the \(kindName): \(trimmedSentence(kindLook))"]
-        guard let shared = fronts.first(where: { !words.isEmpty && full.hasPrefix($0) }) else { return full }
+        let fronts = (words.isEmpty ? [] : ["One of the \(kindName): \(words)."]) + ["One of the \(kindName): \(trimmedSentence(kindLook))"]
+        guard let shared = fronts.first(where: { full.hasPrefix($0) }) else { return full }
         let own = full.dropFirst(shared.count).trimmingCharacters(in: .whitespacesAndNewlines)
         return own.isEmpty ? kindLook : own
     }
@@ -108,7 +108,7 @@ enum KindRules {
     static func sharedWords(_ kindLook: String?, kindName: String) -> String {
         var t = paintable(kindLook ?? "", kindName: kindName).trimmingCharacters(in: .whitespacesAndNewlines)
         if t.lowercased().hasPrefix(kindName.lowercased() + ":") {
-            t = String(t.dropFirst(kindName.count + 1)).trimmingCharacters(in: .whitespaces)
+            t = String(t.dropFirst(kindName.count + 1)).trimmingCharacters(in: .whitespaces.union(CharacterSet(charactersIn: ",;:")))
         }
         while t.hasSuffix(".") { t.removeLast() }
         return t
