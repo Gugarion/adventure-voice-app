@@ -53,16 +53,27 @@ final class KindRulesTests: XCTestCase {
         XCTAssertTrue(KindRules.isLockedChange(old: "tall, silver skin", new: "tall, tanned human skin"))
     }
 
-    func testMemberSheetCopiesTheKindFromPictureOne() {
-        let own = KindRules.ownLook(KindRules.look("young, red sash.", kindName: "Ashkin", kindLook: "tall"), kindName: "Ashkin", kindLook: "tall")
-        XCTAssertEqual(own, "young, red sash.", "the kind's look stays out of the member's sheet")
-        let p = KindRules.memberSheetPrompt(look: own, kindName: "Ashkin", style: "Ink")
-        XCTAssertTrue(p.hasPrefix("Ink. Full-figure reference painting of young, red sash. This character"), p)
-        XCTAssertTrue(p.contains("This character is one of the Ashkin, the same species as the being in picture 1"))
+    func testMemberSheetIsPaintedFromWords() {
+        let kindLook = "Ashkin: tall people with porcelain-white synthetic skin, no hair."
+        let own = KindRules.ownLook(KindRules.look("young, red sash.", kindName: "Ashkin", kindLook: kindLook), kindName: "Ashkin", kindLook: kindLook)
+        XCTAssertEqual(own, "young, red sash.", "the member's own look leads")
+        var card = KindCard()
+        card.mustShow = ["seamed joints"]
+        let p = KindRules.memberSheetPrompt(look: own, kindName: "Ashkin", kindLook: kindLook, style: "Ink",
+                                            mustShow: DossierRules.mustShowLine(kindName: "Ashkin", card: card))
+        // The exact wording tested on both painters (PC regression run, 2026-12-13): no picture, the kind in words.
+        XCTAssertEqual(p, "Ink. Full-figure reference painting of young, red sash. This character is one of the Ashkin: tall people with porcelain-white synthetic skin. Like every Ashkin, this character has seamed joints. " + CharacterPhotoRules.sheetLayout(look: own))
+        XCTAssertFalse(p.contains("picture 1"))
         XCTAssertFalse(p.contains("Ithren"), "a name in the prompt gets painted as a label")
-        XCTAssertTrue(p.contains("keep only the species traits"))
-        XCTAssertTrue(p.contains("Everything else follows this description, not picture 1"))
-        XCTAssertTrue(p.hasSuffix(CharacterPhotoRules.sheetLayout(look: own)))
+    }
+
+    func testAHumanMemberIsOneOfTheHumansWithoutEars() {
+        XCTAssertEqual(KindRules.sharedWords("Humans: upright people of ordinary human height, with round ears.", kindName: "Humans"),
+                       "upright people of ordinary human height")
+        XCTAssertEqual(KindRules.sharedWords("round ears", kindName: "Humans"), "")
+        XCTAssertEqual(KindRules.sharedWords(nil, kindName: "Humans"), "")
+        let p = KindRules.memberSheetPrompt(look: "an old man", kindName: "Humans", kindLook: "round ears.", style: "Ink")
+        XCTAssertTrue(p.hasPrefix("Ink. Full-figure reference painting of an old man. This character is one of the Humans. The same character"), p)
     }
 
     func testOwnLookFallsBackToTheKind() {
@@ -70,33 +81,9 @@ final class KindRulesTests: XCTestCase {
         XCTAssertEqual(KindRules.ownLook("young", kindName: "Ashkin", kindLook: nil), "young")
     }
 
-    func testHeadCropWithoutAFaceIsTheTopOfTheFrontView() {
-        let r = KindRules.headCrop(width: 1248, height: 832, faces: [])
-        XCTAssertEqual(r.width, r.height)
-        XCTAssertEqual(r.minY, 0)
-        XCTAssertLessThanOrEqual(r.maxX, 416)
-        XCTAssertEqual(r.width, (832 * 0.32).rounded())
-    }
-
-    func testHeadCropUsesTheFrontViewsFace() {
-        // A face 60 px high, centred at (200, 120) from the top-left; another in the middle view is ignored.
-        let front = CGRect(x: 185.0 / 1248, y: 1 - (120.0 + 30) / 832, width: 30.0 / 1248, height: 60.0 / 832)
-        let middle = CGRect(x: 0.5, y: 0.8, width: 0.03, height: 0.09)
-        let r = KindRules.headCrop(width: 1248, height: 832, faces: [middle, front])
-        XCTAssertEqual(r.width, 156)
-        XCTAssertEqual(r.midX, 200, accuracy: 2)
-        XCTAssertGreaterThan(r.midY, 120)
-        XCTAssertGreaterThanOrEqual(r.minY, 0)
-    }
-
     func testAKindKeyNeverClashesWithACharacter() {
         XCTAssertEqual(KindRules.key(for: "The Ashkin"), "the-ashkin-people")
         XCTAssertEqual(KindRules.key(for: "  "), "kind-people")
-    }
-
-    func testKindsArePaintedFirst() {
-        let order = KindRules.sheetOrder([(key: "ithren", kind: "character"), (key: "ashkin", kind: "species"), (key: "mira", kind: "character")])
-        XCTAssertEqual(order, ["ashkin", "ithren", "mira"])
     }
 
     func testAPhotoNeverMakesAKindHuman() {

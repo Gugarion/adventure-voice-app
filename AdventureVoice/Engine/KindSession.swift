@@ -1,13 +1,14 @@
 import Foundation
 
 // Made-up peoples and species (KindRules). The player owns a kind's look: they can rewrite it in Looks and
-// give it a picture of their own. Members' reference sheets are painted from the kind's picture, so when it
-// or its look changes, the members' painted sheets are painted again.
+// give it a picture of their own. Members' reference sheets are painted from the kind's look in words (not its
+// picture: KindRules.memberSheetPrompt), so when the look changes, the members' painted sheets are painted again.
 extension GameSession {
     /// File names of pictures the player gave a kind (kept with the story, deleted when replaced).
     static let kindPicturePrefix = "kind-"
 
-    /// A picture from the player for a kind: it becomes the kind's reference, and its members are painted again.
+    /// A picture from the player for a kind: it becomes the kind's reference. Members keep their sheets: they're
+    /// painted from the kind's look, not its picture.
     func setKindPicture(_ jpeg: Data, for key: String) {
         guard let i = visualGuide.entries.firstIndex(where: { $0.key == key }) else { return }
         let file = Self.kindPicturePrefix + UUID().uuidString + ".jpg"
@@ -22,7 +23,6 @@ extension GameSession {
         visualGuide.entries[i].sheet = false
         staleSheets.remove(key)
         store.saveVisualGuide(visualGuide, for: story)
-        repaintMembers(of: key)
     }
 
     /// Deletes a picture the player gave a kind, when it's replaced.
@@ -31,7 +31,7 @@ extension GameSession {
         try? FileManager.default.removeItem(at: store.imageURL(file, story: story))
     }
 
-    /// The members of a kind whose sheets were painted get new ones, from the kind's current picture and look.
+    /// The members of a kind whose sheets were painted get new ones, from the kind's current look.
     func repaintMembers(of key: String) {
         guard visualGuide.entry(key)?.kind == KindRules.kind else { return }
         let members = visualGuide.entries.filter { $0.species == key && $0.key != key }

@@ -121,8 +121,9 @@ final class DossierRulesTests: XCTestCase {
         XCTAssertEqual(DossierRules.mustShowLine(kindName: "Kethra", card: card),
                        "Like every Kethra, this character has a long thin tail ending in a tuft, small swept-back black horns.")
         XCTAssertNil(DossierRules.mustShowLine(kindName: "Kethra", card: KindCard()))
-        let p = KindRules.memberSheetPrompt(look: "an old woman", kindName: "Kethra", style: "Ink", mustShow: DossierRules.mustShowLine(kindName: "Kethra", card: card))
-        XCTAssertTrue(p.contains("Like every Kethra"))
+        let p = KindRules.memberSheetPrompt(look: "an old woman", kindName: "Kethra", kindLook: nil, style: "Ink",
+                                            mustShow: DossierRules.mustShowLine(kindName: "Kethra", card: card))
+        XCTAssertTrue(p.contains("This character is one of the Kethra. Like every Kethra"), p)
     }
 
     func testTheDMLineSaysHowEachChangeEnds() {
@@ -173,14 +174,6 @@ final class DossierRulesTests: XCTestCase {
         let c = [LookTrait(key: "hair", text: "cropped black hair"), LookTrait(key: "build", text: "slight")]
         let pairs = DossierRules.lookAlikes([("ael", a), ("bryn", b), ("cael", c)], card: sillari)
         XCTAssertEqual(pairs.map { "\($0.0)+\($0.1)" }, ["ael+bryn"])
-    }
-
-    func testAMembersSheetTakesItsOwnHairFromTheWords() {
-        let p = KindRules.memberSheetPrompt(look: "cropped black hair, broad", kindName: "Sillari", style: "Ink",
-                                            own: KindRules.ownTraits(look: "cropped black hair, broad", varies: ["eyes", "build"]))
-        XCTAssertTrue(p.contains("keep only the species traits from picture 1 (the head and face shape, skin and hands)"))
-        XCTAssertTrue(p.contains("Their eyes, build and hair are their own and come only from this description, never from picture 1."))
-        XCTAssertFalse(KindRules.memberSheetPrompt(look: "a tall elder", kindName: "Sillari", style: "Ink").contains("their own"))
     }
 
     // MARK: The DM's look tools

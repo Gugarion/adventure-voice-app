@@ -135,14 +135,15 @@ extension GameSession {
         staleSheets.remove(key)
         let look = look.trimmingCharacters(in: .whitespacesAndNewlines)
         let name = visualGuide.entries[i].name
-        if !look.isEmpty, look != visualGuide.entries[i].look {
+        let lookChanged = !look.isEmpty && look != visualGuide.entries[i].look
+        if lookChanged {
             visualGuide.entries[i].look = look
             addHostNote("The host fixed \(name)'s look: \(look). It's saved: don't send it again with save_looks.")
         }
         sheetDrafts[key] = nil
         saveSheetDrafts()
         store.saveVisualGuide(visualGuide, for: story)
-        repaintMembers(of: key)
+        if lookChanged { repaintMembers(of: key) }   // members are painted from the kind's look, not its sheet
         offerRedraw(key: key)
     }
 
