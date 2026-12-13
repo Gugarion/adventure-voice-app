@@ -88,7 +88,7 @@ extension GameSession {
         var c = visualGuide.entries[i].card ?? KindCard()
         let src = source.trimmingCharacters(in: .whitespacesAndNewlines)
         c.source = src.isEmpty ? nil : src
-        let marksChanged = c.mustShow != mustShow || c.varies != varies
+        let marksChanged = c.mustShow != mustShow   // `varies` isn't on member sheets: no repaint for it
         c.mustShow = mustShow
         c.varies = varies
         visualGuide.entries[i].card = c == KindCard() ? nil : c

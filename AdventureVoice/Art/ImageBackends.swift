@@ -26,14 +26,12 @@ struct ImagePrompt {
     enum LayerSheet { case form, swap([String]), restated }
     /// The kind's must-show line for a member's sheet (DossierRules.mustShowLine).
     var mustShow: String? = nil
-    /// The kind's varying traits (KindCard.varies), which a member's sheet takes only from their own look.
-    var memberVaries: [String] = []
     /// For a scene: each kind whose unnamed members may be in view, painted different from each other
     /// (DossierRules.crowdLine).
     var crowds: [String] = []
-    /// A member's sheet drawn from their kind's sheet (picture 1): the kind's name (KindRules).
+    /// A member's sheet, painted from words (KindRules.memberSheetPrompt): the kind's name.
     var kindName: String? = nil
-    /// That kind's shared look, which the member's sheet leaves out (KindRules.ownLook).
+    /// That kind's shared look, which follows the member's own look (KindRules.ownLook).
     var kindLook: String? = nil
     /// A fix to the sheet in picture 1 (SheetFixRules): the edit to make, everything else kept.
     var fixEdit: String? = nil
@@ -239,14 +237,13 @@ struct QwenEditBackend: ImageBackend {
         }
         switch p.kind {
         case .characterSheet:
-            // Drawn from the player's photo (the person in picture 1), or a member from its kind's head.
+            // Drawn from the player's photo (the person in picture 1), or a member of a kind from words.
             if !p.references.isEmpty, let l = p.looks.first {
-                if let kind = p.kindName {
-                    let own = KindRules.ownLook(l.look, kindName: kind, kindLook: p.kindLook)
-                    return KindRules.memberSheetPrompt(look: own, kindName: kind, style: style, mustShow: p.mustShow,
-                                                       own: KindRules.ownTraits(look: own, varies: p.memberVaries))
-                }
                 return CharacterPhotoRules.sheetPrompt(name: l.name, look: l.look, style: style)
+            }
+            if let kind = p.kindName, let l = p.looks.first {
+                let own = KindRules.ownLook(l.look, kindName: kind, kindLook: p.kindLook)
+                return KindRules.memberSheetPrompt(look: own, kindName: kind, kindLook: p.kindLook, style: style, mustShow: p.mustShow)
             }
             let who = p.looks.first.map { $0.look.isEmpty ? "a character" : $0.look } ?? p.scene   // names get painted as labels
             return "\(style). Full-figure reference painting of \(who). \(CharacterPhotoRules.sheetLayout(look: who))"

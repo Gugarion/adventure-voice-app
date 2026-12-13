@@ -1,6 +1,3 @@
-#if canImport(CoreGraphics)
-import CoreGraphics
-#endif
 import Foundation
 
 /// Made-up peoples, species and creatures ("kinds") stay the same in every picture. Each kind is one entry in
@@ -81,72 +78,40 @@ enum KindRules {
         "The look of \(names.joined(separator: ", ")) is locked and wasn't changed, so every member keeps matching. Describe only what's individual in each member's own look. If the story truly changes how the whole kind looks, tell the player; only they can change it, in Looks."
     }
 
-    /// A member's reference sheet, painted from a head-and-shoulders crop of their kind's sheet (picture 1).
-    /// Tested in ComfyUI: with the whole kind sheet as picture 1, every member came out a near-copy of it (a
-    /// small one not small, an elder losing their staff and robes); the head alone, with this wording, keeps
-    /// the species and lets the description set the rest.
-    /// `look` is the member's own (`ownLook`): with the kind's shared look in front as well, the two descriptions
-    /// fought (the kind's grey robes and white masks, the elder's own indigo robes and yellow mask) and the sheet
-    /// showed two different characters, the kind in some views and the member in the others. With their own look
-    /// only, all three views showed the member (PC test, Qwen Image Edit, 2026-12-09).
-    /// `mustShow` is the kind's must-show line (DossierRules.mustShowLine). PC test 2026-12-09 (dz_T9): the head
-    /// crop alone lost the kind (human ears and skin on both members); "long pointed ears" in words brought the
-    /// ears but not the skin; the kind's whole set of marks in words carried them. Traits below the head (a tail)
-    /// only ever come from it.
-    /// `own` lists what this member has of their own beyond the description's wording: the kind's varying traits
-    /// (KindCard.varies) and hair whenever their look names it. Picture 1 shows the kind picture's hair, and
-    /// with it every member came out with that same hair and colouring; these are named as coming only from
-    /// the description.
-    static func memberSheetPrompt(look: String, kindName: String, style: String, mustShow: String? = nil, own: [String] = []) -> String {
+    /// A member's reference sheet, from words only: their own look, then their kind's shared look, then the marks
+    /// every member shows (`mustShow`, DossierRules.mustShowLine). No kind picture goes with it: with the head of
+    /// the kind's sheet as picture 1, the painter copied that one person's face, sex and hair onto the members
+    /// (0 of 3 right on Qwen Image Edit). From these words the members came out as themselves with their kind's
+    /// marks on Qwen Image Edit and on FLUX.2 klein (PC regression run, 2026-12-13).
+    /// `look` is the member's own (`ownLook`) and leads, so the sheet shows them and not a typical member.
+    static func memberSheetPrompt(look: String, kindName: String, kindLook: String?, style: String, mustShow: String? = nil) -> String {
         let trimmed = look.trimmingCharacters(in: .whitespacesAndNewlines)
-        let who = trimmed.isEmpty ? "a character" : (trimmed.hasSuffix(".") ? String(trimmed.dropLast()) : trimmed)   // no name: it gets painted as a label
+        let kind = sharedWords(kindLook, kindName: kindName)
+        // With nothing of their own, `ownLook` gives the kind's look: say it once, in the kind's sentence.
+        let nothingOwn = trimmed.isEmpty || (!kind.isEmpty && sharedWords(trimmed, kindName: kindName) == kind)
+        let who = nothingOwn ? "a character" : (trimmed.hasSuffix(".") ? String(trimmed.dropLast()) : trimmed)   // no name: it gets painted as a label
+        let sentence = kind.isEmpty ? "This character is one of the \(kindName)." : "This character is one of the \(kindName): \(kind)."
         let shown = mustShow.map { " " + $0 } ?? ""
-        let keep = ["the head and face shape", "skin", "eyes", "hands"].filter { !own.contains($0) }
-        let mine = own.isEmpty ? "" : " Their \(list(own)) are their own and come only from this description, never from picture 1."
-        return "\(style). Full-figure reference painting of \(who). This character is one of the \(kindName), the same species as the being in picture 1: keep only the species traits from picture 1 (\(list(keep))). Everything else follows this description, not picture 1: height, build, posture, age, clothing, colours and anything carried.\(mine)\(shown) \(CharacterPhotoRules.sheetLayout(look: look))"
+        // Feet are judged on everything the sheet says, so a hooved kind isn't given "plain closed boots".
+        let all = [trimmed, kind, mustShow ?? ""].joined(separator: " ")
+        return "\(style). Full-figure reference painting of \(who). \(sentence)\(shown) \(CharacterPhotoRules.sheetLayout(look: all))"
     }
 
-    /// What a member has of their own (see memberSheetPrompt): the kind's varying traits, and hair when the
-    /// member's look names it (a shaved head too: in a PC test the kind's long hair came back in one view).
-    static func ownTraits(look: String, varies: [String]) -> [String] {
-        var out = varies
-        let l = look.lowercased()
-        if ["hair", "bald", "shaved head", "shaven head"].contains(where: l.contains), !out.contains("hair") { out.append("hair") }
-        return out
-    }
-
-    private static func list(_ items: [String]) -> String {
-        guard items.count > 1 else { return items.first ?? "" }
-        return items.dropLast().joined(separator: ", ") + " and " + items.last!
-    }
-
-    /// The side the head crop is scaled to before it's used as picture 1.
-    static let headSide = 512
-
-    /// The head and shoulders of the front view (the left third of a kind's sheet), in pixels from the top-left,
-    /// as a square. `faces` are found faces, normalised with the origin bottom-left (as Vision reports them);
-    /// a masked or strange face often isn't found, and then the top of the left third is used.
-    static func headCrop(width: Int, height: Int, faces: [CGRect]) -> CGRect {
-        let w = CGFloat(width), h = CGFloat(height)
-        if let f = faces.filter({ $0.midX < 1.0 / 3 }).max(by: { $0.height < $1.height }) {
-            let side = min(min(w, h), max(f.width * w, f.height * h) * 2.6).rounded()
-            let cx = f.midX * w, cy = (1 - f.midY) * h + side * 0.15          // a little below: the shoulders
-            let x = min(max(0, cx - side / 2), w - side), y = min(max(0, cy - side / 2), h - side)
-            return CGRect(x: x.rounded(), y: y.rounded(), width: side, height: side)
+    /// A kind's look as one clause after "one of the <kind>:": `paintable`, without the kind's name in front
+    /// (the DM often writes "Ashkin: tall, ...") and without the closing full stop.
+    static func sharedWords(_ kindLook: String?, kindName: String) -> String {
+        var t = paintable(kindLook ?? "", kindName: kindName).trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.lowercased().hasPrefix(kindName.lowercased() + ":") {
+            t = String(t.dropFirst(kindName.count + 1)).trimmingCharacters(in: .whitespaces)
         }
-        let side = min(w / 3, h * 0.32).rounded()
-        return CGRect(x: ((w / 3 - side) / 2).rounded(), y: 0, width: side, height: side)
+        while t.hasSuffix(".") { t.removeLast() }
+        return t
     }
 
     /// A key for a kind the player names: lowercase words joined by dashes, plus "-people" so no character has it.
     static func key(for name: String) -> String {
         let words = name.lowercased().split { !$0.isLetter && !$0.isNumber }
         return (words.isEmpty ? "kind" : words.joined(separator: "-")) + "-people"
-    }
-
-    /// Kinds first, so their sheets are painted before their members' (which are painted from them).
-    static func sheetOrder(_ entries: [(key: String, kind: String)]) -> [String] {
-        entries.filter { $0.kind == kind }.map(\.key) + entries.filter { $0.kind != kind }.map(\.key)
     }
 
     private static func trimmedSentence(_ s: String) -> String {

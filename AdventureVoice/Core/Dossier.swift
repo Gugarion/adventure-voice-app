@@ -131,12 +131,12 @@ struct LookLayer: Codable, Hashable, Identifiable {
 struct KindCard: Codable, Hashable {
     /// "5e SRD 5.2.1", "Tolkien's Middle-earth", "Original". The DM follows that canon where the card is silent.
     var source: String? = nil
-    /// Traits every member shows, painted into every member's sheet (the sheet's picture 1 is only a head).
+    /// Traits every member shows, painted into every member's sheet (members are painted from words).
     var mustShow: [String] = []
     /// What members differ in, by trait, with the range ("hair": "black, deep auburn, ash-blond or silver; cropped
-    /// to waist-long"). Members' sheets take these only from their own look, never from the kind's picture, and
-    /// unnamed members in a scene are each painted different within them. Without it every member of a people
-    /// came out with the kind picture's hair and colouring.
+    /// to waist-long"). Members' sheets take these from their own look, and unnamed members in a scene are each
+    /// painted different within them. Without it every member of a people came out with the same hair and
+    /// colouring.
     var varies: [String: String] = [:]
     var lifespan: String? = nil
     /// The age life stages count from, in years. Nil: they don't age by years (or nobody knows).
@@ -315,8 +315,8 @@ enum DossierRules {
     }
 
     /// The kind's must-show traits as one sentence for a member's sheet ("Like every Kethra: a long thin tail
-    /// ending in a tuft, small swept-back black horns."), or nil. Without it, traits below the head (tails,
-    /// wings, height) were lost: the member sheet's picture 1 is only the kind's head.
+    /// ending in a tuft, small swept-back black horns."), or nil. Without it, the kind's marks (tails, wings,
+    /// height) were lost from members' sheets.
     static func mustShowLine(kindName: String, card: KindCard?) -> String? {
         let traits = (card?.mustShow ?? []).map { trimmed(KindRules.paintable($0, kindName: kindName)) }.filter { !$0.isEmpty }
         guard !traits.isEmpty else { return nil }

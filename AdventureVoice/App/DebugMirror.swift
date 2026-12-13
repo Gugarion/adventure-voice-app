@@ -69,7 +69,6 @@ extension ImagePrompt {
             "seed": .number(Double(seed)),
             "kind": .string(String(describing: kind)),
             "background": .array(background.map(JSON.string)),
-            "memberVaries": .array(memberVaries.map(JSON.string)),
             "crowds": .array(crowds.map(JSON.string)),
             "jobTag": .string(jobTag),
         ]
