@@ -81,7 +81,10 @@ enum Codex {
     /// characters, places, peoples and creatures, vehicles and objects that have no entry the host can see (id
     /// "guide:<key>", opening the look's page), never a look of an entry hidden from the host (visibleLooks).
     static func host(seen: [WorldRules.Seen], cards: [WorldCard], world: World, hidden: [WorldEntry],
-                     unlocked: Set<String>, guide: [VisualEntry]) -> Contents {
+                     unlocked: Set<String>, guide: [VisualEntry], unseen: [WorldEntry]? = nil) -> Contents {
+        // `unseen`: every entry the host can't see, retired ones too (default: `hidden`). No look of one shows.
+        let unseen = unseen ?? hidden
+        let seenIDs = Set(seen.map(\.id))
         let cardAliases = Dictionary(cards.map { ($0.id, $0.aliases ?? []) }, uniquingKeysWith: { a, _ in a })
         var items: [(Shelf, Item)] = seen.map { s in
             let open = unlocked.contains(s.id)
@@ -90,10 +93,11 @@ enum Codex {
         }
         var taken = Set(items.flatMap { [$0.1.name] + $0.1.aliases }.map(WorldRules.fold))
         // A hidden entry's names, so a guide look never names it.
-        taken.formUnion(hidden.flatMap { [$0.name] + $0.aliases }.map(WorldRules.fold))
-        for e in visibleLooks(guide, hidden: hidden) {
+        taken.formUnion(unseen.flatMap { [$0.name] + $0.aliases }.map(WorldRules.fold))
+        for e in visibleLooks(guide, hidden: unseen) {
             let name = e.name.trimmingCharacters(in: .whitespaces)
-            guard !name.isEmpty, !taken.contains(WorldRules.fold(name)) else { continue }
+            // A look of a listed entry, by id or name, is on that entry's page already.
+            guard !name.isEmpty, !seenIDs.contains(e.key), !taken.contains(WorldRules.fold(name)) else { continue }
             let shelf: Shelf
             switch e.kind {
             case "character": shelf = .people

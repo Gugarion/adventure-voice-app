@@ -238,7 +238,7 @@ struct CodexView: View {
             Button { windows.show { LookChecksView(session: session) } } label: {
                 Label("Check every look", systemImage: "lightbulb").oneLine()
             }
-            .badge(Codex.visibleLooks(session.visualGuide.entries, hidden: session.hiddenFromHost).filter { session.lookTip($0.key) != nil }.count)
+            .badge(session.hostLooks.filter { session.lookTip($0.key) != nil }.count)
         }
         Section {
             NavigationLink(value: CodexPage.designs) {
@@ -282,7 +282,7 @@ struct CodexSheetsView: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        let sheets = Codex.sheets(guide: session.visualGuide.entries, hidden: session.hiddenFromHost)
+        let sheets = Codex.sheets(guide: session.visualGuide.entries, hidden: session.unseenByHost)
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 16) {

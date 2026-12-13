@@ -17,6 +17,7 @@ struct NamePageView: View {
     let target: NamePageTarget
     var mine = false                          // opened from My character: the player on this phone
     @State private var draft: PartyPlayer?    // the Player section's edits, saved when the page closes
+    @State private var original: PartyPlayer? // the player as the page opened, to save only what changed
     @State private var editingLook: VisualEntry?
     @State private var editingArc = false
     @State private var confirmRemove = false
@@ -28,7 +29,9 @@ struct NamePageView: View {
         _session = ObservedObject(wrappedValue: session)
         self.target = target
         self.mine = mine
-        _draft = State(initialValue: Self.resolve(session, target).player)
+        let player = Self.resolve(session, target).player
+        _draft = State(initialValue: player)
+        _original = State(initialValue: player)
     }
 
     /// What the page joins, as the host may see it.
@@ -43,7 +46,10 @@ struct NamePageView: View {
     }
 
     static func resolve(_ session: GameSession, _ target: NamePageTarget) -> Page {
-        let looks = Codex.visibleLooks(session.visualGuide.entries, hidden: session.hiddenFromHost)
+        let view = session.hostWorldView          // built once: it's the costly part
+        let ids = Set(view.map(\.id))
+        let unseen = session.world.entries.filter { $0.kind != .design && !ids.contains($0.id) }
+        let looks = Codex.visibleLooks(session.visualGuide.entries, hidden: unseen)
         var page = Page()
         switch target {
         case .name(let id):
@@ -62,7 +68,7 @@ struct NamePageView: View {
                 ?? page.player.flatMap { $0.character.isEmpty ? nil : session.world.find($0.character) }
         }
         if let e = page.entry, e.kind != .design {
-            page.seen = session.hostWorldView.first { $0.id == e.id }
+            page.seen = view.first { $0.id == e.id }
             if page.seen == nil {
                 // Hidden from the host: never its look or its words. A player's page still shows the player.
                 page.entry = nil
@@ -103,7 +109,7 @@ struct NamePageView: View {
                 }
                 Section {
                     Button("Voices", systemImage: "speaker.wave.2") { windows.show { CastVoicesView(session: session) } }
-                    if !page.name.isEmpty {
+                    if !page.name.isEmpty, page.entry != nil || page.look != nil || !(page.player?.character.isEmpty ?? true) {
                         Button("Ask the DM about this", systemImage: "questionmark.bubble") {
                             windows.show { AskDMView(session: session, request: AskRequest(question: "Tell me more about \(page.name).")) }
                         }
@@ -111,7 +117,7 @@ struct NamePageView: View {
                 }
             }
         }
-        .navigationTitle(page.name.isEmpty ? "New character" : page.name)
+        .navigationTitle(page.hidden ? Codex.hiddenName : page.name.isEmpty ? "New character" : page.name)
         .navigationBarTitleDisplayMode(.inline)
         .onDisappear(perform: save)
         // The sections' windows and questions open from here, the page's root (WindowHost says why).
@@ -260,16 +266,18 @@ struct NamePageView: View {
         }
     }
 
-    /// The Player section's edits go back to the party when the page closes, keeping what changed meanwhile.
+    /// The Player section's edits go back to the party when the page closes: only the fields changed here, so
+    /// what a joined phone or the DM changed while the page was open stays (just reading a page changes nothing).
     private func save() {
-        guard let draft, let before = session.party.player(draft.id) else { return }
-        if before.present != draft.present { session.setPresent(draft.id, draft.present) }
-        var p = draft
-        p.inbox = before.inbox                // don't undo messages that arrived meanwhile
-        p.turns = before.turns
-        p.photo = before.photo                // set or removed from the photo buttons
-        p.arc = before.arc                    // changed in its own window, by its player
-        p.arcOffered = before.arcOffered
+        guard let draft, let original, draft != original, session.party.player(draft.id) != nil else { return }
+        if draft.present != original.present { session.setPresent(draft.id, draft.present) }
+        guard var p = session.party.player(draft.id) else { return }
+        func take<T: Equatable>(_ path: WritableKeyPath<PartyPlayer, T>) {
+            if draft[keyPath: path] != original[keyPath: path] { p[keyPath: path] = draft[keyPath: path] }
+        }
+        take(\.name); take(\.character); take(\.characterKey); take(\.autopilot); take(\.dials)
+        take(\.hardLines); take(\.profile); take(\.aboutMe); take(\.face); take(\.faceOfPlayer); take(\.myFace)
+        guard p != session.party.player(draft.id) else { return }
         session.updatePlayer(p)
     }
 
@@ -324,7 +332,7 @@ struct PlayerSections: View {
                     if let main = session.mainCharacter {
                         Button("\(main.name) (main character)") { player.character = main.name; player.characterKey = main.key }
                     }
-                    ForEach(Codex.visibleLooks(session.visualGuide.entries, hidden: session.hiddenFromHost).filter { $0.kind == "character" }) { e in
+                    ForEach(session.hostLooks.filter { $0.kind == "character" }) { e in
                         Button(e.name) { player.character = e.name; player.characterKey = e.key }
                     }
                 } label: { Image(systemName: "person.crop.circle.badge.questionmark").frame(minWidth: 44, minHeight: 44) }

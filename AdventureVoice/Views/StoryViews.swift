@@ -30,7 +30,7 @@ struct LookChecksView: View {
     @State private var editingStyle = false
 
     var body: some View {
-        let looks = Codex.visibleLooks(session.visualGuide.entries, hidden: session.hiddenFromHost)
+        let looks = session.hostLooks
         let marked = looks.filter { session.lookTip($0.key) != nil || session.sheetDrafts[$0.key] != nil || session.paintingSheets.contains($0.key) }
         NavigationStack {
             List {
@@ -355,7 +355,19 @@ struct LookEditor: View {
                              : "Scenes are painted to match this picture.")
                     }
                 }
-                if entry.kind != SharedDesignRules.kind { sceneReferenceSection() }
+                if entry.kind == SharedDesignRules.kind {
+                    // A design has no name page, so its repaint stays here (a name's is on its page).
+                    Section {
+                        Button("Paint pictures with this design again", systemImage: "arrow.triangle.2.circlepath") {
+                            session.offerRedraw(key: entry.key)
+                            if session.redrawOffer == nil { session.notice = "No kept pictures show \(entry.name) yet." } else { dismiss() }
+                        }
+                    } footer: {
+                        Text("You choose all of them or from a chapter on. The old pictures stay a swipe away.")
+                    }
+                } else {
+                    sceneReferenceSection()
+                }
             }
             .navigationTitle(entry.name)
             .onAppear {

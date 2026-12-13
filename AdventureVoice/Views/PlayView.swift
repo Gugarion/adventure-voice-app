@@ -419,7 +419,7 @@ struct PlayView: View {
                 windows.show { MemoriesView(session: session) }
             }
         case .look(let key):
-            if let e = session.visualGuide.entry(key) { lookShown = e } else { windows.show { LookChecksView(session: session) } }
+            if let e = session.hostLooks.first(where: { $0.key == key }) { lookShown = e } else { windows.show { LookChecksView(session: session) } }
         case .looks: windows.show { LookChecksView(session: session) }
         case .world(let id): loreShown = LoreLink(id: id)
         case .painting: windows.show { PaintQueueView(session: session) }

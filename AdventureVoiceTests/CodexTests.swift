@@ -44,9 +44,28 @@ final class CodexTests: XCTestCase {
         let seen = WorldRules.view(w, for: .host(character: "mira", spoilers: spoilers), openWorld: false)
             .filter { $0.kind != .design }
         let ids = Set(seen.map(\.id))
-        let hidden = w.entries.filter { !$0.isRetired && $0.kind != .design && !ids.contains($0.id) }
+        let unseen = w.entries.filter { $0.kind != .design && !ids.contains($0.id) }
         return Codex.host(seen: seen, cards: WorldWire.cards(w, for: .player(character: "mira"), openWorld: false),
-                          world: w, hidden: hidden, unlocked: spoilers, guide: guide)
+                          world: w, hidden: unseen.filter { !$0.isRetired }, unlocked: spoilers, guide: guide,
+                          unseen: unseen)
+    }
+
+    /// A retired entry the host never saw: not listed as hidden, and its look never shows either.
+    func testARetiredEntrysLookStaysHidden() {
+        var w = world()
+        var gone = WorldEntry(id: "tower", kind: .place, name: "Old tower", known: "Fallen.")
+        gone.status = .retired
+        w.entries.append(gone)
+        let seen = WorldRules.view(w, for: .host(character: "mira", spoilers: []), openWorld: false)
+            .filter { $0.kind != .design }
+        let ids = Set(seen.map(\.id))
+        let unseen = w.entries.filter { $0.kind != .design && !ids.contains($0.id) }
+        let g = guide + [VisualEntry(key: "tower", kind: "place", name: "Old tower", look: "tall")]
+        let c = Codex.host(seen: seen, cards: [], world: w, hidden: unseen.filter { !$0.isRetired },
+                           unlocked: [], guide: g, unseen: unseen)
+        XCTAssertFalse(c.names.contains { $0.name == "Old tower" })
+        XCTAssertFalse(c.hidden.contains { $0.id == "tower" })
+        XCTAssertFalse(Codex.visibleLooks(g, hidden: unseen).contains { $0.key == "tower" })
     }
 
     private func text(_ c: Codex.Contents) -> String {
