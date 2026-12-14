@@ -121,7 +121,10 @@ extension StoryStore {
 
     /// True when the story's universe has a version the story hasn't been updated to: the badge on its row.
     func universeUpdateWaiting(for s: StoryMeta) -> Bool {
-        guard let u = universe(s.universeID), universeCanon(u) != nil, let have = libraryInfo(for: u)?.manifest.version else { return false }
+        // Checked for every story row on each Library refresh: the seed's file is looked for, not read.
+        guard let u = universe(s.universeID),
+              FileManager.default.fileExists(atPath: seedDir(u).appendingPathComponent("looks.json").path),
+              let have = libraryInfo(for: u)?.manifest.version else { return false }
         guard let p = savedPlanting(for: s), p.universe == u.id else { return true }   // legacy or moved, not opened since
         return p.universeVersion != have
     }
@@ -147,25 +150,43 @@ extension GameSession {
         guard let planting = store.planting(for: story), let u = store.universe(planting.universe),
               let theirs = store.universeCanon(u) else { return nil }
         let host = WorldRules.Viewer.host(character: hostCharacterID, spoilers: worldSpoilers)
+        // An entry the story has is shown only as this story shows it; the universe's view counts only for what's new.
+        let ours = Set(world.entries.map(\.id))
         let seenMine = Set(WorldRules.view(world, for: host, openWorld: openWorld).map(\.id))
-        let seenTheirs = Set(WorldRules.view(theirs.world, for: host, openWorld: openWorld).map(\.id))
-        let unseen = (world.entries.filter { !seenMine.contains($0.id) } + theirs.world.entries.filter { !seenTheirs.contains($0.id) })
+        let seenNew = Set(WorldRules.view(theirs.world, for: host, openWorld: openWorld).map(\.id)).subtracting(ours)
+        let unseen = (world.entries.filter { !seenMine.contains($0.id) }
+                      + theirs.world.entries.filter { !ours.contains($0.id) && !seenNew.contains($0.id) })
             .filter { $0.kind != .design }
         let shownLooks = Set(Codex.visibleLooks(visualGuide.entries + theirs.looks.entries, hidden: unseen).map(\.key))
         let plan = CanonRules.plan(base: store.baseCanon(for: story), mine: canon, theirs: theirs,
-                                   shownWorld: seenMine.union(seenTheirs), shownLooks: shownLooks)
+                                   shownWorld: seenMine.union(seenNew), shownLooks: shownLooks)
         return UniverseUpdate(universe: u.name, from: planting.universeVersion, to: store.libraryInfo(for: u)?.manifest.version, plan: plan)
     }
 
     /// True while the last update can still be undone (until the next turn).
     var canUndoUniverseUpdate: Bool { FileManager.default.fileExists(atPath: store.plantingUndoURL(story).path) }
 
+    /// An update (or its Undo) waits while a turn is on its way: the turn would save over it, or end its Undo.
+    var canChangeFromUniverse: Bool { phase != .thinking && !turnRunning }
+
+    /// The story already has everything the universe's version offers: it counts as updated to that version, so the
+    /// badge goes away (a new version that changed only the bible or the voices, a legacy story with nothing new).
+    func noteUpToDate(with update: UniverseUpdate) {
+        guard update.plan.isEmpty, canChangeFromUniverse, var planting = store.planting(for: story),
+              let u = store.universe(planting.universe), let theirs = store.universeCanon(u),
+              planting.universeVersion != update.to || store.baseCanon(for: story) == nil else { return }
+        store.saveBase(theirs, for: story)
+        planting.universeVersion = update.to
+        store.savePlanting(planting, for: story)
+    }
+
     /// Brings the universe's changes in: everything the plan adds or takes, and the conflicts in `useTheirs`.
     /// The universe's canon becomes the story's new base.
     func updateFromUniverse(useTheirs: Set<String>) {
+        guard canChangeFromUniverse else { return }
+        finishUniverseUpdate()                  // an earlier update's Undo ends here (its sweep first, then the planting is read)
         guard var planting = store.planting(for: story), let u = store.universe(planting.universe),
               let theirs = store.universeCanon(u), let update = universeUpdate() else { return }
-        finishUniverseUpdate()                  // an earlier update's Undo ends here
         let mine = canon
         let merged = CanonRules.apply(update.plan, mine: mine, theirs: theirs, useTheirs: useTheirs)
         let base = store.baseCanon(for: story)
@@ -195,7 +216,7 @@ extension GameSession {
 
     /// Puts the story back as it was before the last update.
     func undoUniverseUpdate() {
-        guard let undo = store.load(PlantingUndo.self, store.plantingUndoURL(story)) else { return }
+        guard canChangeFromUniverse, let undo =store.load(PlantingUndo.self, store.plantingUndoURL(story)) else { return }
         world = undo.world
         store.saveWorld(undo.world, for: story)
         visualGuide = undo.looks
@@ -212,13 +233,40 @@ extension GameSession {
         rebuildEntries()
     }
 
+    /// A step back to a point from before the last update put the story's world and looks back as they were, so the
+    /// update's record no longer fits them. While its Undo is kept, the base and planting from before it come back;
+    /// later, the story forgets its base (the next update compares two-way and offers the universe's changes again).
+    func steppedBack(to point: Date) {
+        guard var planting = store.savedPlanting(for: story), let updated = planting.updated, point < updated else { return }
+        let undoURL = store.plantingUndoURL(story)
+        if let undo = store.load(PlantingUndo.self, undoURL) {
+            if let w = undo.baseWorld, let l = undo.baseLooks {
+                store.saveBase(CanonRules.Canon(world: w, looks: l), for: story)
+            } else {
+                store.removeBase(for: story)
+            }
+            var before = undo.planting
+            before.plantedArt = planting.plantedArt     // its pictures stay until the next sweep: a step back may use them
+            store.savePlanting(before, for: story)
+        } else {
+            store.removeBase(for: story)
+            planting.universeVersion = nil
+            planting.updated = nil
+            store.savePlanting(planting, for: story)
+        }
+        try? FileManager.default.removeItem(at: undoURL)
+    }
+
     /// The Undo ends (the next turn, or another update): pictures from the universe that nothing uses any more go.
     func finishUniverseUpdate() {
         let url = store.plantingUndoURL(story)
         guard FileManager.default.fileExists(atPath: url.path) else { return }
         try? FileManager.default.removeItem(at: url)
         guard var planting = store.savedPlanting(for: story) else { return }
-        let inUse = CanonRules.artFiles(canon).union(illustrations.map(\.file))
+        // A look a step back would bring back keeps its pictures.
+        let kept = store.rewindEntries(for: story).compactMap { store.restorePoint($0.id, for: story)?.point }
+        var inUse = CanonRules.artFiles(canon).union(illustrations.map(\.file))
+        for p in kept { inUse.formUnion(CanonRules.artFiles(CanonRules.Canon(world: p.worldToRestore ?? World(), looks: p.guide))) }
         let gone = CanonRules.sweep(planted: planting.plantedArt, inUse: inUse)
         guard !gone.isEmpty else { return }
         for name in gone { try? FileManager.default.removeItem(at: store.artDir(story).appendingPathComponent(name)) }

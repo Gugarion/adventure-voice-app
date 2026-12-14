@@ -921,6 +921,54 @@ extension SessionPortsTests {
         XCTAssertFalse(has("orla-1.png"))
         XCTAssertEqual(store.savedPlanting(for: story)?.plantedArt, ["orla-2.png"])
     }
+
+    func testANewVersionWithNothingNewClearsTheBadgeWhenLookedAt() throws {
+        let id = UUID()
+        let first = try StoryPlantingTests.universeFile(id: id, version: 1, mill: "A mill.", orla: "red coat", picture: "orla-1.png")
+        let u = try UniverseLibrary.install(try UniverseLibrary.open(first), store: store).universe
+        let story = store.createStory(title: "New run", bible: "", universe: u)
+        let session = GameSession(story: story, settings: settings, narrator: narrator, listener: listener, table: table,
+                                  cloud: cloud, platform: platform, pictures: pictures, store: store)
+        let same = try StoryPlantingTests.universeFile(id: id, version: 2, mill: "A mill.", orla: "red coat", picture: "orla-1.png")
+        _ = try UniverseLibrary.install(try UniverseLibrary.open(same), store: store)
+        XCTAssertTrue(store.universeUpdateWaiting(for: story))
+        let update = try XCTUnwrap(session.universeUpdate())
+        XCTAssertTrue(update.plan.isEmpty)
+        session.noteUpToDate(with: update)
+        XCTAssertFalse(store.universeUpdateWaiting(for: story))
+        XCTAssertEqual(store.savedPlanting(for: story)?.universeVersion, 2)
+    }
+
+    func testAStepBackToBeforeAnUpdateForgetsIt() throws {
+        let id = UUID()
+        let first = try StoryPlantingTests.universeFile(id: id, version: 1, mill: "A mill.", orla: "red coat", picture: "orla-1.png")
+        let u = try UniverseLibrary.install(try UniverseLibrary.open(first), store: store).universe
+        let story = store.createStory(title: "New run", bible: "", universe: u)
+        let session = GameSession(story: story, settings: settings, narrator: narrator, listener: listener, table: table,
+                                  cloud: cloud, platform: platform, pictures: pictures, store: store)
+        let second = try StoryPlantingTests.universeFile(id: id, version: 2, mill: "A mill.", orla: "blue coat", picture: "orla-2.png")
+        _ = try UniverseLibrary.install(try UniverseLibrary.open(second), store: store)
+
+        // While its Undo lasts, the base and planting from before the update come back.
+        session.updateFromUniverse(useTheirs: [])
+        session.steppedBack(to: .distantPast)
+        XCTAssertEqual(store.savedPlanting(for: story)?.universeVersion, 1)
+        XCTAssertEqual(store.baseCanon(for: story)?.looks.entry("orla")?.look, "red coat")
+        XCTAssertFalse(session.canUndoUniverseUpdate)
+
+        // After the next turn, the story forgets its base: the next update compares two-way.
+        session.updateFromUniverse(useTheirs: [])
+        session.finishUniverseUpdate()
+        session.steppedBack(to: .distantPast)
+        XCTAssertNil(store.savedPlanting(for: story)?.universeVersion)
+        XCTAssertNil(store.baseCanon(for: story))
+        XCTAssertTrue(store.universeUpdateWaiting(for: story))
+
+        // A step back to a point after the update changes nothing.
+        session.updateFromUniverse(useTheirs: [])
+        session.steppedBack(to: .distantFuture)
+        XCTAssertEqual(store.savedPlanting(for: story)?.universeVersion, 2)
+    }
 }
 
 // MARK: Apply now: what is waiting goes to the DM at once, out of turn (Core/ApplyNow.swift)

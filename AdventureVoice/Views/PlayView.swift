@@ -481,13 +481,14 @@ struct PlayView: View {
         }
     }
 
-    /// The one-time question about anonymous stats, at the end of a chapter, if this phone hasn't answered yet.
-    /// Read once when the story opens and after the update window closes, not on every redraw.
+    /// Whether the story menu offers Update from universe, and whether a newer version waits. Read once when the
+    /// story opens and after the update window closes, not on every redraw.
     private func checkUniverse() {
         guard session.store.planting(for: session.story) != nil else { universe = .none; return }
         universe = session.store.universeUpdateWaiting(for: session.story) ? .newer : .planted
     }
 
+    /// The one-time question about anonymous stats, at the end of a chapter, if this phone hasn't answered yet.
     private func askAboutStats() {
         guard !statsAsked, PhoneStats.model.consent == .notAsked else { return }
         statsAsked = true

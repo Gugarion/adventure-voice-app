@@ -53,7 +53,9 @@ final class StoryPlantingTests: XCTestCase {
         let p = try XCTUnwrap(store.planting(for: s))
         XCTAssertNil(p.universeVersion)
         XCTAssertNil(store.baseCanon(for: s))
-        XCTAssertEqual(store.savedPlanting(for: s), p)                   // written on first open
+        let saved = try XCTUnwrap(store.savedPlanting(for: s), "written on first open")
+        XCTAssertEqual(saved.universe, u.id)
+        XCTAssertNil(saved.universeVersion)
     }
 
     func testAStoryMovedToAnotherUniverseStartsOverTwoWay() throws {

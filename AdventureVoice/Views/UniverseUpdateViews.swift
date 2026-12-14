@@ -10,11 +10,16 @@ struct UniverseUpdateView: View {
     var body: some View {
         UniverseUpdateList(update: update, canUndo: session.canUndoUniverseUpdate,
                            apply: { session.updateFromUniverse(useTheirs: $0); refresh() },
-                           undo: { session.undoUniverseUpdate(); refresh() })
+                           undo: { session.undoUniverseUpdate(); refresh() },
+                           busy: !session.canChangeFromUniverse)
             .onAppear(perform: refresh)
+            .onChange(of: session.turnRunning) { refresh() }
     }
 
-    private func refresh() { update = session.universeUpdate() }
+    private func refresh() {
+        update = session.universeUpdate()
+        if let update { session.noteUpToDate(with: update) }   // nothing to bring in: the badge goes
+    }
 }
 
 /// The update window's contents, from plain values so the layout gallery can show it.
@@ -23,6 +28,8 @@ struct UniverseUpdateList: View {
     let canUndo: Bool
     let apply: (Set<String>) -> Void
     let undo: () -> Void
+    /// A turn is on its way: Update and Undo wait for it.
+    var busy = false
     @Environment(\.dismiss) private var dismiss
     @State private var useTheirs: Set<String> = []
 
@@ -42,16 +49,17 @@ struct UniverseUpdateList: View {
                         Section {
                             Button("Update", systemImage: "arrow.down.circle") { apply(useTheirs); useTheirs = [] }
                                 .pill(prominent: true)
+                                .disabled(busy)
                         } footer: {
-                            Text("You can undo it until the next turn.")
+                            Text(busy ? "Wait for the turn to finish." : "You can undo it until the next turn.")
                         }
                     }
                 }
                 if canUndo {
                     Section {
-                        Button("Undo the update", systemImage: "arrow.uturn.backward") { undo() }.pill()
+                        Button("Undo the update", systemImage: "arrow.uturn.backward") { undo() }.pill().disabled(busy)
                     } footer: {
-                        Text("Puts the story back as it was before the last update.")
+                        Text("Puts the world, looks and voices back as they were before the last update. Changes made to them since then are undone too.")
                     }
                 }
             }

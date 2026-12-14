@@ -97,6 +97,38 @@ final class CanonRulesTests: XCTestCase {
         XCTAssertEqual(out.looks.entry("orla")?.firstMet, StoryMoment(chapter: 3))
     }
 
+    func testTakingTheUniversesVersionKeepsWhatPlayDidAndHides() {
+        let keeper = entry("keeper", "A gatekeeper.")
+        let base = canon([keeper], [])
+        var dead = keeper
+        dead.known = "A gatekeeper who lied."
+        dead.status = .dead
+        dead.retiredBecause = "Fell at the gate."
+        dead.name = "The Gatekeeper"                    // a cover name this story still keeps
+        var open = keeper
+        open.known = "A gatekeeper in disguise."
+        open.revealed = true                            // a seed may hold its entries open
+        open.name = "Cass"
+        let plan = CanonRules.plan(base: base, mine: canon([dead], []), theirs: canon([open], []),
+                                   shownWorld: ["keeper"], shownLooks: [])
+        XCTAssertEqual(plan.conflicts.map(\.name), ["The Gatekeeper"])     // the story's own name, never the universe's
+
+        let out = CanonRules.apply(plan, mine: canon([dead], []), theirs: canon([open], []), useTheirs: ["world:keeper"])
+        let e = out.world.entry("keeper")
+        XCTAssertEqual(e?.known, "A gatekeeper in disguise.")
+        XCTAssertEqual(e?.status, .dead)                                   // a death in play stays
+        XCTAssertEqual(e?.retiredBecause, "Fell at the gate.")
+        XCTAssertEqual(e?.revealed, false)                                  // only what this story revealed
+    }
+
+    func testADeathInPlayAloneIsNotAChange() {
+        var dead = entry("keeper", "A gatekeeper.")
+        dead.status = .dead
+        let plan = CanonRules.plan(base: canon([entry("keeper", "A gatekeeper.")], []), mine: canon([dead], []),
+                                   theirs: canon([entry("keeper", "A gatekeeper.")], []), shownWorld: everything, shownLooks: [])
+        XCTAssertTrue(plan.isEmpty)
+    }
+
     func testHiddenEntriesAreCountedNeverNamed() {
         let base = canon([], [])
         let mine = canon([], [])

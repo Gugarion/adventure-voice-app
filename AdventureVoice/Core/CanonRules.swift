@@ -55,13 +55,15 @@ enum CanonRules {
     // MARK: Comparing
 
     /// What two versions of an entry are compared on: what the world holds, not where this story's play has got to
-    /// (which chapters mentioned it, what the party learned, who knows its secret).
+    /// (which chapters mentioned it, what the party learned, who knows its secret, whether it is still about).
     static func comparable(_ e: WorldEntry) -> WorldEntry {
         var e = e
         e.firstChapter = 1
         e.lastChapter = 1
         e.revealed = false
         e.knownBy = []
+        e.status = .active
+        e.retiredBecause = nil
         return e
     }
 
@@ -80,14 +82,18 @@ enum CanonRules {
         return kept.isEmpty ? nil : kept
     }
 
-    /// The universe's version of an entry with this story's play kept: its chapters, what was revealed, who knows.
+    /// The universe's version of an entry with this story's play kept: its chapters, what was revealed (only what this
+    /// story revealed: a seed's entries may be open), who knows, and whether it is still about (a character who died
+    /// in play stays dead).
     static func adopt(_ theirs: WorldEntry, keeping mine: WorldEntry?) -> WorldEntry {
         guard let mine else { return theirs }
         var e = theirs
         e.firstChapter = mine.firstChapter
         e.lastChapter = mine.lastChapter
-        e.revealed = mine.revealed || theirs.revealed
+        e.revealed = mine.revealed
         e.knownBy = mine.knownBy
+        e.status = mine.status
+        e.retiredBecause = mine.retiredBecause
         return e
     }
 
@@ -125,7 +131,8 @@ enum CanonRules {
         let worldOutcomes = UniverseRules.compare(base: worldIndex(base?.world, comparable: true),
                                                   mine: worldIndex(mine.world, comparable: true),
                                                   theirs: worldIndex(theirs.world, comparable: true))
-        let worldNames = Dictionary((theirs.world.entries + mine.world.entries).map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
+        // The story's own name first: the universe may name openly what this story still keeps behind a cover name.
+        let worldNames = Dictionary((mine.world.entries + theirs.world.entries).map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
         for id in order(mine.world.entries.map(\.id), theirs.world.entries.map(\.id)) {
             guard let o = worldOutcomes[id] else { continue }
             file(Change(area: .world, key: id, name: shownWorld.contains(id) ? worldNames[id] : nil, outcome: o))
@@ -134,7 +141,7 @@ enum CanonRules {
         let lookOutcomes = UniverseRules.compare(base: lookIndex(base?.looks, comparable: true),
                                                  mine: lookIndex(mine.looks, comparable: true),
                                                  theirs: lookIndex(theirs.looks, comparable: true))
-        let lookNames = Dictionary((theirs.looks.entries + mine.looks.entries).map { ($0.key, $0.name) }, uniquingKeysWith: { a, _ in a })
+        let lookNames = Dictionary((mine.looks.entries + theirs.looks.entries).map { ($0.key, $0.name) }, uniquingKeysWith: { a, _ in a })
         for key in order(mine.looks.entries.map(\.key), theirs.looks.entries.map(\.key)) {
             guard let o = lookOutcomes[key] else { continue }
             file(Change(area: .look, key: key, name: shownLooks.contains(key) ? lookNames[key] : nil, outcome: o))
