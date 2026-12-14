@@ -179,7 +179,7 @@ extension GameSession {
         if !added.isEmpty, let seedVoices = store.load([String: VoiceProfile].self, store.seedDir(u).appendingPathComponent("voices.json")) {
             var v = voices
             for key in added where v[key] == nil { if let p = seedVoices[key] { v[key] = p } }
-            if v != voices { voices = v; store.saveVoices(v, for: story) }
+            replaceVoices(v)
         }
         world = merged.world
         store.saveWorld(merged.world, for: story)
@@ -200,7 +200,7 @@ extension GameSession {
         store.saveWorld(undo.world, for: story)
         visualGuide = undo.looks
         store.saveVisualGuide(undo.looks, for: story)
-        if voices != undo.voices { voices = undo.voices; store.saveVoices(undo.voices, for: story) }
+        replaceVoices(undo.voices)
         if let w = undo.baseWorld, let l = undo.baseLooks {
             store.saveBase(CanonRules.Canon(world: w, looks: l), for: story)
         } else {

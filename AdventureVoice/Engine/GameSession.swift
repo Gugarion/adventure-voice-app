@@ -640,6 +640,14 @@ final class GameSession: ObservableObject {
         narrator.castUsesNeural = castUsesNeural
     }
 
+    /// Every voice at once: Update from universe and its Undo (Engine/StoryPlanting.swift).
+    func replaceVoices(_ all: [String: VoiceProfile]) {
+        guard all != voices else { return }
+        voices = all
+        store.saveVoices(all, for: story)
+        narrator.castUsesNeural = castUsesNeural
+    }
+
     /// Some character speaks (or a new one would speak) with a neural voice, so turns are voiced before they play.
     var castUsesNeural: Bool { settings.characterEngine.isNeural || voices.values.contains { $0.engine.isNeural } }
 
