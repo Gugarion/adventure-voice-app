@@ -2,6 +2,7 @@ import CoreGraphics
 import Foundation
 import HuggingFace
 import MLX
+import os
 import UIKit
 import Vision
 
@@ -119,6 +120,15 @@ struct PhonePainter: ImageBackend {
     /// Weights read at once (the larger of text encoder and transformer) plus room for the picture.
     static let memoryNeededMB = 3200
 
+    /// The words each recent picture was painted from (by ImagePrompt.jobTag), for the debug mirror: a long
+    /// scene may have given up lines to fit, so rebuilding the prompt later would not show what was painted.
+    private static let sent = OSAllocatedUnfairLock(initialState: [String: String]())
+
+    /// The words picture `jobTag` was painted from, once; nil when this phone didn't paint it.
+    static func sentPrompt(_ jobTag: String) -> String? {
+        sent.withLock { $0.removeValue(forKey: jobTag) }
+    }
+
     /// Smaller pictures, with fewer and smaller reference pictures and no face touch-up. Never chosen by the
     /// app: only the player turns it on, in Settings > Pictures, after a warning that pictures get worse.
     static let smallerKey = "picture.smaller"
@@ -149,13 +159,18 @@ struct PhonePainter: ImageBackend {
         defer { d.removeObject(forKey: Self.paintingKey) }
         let touchUp = !small && Self.touchesUpFaces
         let who = p.kind == .characterSheet ? p.looks.first.map { $0.look.isEmpty ? $0.name : "\($0.name), \($0.look)" } : nil
-        let prompt = QwenEditBackend.prompt(for: p)     // the same wording as the PC: "the Captain from picture 1"
         let size = Self.size(for: p.kind, small: small)
         let steps = p.kind == .characterSheet || p.kind == .placeSheet ? Self.sheetSteps : Self.steps
         let faceLimit = p.kind == .scene ? FaceTouchUp.maxFaces : FaceTouchUp.maxSheetFaces
         let job = Task.detached(priority: .userInitiated) { () throws -> CGImage in
             defer { Memory.clearCache() }
-            let image = try Self.paint(prompt: prompt, folder: folder, width: size.width, height: size.height, references: refs, seed: seed, steps: steps)
+            // The same wording as the PC ("the Captain from picture 1"), measured with the model's own tokenizer:
+            // it reads only the first 512 tokens, so a long scene gives up its least needed lines instead.
+            let tokenizer = try KleinTokenizer(folder: folder.appendingPathComponent("tokenizer"))
+            let prompt = QwenEditBackend.prompt(for: p, engine: .phone) { tokenizer.fits($0) }
+            Self.sent.withLock { if $0.count >= 16 { $0.removeAll() }; $0[p.jobTag] = prompt }
+            let image = try Self.paint(prompt: prompt, folder: folder, width: size.width, height: size.height, references: refs,
+                                       seed: seed, steps: steps, tokenizer: tokenizer)
             return touchUp ? try Self.touchUpFaces(image, who: who, folder: folder, seed: seed, limit: faceLimit) : image
         }
         let started = Date()
@@ -258,14 +273,15 @@ struct PhonePainter: ImageBackend {
     private static func paint(prompt: String, folder: URL, width: Int, height: Int,
                               references: [(pixels: [Float], width: Int, height: Int)], seed: UInt64,
                               steps: Int = PhonePainter.steps,
-                              start: (pixels: [Float], width: Int, height: Int)? = nil) throws -> CGImage {
+                              start: (pixels: [Float], width: Int, height: Int)? = nil,
+                              tokenizer: KleinTokenizer? = nil) throws -> CGImage {
         let previous = Memory.cacheLimit
         Memory.cacheLimit = 64 * 1_048_576
         defer { Memory.cacheLimit = previous }
 
         // 1. The prompt, then the text encoder is let go.
         let embeds = try withError { () throws -> MLXArray in
-            let tokens = try KleinTokenizer(folder: folder.appendingPathComponent("tokenizer")).tokenize(prompt)
+            let tokens = try (tokenizer ?? KleinTokenizer(folder: folder.appendingPathComponent("tokenizer"))).tokenize(prompt)
             let encoder = try KleinTextEncoder.load(folder.appendingPathComponent("text_encoder"))
             let e = encoder.encode(ids: tokens.ids, mask: tokens.mask)
             eval(e)

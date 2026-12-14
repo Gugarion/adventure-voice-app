@@ -17,6 +17,7 @@ enum DebugMirror {
     static func sentText(_ p: ImagePrompt, backend: ImageBackend, by: String) -> String {
         if by == PollinationsBackend().name { return String(PictureWords.ready(p.fullText).prefix(900)) }
         if backend is ComfyUIBackend { return PictureWords.ready(p.fullText) }
+        if backend is PhonePainter { return PhonePainter.sentPrompt(p.jobTag) ?? QwenEditBackend.prompt(for: p, engine: .phone) }
         return QwenEditBackend.prompt(for: p)
     }
 

@@ -162,4 +162,54 @@ final class SceneShotRulesTests: XCTestCase {
                                          unpictured: [], placeName: "Gate")
         XCTAssertTrue(wide.contains("Picture 2 shows the setting: stone gate."), wide)
     }
+
+    private func twoPeopleAtTheGate(_ trim: SceneShotRules.Trim) -> String {
+        SceneShotRules.prompt(style: "Oil painting", shot: .wide, scene: "A knight @ada argues with a smith @bo",
+                              pictured: [("Ada", "silver armour"), ("Bo", "leather apron"), ("Gate", "tall stone gate with iron studs")],
+                              pictureKeys: ["ada", "bo", "gate"], unpictured: [], placeName: "Gate",
+                              crowds: ["Any Vell in view each look different."], trim: trim)
+    }
+
+    func testCrowdLinesComeLast() {
+        let full = twoPeopleAtTheGate(.full)
+        XCTAssertTrue(full.hasSuffix(SceneShotRules.onlyDescribed + " Any Vell in view each look different."), full)
+    }
+
+    func testTheGuardGivesUpCrowdsThenSettingWordsThenTheLongMoment() {
+        let crowds = twoPeopleAtTheGate(.crowds)
+        XCTAssertFalse(crowds.contains("Any Vell"), crowds)
+        XCTAssertTrue(crowds.contains("Picture 3 shows the setting: tall stone gate"), crowds)
+        let setting = twoPeopleAtTheGate(.settingWords)
+        XCTAssertTrue(setting.contains("Picture 3 shows the setting."), setting)
+        XCTAssertFalse(setting.contains("iron studs"), setting)
+        XCTAssertTrue(setting.contains(SceneShotRules.moment), setting)
+        let short = twoPeopleAtTheGate(.shortMoment)
+        XCTAssertTrue(short.contains(SceneShotRules.shortMoment), short)
+        XCTAssertFalse(short.contains(SceneShotRules.moment), short)
+        // Never given up: the style, the camera, the action with its pictures, each person's look, the last line.
+        for t in [crowds, setting, short] {
+            XCTAssertTrue(t.hasPrefix("Oil painting."), t)
+            XCTAssertTrue(t.contains(SceneShotRules.camera(.wide)), t)
+            XCTAssertTrue(t.contains("A knight from picture 1 argues with a smith from picture 2."), t)
+            XCTAssertTrue(t.contains("Picture 1: silver armour.") && t.contains("Picture 2: leather apron."), t)
+            XCTAssertTrue(t.hasSuffix(SceneShotRules.onlyDescribed), t)
+        }
+        XCTAssertLessThan(short.count, setting.count)
+        XCTAssertLessThan(setting.count, crowds.count)
+        XCTAssertLessThan(crowds.count, twoPeopleAtTheGate(.full).count)
+    }
+
+    func testTheGuardTakesTheFirstPromptThatFits() {
+        XCTAssertEqual(SceneShotRules.fitted({ _ in true }) { twoPeopleAtTheGate($0) }, twoPeopleAtTheGate(.full))
+        let limit = twoPeopleAtTheGate(.settingWords).count
+        XCTAssertEqual(SceneShotRules.fitted({ $0.count <= limit }) { twoPeopleAtTheGate($0) }, twoPeopleAtTheGate(.settingWords))
+        // Nothing fits: the shortest is painted (the painter still reads its first 512 tokens).
+        XCTAssertEqual(SceneShotRules.fitted({ _ in false }) { twoPeopleAtTheGate($0) }, twoPeopleAtTheGate(.shortMoment))
+    }
+
+    func testAWordsOnlySettingIsNeverTrimmed() {
+        let t = SceneShotRules.prompt(style: "Oil painting", shot: .wide, scene: "Two friends run", pictured: [("Mira", "red hair"), ("Pip", "ragged shirt")],
+                                      unpictured: [("Field", "a muddy field")], placeName: "Field", trim: .shortMoment)
+        XCTAssertTrue(t.contains("Setting: a muddy field."), t)
+    }
 }

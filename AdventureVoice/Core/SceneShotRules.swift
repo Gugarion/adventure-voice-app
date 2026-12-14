@@ -113,12 +113,40 @@ enum SceneShotRules {
         return kept.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
+    /// How much a scene prompt gives up to fit the phone's picture model, which reads only the first 512 tokens
+    /// (KleinTokenizer, chat template included) and silently drops the rest: a two-person scene with a kind's
+    /// crowd line came to 500-540 tokens, so the setting and "Only the people described here appear." were cut
+    /// (picture-foundation step 3a, 2026-12-13). Each step gives up more, in this order; the camera, the action,
+    /// the people's looks and the style are never dropped.
+    enum Trim: Int, CaseIterable, Comparable {
+        case full
+        case crowds            // the kinds' crowd lines
+        case settingWords      // the words of a setting that has its own picture (the picture still shows it)
+        case shortMoment       // `moment` for `shortMoment`
+        static func < (a: Trim, b: Trim) -> Bool { a.rawValue < b.rawValue }
+    }
+
+    /// `moment` in fewer words, only when the prompt is too long for the phone's model.
+    static let shortMoment = "Cinematic film still of this one moment, caught mid-action: the people turned toward one another, with strong readable emotion. Not a group portrait, nobody posing, one single picture with no panels. The pictures only show what each person looks like; draw them in new poses."
+
+    /// The first of `build`'s prompts, from no trim to the most, that `fits`; the most trimmed when none does.
+    static func fitted(_ fits: (String) -> Bool, build: (Trim) -> String) -> String {
+        var last = ""
+        for trim in Trim.allCases {
+            last = build(trim)
+            if fits(last) { return last }
+        }
+        return last
+    }
+
     /// A scene's prompt for the PC: the camera and the action first, then who the pictures show, then anyone in
-    /// front without a picture yet, then the setting. People in the background are only the DM's few words in the
-    /// scene. Looks are described, not named, since a name beside a figure gets painted on as a label. A lore
-    /// picture (no shot) is just its description and pictures. PictureWords cleans it afterwards.
+    /// front without a picture yet, then the setting, then the kinds' crowd lines. People in the background are
+    /// only the DM's few words in the scene. Looks are described, not named, since a name beside a figure gets
+    /// painted on as a label. A lore picture (no shot) is just its description and pictures. PictureWords cleans
+    /// it afterwards. `trim` shortens it for the phone (`Trim`).
     static func prompt(style: String, shot: Shot?, scene: String, pictured: [(name: String, look: String)],
-                       pictureKeys: [String] = [], unpictured: [(name: String, look: String)], placeName: String?) -> String {
+                       pictureKeys: [String] = [], unpictured: [(name: String, look: String)], placeName: String?,
+                       crowds: [String] = [], trim: Trim = .full) -> String {
         func sentence(_ t: String) -> String { t.hasSuffix(".") ? t : t + "." }
         func look(_ l: (name: String, look: String)) -> String { l.look.isEmpty ? l.name : withoutExpression(l.look) }
         let people = pictured.filter { $0.name != placeName }.count
@@ -126,15 +154,21 @@ enum SceneShotRules {
         var parts = [sentence(style)]
         if let shot { parts.append(sentence(camera(shot))) }
         parts.append(sentence(linked(scene, pictureKeys: pictureKeys)))
-        if let shot { parts.append(shot == .closeUp ? closeUpMoment : solo ? soloMoment : moment) }
+        if let shot { parts.append(shot == .closeUp ? closeUpMoment : solo ? soloMoment : trim >= .shortMoment ? shortMoment : moment) }
         if let shot, let line = solo && shot != .closeUp ? Optional(soloOnce) : once(people: people, shot: shot) { parts.append(line) }
         for (i, l) in pictured.enumerated() {
-            parts.append(l.name == placeName ? setting(picture: i + 1, shot: shot) + " \(look(l))." : "Picture \(i + 1): \(look(l)).")
+            if l.name == placeName {
+                let intro = setting(picture: i + 1, shot: shot)
+                parts.append(trim >= .settingWords ? String(intro.dropLast()) + "." : intro + " \(look(l)).")
+            } else {
+                parts.append("Picture \(i + 1): \(look(l)).")
+            }
         }
         for l in unpictured {
             parts.append(l.name == placeName ? "Setting: \(look(l))." : "Also in front: \(look(l)).")
         }
         if let shot, shot != .closeUp { parts.append(onlyDescribed) }
+        if trim < .crowds { parts += crowds }
         return parts.joined(separator: " ")
     }
 }

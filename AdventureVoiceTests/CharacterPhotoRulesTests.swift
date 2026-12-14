@@ -32,6 +32,15 @@ final class CharacterPhotoRulesTests: XCTestCase {
         XCTAssertTrue(p.contains("identical face"))
     }
 
+    func testWithoutAStyleTheSheetStartsWithThePainting() {
+        // The PC puts the style last: the sheet's words then start with the painting itself.
+        let p = CharacterPhotoRules.sheetPrompt(name: "Mira", look: "tall smuggler", style: "")
+        XCTAssertTrue(p.hasPrefix("Full-figure reference painting: turn the person"), p)
+        let member = KindRules.memberSheetPrompt(look: "an old man", kindName: "Vell", kindLook: "grey skin.", style: "")
+        XCTAssertTrue(member.hasPrefix("Full-figure reference painting of an old man."), member)
+        XCTAssertEqual(CharacterPhotoRules.styled("Ink", "A body."), "Ink. A body.")
+    }
+
     func testTheSheetDecidesTheFeetFromTheLook() {
         XCTAssertEqual(CharacterPhotoRules.feet("tall woman, white linen robe, leather sandals"), .worn)
         XCTAssertEqual(CharacterPhotoRules.feet("grey-furred fox-person, bare paws, red scarf"), .bare)

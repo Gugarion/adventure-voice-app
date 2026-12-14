@@ -213,13 +213,45 @@ struct QwenEditBackend: ImageBackend {
         return try await comfy.run(.object(graph), onQueued: p.onQueued)
     }
 
+    /// Which painter reads the words: the PC's Qwen Image Edit or the iPhone's FLUX.2 klein.
+    enum Engine { case pc, phone }
+
     /// Pictures are referred to in order ("the one from picture 1"), which is how the edit model links them.
     /// Every prompt goes through PictureWords, so no writing ends up in the picture.
-    static func prompt(for p: ImagePrompt) -> String { PictureWords.ready(rawPrompt(for: p)) }
+    ///
+    /// On the PC a character sheet painted from words or a photo puts the style last, after everything else:
+    /// plainer clothes, never worse, and it fixed stray animal ears on humans. On the phone the same order
+    /// painted figures in underwear or sheer tops, so klein keeps the style first (picture-foundation step 3a,
+    /// both models, 2026-12-13). `fits` (phone scenes) is the painter's length check: the prompt gives up
+    /// crowd lines, then setting words, then the long moment until it fits (SceneShotRules.Trim).
+    static func prompt(for p: ImagePrompt, engine: Engine = .pc, fits: ((String) -> Bool)? = nil) -> String {
+        let styleLast = engine == .pc && p.kind == .characterSheet && sheetFromWords(p)
+        let style = paintingStyle(p)
+        func ready(_ trim: SceneShotRules.Trim) -> String {
+            let text = PictureWords.ready(rawPrompt(for: p, leadingStyle: !styleLast, trim: trim))
+            guard styleLast else { return text }
+            let tail = PictureWords.clean(style)
+            return text + " " + (tail.hasSuffix(".") ? tail : tail + ".")
+        }
+        guard let fits, p.kind == .scene else { return ready(.full) }
+        return SceneShotRules.fitted(fits) { ready($0) }
+    }
 
-    private static func rawPrompt(for p: ImagePrompt) -> String {
+    /// The style as this kind of picture gets it (ArtStyleRules).
+    private static func paintingStyle(_ p: ImagePrompt) -> String {
         let written = p.style.isEmpty ? ImagePrompt.defaultStyle : p.style
-        let style = p.kind == .characterSheet ? ArtStyleRules.forSheets(written) : ArtStyleRules.forPainting(written)
+        return p.kind == .characterSheet ? ArtStyleRules.forSheets(written) : ArtStyleRules.forPainting(written)
+    }
+
+    /// A character sheet painted new, from a photo or from words (not a fix or a change's own sheet, which keep
+    /// their tested wording).
+    private static func sheetFromWords(_ p: ImagePrompt) -> Bool {
+        if p.fixEdit != nil, !p.references.isEmpty { return false }
+        return p.layerSheet == nil
+    }
+
+    private static func rawPrompt(for p: ImagePrompt, leadingStyle: Bool = true, trim: SceneShotRules.Trim = .full) -> String {
+        let style = paintingStyle(p)
         // A fix: the sheet is already in the story's style, so only the edit is described.
         if let edit = p.fixEdit, !p.references.isEmpty, p.kind != .scene {
             return SheetFixRules.prompt(edit: edit, character: p.kind == .characterSheet)
@@ -238,25 +270,26 @@ struct QwenEditBackend: ImageBackend {
         switch p.kind {
         case .characterSheet:
             // Drawn from the player's photo (the person in picture 1), or a member of a kind from words.
+            // Without `leadingStyle` the style is left out here and `prompt(for:)` puts it last.
+            let lead = leadingStyle ? style : ""
             if !p.references.isEmpty, let l = p.looks.first {
-                return CharacterPhotoRules.sheetPrompt(name: l.name, look: l.look, style: style)
+                return CharacterPhotoRules.sheetPrompt(name: l.name, look: l.look, style: lead)
             }
             if let kind = p.kindName, let l = p.looks.first {
                 let own = KindRules.ownLook(l.look, kindName: kind, kindLook: p.kindLook)
-                return KindRules.memberSheetPrompt(look: own, kindName: kind, kindLook: p.kindLook, style: style, mustShow: p.mustShow)
+                return KindRules.memberSheetPrompt(look: own, kindName: kind, kindLook: p.kindLook, style: lead, mustShow: p.mustShow)
             }
             let who = p.looks.first.map { $0.look.isEmpty ? "a character" : $0.look } ?? p.scene   // names get painted as labels
-            return "\(style). Full-figure reference painting of \(who). \(CharacterPhotoRules.sheetLayout(look: who))"
+            return CharacterPhotoRules.styled(lead, "Full-figure reference painting of \(who). \(CharacterPhotoRules.sheetLayout(look: who))")
         case .placeSheet:
             let what = p.looks.first.map { $0.look.isEmpty ? $0.name : $0.look } ?? p.scene      // a place's name becomes a sign
             return "\(style). Reference painting of \(what). \(LookRules.placeSheetLayout)"
         case .scene:
             let pictured = Array(p.referenceLooks.prefix(p.references.count).prefix(3))
             let unpictured = p.looks.filter { l in !pictured.contains { $0.name == l.name } && !p.background.contains(l.name) }
-            let text = SceneShotRules.prompt(style: style, shot: p.shot, scene: p.scene, pictured: pictured,
-                                             pictureKeys: Array(p.referenceKeys.prefix(pictured.count)),
-                                             unpictured: unpictured, placeName: p.placeName)
-            return ([text] + p.crowds).joined(separator: " ")
+            return SceneShotRules.prompt(style: style, shot: p.shot, scene: p.scene, pictured: pictured,
+                                         pictureKeys: Array(p.referenceKeys.prefix(pictured.count)),
+                                         unpictured: unpictured, placeName: p.placeName, crowds: p.crowds, trim: trim)
         }
     }
 }

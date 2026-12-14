@@ -100,7 +100,7 @@ enum KindRules {
         let shown = mustShow.map { " " + $0 } ?? ""
         // Feet are judged on everything the sheet says, so a hooved kind isn't given "plain closed boots".
         let all = [trimmed, kind, mustShow ?? ""].joined(separator: " ")
-        return "\(style). Full-figure reference painting of \(who). \(sentence)\(shown) \(CharacterPhotoRules.sheetLayout(look: all))"
+        return CharacterPhotoRules.styled(style, "Full-figure reference painting of \(who). \(sentence)\(shown) \(CharacterPhotoRules.sheetLayout(look: all))")
     }
 
     /// A kind's look as one clause after "one of the <kind>:": `paintable`, without the kind's name in front
