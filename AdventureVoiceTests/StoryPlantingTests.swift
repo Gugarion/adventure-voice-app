@@ -1,0 +1,67 @@
+import Foundation
+import XCTest
+#if canImport(AdventureCore)
+@testable import AdventureCore
+#endif
+
+/// A new story in a shared universe keeps the canon it was planted from, and a story started before that gets a
+/// legacy planting. The update itself runs through the session (SessionPortsTests). Every name here is made up.
+final class StoryPlantingTests: XCTestCase {
+    private var folder: URL!
+    private var store: StoryStore!
+
+    override func setUp() {
+        folder = FileManager.default.temporaryDirectory.appendingPathComponent("planting-\(UUID().uuidString)")
+        store = StoryStore(root: folder.appendingPathComponent("Stories"))
+    }
+
+    override func tearDown() { try? FileManager.default.removeItem(at: folder) }
+
+    static func universeFile(id: UUID, version: Int, mill: String, orla: String, picture: String,
+                             extra: [WorldEntry] = []) throws -> Data {
+        var m = UniverseManifest(title: "Hollow Fen")
+        m.id = id
+        m.version = version
+        let world = World(entries: [WorldEntry(id: "mill", kind: .place, name: "Old Mill", known: mill, common: true)] + extra)
+        let guide = VisualGuide(style: "Ink and wash", entries: [
+            VisualEntry(key: "orla", kind: "character", name: "Orla", look: orla, referenceImage: picture, sheet: true)])
+        return try UniverseLibrary.pack(m, world: world, guide: guide, art: [picture: Data([137, 80, 78, 71, UInt8(version)])])
+    }
+
+    func testANewStoryKeepsWhatItWasPlantedFrom() throws {
+        let data = try Self.universeFile(id: UUID(), version: 3, mill: "A mill.", orla: "red coat", picture: "orla-3.png")
+        let u = try UniverseLibrary.install(try UniverseLibrary.open(data), store: store).universe
+        let s = store.createStory(title: "New run", bible: "", universe: u)
+
+        let p = try XCTUnwrap(store.savedPlanting(for: s))
+        XCTAssertEqual(p.universe, u.id)
+        XCTAssertEqual(p.universeVersion, 3)
+        XCTAssertEqual(p.plantedArt, ["orla-3.png"])
+        let base = try XCTUnwrap(store.baseCanon(for: s))
+        XCTAssertEqual(base.world, store.world(for: s))
+        XCTAssertEqual(base.looks, store.visualGuide(for: s))
+        XCTAssertFalse(store.universeUpdateWaiting(for: s))
+    }
+
+    func testAStoryStartedBeforePlantingsGetsALegacyOneWithoutABase() throws {
+        let data = try Self.universeFile(id: UUID(), version: 1, mill: "A mill.", orla: "red coat", picture: "orla-1.png")
+        let u = try UniverseLibrary.install(try UniverseLibrary.open(data), store: store).universe
+        let s = store.createStory(title: "Old run", bible: "", universe: u)
+        for url in [store.plantingURL(s), store.baseWorldURL(s), store.baseLooksURL(s)] { try FileManager.default.removeItem(at: url) }
+
+        XCTAssertTrue(store.universeUpdateWaiting(for: s))
+        let p = try XCTUnwrap(store.planting(for: s))
+        XCTAssertNil(p.universeVersion)
+        XCTAssertNil(store.baseCanon(for: s))
+        XCTAssertEqual(store.savedPlanting(for: s), p)                   // written on first open
+    }
+
+    func testStoriesWithoutASeededUniverseHaveNoPlanting() {
+        let plain = store.createStory(title: "Alone", bible: "")
+        XCTAssertNil(store.planting(for: plain))
+        let own = store.createUniverse(name: "Made here")
+        let inOwn = store.createStory(title: "Here", bible: "", universe: own)
+        XCTAssertNil(store.planting(for: inOwn))
+        XCTAssertFalse(store.universeUpdateWaiting(for: inOwn))
+    }
+}

@@ -508,27 +508,6 @@ extension StoryStore {
         saveLibraryInfo(LibraryInfo(manifest: m, curated: false, own: true, installed: info?.installed ?? Date()), for: u)
     }
 
-    /// Gives a new story a copy of its universe's shared setting: world, looks, voices and their pictures.
-    /// Returns false when the universe has no seed (one made on this phone), so the caller can fall back.
-    @discardableResult
-    func plantSeed(of u: UniverseMeta, in s: StoryMeta) -> Bool {
-        let seed = seedDir(u)
-        guard let looks = load(VisualGuide.self, seed.appendingPathComponent("looks.json")) else { return false }
-        let fm = FileManager.default
-        if let world = load(World.self, seed.appendingPathComponent("world.json")) { saveWorld(world, for: s) }
-        saveVisualGuide(looks, for: s)
-        if let voices = load([String: VoiceProfile].self, seed.appendingPathComponent("voices.json")), !voices.isEmpty {
-            saveVoices(voices, for: s)
-        }
-        let art = seed.appendingPathComponent("art", isDirectory: true)
-        try? fm.createDirectory(at: artDir(s), withIntermediateDirectories: true)
-        for file in (try? fm.contentsOfDirectory(at: art, includingPropertiesForKeys: nil)) ?? [] {
-            let to = artDir(s).appendingPathComponent(file.lastPathComponent)
-            if !fm.fileExists(atPath: to.path) { try? fm.copyItem(at: file, to: to) }
-        }
-        return true
-    }
-
     /// The universe's limit the DM keeps on every turn, when it has one (a kids-only universe).
     func ceilingRule(for s: StoryMeta) -> String? {
         universe(s.universeID).flatMap { libraryInfo(for: $0)?.manifest.ceiling?.dmRule }
