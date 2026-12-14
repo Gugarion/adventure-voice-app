@@ -62,11 +62,27 @@ extension GameSession {
         prompt.background = SceneShotRules.describesEveryone(scene) ? [] : others.map { $0.look.name }
         prompt.placeName = inView.first { $0.key == scene.place }?.look.name
         prompt.crowds = crowdLines(scene)
+        // The PC's edit model gets each person's front view, not the whole sheet, which it painted two or three
+        // times (SheetCropRules); the phone keeps whole sheets. A place's picture is never cut.
+        let qwen = phoneSettings.backend is QwenEditBackend
+        func picture(_ e: (key: String, look: InViewLook)) -> CGImage? {
+            guard let file = e.look.era.referenceImage, let image = ImageFiles.cgImage(at: store.imageURL(file, story: story)) else { return nil }
+            return qwen && e.look.era.figureSheet ? ImageFiles.frontView(image) : image
+        }
         for e in inView where prompt.references.count < 3 && (focus.contains(e.key) || e.key == scene.place) {
-            guard let file = e.look.era.referenceImage, let image = ImageFiles.cgImage(at: store.imageURL(file, story: story)) else { continue }
+            guard let image = picture(e) else { continue }
             prompt.references.append(image)
             prompt.referenceLooks.append((e.look.name, e.look.look))
             prompt.referenceKeys.append(e.key)
+        }
+        // A third person in focus is added on the PC in a second pass, when the scene gives them their own
+        // sentence; otherwise they are left to the scene's words as before.
+        if qwen, let key = SceneShotRules.third(scene), let e = inView.first(where: { $0.key == key }),
+           let parts = SceneShotRules.split(scene.scene, third: key), let image = picture(e) {
+            prompt.scene = parts.first + " " + SceneShotRules.roomForOneMore
+            prompt.background.removeAll { $0 == e.look.name }
+            prompt.secondPass = .init(reference: image, name: e.look.name, look: e.look.look, key: key, then: parts.then,
+                                       whole: scene.scene)
         }
         return prompt
     }
@@ -81,9 +97,16 @@ extension GameSession {
 
     /// An entry as it looks at a moment (its dossier with the changes in effect), with its kind's shared look
     /// in front, its shared designs after, and the reference picture of that look.
-    private func inViewLook(_ e: VisualEntry, at m: StoryMoment) -> (name: String, era: (look: String, referenceImage: String?), look: String) {
+    typealias InViewLook = (name: String, era: (look: String, referenceImage: String?, figureSheet: Bool), look: String)
+
+    /// `figureSheet`: the reference is a three-view sheet of a character or a kind (painted, or a change's own
+    /// sheet), not a scene the player picked.
+    private func inViewLook(_ e: VisualEntry, at m: StoryMoment) -> InViewLook {
         let r = visualGuide.resolved(e, at: m)
-        return (name: e.name, era: (r.look, e.referenceImage(for: r)), look: visualGuide.pictureLook(e, at: m, world: world))
+        let file = e.referenceImage(for: r)
+        let figure = e.kind == "character" || e.kind == KindRules.kind
+        let sheet = file != nil && (file != e.referenceImage || e.sheet == true)
+        return (name: e.name, era: (r.look, file, figure && sheet), look: visualGuide.pictureLook(e, at: m, world: world))
     }
 
     // MARK: Painting queue
@@ -205,9 +228,11 @@ extension GameSession {
         let sheetKeys = Set(artJobs.filter { $0.draft != true }.compactMap(\.key))    // a draft isn't used until kept
         for job in artJobs where artTasks[job.id] == nil && !stalled.contains(job.id) {
             guard artTasks.count < limit else { return }
-            // A scene that hasn't gone yet waits for the sheets it will use: its focus people's and its place's.
+            // A scene that hasn't gone yet waits for the sheets it will use: its focus people's (a third one's on
+            // the PC) and its place's.
+            let third = phoneSettings.backend is QwenEditBackend ? SceneShotRules.third(job.sceneLine) : nil
             if job.key == nil, job.world == nil, job.promptID == nil,
-               !sheetKeys.isDisjoint(with: SceneShotRules.focus(job.sceneLine) + [job.place].compactMap { $0 }) { continue }
+               !sheetKeys.isDisjoint(with: SceneShotRules.focus(job.sceneLine) + [third, job.place].compactMap { $0 }) { continue }
             let id = job.id
             artTasks[id] = Task { [weak self] in
                 await self?.runArt(job)

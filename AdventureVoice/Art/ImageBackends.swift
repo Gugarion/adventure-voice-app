@@ -35,6 +35,17 @@ struct ImagePrompt {
     var kindLook: String? = nil
     /// A fix to the sheet in picture 1 (SheetFixRules): the edit to make, everything else kept.
     var fixEdit: String? = nil
+    /// A third focus person on the PC (SceneShotRules.third): `scene` is then the first two people's part, and
+    /// this person is added onto that picture in a second pass, in the same job.
+    var secondPass: SecondPass? = nil
+    struct SecondPass {
+        var reference: CGImage      // their front view
+        var name: String
+        var look: String
+        var key: String
+        var then: String            // the scene's sentences about them, with their @ mark
+        var whole: String           // the DM's whole scene line, for painters that take one pass
+    }
     /// Called with ComfyUI's job id once the PC has taken the job, so the app can collect it later
     /// even if it stops waiting (closed, or in the background).
     var onQueued: ((String) -> Void)? = nil
@@ -52,7 +63,7 @@ struct ImagePrompt {
 
     /// One prompt in a fixed order, so the same character is always described the same way.
     var fullText: String {
-        var parts = [style, SceneShotRules.plain(scene)]
+        var parts = [style, SceneShotRules.plain(secondPass?.whole ?? scene)]
         parts += looks.map { "\($0.name): \($0.look)" }
         parts += crowds
         return parts.filter { !$0.isEmpty }.joined(separator: ". ")
@@ -194,21 +205,36 @@ struct QwenEditBackend: ImageBackend {
             inputs.merge(images) { a, _ in a }
             return node("TextEncodeQwenImageEditPlus", inputs)
         }
-        let pos = encode(Self.prompt(for: p))
-        let neg = encode("")
         var size = (width: 1280, height: 832)
         if p.kind == .scene { size = (1344, 768) }
         if p.fixEdit != nil, let ref = p.references.first {     // a fix keeps the sheet's own shape
             size = SheetFixRules.size(width: ref.width, height: ref.height, pixels: 1280 * 832)
         }
-        let latent = node("EmptySD3LatentImage", ["width": .number(Double(size.width)), "height": .number(Double(size.height)),
-                                                  "batch_size": 1])
-        let sampler = node("KSampler", [
-            "model": out(norm), "positive": out(pos), "negative": out(neg), "latent_image": out(latent),
-            "seed": .number(Double(Int.random(in: 0..<2_000_000_000))), "steps": .number(Double(Self.steps)), "cfg": .number(1.0),
-            "sampler_name": "euler", "scheduler": "simple", "denoise": .number(1.0),
-        ])
-        let decoded = node("VAEDecode", ["samples": out(sampler), "vae": out(vae)])
+        func paint(_ text: String) -> String {
+            let pos = encode(text)
+            let neg = encode("")
+            let latent = node("EmptySD3LatentImage", ["width": .number(Double(size.width)), "height": .number(Double(size.height)),
+                                                      "batch_size": 1])
+            let sampler = node("KSampler", [
+                "model": out(norm), "positive": out(pos), "negative": out(neg), "latent_image": out(latent),
+                "seed": .number(Double(Int.random(in: 0..<2_000_000_000))), "steps": .number(Double(Self.steps)), "cfg": .number(1.0),
+                "sampler_name": "euler", "scheduler": "simple", "denoise": .number(1.0),
+            ])
+            return node("VAEDecode", ["samples": out(sampler), "vae": out(vae)])
+        }
+        var decoded = paint(Self.prompt(for: p))
+        if let second = p.secondPass, p.kind == .scene {
+            // The first picture is picture 1 and the third person's front view picture 2, both at the references'
+            // size. Only the finished picture is saved, so the job still has one picture under its tag.
+            let third = try await comfy.upload(second.reference)
+            let scene = node("ImageScaleToTotalPixels", ["image": out(decoded), "upscale_method": "lanczos",
+                                                         "megapixels": .number(0.5), "resolution_steps": 8])
+            let load = node("LoadImage", ["image": .string(third)])
+            let person = node("ImageScaleToTotalPixels", ["image": out(load), "upscale_method": "lanczos",
+                                                          "megapixels": .number(0.5), "resolution_steps": 8])
+            images = ["image1": out(scene), "image2": out(person)]
+            decoded = paint(Self.addPrompt(for: p, second))
+        }
         _ = node("SaveImage", ["images": out(decoded), "filename_prefix": .string("adventure_\(p.jobTag)")])
         return try await comfy.run(.object(graph), onQueued: p.onQueued)
     }
@@ -232,6 +258,11 @@ struct QwenEditBackend: ImageBackend {
         }
         guard let fits, p.kind == .scene else { return ready(.full) }
         return SceneShotRules.fitted(fits) { ready($0) }
+    }
+
+    /// The second pass of a PC scene with a third focus person (SceneShotRules.addPrompt).
+    static func addPrompt(for p: ImagePrompt, _ second: ImagePrompt.SecondPass) -> String {
+        PictureWords.ready(SceneShotRules.addPrompt(style: paintingStyle(p), then: second.then, thirdKey: second.key, look: second.look))
     }
 
     /// The style as this kind of picture gets it (ArtStyleRules).
@@ -283,7 +314,8 @@ struct QwenEditBackend: ImageBackend {
             return "\(style). Reference painting of \(what). \(LookRules.placeSheetLayout)"
         case .scene:
             let pictured = Array(p.referenceLooks.prefix(p.references.count).prefix(3))
-            let unpictured = p.looks.filter { l in !pictured.contains { $0.name == l.name } && !p.background.contains(l.name) }
+            let unpictured = p.looks.filter { l in !pictured.contains { $0.name == l.name } && !p.background.contains(l.name)
+                && l.name != p.secondPass?.name }      // added in the second pass
             return SceneShotRules.prompt(style: style, shot: p.shot, scene: p.scene, pictured: pictured,
                                          pictureKeys: Array(p.referenceKeys.prefix(pictured.count)),
                                          unpictured: unpictured, placeName: p.placeName, crowds: p.crowds, trim: trim)
@@ -535,5 +567,21 @@ enum ImageFiles {
     static func cgImage(at url: URL) -> CGImage? {
         guard let data = try? Data(contentsOf: url) else { return nil }
         return cgImage(from: data)
+    }
+
+    /// A character sheet's front view (SheetCropRules), or the whole sheet when it can't be found.
+    static func frontView(_ sheet: CGImage) -> CGImage {
+        let w = sheet.width, h = sheet.height
+        var pixels = [UInt8](repeating: 0, count: w * h * 4)
+        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let ctx = CGContext(data: buffer.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return false }
+            ctx.draw(sheet, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        guard drawn, let box = SheetCropRules.frontView(rgba: pixels, width: w, height: h),
+              let front = sheet.cropping(to: CGRect(x: box.x, y: box.y, width: box.width, height: box.height)) else { return sheet }
+        return front
     }
 }
