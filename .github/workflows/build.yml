@@ -3,6 +3,10 @@ name: Build check
 on:
   push:
   workflow_dispatch:
+# A newer push on the same branch replaces an older run: Mac runners are scarce, so the stale run lets go of them.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   compile:
     runs-on: macos-latest
