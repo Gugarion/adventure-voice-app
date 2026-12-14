@@ -99,4 +99,11 @@ enum PictureWords {
         if !t.isEmpty, !t.hasSuffix(".") { t += "." }
         return t.isEmpty ? noWriting : t + " " + noWriting
     }
+
+    /// A finished prompt with `style` as its very last sentence, after `noWriting` (the PC's new sheets).
+    static func ready(_ prompt: String, styleLast style: String) -> String {
+        let tail = clean(style)
+        guard !tail.isEmpty else { return ready(prompt) }
+        return ready(prompt) + " " + (tail.hasSuffix(".") ? tail : tail + ".")
+    }
 }

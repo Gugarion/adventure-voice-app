@@ -201,6 +201,8 @@ final class SceneShotRulesTests: XCTestCase {
 
     func testTheGuardTakesTheFirstPromptThatFits() {
         XCTAssertEqual(SceneShotRules.fitted({ _ in true }) { twoPeopleAtTheGate($0) }, twoPeopleAtTheGate(.full))
+        let crowdless = twoPeopleAtTheGate(.crowds).count
+        XCTAssertEqual(SceneShotRules.fitted({ $0.count <= crowdless }) { twoPeopleAtTheGate($0) }, twoPeopleAtTheGate(.crowds))
         let limit = twoPeopleAtTheGate(.settingWords).count
         XCTAssertEqual(SceneShotRules.fitted({ $0.count <= limit }) { twoPeopleAtTheGate($0) }, twoPeopleAtTheGate(.settingWords))
         // Nothing fits: the shortest is painted (the painter still reads its first 512 tokens).

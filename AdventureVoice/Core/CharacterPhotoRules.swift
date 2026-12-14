@@ -94,7 +94,7 @@ enum CharacterPhotoRules {
 
     /// The style as the first sentence of a sheet prompt; nothing when it's empty (the PC adds it at the end).
     static func styled(_ style: String, _ body: String) -> String {
-        style.isEmpty ? body : "\(style). \(body)"
+        style.isEmpty ? body : style.hasSuffix(".") ? "\(style) \(body)" : "\(style). \(body)"
     }
 
     /// What Claude is asked when it looks at the photo, to write the character's fixed look to match.

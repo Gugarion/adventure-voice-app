@@ -39,6 +39,14 @@ final class CharacterPhotoRulesTests: XCTestCase {
         let member = KindRules.memberSheetPrompt(look: "an old man", kindName: "Vell", kindLook: "grey skin.", style: "")
         XCTAssertTrue(member.hasPrefix("Full-figure reference painting of an old man."), member)
         XCTAssertEqual(CharacterPhotoRules.styled("Ink", "A body."), "Ink. A body.")
+        XCTAssertEqual(CharacterPhotoRules.styled("Ink.", "A body."), "Ink. A body.")
+    }
+
+    func testTheStyleLastComesAfterTheNoWritingLine() {
+        let p = PictureWords.ready("Full-figure reference painting of a tall smuggler", styleLast: "Oil painting, warm")
+        XCTAssertTrue(p.hasPrefix("Full-figure reference painting of a tall smuggler. "), p)
+        XCTAssertTrue(p.hasSuffix(PictureWords.noWriting + " Oil painting, warm."), p)
+        XCTAssertEqual(PictureWords.ready("A body", styleLast: ""), PictureWords.ready("A body"))
     }
 
     func testTheSheetDecidesTheFeetFromTheLook() {

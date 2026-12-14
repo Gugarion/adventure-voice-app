@@ -226,12 +226,9 @@ struct QwenEditBackend: ImageBackend {
     /// crowd lines, then setting words, then the long moment until it fits (SceneShotRules.Trim).
     static func prompt(for p: ImagePrompt, engine: Engine = .pc, fits: ((String) -> Bool)? = nil) -> String {
         let styleLast = engine == .pc && p.kind == .characterSheet && sheetFromWords(p)
-        let style = paintingStyle(p)
         func ready(_ trim: SceneShotRules.Trim) -> String {
-            let text = PictureWords.ready(rawPrompt(for: p, leadingStyle: !styleLast, trim: trim))
-            guard styleLast else { return text }
-            let tail = PictureWords.clean(style)
-            return text + " " + (tail.hasSuffix(".") ? tail : tail + ".")
+            let text = rawPrompt(for: p, leadingStyle: !styleLast, trim: trim)
+            return styleLast ? PictureWords.ready(text, styleLast: paintingStyle(p)) : PictureWords.ready(text)
         }
         guard let fits, p.kind == .scene else { return ready(.full) }
         return SceneShotRules.fitted(fits) { ready($0) }
@@ -250,7 +247,7 @@ struct QwenEditBackend: ImageBackend {
         return p.layerSheet == nil
     }
 
-    private static func rawPrompt(for p: ImagePrompt, leadingStyle: Bool = true, trim: SceneShotRules.Trim = .full) -> String {
+    private static func rawPrompt(for p: ImagePrompt, leadingStyle: Bool, trim: SceneShotRules.Trim) -> String {
         let style = paintingStyle(p)
         // A fix: the sheet is already in the story's style, so only the edit is described.
         if let edit = p.fixEdit, !p.references.isEmpty, p.kind != .scene {
