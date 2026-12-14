@@ -36,6 +36,67 @@ enum SceneShotRules {
         return Array(named.prefix(shot(scene.shot) == .closeUp ? 1 : maxFocus))
     }
 
+    /// A third person the DM put in focus, painted on the PC in a second pass. Three reference people in one pass
+    /// got 8 of 12 clean and the wrong one did the action; the first two painted, then the third added with that
+    /// picture as picture 1, got 10 of 12 with the right roles (picture-foundation step 3d, 2026-12-14). Only a
+    /// focus the DM named, never in a close-up; the phone paints one pass with two (its model wasn't tested).
+    static func third(_ scene: SceneLine) -> String? {
+        guard scene.focus.count > maxFocus, shot(scene.shot) != .closeUp else { return nil }
+        let key = scene.focus[maxFocus]
+        return scene.focus.prefix(maxFocus).contains { $0.caseInsensitiveCompare(key) == .orderedSame } ? nil : key
+    }
+
+    /// The scene in two parts for the two passes: the sentences without the third person's mark, then the ones
+    /// with it. Nil when either part would be empty (one sentence for all three): then the third is left to the
+    /// scene's words, as before.
+    static func split(_ scene: String, third key: String) -> (first: String, then: String)? {
+        let mark = try? NSRegularExpression(pattern: "@" + NSRegularExpression.escapedPattern(for: key) + #"(?![\w-])"#,
+                                            options: .caseInsensitive)
+        var first: [String] = [], then: [String] = []
+        for s in sentences(scene) {
+            let found = mark?.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) != nil
+            if found { then.append(s) } else { first.append(s) }
+        }
+        guard !first.isEmpty, !then.isEmpty else { return nil }
+        let head = first.joined(separator: " ")
+        return (".!?".contains(head.last ?? ".") ? head : head + ".", then.joined(separator: " "))
+    }
+
+    private static func sentences(_ text: String) -> [String] {
+        // A run of marks ("lands..." or "?!") ends one sentence; pieces without a letter are dropped.
+        var out: [String] = [], current = "", ended = false
+        func flush() {
+            let t = current.trimmingCharacters(in: .whitespaces)
+            if t.contains(where: \.isLetter) { out.append(t) }
+            current = ""
+        }
+        for ch in text {
+            let mark = ".!?".contains(ch)
+            if ended && !mark { flush() }
+            current.append(ch)
+            ended = mark
+        }
+        flush()
+        return out
+    }
+
+    /// Ends the first pass's scene, so the third person has somewhere to go.
+    static let roomForOneMore = "Leave open space in the picture where one more person will stand later."
+
+    /// The second pass: the first pass's picture as picture 1, the third person's front view as picture 2, and
+    /// the sentences about them. In the tested wording; the rest is kept exactly.
+    static func addPrompt(style: String, then: String, thirdKey: String, look: String) -> String {
+        func sentence(_ t: String) -> String { t.hasSuffix(".") ? t : t + "." }
+        let added = plain(then.replacingOccurrences(of: #"\s*@"# + NSRegularExpression.escapedPattern(for: thirdKey) + #"(?![\w-])"#,
+                                                    with: " from picture 2", options: [.regularExpression, .caseInsensitive]))
+        return [sentence(style),
+                "Picture 1 is the scene: keep everything in it exactly as it is, the same people, their faces, clothes and poses, the same place, light and framing.",
+                "Add one more person to it: the person from picture 2, \(sentence(withoutExpression(look)))",
+                sentence(added),
+                "Picture 2 only shows what this person looks like; draw them in a new pose that fits the moment, in the light of the scene.",
+                "They appear exactly once. Nobody else is added."].joined(separator: " ")
+    }
+
     /// A wide shot the DM gave no focus describes every cast member in view ("Also in front: <look>"), since the
     /// scene's own words ("the crew scramble") made the model invent six to ten strangers. Otherwise people
     /// outside the focus are only the DM's few words.

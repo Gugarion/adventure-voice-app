@@ -18,7 +18,8 @@ enum DebugMirror {
         if by == PollinationsBackend().name { return String(PictureWords.ready(p.fullText).prefix(900)) }
         if backend is ComfyUIBackend { return PictureWords.ready(p.fullText) }
         if backend is PhonePainter { return PhonePainter.sentPrompt(p.jobTag) ?? QwenEditBackend.prompt(for: p, engine: .phone) }
-        return QwenEditBackend.prompt(for: p)
+        guard let second = p.secondPass else { return QwenEditBackend.prompt(for: p) }
+        return QwenEditBackend.prompt(for: p) + "\n\nSecond pass: " + QwenEditBackend.addPrompt(for: p, second)
     }
 
     /// Sends one story's backup (StoryBackup) to the PC. True when the PC took it.
@@ -53,7 +54,7 @@ enum DebugMirror {
             return custom.workflowTemplate.contains("%REF_IMAGE%") ? Array(p.references.prefix(1)) : []
         }
         if backend is PhonePainter { return Array(p.references.prefix(PhonePainter.paintsSmaller ? 2 : 3)) }
-        return Array(p.references.prefix(3))
+        return Array(p.references.prefix(3)) + [p.secondPass?.reference].compactMap { $0 }    // the third person last
     }
 }
 
@@ -80,6 +81,7 @@ extension ImagePrompt {
         o["kindName"] = kindName.map(JSON.string) ?? .null
         o["kindLook"] = kindLook.map(JSON.string) ?? .null
         o["fixEdit"] = fixEdit.map(JSON.string) ?? .null
+        o["secondPass"] = secondPass.map { .object(["key": .string($0.key), "then": .string($0.then)]) } ?? .null
         return o
     }
 }

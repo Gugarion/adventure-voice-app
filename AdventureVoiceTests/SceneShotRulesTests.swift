@@ -209,6 +209,46 @@ final class SceneShotRulesTests: XCTestCase {
         XCTAssertEqual(SceneShotRules.fitted({ _ in false }) { twoPeopleAtTheGate($0) }, twoPeopleAtTheGate(.shortMoment))
     }
 
+    func testAThirdFocusPersonIsOnlyOneTheDMNamed() {
+        let three = SceneLine(scene: "x", cast: ["a", "b", "c"], place: nil, shot: "medium", focus: ["a", "b", "c"])
+        XCTAssertEqual(SceneShotRules.third(three), "c")
+        XCTAssertEqual(SceneShotRules.focus(three), ["a", "b"])         // the first pass still has two
+        var wide = three; wide.shot = "wide"
+        XCTAssertEqual(SceneShotRules.third(wide), "c")
+        var close = three; close.shot = "close-up"
+        XCTAssertNil(SceneShotRules.third(close))
+        XCTAssertNil(SceneShotRules.third(SceneLine(scene: "x", cast: ["a", "b", "c"], place: nil, shot: "wide")))
+        XCTAssertNil(SceneShotRules.third(SceneLine(scene: "x", cast: ["a", "b", "c"], place: nil, shot: "medium", focus: ["a", "b"])))
+        // A key repeated in focus is not a third person.
+        XCTAssertNil(SceneShotRules.third(SceneLine(scene: "x", cast: ["a", "b"], place: nil, shot: "medium", focus: ["a", "b", "A"])))
+    }
+
+    func testTheSceneSplitsByTheThirdPersonsSentences() throws {
+        let scene = "On a cobbled street at dawn, the young woman @ana and the old woman @bel look up in alarm! Between them the winged woman @kit lands hard, wings spread wide. Dust rises."
+        let parts = try XCTUnwrap(SceneShotRules.split(scene, third: "kit"))
+        XCTAssertEqual(parts.first, "On a cobbled street at dawn, the young woman @ana and the old woman @bel look up in alarm! Dust rises.")
+        XCTAssertEqual(parts.then, "Between them the winged woman @kit lands hard, wings spread wide.")
+        // A key that only starts the same is someone else.
+        XCTAssertNil(SceneShotRules.split("@ana waves. @kitty runs.", third: "kit"))
+        // One sentence for all three, or the third never marked: no second pass.
+        XCTAssertNil(SceneShotRules.split("@ana and @bel watch @kit land", third: "kit"))
+        XCTAssertNil(SceneShotRules.split("@ana and @bel watch. Someone lands.", third: "kit"))
+        // A run of marks ends one sentence; the first part always ends as a sentence.
+        let trailing = try XCTUnwrap(SceneShotRules.split("@ana waits... @bel shrugs?! Then @kit lands. Dust rises", third: "kit"))
+        XCTAssertEqual(trailing.first, "@ana waits... @bel shrugs?! Dust rises.")
+        XCTAssertEqual(trailing.then, "Then @kit lands.")
+    }
+
+    func testTheSecondPassKeepsTheSceneAndAddsTheThirdOnce() {
+        let t = SceneShotRules.addPrompt(style: "Oil painting", then: "The winged woman @kit kneels before the old woman @bel, head bowed.",
+                                         thirdKey: "kit", look: "a slim woman with grey wings, smiling")
+        XCTAssertEqual(t, "Oil painting. Picture 1 is the scene: keep everything in it exactly as it is, the same people, their faces, clothes and poses, the same place, light and framing. "
+                       + "Add one more person to it: the person from picture 2, a slim woman with grey wings. "
+                       + "The winged woman from picture 2 kneels before the old woman, head bowed. "
+                       + "Picture 2 only shows what this person looks like; draw them in a new pose that fits the moment, in the light of the scene. "
+                       + "They appear exactly once. Nobody else is added.")
+    }
+
     func testAWordsOnlySettingIsNeverTrimmed() {
         let t = SceneShotRules.prompt(style: "Oil painting", shot: .wide, scene: "Two friends run", pictured: [("Mira", "red hair"), ("Pip", "ragged shirt")],
                                       unpictured: [("Field", "a muddy field")], placeName: "Field", trim: .shortMoment)
