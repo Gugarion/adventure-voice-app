@@ -216,7 +216,7 @@ extension GameSession {
 
     /// Puts the story back as it was before the last update.
     func undoUniverseUpdate() {
-        guard canChangeFromUniverse, let undo =store.load(PlantingUndo.self, store.plantingUndoURL(story)) else { return }
+        guard canChangeFromUniverse, let undo = store.load(PlantingUndo.self, store.plantingUndoURL(story)) else { return }
         world = undo.world
         store.saveWorld(undo.world, for: story)
         visualGuide = undo.looks
