@@ -12,6 +12,8 @@ struct PlayView: View {
     @State private var showParty = false
     @State private var showInvite = false
     @State private var showTableRules = false
+    @State private var showUniverseUpdate = false
+    @State private var universe = StoryMenu.Universe.none   // whether the story can update from its universe
     @State private var showMyCharacter = false
     @State private var showTheme = false
     @State private var tableTheme: TableTheme?         // the story's theme, read when the story opens and kept here
@@ -164,7 +166,7 @@ struct PlayView: View {
             // Built only from the few values it shows, so narration moving on doesn't rebuild it while it's open.
             StoryMenu(place: SessionZero.label(chapter: session.story.chapter, complete: false, setup: session.sessionZero.isRunning), unread: localUnread, handsFree: session.handsFreeActive, canStepBack: session.rewindList.last != nil, canUndo: session.canUndo,
                       me: session.party.isMultiplayer ? session.party.active?.id : nil, canAskFirst: session.party.mode != .plan,
-                      multiplayer: session.party.isMultiplayer,
+                      multiplayer: session.party.isMultiplayer, universe: universe,
                       setHandsFree: { session.handsFreeActive = $0 },
                       ask: { asking = AskRequest() }, codex: { PhoneStats.used(.codex); codexAt = .contents },
                       undoLast: { if let last = session.rewindList.last { confirmLast = (false, last) } },
@@ -176,7 +178,7 @@ struct PlayView: View {
                       confess: { showConfess = true }, skip: { windows.ask(SkipConfirmation.question { session.requestSkip(by: session.party.active?.id) }) },
                       commands: { showCommands = true }, myCharacter: { showMyCharacter = true },
                       voices: { showVoices = true }, settings: { showSettings = true },
-                      theme: { showTheme = true })
+                      theme: { showTheme = true }, universeUpdate: { showUniverseUpdate = true })
                 .equatable()
                 .tourSpot(.storyMenu)
         }
@@ -199,6 +201,7 @@ struct PlayView: View {
         // Each phone is asked once about anonymous stats, after its player's first chapter ends.
         .onChange(of: session.awaitingNextChapter) { _, done in if done { askAboutStats() } }
         .onAppear { if session.awaitingNextChapter { askAboutStats() } }
+        .onAppear(perform: checkUniverse)
         // A chime and a tap when something new waits on a player on this phone (WaitingCue).
         .onChange(of: session.waitingHere) { old, new in
             if WaitingCue.shouldCue(before: old, now: new) { TableCue.play(reading: session.phase == .speaking, quiet: session.phoneNarrator.quiet) }
@@ -247,6 +250,7 @@ struct PlayView: View {
         .window(isPresented: $showMyCharacter) { MyCharacterSheet(session: session) }
         .window(isPresented: $showInvite) { InviteSheet(session: session) }
         .window(isPresented: $showTableRules) { HostTableRulesPage(session: session) }
+        .window(isPresented: $showUniverseUpdate, onDismiss: checkUniverse) { UniverseUpdateView(session: session) }
         .window(item: $session.privateScreen) { PrivateScreenView(session: session, screen: $0).presentationDetents([.large]) }
         .window(isPresented: $showConfess) {
             ConfessionalSheet(character: session.retoucher.map { $0.character.isEmpty ? $0.name : $0.character } ?? "your character",
@@ -478,6 +482,12 @@ struct PlayView: View {
     }
 
     /// The one-time question about anonymous stats, at the end of a chapter, if this phone hasn't answered yet.
+    /// Read once when the story opens and after the update window closes, not on every redraw.
+    private func checkUniverse() {
+        guard session.store.planting(for: session.story) != nil else { universe = .none; return }
+        universe = session.store.universeUpdateWaiting(for: session.story) ? .newer : .planted
+    }
+
     private func askAboutStats() {
         guard !statsAsked, PhoneStats.model.consent == .notAsked else { return }
         statsAsked = true
@@ -1036,15 +1046,20 @@ private struct StoryMenu: View, Equatable {
     let me: UUID?                  // the character whose turn it is on this phone, at a multiplayer table
     let canAskFirst: Bool
     let multiplayer: Bool
+    let universe: Universe
     let setHandsFree: (Bool) -> Void
     let ask, codex, undoLast, redoLast, stepBack, players, invite, tableRules: () -> Void
     let privateMessages, secret: (UUID) -> Void
     let askFirst, confess, skip, commands, myCharacter, voices, settings: () -> Void
     let theme: () -> Void          // the story's theme and how the table shares it
+    let universeUpdate: () -> Void
+
+    /// Whether the story was planted from a shared universe, and whether that universe has a newer version.
+    enum Universe { case none, planted, newer }
 
     static func == (a: StoryMenu, b: StoryMenu) -> Bool {
         a.place == b.place && a.unread == b.unread && a.handsFree == b.handsFree && a.canStepBack == b.canStepBack && a.canUndo == b.canUndo
-            && a.me == b.me && a.canAskFirst == b.canAskFirst && a.multiplayer == b.multiplayer
+            && a.me == b.me && a.canAskFirst == b.canAskFirst && a.multiplayer == b.multiplayer && a.universe == b.universe
     }
 
     var body: some View {
@@ -1083,6 +1098,11 @@ private struct StoryMenu: View, Equatable {
                 Button("Table rules", systemImage: "slider.horizontal.below.rectangle", action: tableRules)
                 Button("Voices", systemImage: "person.wave.2", action: voices)
                 Button("Story theme", systemImage: "swatchpalette", action: theme)
+                // Only for a story started from a shared universe; never automatic.
+                if universe != .none {
+                    Button(universe == .newer ? "Update from universe (new)" : "Update from universe",
+                           systemImage: "arrow.down.circle", action: universeUpdate)
+                }
                 Button("App settings", systemImage: "gearshape", action: settings)
             }
         } label: {

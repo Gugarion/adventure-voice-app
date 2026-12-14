@@ -56,6 +56,22 @@ final class StoryPlantingTests: XCTestCase {
         XCTAssertEqual(store.savedPlanting(for: s), p)                   // written on first open
     }
 
+    func testAStoryMovedToAnotherUniverseStartsOverTwoWay() throws {
+        let a = try UniverseLibrary.install(try UniverseLibrary.open(
+            Self.universeFile(id: UUID(), version: 2, mill: "A mill.", orla: "red coat", picture: "orla-a.png")), store: store).universe
+        let b = try UniverseLibrary.install(try UniverseLibrary.open(
+            Self.universeFile(id: UUID(), version: 5, mill: "A mill.", orla: "red coat", picture: "orla-b.png")), store: store).universe
+        var s = store.createStory(title: "Wanderer", bible: "", universe: a)
+        s.universeID = b.id
+        store.save(s)
+        XCTAssertTrue(store.universeUpdateWaiting(for: s))
+        let p = try XCTUnwrap(store.planting(for: s))
+        XCTAssertEqual(p.universe, b.id)
+        XCTAssertNil(p.universeVersion)
+        XCTAssertNil(store.baseCanon(for: s), "the first universe's canon is no base for the second")
+        XCTAssertEqual(p.plantedArt, ["orla-a.png"], "swept once nothing uses it")
+    }
+
     func testStoriesWithoutASeededUniverseHaveNoPlanting() {
         let plain = store.createStory(title: "Alone", bible: "")
         XCTAssertNil(store.planting(for: plain))

@@ -52,6 +52,11 @@ extension StoryStore {
         store(c.looks, baseLooksURL(s))
     }
 
+    func removeBase(for s: StoryMeta) {
+        try? FileManager.default.removeItem(at: baseWorldURL(s))
+        try? FileManager.default.removeItem(at: baseLooksURL(s))
+    }
+
     /// The universe's canon now: its seed's world and looks. Nil for a universe without a seed.
     func universeCanon(_ u: UniverseMeta) -> CanonRules.Canon? {
         let seed = seedDir(u)
@@ -97,12 +102,19 @@ extension StoryStore {
         return copied
     }
 
-    /// The story's planting. A story in a seeded universe that was started before plantings were kept gets a legacy
-    /// one the first time it's asked for (no version, no base): its first update is two-way.
+    /// The story's planting, nil when its universe has no seed (or it has none). A story in a seeded universe that
+    /// was started before plantings were kept, or moved here from another universe, gets a legacy one the first
+    /// time it's asked for (no version, no base): its first update is two-way.
     func planting(for s: StoryMeta) -> Planting? {
-        if let p = savedPlanting(for: s) { return p }
+        let saved = savedPlanting(for: s)
+        if let saved, saved.universe == s.universeID { return saved }
         guard let u = universe(s.universeID), universeCanon(u) != nil else { return nil }
-        let p = Planting(universe: u.id, universeVersion: nil, planted: s.created)
+        if saved != nil {
+            // What another universe planted is no base for this one; its pictures are swept once unused.
+            removeBase(for: s)
+            try? FileManager.default.removeItem(at: plantingUndoURL(s))
+        }
+        let p = Planting(universe: u.id, universeVersion: nil, planted: s.created, plantedArt: saved?.plantedArt ?? [])
         savePlanting(p, for: s)
         return p
     }
@@ -110,7 +122,7 @@ extension StoryStore {
     /// True when the story's universe has a version the story hasn't been updated to: the badge on its row.
     func universeUpdateWaiting(for s: StoryMeta) -> Bool {
         guard let u = universe(s.universeID), universeCanon(u) != nil, let have = libraryInfo(for: u)?.manifest.version else { return false }
-        guard let p = savedPlanting(for: s) else { return true }   // legacy, not opened since
+        guard let p = savedPlanting(for: s), p.universe == u.id else { return true }   // legacy or moved, not opened since
         return p.universeVersion != have
     }
 }
@@ -192,8 +204,7 @@ extension GameSession {
         if let w = undo.baseWorld, let l = undo.baseLooks {
             store.saveBase(CanonRules.Canon(world: w, looks: l), for: story)
         } else {
-            try? FileManager.default.removeItem(at: store.baseWorldURL(story))
-            try? FileManager.default.removeItem(at: store.baseLooksURL(story))
+            store.removeBase(for: story)
         }
         store.savePlanting(undo.planting, for: story)
         for name in undo.copiedArt { try? FileManager.default.removeItem(at: store.artDir(story).appendingPathComponent(name)) }
