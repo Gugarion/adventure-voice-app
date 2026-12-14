@@ -89,7 +89,12 @@ enum CharacterPhotoRules {
     /// The reference sheet prompt when the character has a photo: the person in picture 1 becomes the character.
     static func sheetPrompt(name: String, look: String, style: String) -> String {
         let who = look.isEmpty ? "the character" : look       // no name: a name in the prompt gets painted as a label
-        return "\(style). Full-figure reference painting: turn the person in picture 1 into \(who). Keep their face shape, hair, skin tone and build, so they're clearly recognisable. \(sheetLayout(look: look))"
+        return styled(style, "Full-figure reference painting: turn the person in picture 1 into \(who). Keep their face shape, hair, skin tone and build, so they're clearly recognisable. \(sheetLayout(look: look))")
+    }
+
+    /// The style as the first sentence of a sheet prompt; nothing when it's empty (the PC adds it at the end).
+    static func styled(_ style: String, _ body: String) -> String {
+        style.isEmpty ? body : style.hasSuffix(".") ? "\(style) \(body)" : "\(style). \(body)"
     }
 
     /// What Claude is asked when it looks at the photo, to write the character's fixed look to match.

@@ -46,6 +46,11 @@ final class KleinTokenizer {
         "<|im_start|>user\n" + prompt + "<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
     }
 
+    /// True when the whole prompt, in its chat template, is read: past `maxLength` the end is cut off.
+    func fits(_ prompt: String) -> Bool {
+        encode(Self.renderChat(prompt)).count <= Self.maxLength
+    }
+
     /// Token ids and attention mask, both 512 long.
     func tokenize(_ prompt: String) -> (ids: [Int32], mask: [Int32]) {
         var ids = encode(Self.renderChat(prompt)).map(Int32.init)
