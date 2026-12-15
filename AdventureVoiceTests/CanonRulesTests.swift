@@ -129,6 +129,40 @@ final class CanonRulesTests: XCTestCase {
         XCTAssertTrue(plan.isEmpty)
     }
 
+    func testAStatusOnlyTheUniverseChangedComesIn() {
+        var gone = entry("mill", "A mill.")
+        gone.status = .gone
+        var retired = entry("ford", "A ford.")
+        retired.status = .retired
+        retired.retiredBecause = "Under water"
+        let before = canon([entry("mill", "A mill."), entry("ford", "A ford.")], [])
+        let theirs = canon([gone, retired], [])
+        let plan = CanonRules.plan(base: before, mine: before, theirs: theirs, shownWorld: everything, shownLooks: [])
+        XCTAssertEqual(Set(plan.changed.map(\.id)), ["world:mill", "world:ford"])
+        let out = CanonRules.apply(plan, mine: before, theirs: theirs)
+        XCTAssertEqual(out.world.entry("mill")?.status, .gone)
+        XCTAssertEqual(out.world.entry("ford")?.retiredBecause, "Under water")
+
+        // And back, together with new text.
+        let works = canon([entry("mill", "The mill works again."), retired], [])
+        let back = CanonRules.plan(base: theirs, mine: theirs, theirs: works, shownWorld: everything, shownLooks: [])
+        XCTAssertEqual(CanonRules.apply(back, mine: theirs, theirs: works).world, works.world)
+    }
+
+    func testAStatusPlayChangedStaysWhenTheUniversesTextComesIn() {
+        var dead = entry("keeper", "A gatekeeper.")
+        dead.status = .dead
+        var gone = entry("keeper", "A gatekeeper, long gone.")
+        gone.status = .gone
+        let mine = canon([dead], [])
+        let plan = CanonRules.plan(base: canon([entry("keeper", "A gatekeeper.")], []), mine: mine, theirs: canon([gone], []),
+                                   shownWorld: ["keeper"], shownLooks: [])
+        XCTAssertEqual(plan.changed.map(\.id), ["world:keeper"])
+        let e = CanonRules.apply(plan, mine: mine, theirs: canon([gone], [])).world.entry("keeper")
+        XCTAssertEqual(e?.known, "A gatekeeper, long gone.")
+        XCTAssertEqual(e?.status, .dead)
+    }
+
     func testHiddenEntriesAreCountedNeverNamed() {
         let base = canon([], [])
         let mine = canon([], [])

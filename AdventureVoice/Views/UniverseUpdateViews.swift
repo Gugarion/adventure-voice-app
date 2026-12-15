@@ -6,18 +6,20 @@ import SwiftUI
 struct UniverseUpdateView: View {
     @ObservedObject var session: GameSession
     @State private var update: GameSession.UniverseUpdate?
+    @State private var eraGone = false
 
     var body: some View {
         UniverseUpdateList(update: update, canUndo: session.canUndoUniverseUpdate,
                            apply: { session.updateFromUniverse(useTheirs: $0); refresh() },
                            undo: { session.undoUniverseUpdate(); refresh() },
-                           busy: !session.canChangeFromUniverse)
+                           busy: !session.canChangeFromUniverse, eraGone: eraGone)
             .onAppear(perform: refresh)
             .onChange(of: session.turnRunning) { refresh() }
     }
 
     private func refresh() {
         update = session.universeUpdate()
+        eraGone = update == nil && session.universeEraGone
         if let update { session.noteUpToDate(with: update) }   // nothing to bring in: the badge goes
     }
 }
@@ -30,6 +32,8 @@ struct UniverseUpdateList: View {
     let undo: () -> Void
     /// A turn is on its way: Update and Undo wait for it.
     var busy = false
+    /// The universe no longer has the era this story started in.
+    var eraGone = false
     @Environment(\.dismiss) private var dismiss
     @State private var useTheirs: Set<String> = []
 
@@ -55,6 +59,7 @@ struct UniverseUpdateList: View {
                         }
                     }
                 }
+                if update == nil && canUndo { Section { Text(nothingToUpdate) } }
                 if canUndo {
                     Section {
                         Button("Undo the update", systemImage: "arrow.uturn.backward") { undo() }.pill().disabled(busy)
@@ -64,15 +69,19 @@ struct UniverseUpdateList: View {
                 }
             }
             .overlay {
-                if update == nil {
-                    ContentUnavailableView("No universe to update from", systemImage: "globe",
-                                           description: Text("This story wasn't started from a shared universe."))
+                if update == nil && !canUndo {      // with an Undo to show, the list says it instead
+                    ContentUnavailableView("No universe to update from", systemImage: "globe", description: Text(nothingToUpdate))
                 }
             }
             .navigationTitle("Update from universe")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Not now") { dismiss() } } }
         }
+    }
+
+    private var nothingToUpdate: String {
+        eraGone ? "The universe's new version no longer has the era this story takes place in. The story keeps everything it has."
+                : "This story wasn't started from a shared universe."
     }
 
     @ViewBuilder private func changes(_ plan: CanonRules.Plan) -> some View {

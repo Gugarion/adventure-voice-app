@@ -10,14 +10,15 @@ import Crypto
 /// playthrough: no chapters, no players, nothing drawn from a real person. The file is a stored ZIP
 /// (Core/ZipStore.swift) with this manifest at its root; Engine/UniverseLibrary.swift packs and unpacks it.
 struct UniverseManifest: Codable, Hashable {
-    /// The format this app writes. Raise it when a change means an older app can't read the new files, and add
-    /// a step to UniversePackage.migrate for the files of the version before.
-    static let currentFormat = 1
+    /// The newest format this app reads. Raise it when a change means an older app can't read the new files, and add
+    /// a step to UniversePackage.migrate for the files of the version before. 2 added eras (universe/timeline.json);
+    /// a file that doesn't need them is still written as 1, so older apps can open it (UniversePackage.format).
+    static let currentFormat = 2
     static let fileExtension = "atworld"
     static let formatName = "adventure-together-universe"
 
     var format = UniverseManifest.formatName
-    var formatVersion = UniverseManifest.currentFormat
+    var formatVersion = 1
     /// Only universes are made today. Modules (a planned story in a universe) and pre-written adventures (no AI
     /// while playing) are reserved so older apps can say they need an update instead of misreading them.
     var type: PackageType = .universe
@@ -163,6 +164,7 @@ enum UniversePackage {
     static let manifestPath = "manifest.json"
     static let worldPath = "universe/world.json"
     static let guidePath = "universe/looks.json"
+    static let timelinePath = "universe/timeline.json"
     static let voicesPath = "universe/voices.json"
     static let biblePath = "universe/bible.md"
     static let pronunciationsPath = "universe/pronunciations.json"
@@ -173,7 +175,7 @@ enum UniversePackage {
 
     /// Paths the app reads. Anything else in a package is ignored.
     static func isKnown(_ path: String) -> Bool {
-        [manifestPath, worldPath, guidePath, voicesPath, biblePath, pronunciationsPath, sealedPath, coverPath].contains(path)
+        [manifestPath, worldPath, guidePath, timelinePath, voicesPath, biblePath, pronunciationsPath, sealedPath, coverPath].contains(path)
             || (path.hasPrefix(artFolder) && isPicture(path)) || (path.hasPrefix(voiceClipFolder) && (path.hasSuffix(".wav") || path.hasSuffix(".json")))
     }
 
@@ -239,12 +241,24 @@ enum UniversePackage {
         return manifest
     }
 
-    /// Brings an older manifest up to the current format, one version at a time. Version 1 is the first.
+    /// The oldest format that can hold these files.
+    static func format(for files: [String: Data]) -> Int { files[timelinePath] == nil ? 1 : 2 }
+
+    /// Brings an older manifest up to the current format, one version at a time. Version 1 is the first, and its
+    /// manifest reads as it is: it has no timeline, so the universe has one time only.
     static func migrate(_ manifest: Data, from version: Int) -> Data {
         manifest
     }
 
     // MARK: Sealed secrets
+
+    /// What the sealed part holds.
+    struct Sealed: Codable {
+        var entries: [WorldEntry]
+        var bible: String?
+        /// Eras' secret changes; not there in a file without any.
+        var eras: [UniverseEraSecrets]? = nil
+    }
 
     /// Seals or unseals the DM's part. This keeps secrets out of sight (a zip viewer shows noise, not spoilers),
     /// not out of reach: the app's code is public, so anyone determined can undo it. The app says so.

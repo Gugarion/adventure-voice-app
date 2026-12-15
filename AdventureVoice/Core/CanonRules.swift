@@ -41,6 +41,8 @@ enum CanonRules {
         var conflicts: [Change] = []
         /// Gone from the universe, still in the story: they stay.
         var removed: [Change] = []
+        /// World entries whose status (alive, gone, retired) play changed, or may have: theirs stays the story's own.
+        var ownStatus: Set<String> = []
 
         var all: [Change] { added + changed + conflicts + removed }
         /// Nothing would come in and there is nothing to choose.
@@ -55,16 +57,28 @@ enum CanonRules {
     // MARK: Comparing
 
     /// What two versions of an entry are compared on: what the world holds, not where this story's play has got to
-    /// (which chapters mentioned it, what the party learned, who knows its secret, whether it is still about).
-    static func comparable(_ e: WorldEntry) -> WorldEntry {
+    /// (which chapters mentioned it, what the party learned, who knows its secret). Whether it is still about counts
+    /// unless this story changed that itself (`ownStatus`).
+    static func comparable(_ e: WorldEntry, ownStatus: Bool) -> WorldEntry {
         var e = e
         e.firstChapter = 1
         e.lastChapter = 1
         e.revealed = false
         e.knownBy = []
-        e.status = .active
-        e.retiredBecause = nil
+        if ownStatus {
+            e.status = .active
+            e.retiredBecause = nil
+        }
         return e
+    }
+
+    /// The entries whose status is this story's own: changed since the base, or with no base to tell by.
+    static func ownStatus(base: World?, mine: World) -> Set<String> {
+        let before = Dictionary((base?.entries ?? []).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        return Set(mine.entries.filter { e in
+            guard let b = before[e.id] else { return true }
+            return b.status != e.status || b.retiredBecause != e.retiredBecause
+        }.map(\.id))
     }
 
     /// The same for a look: when the story first showed it, its reaction faces and the changes begun in play are
@@ -83,17 +97,18 @@ enum CanonRules {
     }
 
     /// The universe's version of an entry with this story's play kept: its chapters, what was revealed (only what this
-    /// story revealed: a seed's entries may be open), who knows, and whether it is still about (a character who died
-    /// in play stays dead).
-    static func adopt(_ theirs: WorldEntry, keeping mine: WorldEntry?) -> WorldEntry {
-        guard let mine else { return theirs }
+    /// story revealed: a seed's entries may be open), who knows, and, when play changed it, whether it is still about (a
+    /// character who died in play stays dead).
+    static func adopt(_ theirs: WorldEntry, keeping mine: WorldEntry, ownStatus: Bool) -> WorldEntry {
         var e = theirs
         e.firstChapter = mine.firstChapter
         e.lastChapter = mine.lastChapter
         e.revealed = mine.revealed
         e.knownBy = mine.knownBy
-        e.status = mine.status
-        e.retiredBecause = mine.retiredBecause
+        if ownStatus {
+            e.status = mine.status
+            e.retiredBecause = mine.retiredBecause
+        }
         return e
     }
 
@@ -117,7 +132,7 @@ enum CanonRules {
     /// `shownWorld` and `shownLooks` are the ids and keys the host may see (WorldRules.view, Codex.visibleLooks);
     /// anything else is counted, never named.
     static func plan(base: Canon?, mine: Canon, theirs: Canon, shownWorld: Set<String>, shownLooks: Set<String>) -> Plan {
-        var plan = Plan()
+        var plan = Plan(ownStatus: ownStatus(base: base?.world, mine: mine.world))
         func file(_ c: Change) {
             switch c.outcome {
             case .added: plan.added.append(c)
@@ -128,9 +143,9 @@ enum CanonRules {
             }
         }
 
-        let worldOutcomes = UniverseRules.compare(base: worldIndex(base?.world, comparable: true),
-                                                  mine: worldIndex(mine.world, comparable: true),
-                                                  theirs: worldIndex(theirs.world, comparable: true))
+        let worldOutcomes = UniverseRules.compare(base: worldIndex(base?.world, ownStatus: plan.ownStatus),
+                                                  mine: worldIndex(mine.world, ownStatus: plan.ownStatus),
+                                                  theirs: worldIndex(theirs.world, ownStatus: plan.ownStatus))
         // The story's own name first: the universe may name openly what this story still keeps behind a cover name.
         let worldNames = Dictionary((mine.world.entries + theirs.world.entries).map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
         for id in order(mine.world.entries.map(\.id), theirs.world.entries.map(\.id)) {
@@ -158,10 +173,10 @@ enum CanonRules {
         let take = Set(plan.added.map(\.id) + plan.changed.map(\.id) + plan.conflicts.map(\.id).filter { useTheirs.contains($0) })
         var out = mine
 
-        let theirWorld = worldIndex(theirs.world, comparable: false)
+        let theirWorld = Dictionary(theirs.world.entries.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         var entries = mine.world.entries.map { e -> WorldEntry in
             guard take.contains(Area.world.rawValue + ":" + e.id), let t = theirWorld[e.id] else { return e }
-            return adopt(t, keeping: e)
+            return adopt(t, keeping: e, ownStatus: plan.ownStatus.contains(e.id))
         }
         let have = Set(entries.map(\.id))
         entries += theirs.world.entries.filter { !have.contains($0.id) && take.contains(Area.world.rawValue + ":" + $0.id) }
@@ -208,8 +223,8 @@ enum CanonRules {
         return (mine + theirs).filter { seen.insert($0).inserted }
     }
 
-    private static func worldIndex(_ w: World?, comparable c: Bool) -> [String: WorldEntry] {
-        Dictionary((w?.entries ?? []).map { ($0.id, c ? comparable($0) : $0) }, uniquingKeysWith: { a, _ in a })
+    private static func worldIndex(_ w: World?, ownStatus: Set<String>) -> [String: WorldEntry] {
+        Dictionary((w?.entries ?? []).map { ($0.id, comparable($0, ownStatus: ownStatus.contains($0.id))) }, uniquingKeysWith: { a, _ in a })
     }
 
     private static func lookIndex(_ g: VisualGuide?, comparable c: Bool) -> [String: VisualEntry] {

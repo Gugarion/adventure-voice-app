@@ -73,6 +73,24 @@ final class UniverseLibraryTests: XCTestCase {
         XCTAssertEqual(split.leftOutChanged, ["old-lord"])
     }
 
+    func testOnlyWhatPlayChangedIsAskedAboutAndHiddenNamesStayHidden() {
+        var base = world()
+        // Dead from the start: part of the world, so it goes along without asking.
+        XCTAssertEqual(UniverseRules.changedInPlay(world(), base: base).named, [])
+        let split = UniverseRules.split(world(), base: base, mode: .settingOnly)
+        XCTAssertEqual(split.world.entry("old-lord")?.status, .dead)
+        XCTAssertTrue(split.leftOutChanged.isEmpty)
+
+        // Died in play, and a faction nobody has discovered fell.
+        base.entries[4].status = .active
+        var now = world()
+        now.entries[3].status = .gone
+        let changed = UniverseRules.changedInPlay(now, base: base)
+        XCTAssertEqual(changed.named.map(\.id), ["old-lord"])
+        XCTAssertEqual(changed.hidden, 1)
+        XCTAssertEqual(Set(UniverseRules.split(now, base: base, mode: .sealed).leftOutChanged), ["old-lord", "cult"])
+    }
+
     func testSealedCarriesSecretsAndHiddenEntriesForTheDM() {
         let split = UniverseRules.split(world(), mode: .sealed, changed: ["old-lord": .backToActive])
         XCTAssertEqual(Set(split.sealed.map(\.id)), ["house-orrin", "cult"])

@@ -153,11 +153,13 @@ enum UniverseLibrary {
         return (out, files, leftOut)
     }
 
-    /// Packs a story's universe. Throws when there's nothing to share yet.
+    /// Packs a story's universe, as it stands in the story. A story that started in an era already holds that era's
+    /// changes, so the file has no timeline: with one, they would be made twice. Throws when there's nothing to
+    /// share yet.
     static func export(story s: StoryMeta, store: StoryStore, options o: ExportOptions, voices access: VoiceAccess = .none) throws -> Export {
         let players = playerKeys(story: s, store: store)
         let world = store.world(for: s)
-        let split = UniverseRules.split(world, mode: o.secrets, changed: o.changed, leaveOut: o.leaveOutEntries)
+        let split = UniverseRules.split(world, base: store.baseCanon(for: s)?.world, mode: o.secrets, changed: o.changed, leaveOut: o.leaveOutEntries)
         let looks = exportGuide(store.visualGuide(for: s), players: players, readyMade: o.readyMade, pictures: o.pictures)
         guard !split.world.entries.isEmpty || !split.sealed.isEmpty || !looks.guide.entries.isEmpty else {
             throw DMError(message: "This story has no world to share yet. Play a little first, or describe the world in session zero.")
@@ -239,8 +241,7 @@ enum UniverseLibrary {
         m.madeWith = o.appVersion
 
         if o.secrets == .sealed && (!split.sealed.isEmpty || sealedBible != nil) {
-            struct Sealed: Codable { var entries: [WorldEntry]; var bible: String? }
-            let plain = try encoder.encode(Sealed(entries: split.sealed, bible: sealedBible))
+            let plain = try encoder.encode(UniversePackage.Sealed(entries: split.sealed, bible: sealedBible))
             files[UniversePackage.sealedPath] = UniversePackage.seal(plain, id: m.id)
         }
 
@@ -252,14 +253,21 @@ enum UniverseLibrary {
                          designs: looks.guide.entries.filter { $0.kind == SharedDesignRules.kind }.count,
                          pictures: pictureCount, voices: cast.count, sealed: split.sealed.count)
         m.highlights = highlights(world: openWorld, guide: looks.guide)
+        m.formatVersion = UniversePackage.format(for: files)
         m.files = UniversePackage.list(files)
         files[UniversePackage.manifestPath] = try encoder.encode(m)
         return Export(data: ZipStore.write(files), manifest: m, leftOut: leftOut)
     }
 
-    /// Packs a universe written directly (a curated one) rather than taken from a story.
+    /// Packs a universe written directly (a curated one) rather than taken from a story. The timeline is open to
+    /// anyone who looks inside the file; what only the DM may know about an era goes in `sealedEras`. Throws when an era
+    /// gives a secret away or holds a change that can't be made.
     static func pack(_ manifest: UniverseManifest, world: World, sealed: [WorldEntry] = [], guide: VisualGuide,
+                     timeline: UniverseTimeline = UniverseTimeline(), sealedEras: [UniverseEraSecrets] = [],
                      bible: String = "", sealedBible: String? = nil, art: [String: Data] = [:]) throws -> Data {
+        let hides = manifest.secrets == .sealed
+        try checkEras(timeline, secrets: hides ? sealedEras : [], canon: CanonRules.Canon(
+            world: hides ? UniverseRules.joined(world, sealed: sealed) : world, looks: guide))
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
@@ -267,24 +275,45 @@ enum UniverseLibrary {
         var files: [String: Data] = [:]
         files[UniversePackage.worldPath] = try encoder.encode(world)
         files[UniversePackage.guidePath] = try encoder.encode(guide)
+        if !timeline.eras.isEmpty { files[UniversePackage.timelinePath] = try encoder.encode(timeline) }
         files[UniversePackage.voicesPath] = try encoder.encode([String: VoiceProfile]())
         if !bible.isEmpty { files[UniversePackage.biblePath] = Data(bible.utf8) }
         for (name, d) in art { files[UniversePackage.artFolder + name] = d }
-        if m.secrets == .sealed && (!sealed.isEmpty || sealedBible != nil) {
-            struct Sealed: Codable { var entries: [WorldEntry]; var bible: String? }
-            files[UniversePackage.sealedPath] = UniversePackage.seal(try encoder.encode(Sealed(entries: sealed, bible: sealedBible)), id: m.id)
+        if m.secrets == .sealed && (!sealed.isEmpty || sealedBible != nil || !sealedEras.isEmpty) {
+            let plain = UniversePackage.Sealed(entries: sealed, bible: sealedBible, eras: sealedEras.isEmpty ? nil : sealedEras)
+            files[UniversePackage.sealedPath] = UniversePackage.seal(try encoder.encode(plain), id: m.id)
         }
-        m.fanSources = UniverseRules.fanSources(guide.entries.map { $0.card?.source })
+        m.fanSources = UniverseRules.fanSources((guide.entries + timeline.eras.flatMap(\.looks)).map { $0.card?.source })
         m.counts = .init(entries: world.entries.count,
                          people: guide.entries.filter { $0.kind == "character" }.count,
                          kinds: guide.entries.filter { $0.kind == KindRules.kind }.count,
                          places: guide.entries.filter { $0.kind == "place" }.count,
                          designs: guide.entries.filter { $0.kind == SharedDesignRules.kind }.count,
-                         pictures: art.count, voices: 0, sealed: sealed.count)
+                         pictures: art.count, voices: 0,
+                         sealed: sealed.count + sealedEras.reduce(0) { $0 + $1.world.count })
         m.highlights = highlights(world: world, guide: guide)
+        m.formatVersion = UniversePackage.format(for: files)
         m.files = UniversePackage.list(files)
         files[UniversePackage.manifestPath] = try encoder.encode(m)
         return ZipStore.write(files)
+    }
+
+    /// Stops a universe whose eras wouldn't arrive as written: the maker hears of it, not the people who add it.
+    private static func checkEras(_ t: UniverseTimeline, secrets: [UniverseEraSecrets], canon: CanonRules.Canon) throws {
+        for e in t.eras {
+            if let p = e.world.first(where: { !($0.secret ?? "").isEmpty || !($0.knownBy ?? []).isEmpty }) {
+                throw DMError(message: "The era \(e.id) gives away a secret of \(p.id): it belongs in the sealed part.")
+            }
+        }
+        if let lost = secrets.first(where: { t.era($0.era) == nil }) { throw DMError(message: "There is no era \(lost.era) to hold its secrets.") }
+        let whole = UniverseEras.joined(t, secrets: secrets)
+        guard UniverseEras.fits(whole) else {
+            throw DMError(message: "Too many eras or changes: at most \(UniverseEras.maxEras) eras and \(UniverseEras.maxChanges) changes of a kind.")
+        }
+        // The last era holds every change.
+        if let last = whole.ordered.last, let issue = CanonRules.resolve(canon, timeline: whole, era: last.id)?.issues.first {
+            throw DMError(message: "An era's change to \(issue.id) can't be made: \(issue.message)")
+        }
     }
 
     /// Names a preview shows, from the open part only.
@@ -361,21 +390,32 @@ enum UniverseLibrary {
         var world = decode(World.self, UniversePackage.worldPath) ?? World()
         world.entries = Array(world.entries.prefix(UniversePackage.maxEntries)).map(UniverseRules.fresh)
         var guide = decode(VisualGuide.self, UniversePackage.guidePath) ?? VisualGuide()
-        guide.entries = Array(guide.entries.prefix(UniversePackage.maxEntries)).map { e in
+        func cleaned(_ e: VisualEntry) -> VisualEntry {
             var e = e
             e.photo = nil
             e.look = UniversePackage.capped(e.look)
             return safePictures(e, art: art)
         }
+        guide.entries = guide.entries.prefix(UniversePackage.maxEntries).map(cleaned)
         guide.style = UniversePackage.capped(guide.style)
+        // Eras that can't be read stop the import: without them the universe would pass for one with a single time.
+        var timeline = UniverseTimeline()
+        if o.files[UniversePackage.timelinePath] != nil {
+            guard let t = decode(UniverseTimeline.self, UniversePackage.timelinePath) else {
+                throw DMError(message: "The eras in this universe file can't be read. Ask for the file again.")
+            }
+            timeline = t
+        }
         var sealedBible: String? = nil
         if let s = o.files[UniversePackage.sealedPath] {
-            struct Sealed: Codable { var entries: [WorldEntry]; var bible: String? }
-            if let sealed = try? decoder.decode(Sealed.self, from: UniversePackage.unseal(s, id: m.id)) {
-                world = UniverseRules.joined(world, sealed: sealed.entries.prefix(UniversePackage.maxEntries).map(UniverseRules.fresh))
-                sealedBible = sealed.bible
+            guard let sealed = try? decoder.decode(UniversePackage.Sealed.self, from: UniversePackage.unseal(s, id: m.id)) else {
+                throw DMError(message: "The sealed part of this universe file can't be read. Ask for the file again.")
             }
+            world = UniverseRules.joined(world, sealed: sealed.entries.prefix(UniversePackage.maxEntries).map(UniverseRules.fresh))
+            sealedBible = sealed.bible
+            timeline = UniverseEras.joined(timeline, secrets: sealed.eras ?? [])
         }
+        timeline = UniverseEras.cleaned(timeline, look: cleaned)
         // A world entry must never carry a player's claim from someone else's table.
         world.entries = world.entries.filter { $0.tier != .claim }.map { e in
             var e = e
@@ -397,11 +437,11 @@ enum UniverseLibrary {
             let order = world.entries.map(\.id) + mine.entries.map(\.id).filter { merged[$0] != nil && index(world)[$0] == nil }
             var mergedWorld = World(entries: order.compactMap { merged[$0] })
             mergedWorld.entries = mergedWorld.entries.reduce(into: [WorldEntry]()) { acc, e in if !acc.contains(where: { $0.id == e.id }) { acc.append(e) } }
-            try plant(o, world: mergedWorld, base: world, guide: guide, sealedBible: sealedBible, into: u, store: store, curated: curated, own: have.own)
+            try plant(o, world: mergedWorld, base: world, guide: guide, timeline: timeline, sealedBible: sealedBible, into: u, store: store, curated: curated, own: have.own)
             return Installed(universe: u, updated: true, outcomes: outcomes)
         }
         let u = store.createUniverse(name: LibraryRules.cleanName(m.title) ?? "Shared universe")
-        try plant(o, world: world, base: world, guide: guide, sealedBible: sealedBible, into: u, store: store, curated: curated, own: false)
+        try plant(o, world: world, base: world, guide: guide, timeline: timeline, sealedBible: sealedBible, into: u, store: store, curated: curated, own: false)
         return Installed(universe: u, updated: false)
     }
 
@@ -441,8 +481,8 @@ enum UniverseLibrary {
         return e
     }
 
-    private static func plant(_ o: Opened, world: World, base: World, guide: VisualGuide, sealedBible: String?, into u: UniverseMeta,
-                              store: StoryStore, curated: Bool, own: Bool) throws {
+    private static func plant(_ o: Opened, world: World, base: World, guide: VisualGuide, timeline: UniverseTimeline, sealedBible: String?,
+                              into u: UniverseMeta, store: StoryStore, curated: Bool, own: Bool) throws {
         let fm = FileManager.default
         let seed = store.seedDir(u)
         let art = seed.appendingPathComponent("art", isDirectory: true)
@@ -465,6 +505,8 @@ enum UniverseLibrary {
         store.store(world, seed.appendingPathComponent("world.json"))
         store.store(base, seed.appendingPathComponent("base-world.json"))
         store.store(guide, seed.appendingPathComponent("looks.json"))
+        // A version without eras leaves none of the last one's behind.
+        if timeline.eras.isEmpty { try? fm.removeItem(at: store.timelineURL(u)) } else { store.store(timeline, store.timelineURL(u)) }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         let voices = o.files[UniversePackage.voicesPath].flatMap { try? decoder.decode([String: VoiceProfile].self, from: $0) } ?? [:]
@@ -491,6 +533,11 @@ struct LibraryInfo: Codable, Hashable {
 
 extension StoryStore {
     func seedDir(_ u: UniverseMeta) -> URL { dir(u).appendingPathComponent("seed", isDirectory: true) }
+
+    func timelineURL(_ u: UniverseMeta) -> URL { seedDir(u).appendingPathComponent("timeline.json") }
+
+    /// The universe's eras; none for a universe with one time only, or one made on this phone.
+    func timeline(for u: UniverseMeta) -> UniverseTimeline { load(UniverseTimeline.self, timelineURL(u)) ?? UniverseTimeline() }
 
     func libraryInfo(for u: UniverseMeta) -> LibraryInfo? {
         load(LibraryInfo.self, dir(u).appendingPathComponent("library.json"))

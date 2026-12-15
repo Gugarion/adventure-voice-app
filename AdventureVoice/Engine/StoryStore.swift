@@ -359,7 +359,7 @@ final class StoryStore {
     }
 
     @discardableResult
-    func createStory(title: String, bible: String, universe: UniverseMeta? = nil, openingNote: String? = nil) -> StoryMeta {
+    func createStory(title: String, bible: String, universe: UniverseMeta? = nil, era: String? = nil, openingNote: String? = nil) -> StoryMeta {
         var s = StoryMeta(title: title)
         s.universeID = universe?.id
         s.openingNote = openingNote
@@ -370,8 +370,8 @@ final class StoryStore {
         save(s)
         saveBible(bible, for: s)
         // A new story in a universe inherits the universe's art style and established looks: a shared universe's
-        // seed, planted with its base (Engine/StoryPlanting.swift), or else the looks of a story already in it.
-        if let universe, !plant(universe, in: s), let sibling = stories(in: universe).first(where: { $0.id != s.id && !visualGuide(for: $0).entries.isEmpty }) {
+        // seed at the chosen era, planted with its base (Engine/StoryPlanting.swift), or else the looks of a story already in it.
+        if let universe, !plant(universe, in: s, era: era), let sibling = stories(in: universe).first(where: { $0.id != s.id && !visualGuide(for: $0).entries.isEmpty }) {
             saveVisualGuide(visualGuide(for: sibling), for: s)
         }
         return s
@@ -447,12 +447,23 @@ final class StoryStore {
         var text = "# Universe: \(u.name)\n\n"
         if let rule = libraryInfo(for: u)?.manifest.ceiling?.dmRule { text += "**Limit for this universe:** \(rule)\n\n" }
         text += bible.isEmpty ? "(The universe bible is empty: this is a new universe. Build it during session zero.)" : bible
+        // The bible covers all of the universe's history; the story stands at one point of it.
+        let timeline = timeline(for: u)
+        let now = storyTime(of: story, in: u, timeline: timeline)
+        if let era = now {
+            text += "\n\n## When this story takes place\n**\(era.title).** \(era.summary)\nThe world entries and looks are already as they stand then. Anything the universe's history places later hasn't happened yet: never treat it as past or known. The same goes for other stories marked as later."
+        }
+        func when(_ other: StoryMeta) -> String {
+            guard let now, let then = storyTime(of: other, in: u, timeline: timeline) else { return "" }
+            let place = then.order == now.order ? "the same time as this story" : then.order < now.order ? "earlier than this story" : "later than this story"
+            return "\(then.title), \(place), "
+        }
         let others = stories(in: u).filter { $0.id != story.id }.sorted { $0.created < $1.created }
         text += "\n\n## Other stories in this universe\n"
         if others.isEmpty { text += "(none yet: this is the first story here)" }
         for o in others {
             let summary = o.universeSummary?.trimmingCharacters(in: .whitespacesAndNewlines)
-            text += "\n- \(o.title) (chapter \(o.chapter)): " + ((summary?.isEmpty == false) ? summary! : "no summary yet.")
+            text += "\n- \(o.title) (" + when(o) + "chapter \(o.chapter)): " + ((summary?.isEmpty == false) ? summary! : "no summary yet.")
         }
         return text
     }
