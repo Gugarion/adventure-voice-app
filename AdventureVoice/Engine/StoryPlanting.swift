@@ -8,8 +8,11 @@ struct Planting: Codable, Equatable {
     /// The universe's version the story was planted from or last updated to; nil for a story planted before this
     /// file existed (its first update has no base: every difference is the host's choice).
     var universeVersion: Int?
-    /// The universe era the story started in (universe eras come later; nil means the universe as it is).
+    /// The universe era the story started in (Core/UniverseEras.swift), kept for good. Nil: the universe as it is,
+    /// because it had no eras when the story started.
     var era: String? = nil
+    /// That era as it was when the story last took the universe's canon.
+    var eraLabel: UniverseEraLabel? = nil
     var planted: Date
     var updated: Date? = nil
     /// Art files that came from the universe: the only ones an update may delete once nothing uses them.
@@ -57,11 +60,30 @@ extension StoryStore {
         try? FileManager.default.removeItem(at: baseLooksURL(s))
     }
 
-    /// The universe's canon now: its seed's world and looks. Nil for a universe without a seed.
-    func universeCanon(_ u: UniverseMeta) -> CanonRules.Canon? {
+    /// The universe's canon now, at an era: its seed's world and looks with the era's changes. Nil for a universe
+    /// without a seed, and for an era it no longer has.
+    func universeCanon(_ u: UniverseMeta, era: String?) -> CanonRules.Canon? {
         let seed = seedDir(u)
         guard let looks = load(VisualGuide.self, seed.appendingPathComponent("looks.json")) else { return nil }
-        return CanonRules.Canon(world: load(World.self, seed.appendingPathComponent("world.json")) ?? World(), looks: looks)
+        let canon = CanonRules.Canon(world: load(World.self, seed.appendingPathComponent("world.json")) ?? World(), looks: looks)
+        return era == nil ? canon : CanonRules.resolve(canon, timeline: timeline(for: u), era: era)?.canon
+    }
+
+    /// True when the universe's version here no longer has the era the story started in. The story then keeps what it
+    /// has and isn't offered updates: the universe without the era would undo everything the era changed.
+    func universeEraGone(for p: Planting, in u: UniverseMeta) -> Bool {
+        guard let era = p.era else { return false }
+        return timeline(for: u).era(era) == nil
+    }
+
+    /// When a story takes place on its universe's timeline, for the DM. A story without an era in a universe that has
+    /// them (started before it had any, or moved here) stands on the universe as it is before the first one, which is
+    /// also what its updates compare with. Nil when neither the universe nor the story knows any eras.
+    func storyTime(of s: StoryMeta, in u: UniverseMeta, timeline: UniverseTimeline) -> UniverseEraLabel? {
+        if let p = savedPlanting(for: s), p.universe == u.id, let era = p.era { return timeline.era(era)?.label ?? p.eraLabel }
+        return timeline.ordered.first.map {
+            UniverseEraLabel(title: "Before \($0.title)", summary: "None of the universe's eras has begun.", order: .min)
+        }
     }
 
     /// The seed's art files.
@@ -72,30 +94,32 @@ extension StoryStore {
     }
 
     /// Gives a new story a copy of its universe's seed and keeps it as the story's base. Returns false when the
-    /// universe has no seed (one made on this phone), so the caller can fall back.
+    /// universe has no seed (one made on this phone), so the caller can fall back. In a universe with eras the story
+    /// starts in `era`, or in the earliest.
     @discardableResult
-    func plant(_ u: UniverseMeta, in s: StoryMeta) -> Bool {
-        guard let canon = universeCanon(u) else { return false }
+    func plant(_ u: UniverseMeta, in s: StoryMeta, era picked: String? = nil) -> Bool {
+        let era = timeline(for: u).starting(picked)
+        guard let canon = universeCanon(u, era: era?.id) else { return false }
         saveWorld(canon.world, for: s)
         saveVisualGuide(canon.looks, for: s)
         if let voices = load([String: VoiceProfile].self, seedDir(u).appendingPathComponent("voices.json")), !voices.isEmpty {
             saveVoices(voices, for: s)
         }
-        let copied = copySeedArt(u, into: s, only: nil)
+        let copied = copySeedArt(u, into: s, only: CanonRules.artFiles(canon))     // not the other eras' pictures
         saveBase(canon, for: s)
-        savePlanting(Planting(universe: u.id, universeVersion: libraryInfo(for: u)?.manifest.version, planted: Date(),
+        savePlanting(Planting(universe: u.id, universeVersion: libraryInfo(for: u)?.manifest.version, era: era?.id, eraLabel: era?.label, planted: Date(),
                               plantedArt: copied), for: s)
         return true
     }
 
-    /// Copies seed pictures into the story's art folder (`only` limits which), never over a file already there.
+    /// Copies the seed pictures in `only` into the story's art folder, never over a file already there.
     /// Returns the names copied.
     @discardableResult
-    func copySeedArt(_ u: UniverseMeta, into s: StoryMeta, only: Set<String>?) -> [String] {
+    func copySeedArt(_ u: UniverseMeta, into s: StoryMeta, only: Set<String>) -> [String] {
         let fm = FileManager.default
         try? fm.createDirectory(at: artDir(s), withIntermediateDirectories: true)
         var copied: [String] = []
-        for file in seedArt(u) where only?.contains(file.lastPathComponent) ?? true {
+        for file in seedArt(u) where only.contains(file.lastPathComponent) {
             let to = artDir(s).appendingPathComponent(file.lastPathComponent)
             if !fm.fileExists(atPath: to.path), (try? fm.copyItem(at: file, to: to)) != nil { copied.append(file.lastPathComponent) }
         }
@@ -108,7 +132,7 @@ extension StoryStore {
     func planting(for s: StoryMeta) -> Planting? {
         let saved = savedPlanting(for: s)
         if let saved, saved.universe == s.universeID { return saved }
-        guard let u = universe(s.universeID), universeCanon(u) != nil else { return nil }
+        guard let u = universe(s.universeID), universeCanon(u, era: nil) != nil else { return nil }
         if saved != nil {
             // What another universe planted is no base for this one; its pictures are swept once unused.
             removeBase(for: s)
@@ -126,7 +150,7 @@ extension StoryStore {
               FileManager.default.fileExists(atPath: seedDir(u).appendingPathComponent("looks.json").path),
               let have = libraryInfo(for: u)?.manifest.version else { return false }
         guard let p = savedPlanting(for: s), p.universe == u.id else { return true }   // legacy or moved, not opened since
-        return p.universeVersion != have
+        return p.universeVersion != have && !universeEraGone(for: p, in: u)
     }
 }
 
@@ -148,7 +172,7 @@ extension GameSession {
     /// What an update would do, or nil when the story has no universe to update from.
     func universeUpdate() -> UniverseUpdate? {
         guard let planting = store.planting(for: story), let u = store.universe(planting.universe),
-              let theirs = store.universeCanon(u) else { return nil }
+              let theirs = store.universeCanon(u, era: planting.era) else { return nil }
         let host = WorldRules.Viewer.host(character: hostCharacterID, spoilers: worldSpoilers)
         // An entry the story has is shown only as this story shows it; the universe's view counts only for what's new.
         let ours = Set(world.entries.map(\.id))
@@ -163,6 +187,12 @@ extension GameSession {
         return UniverseUpdate(universe: u.name, from: planting.universeVersion, to: store.libraryInfo(for: u)?.manifest.version, plan: plan)
     }
 
+    /// Why there's nothing to update from, when it's because the story's era is gone from its universe.
+    var universeEraGone: Bool {
+        guard let p = store.planting(for: story), let u = store.universe(p.universe) else { return false }
+        return store.universeEraGone(for: p, in: u)
+    }
+
     /// True while the last update can still be undone (until the next turn).
     var canUndoUniverseUpdate: Bool { FileManager.default.fileExists(atPath: store.plantingUndoURL(story).path) }
 
@@ -173,10 +203,11 @@ extension GameSession {
     /// badge goes away (a new version that changed only the bible or the voices, a legacy story with nothing new).
     func noteUpToDate(with update: UniverseUpdate) {
         guard update.plan.isEmpty, canChangeFromUniverse, var planting = store.planting(for: story),
-              let u = store.universe(planting.universe), let theirs = store.universeCanon(u),
+              let u = store.universe(planting.universe), let theirs = store.universeCanon(u, era: planting.era),
               planting.universeVersion != update.to || store.baseCanon(for: story) == nil else { return }
         store.saveBase(theirs, for: story)
         planting.universeVersion = update.to
+        planting.eraLabel = store.timeline(for: u).era(planting.era)?.label
         store.savePlanting(planting, for: story)
     }
 
@@ -186,7 +217,7 @@ extension GameSession {
         guard canChangeFromUniverse else { return }
         finishUniverseUpdate()                  // an earlier update's Undo ends here (its sweep first, then the planting is read)
         guard var planting = store.planting(for: story), let u = store.universe(planting.universe),
-              let theirs = store.universeCanon(u), let update = universeUpdate() else { return }
+              let theirs = store.universeCanon(u, era: planting.era), let update = universeUpdate() else { return }
         let mine = canon
         let merged = CanonRules.apply(update.plan, mine: mine, theirs: theirs, useTheirs: useTheirs)
         let base = store.baseCanon(for: story)
@@ -208,6 +239,7 @@ extension GameSession {
         store.saveVisualGuide(merged.looks, for: story)
         store.saveBase(theirs, for: story)
         planting.universeVersion = update.to
+        planting.eraLabel = store.timeline(for: u).era(planting.era)?.label
         planting.updated = Date()
         planting.plantedArt += copied.filter { !planting.plantedArt.contains($0) }
         store.savePlanting(planting, for: story)

@@ -32,21 +32,31 @@ enum UniverseRules {
     /// Kinds of entry that record what happened in a story rather than what exists.
     static let storyKinds: Set<WorldEntry.Kind> = [.event, .thread]
 
-    /// Entries whose status changed in play, for the export's "Changed in your story" step.
-    static func changedInPlay(_ w: World) -> [WorldEntry] {
-        w.entries.filter { !storyKinds.contains($0.kind) && $0.tier != .claim && [.dead, .gone, .resolved].contains($0.status) }
+    /// True when play ended this entry (a death, a fall). One that was already so in the canon the story took from
+    /// its universe (`base`), by its setting or its era, is part of the world.
+    static func endedInPlay(_ e: WorldEntry, base: World?) -> Bool {
+        [.dead, .gone, .resolved].contains(e.status) && base?.entry(e.id)?.status != e.status
+    }
+
+    /// Entries whose status changed in play, for the export's "Changed in your story" step: the ones that may be
+    /// named, and how many more the host hasn't discovered.
+    static func changedInPlay(_ w: World, base: World?) -> (named: [WorldEntry], hidden: Int) {
+        let all = w.entries.filter { !storyKinds.contains($0.kind) && $0.tier != .claim && endedInPlay($0, base: base) }
+        let named = all.filter { $0.common || $0.revealed }
+        return (named, all.count - named.count)
     }
 
     /// The universe's part of a story's world. `keep` says which entries to keep at all (the creator's per-entry
-    /// switches and the picture choices are applied by the caller); `changed` holds choices for entries play changed.
-    static func split(_ w: World, mode: UniverseManifest.SecretMode, changed: [String: ChangedChoice] = [:],
+    /// switches and the picture choices are applied by the caller); `changed` holds choices for entries play changed,
+    /// told apart by `base`, the canon the story took from its universe (nil when it has none).
+    static func split(_ w: World, base: World? = nil, mode: UniverseManifest.SecretMode, changed: [String: ChangedChoice] = [:],
                       leaveOut: Set<String> = []) -> WorldSplit {
         var visible: [WorldEntry] = []
         var sealed: [WorldEntry] = []
         var leftOutChanged: [String] = []
         for var e in w.entries {
             guard !storyKinds.contains(e.kind), e.tier != .claim, e.status != .retired, !leaveOut.contains(e.id) else { continue }
-            if [.dead, .gone, .resolved].contains(e.status) {
+            if endedInPlay(e, base: base) {
                 switch changed[e.id] ?? .leaveOut {
                 case .leaveOut: leftOutChanged.append(e.id); continue
                 case .keepAsNow: break

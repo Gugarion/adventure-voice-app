@@ -416,6 +416,8 @@ private struct NewStorySheet: View {
     @State private var title = ""
     @State private var choice = "none"          // "none", "new", or a universe id
     @State private var newUniverseName = ""
+    @State private var eras: [UniverseEra] = []      // the chosen universe's, when there are two or more
+    @State private var era = ""
     @State private var quickStart = false
     @State private var withFriends = false
     @State private var rules: TableRules?         // set in the optional wizard, saved with the new story
@@ -439,6 +441,7 @@ private struct NewStorySheet: View {
                 } footer: {
                     Text("Stories in the same universe share a world, its history and its characters. The DM weaves in what happened in the other stories.")
                 }
+                if !eras.isEmpty { EraPicker(eras: eras, choice: $era) }
                 Section {
                     Toggle("Start with friends", isOn: $withFriends)
                 } footer: {
@@ -480,6 +483,10 @@ private struct NewStorySheet: View {
                 }
             }
             .onAppear { if let u = initialUniverse { choice = u.id.uuidString } }
+            .onChange(of: choice) {
+                eras = universes.first { $0.id.uuidString == choice }.map { StoryStore.shared.timeline(for: $0).choices } ?? []
+                era = eras.first?.id ?? ""
+            }
             .window(isPresented: $settingRules) { TableRulesWizard(rules: rules ?? TableRules()) { rules = $0 } }
         }
     }
@@ -494,7 +501,7 @@ private struct NewStorySheet: View {
         }
         var story = store.createStory(
             title: title.trimmingCharacters(in: .whitespaces).isEmpty ? "New adventure" : title,
-            bible: "", universe: universe,
+            bible: "", universe: universe, era: era.isEmpty ? nil : era,
             openingNote: quickStart ? "Quick start." : nil)
         if withFriends { story.lobby = true; store.save(story) }
         if let rules { store.saveTableRules(rules, for: story) }

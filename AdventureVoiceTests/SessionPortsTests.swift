@@ -922,6 +922,31 @@ extension SessionPortsTests {
         XCTAssertEqual(store.savedPlanting(for: story)?.plantedArt, ["orla-2.png"])
     }
 
+    func testAnUpdateComesInAtTheStorysEra() throws {
+        let id = UUID()
+        let u = try UniverseLibrary.install(try UniverseLibrary.open(UniverseErasTests.universeFile(id: id)), store: store).universe
+        let story = store.createStory(title: "New run", bible: "", universe: u, era: "rebuilding")
+        let session = GameSession(story: story, settings: settings, narrator: narrator, listener: listener, table: table,
+                                  cloud: cloud, platform: platform, pictures: pictures, store: store)
+        XCTAssertTrue(session.universeUpdate()?.plan.isEmpty ?? false, "the era's own changes are nothing new")
+
+        // Version 2 changes a look no era touches.
+        _ = try UniverseLibrary.install(try UniverseLibrary.open(UniverseErasTests.universeFile(id: id, version: 2, keeper: "white hair")), store: store)
+        XCTAssertEqual(session.universeUpdate()?.plan.all.map(\.id), ["look:keeper"])
+        session.updateFromUniverse(useTheirs: [])
+        XCTAssertEqual(session.visualGuide.entry("keeper")?.look, "white hair")
+        XCTAssertEqual(session.visualGuide.entry("orla")?.look, "grey cloak")
+        XCTAssertEqual(session.world.entry("mill")?.known, "A new stone mill.")
+        XCTAssertEqual(store.savedPlanting(for: story)?.era, "rebuilding", "a story stays in its era")
+        XCTAssertFalse(store.universeUpdateWaiting(for: story))
+
+        // Version 3 has no eras any more: nothing is offered, and the window says why.
+        _ = try UniverseLibrary.install(try UniverseLibrary.open(
+            UniverseErasTests.universeFile(id: id, version: 3, timeline: UniverseTimeline())), store: store)
+        XCTAssertNil(session.universeUpdate())
+        XCTAssertTrue(session.universeEraGone)
+    }
+
     func testANewVersionWithNothingNewClearsTheBadgeWhenLookedAt() throws {
         let id = UUID()
         let first = try StoryPlantingTests.universeFile(id: id, version: 1, mill: "A mill.", orla: "red coat", picture: "orla-1.png")

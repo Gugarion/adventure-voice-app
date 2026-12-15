@@ -13,6 +13,8 @@ struct LayoutGallery: View {
         case tours, welcome
         case universe                     // a shared universe's page, before it's added
         case universeUpdate               // Update from universe, with something in every section
+        case universeEraGone              // Update from universe when the story's era is gone, with an Undo left
+        case eraPicker                    // New story's choice of era
         case rowActions                   // rows with their "…" button
         case namePage, namePageGuest      // a name's page on the host's phone and on a joined phone
         case lookWindows, rowWindows      // the window tests (WindowStaysOpenUITests), not the layout pictures
@@ -169,6 +171,14 @@ struct LayoutGallery: View {
                 }
             } else if screen == .universeUpdate {
                 UniverseUpdateList(update: Self.sampleUniverseUpdate, canUndo: true, apply: { _ in }, undo: {})
+            } else if screen == .universeEraGone {
+                UniverseUpdateList(update: nil, canUndo: true, apply: { _ in }, undo: {}, eraGone: true)
+            } else if screen == .eraPicker {
+                NavigationStack {
+                    Form { EraPicker(eras: Self.sampleEras, choice: .constant("winter")) }
+                        .navigationTitle("New story")
+                        .navigationBarTitleDisplayMode(.inline)
+                }
             } else if screen == .welcome {
                 // The first screen on a new install, with its three choices.
                 WelcomeView(done: { _ in })
@@ -308,10 +318,18 @@ struct LayoutGallery: View {
             // longest step, with an outlined spot under them.
             ForEach(Self.tourCards, id: \.self) { run in TourCard(run: run) }
         case .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .namePage, .namePageGuest, .lookWindows, .rowWindows, .tableRules, .tableRulesGuest, .tableRulesWizard, .codex, .codexGuest, .storySoFar,
-             .privacy, .statsQuestion, .sharedScreen, .themes, .themeEditor, .storyTheme, .welcome, .universe, .universeUpdate, .rowActions:
+             .privacy, .statsQuestion, .sharedScreen, .themes, .themeEditor, .storyTheme, .welcome, .universe, .universeUpdate, .universeEraGone, .eraPicker, .rowActions:
             EmptyView()
         }
     }
+
+    /// A made-up universe's eras: a long name, a long summary, and one without any.
+    private static let sampleEras = [
+        UniverseEra(id: "founding", title: "The Founding of the Lantern Road", order: 1,
+                    summary: "The first lanterns are lit between the hill towns, and nobody agrees who should keep them burning."),
+        UniverseEra(id: "winter", title: "The Long Winter", order: 2,
+                    summary: "The harbour has frozen shut for a third year. The towns share what they have, or don't."),
+        UniverseEra(id: "thaw", title: "After the Thaw", order: 3)]
 
     /// A made-up universe's newer version: one of each kind of change, the longest names, and two hidden.
     private static var sampleUniverseUpdate: GameSession.UniverseUpdate {

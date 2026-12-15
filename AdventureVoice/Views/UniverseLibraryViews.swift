@@ -185,6 +185,7 @@ struct ShareUniverseView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var options: UniverseLibrary.ExportOptions
     @State private var changed: [WorldEntry] = []
+    @State private var changedHidden = 0
     @State private var players: [VisualEntry] = []
     @State private var preview: [UniverseLibrary.LeftOut] = []
     @State private var made: URL?
@@ -222,7 +223,7 @@ struct ShareUniverseView: View {
                 } else {
                     nameSection
                     includeSection
-                    if !changed.isEmpty { changedSection }
+                    if !changed.isEmpty || changedHidden > 0 { changedSection }
                     if !players.isEmpty { playersSection }
                     if !preview.isEmpty { privacySection }
                     creditSection
@@ -273,6 +274,11 @@ struct ShareUniverseView: View {
                 Picker(e.name, selection: Binding(get: { options.changed[e.id] ?? .leaveOut }, set: { options.changed[e.id] = $0 })) {
                     ForEach(UniverseRules.ChangedChoice.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
+            }
+            if changedHidden > 0 {
+                Text(changedHidden == 1 ? "1 entry you haven't discovered yet is left out."
+                                        : "\(changedHidden) entries you haven't discovered yet are left out.")
+                    .foregroundStyle(.secondary)
             }
         } header: {
             Text("Changed in your story")
@@ -353,7 +359,7 @@ struct ShareUniverseView: View {
 
     private func load() {
         let store = StoryStore.shared
-        changed = UniverseRules.changedInPlay(store.world(for: story))
+        (changed, changedHidden) = UniverseRules.changedInPlay(store.world(for: story), base: store.baseCanon(for: story)?.world)
         let keys = UniverseLibrary.playerKeys(story: story, store: store)
         players = store.visualGuide(for: story).entries.filter { keys.contains($0.key) && $0.photo == nil }
         refreshPreview()

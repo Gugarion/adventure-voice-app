@@ -164,8 +164,9 @@ enum WorldRules {
     /// Applies patches in order. A host ruling (locked entry) can't be changed by the DM; a field can't be
     /// emptied (retire it with a reason instead); links must point at entries that exist; a design's look, once
     /// written, isn't reworded (the DM changes it as a new era instead, as visual guide designs work today).
-    /// Statements from a player become claims.
-    static func apply(_ patches: [Patch], to world: World, by source: WorldEntry.Source, chapter: Int)
+    /// Statements from a player become claims. `newEra` is for a universe's own eras (Core/UniverseEras.swift), where
+    /// time has passed: those may change an entry the host fixed and what a design looks like.
+    static func apply(_ patches: [Patch], to world: World, by source: WorldEntry.Source, chapter: Int, newEra: Bool = false)
         -> (world: World, issues: [Issue]) {
         var w = world
         var issues: [Issue] = []
@@ -177,7 +178,7 @@ enum WorldRules {
             if let i = w.entries.firstIndex(where: { $0.id == id }) {
                 e = w.entries[i]
                 isNew = false
-                if e.tier == .locked && source != .host {
+                if e.tier == .locked && source != .host && !newEra {
                     issues.append(Issue(id: id, message: "\(e.name) is fixed by the host and can't be changed."))
                     continue
                 }
@@ -202,7 +203,7 @@ enum WorldRules {
             if let look = p.look {
                 let t = look.trimmingCharacters(in: .whitespacesAndNewlines)
                 if t.isEmpty { emptied.append("look") }
-                else if e.kind == .design, let old = e.look, !old.isEmpty, old != t, !isNew {
+                else if e.kind == .design, let old = e.look, !old.isEmpty, old != t, !isNew, !newEra {
                     issues.append(Issue(id: id, message: "\(e.name)'s look is locked; change it as a new era instead."))
                 } else { e.look = t }
             }
