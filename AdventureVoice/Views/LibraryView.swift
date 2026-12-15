@@ -24,6 +24,7 @@ struct LibraryView: View {
     @State private var renamingUniverse: UniverseMeta?
     @State private var renameText = ""
     @State private var tables: [UUID: (friends: Int, waiting: Int)] = [:]   // stories played with friends
+    @State private var universeNews: Set<UUID> = []                        // stories whose universe has a newer version
     @State private var showTutorial = false
     @State private var openedUniverse: OpenedUniverse?        // a universe file being previewed
     @State private var sharingUniverseOf: StoryMeta?           // making a universe file from this story
@@ -304,6 +305,10 @@ struct LibraryView: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(s.title).font(.headline)
+                    // A newer version of its universe is waiting; nothing changes until the host updates from the story menu.
+                    if universeNews.contains(s.id) {
+                        Label("Universe update", systemImage: "arrow.down.circle").font(.caption).foregroundStyle(.theme(.accent))
+                    }
                     HStack(spacing: 4) {
                         Text(SessionZero.label(chapter: s.chapter, complete: s.chapterComplete, setup: s.inSessionZero == true))
                         Text("·")
@@ -390,6 +395,7 @@ struct LibraryView: View {
         stories = StoryStore.shared.stories()
         universes = StoryStore.shared.universes()
         curated = CuratedUniverses.offered()
+        universeNews = Set(stories.filter { StoryStore.shared.universeUpdateWaiting(for: $0) }.map(\.id))
         var t: [UUID: (friends: Int, waiting: Int)] = [:]
         for s in stories {
             let party = StoryStore.shared.party(for: s)

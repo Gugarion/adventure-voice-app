@@ -12,6 +12,7 @@ struct LayoutGallery: View {
         case themes, themeEditor, storyTheme
         case tours, welcome
         case universe                     // a shared universe's page, before it's added
+        case universeUpdate               // Update from universe, with something in every section
         case rowActions                   // rows with their "…" button
         case namePage, namePageGuest      // a name's page on the host's phone and on a joined phone
         case lookWindows, rowWindows      // the window tests (WindowStaysOpenUITests), not the layout pictures
@@ -166,6 +167,8 @@ struct LayoutGallery: View {
                 if let kingdom = CuratedUniverses.bundled().first {
                     UniversePreviewView(item: OpenedUniverse(opened: kingdom, curated: true))
                 }
+            } else if screen == .universeUpdate {
+                UniverseUpdateList(update: Self.sampleUniverseUpdate, canUndo: true, apply: { _ in }, undo: {})
             } else if screen == .welcome {
                 // The first screen on a new install, with its three choices.
                 WelcomeView(done: { _ in })
@@ -305,9 +308,24 @@ struct LayoutGallery: View {
             // longest step, with an outlined spot under them.
             ForEach(Self.tourCards, id: \.self) { run in TourCard(run: run) }
         case .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .namePage, .namePageGuest, .lookWindows, .rowWindows, .tableRules, .tableRulesGuest, .tableRulesWizard, .codex, .codexGuest, .storySoFar,
-             .privacy, .statsQuestion, .sharedScreen, .themes, .themeEditor, .storyTheme, .welcome, .universe, .rowActions:
+             .privacy, .statsQuestion, .sharedScreen, .themes, .themeEditor, .storyTheme, .welcome, .universe, .universeUpdate, .rowActions:
             EmptyView()
         }
+    }
+
+    /// A made-up universe's newer version: one of each kind of change, the longest names, and two hidden.
+    private static var sampleUniverseUpdate: GameSession.UniverseUpdate {
+        func c(_ area: CanonRules.Area, _ key: String, _ name: String?, _ o: UniverseRules.Outcome) -> CanonRules.Change {
+            CanonRules.Change(area: area, key: key, name: name, outcome: o)
+        }
+        var plan = CanonRules.Plan()
+        plan.added = [c(.world, "salt-gate", "The Salt Gate of the Drowned Harbour", .added), c(.look, "odo", "Odo the Tinker", .added),
+                      c(.world, "under", nil, .added)]
+        plan.changed = [c(.look, "kit", "Kit", .takeTheirs), c(.style, CanonRules.styleKey, "Art style", .takeTheirs)]
+        plan.conflicts = [c(.world, "ford", "The Ford Where the Lantern Road Ends", .conflict), c(.look, "mira", "Mira Fen", .conflict),
+                          c(.look, "shade", nil, .conflict)]
+        plan.removed = [c(.world, "mill", "Old Mill", .removedByThem)]
+        return GameSession.UniverseUpdate(universe: "The Lantern Road Country", from: 2, to: 3, plan: plan)
     }
 
     private static func name(_ id: UUID) -> String { names[id] ?? "A player" }

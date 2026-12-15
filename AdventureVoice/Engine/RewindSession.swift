@@ -148,6 +148,7 @@ extension GameSession {
                              // The table rules and theme are the table's settings, not the story's state: they stay as
                              // they are now. (Left out, a step back used to delete them.)
                              tableRules: store.tableRules(for: story), tableTheme: store.tableTheme(for: story)))
+        steppedBack(to: point.created)              // an Update from universe after this point is forgotten
         store.saveMessages(Array(chapterMessages.prefix(point.messageCount)), for: story, chapter: story.chapter)
         store.removeChapters(after: story.chapter, for: story)
         // Pictures made after this point are unlinked, not deleted; Free up space removes them later. A turn whose

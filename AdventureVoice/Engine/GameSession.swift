@@ -162,6 +162,7 @@ final class GameSession: ObservableObject {
         self.world = store.world(for: story)          // moves an older story's lore over the first time
         self.worldSpoilers = store.worldSpoilers(for: story)
         self.hostNotes = store.hostNotes(for: story)
+        _ = store.planting(for: story)                // a story started before plantings were kept gets one now
         store.moveOldPronunciations(for: story)
         self.pronunciations = store.pronunciations(for: story)
         loadChapter()
@@ -549,6 +550,7 @@ final class GameSession: ObservableObject {
             retryOnReturn = false
             store.saveMessages(messages, for: story, chapter: story.chapter)
             store.save(story)
+            finishUniverseUpdate()                    // an update's Undo lasts until the next turn
             if party.isMultiplayer { party.roundStarted = Date(); saveParty() }
             keepPendingPoint()
             liveText = ""
@@ -635,6 +637,14 @@ final class GameSession: ObservableObject {
     func setVoice(_ profile: VoiceProfile, for key: String) {
         voices[key] = profile
         store.saveVoices(voices, for: story)
+        narrator.castUsesNeural = castUsesNeural
+    }
+
+    /// Every voice at once: Update from universe and its Undo (Engine/StoryPlanting.swift).
+    func replaceVoices(_ all: [String: VoiceProfile]) {
+        guard all != voices else { return }
+        voices = all
+        store.saveVoices(all, for: story)
         narrator.castUsesNeural = castUsesNeural
     }
 

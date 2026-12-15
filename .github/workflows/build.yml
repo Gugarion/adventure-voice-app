@@ -3,6 +3,10 @@ name: Build check
 on:
   push:
   workflow_dispatch:
+# A newer push on the same branch replaces an older run: Mac runners are scarce, so the stale run lets go of them.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   compile:
     runs-on: macos-latest
@@ -70,7 +74,8 @@ jobs:
   # uploaded as the "layout-shots" artifact, pass or fail. Free on a public repository.
   layout:
     runs-on: macos-latest
-    timeout-minutes: 60
+    # Took 54 min on 2026-12-14 with every screen at three sizes; each new screen adds a few minutes.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - name: Use the newest Xcode on the runner
