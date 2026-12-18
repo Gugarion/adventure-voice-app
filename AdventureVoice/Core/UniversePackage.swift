@@ -242,7 +242,10 @@ enum UniversePackage {
     }
 
     /// The oldest format that can hold these files.
-    static func format(for files: [String: Data]) -> Int { files[timelinePath] == nil ? 1 : 2 }
+    /// Version 2 added the timeline and plates (a look's line-up, turnaround or building plate).
+    static func format(for files: [String: Data]) -> Int {
+        files[timelinePath] != nil || files.keys.contains { $0.hasPrefix(artFolder + PlateRules.filePrefix) } ? 2 : 1
+    }
 
     /// Brings an older manifest up to the current format, one version at a time. Version 1 is the first, and its
     /// manifest reads as it is: it has no timeline, so the universe has one time only.

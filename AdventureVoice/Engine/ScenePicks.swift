@@ -8,6 +8,7 @@ extension GameSession {
         var used = Set(visualGuide.entries.compactMap(\.referenceImage))
         used.formUnion(visualGuide.entries.flatMap { ($0.layers ?? []).compactMap(\.sheet) })
         used.formUnion(visualGuide.entries.compactMap(\.photo))
+        used.formUnion(PlateRules.files(visualGuide.entries))
         used.formUnion(world.entries.compactMap(\.picture))
         return used
     }

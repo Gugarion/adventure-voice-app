@@ -64,6 +64,8 @@ struct VisualEntry: Codable, Identifiable, Hashable {
     var wornBy: [String]? = nil
     /// For a place: exterior, interior, landscape or settlement (PlaceRules.Setting).
     var setting: String? = nil
+    /// Pictures of what this kind, building style or land looks like (Core/PlateRules.swift), one per role.
+    var plates: [Plate]? = nil
     var id: String { key }
 
     /// How this looks at a moment (Core/Dossier.swift): its anchor with the layers in effect then, and the
@@ -126,8 +128,13 @@ struct PendingArt: Codable, Hashable, Identifiable {
     var draft: Bool? = nil
     var changes: [String]? = nil
     var newLook: String? = nil
+    /// A plate for the entry `key` (Core/PlateRules.swift) instead of its sheet.
+    var plate: Plate.Role? = nil
+    /// How many times this picture was painted again because it had writing in it (TextCheckRules).
+    var textRepaints: Int? = nil
 
     var label: String {
+        if plate != nil { return "Plate" }
         return key != nil ? (fix != nil ? "Sheet fix" : "Reference sheet") : world != nil ? "Lore: \(scene ?? "")" : (scene.map(SceneShotRules.plain) ?? "A scene")
     }
 
@@ -291,7 +298,7 @@ final class StoryStore {
     // MARK: Save format and problems
 
     /// The version of the saved files. Raise it when a change means older copies of the app can't read them.
-    static let formatVersion = 1
+    static let formatVersion = 2
     var formatURL: URL { root.appendingPathComponent("format.json") }
     /// True when the stories were saved by a newer copy of the app than this one.
     private(set) var savedByNewerApp = false

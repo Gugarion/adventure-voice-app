@@ -283,10 +283,11 @@ struct CodexSheetsView: View {
 
     var body: some View {
         let sheets = Codex.sheets(guide: session.visualGuide.entries, hidden: session.unseenByHost)
+        let plates = Codex.plates(guide: session.visualGuide.entries, hidden: session.unseenByHost)
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 16) {
-                    if sheets.isEmpty { Text("Pictures of characters and places collect here as they're painted.").foregroundStyle(.secondary) }
+                    if sheets.isEmpty && plates.isEmpty { Text("Pictures of characters and places collect here as they're painted.").foregroundStyle(.secondary) }
                     ForEach(sheets) { e in
                         if let file = e.referenceImage {
                             VStack(alignment: .leading, spacing: 4) {
@@ -296,6 +297,17 @@ struct CodexSheetsView: View {
                                 NavigationLink(value: "guide:" + e.key) {
                                     Label(e.name, systemImage: "chevron.right").labelStyle(.titleAndIcon).font(.headline).oneLine()
                                 }
+                            }
+                        }
+                    }
+                    // Plates: what a people, a creature, a building style or a land looks like.
+                    ForEach(plates, id: \.plate.id) { item in
+                        VStack(alignment: .leading, spacing: 4) {
+                            StoredImage(url: StoryStore.shared.imageURL(item.plate.file, story: session.story), fit: true, viewable: true,
+                                        description: item.look.name).frame(height: 200)
+                            NavigationLink(value: "guide:" + item.look.key) {
+                                Label("\(item.look.name): \(PlateRules.label(item.plate.role))", systemImage: "chevron.right")
+                                    .labelStyle(.titleAndIcon).font(.headline).oneLine()
                             }
                         }
                     }

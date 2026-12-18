@@ -134,6 +134,21 @@ final class CodexTests: XCTestCase {
         XCTAssertEqual(Codex.sheets(guide: g, hidden: hidden).map(\.name), ["Kit", "Mira"])
     }
 
+    func testAPlateOfAHiddenEntryNeverShows() {
+        func plated(_ key: String, _ name: String) -> VisualEntry {
+            var e = VisualEntry(key: key, kind: KindRules.kind, name: name, look: "grey hide")
+            e.plates = [Plate(id: "pl-" + key, role: .turnaround, file: "plate-\(key).png", lookHash: PlateRules.lookHash("grey hide"),
+                              engine: PlateRules.pcEngine, kept: Date())]
+            return e
+        }
+        let g = [plated("vow", "Ford shrine"), plated("beast", "Marsh beast")]
+        let hidden = world().entries.filter { $0.id == "vow" }
+        XCTAssertEqual(Codex.plates(guide: g, hidden: hidden).map(\.plate.file), ["plate-beast.png"])
+        var stale = g[1]
+        stale.look = "brown hide"
+        XCTAssertTrue(Codex.plates(guide: [stale], hidden: []).isEmpty, "a plate of an older look isn't shown")
+    }
+
     func testFind() {
         let c = host()
         XCTAssertEqual(Codex.find("tom", in: c).names.map(\.id), ["bell"])

@@ -205,6 +205,7 @@ enum CanonRules {
             if let p = e.photo { out.insert(p) }
             for era in e.earlier ?? [] { if let r = era.referenceImage { out.insert(r) } }
             for l in e.layers ?? [] { if let s = l.sheet { out.insert(s) } }
+            for p in e.plates ?? [] { out.insert(p.file) }
         }
         for e in c.world.entries { if let p = e.picture { out.insert(p) } }
         return out

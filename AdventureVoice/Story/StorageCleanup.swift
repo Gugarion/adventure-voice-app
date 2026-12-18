@@ -11,6 +11,8 @@ extension StoryStore {
         var used = Set(illustrations(for: s).map(\.file) + guide.compactMap(\.referenceImage) + world(for: s).entries.compactMap(\.picture))
         used.formUnion((loadList(LoreEntry.self, loreURL(for: s)) ?? []).compactMap(\.picture))   // a story not moved over yet
         used.formUnion(guide.compactMap(\.photo))                                   // players' photos
+        used.formUnion(guide.flatMap { ($0.layers ?? []).compactMap(\.sheet) })      // changes' own sheets
+        used.formUnion(PlateRules.files(guide))                                     // plates
         used.formUnion(party(for: s).players.compactMap(\.photo))
         used.formUnion(sheetDrafts(for: s).values.flatMap { [$0.file, $0.base] })      // sheets waiting for the host
         let dayAgo = Date().addingTimeInterval(-86_400)

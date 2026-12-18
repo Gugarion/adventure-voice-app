@@ -103,7 +103,7 @@ extension GameSession {
     /// sheet), not a scene the player picked.
     private func inViewLook(_ e: VisualEntry, at m: StoryMoment) -> InViewLook {
         let r = visualGuide.resolved(e, at: m)
-        let file = e.referenceImage(for: r)
+        let file = PlateRules.sceneReference(e.referenceImage(for: r), of: e)
         let figure = e.kind == "character" || e.kind == KindRules.kind
         let sheet = file != nil && (file != e.referenceImage || e.sheet == true)
         return (name: e.name, era: (r.look, file, figure && sheet), look: visualGuide.pictureLook(e, at: m, world: world))
@@ -122,7 +122,7 @@ extension GameSession {
     /// clearly the same one. Nil when the layer needs no sheet (a change on top of the look).
     func layerPrompt(_ e: VisualEntry, layer: LookLayer) -> ImagePrompt? {
         let figure = e.kind == "character" || e.kind == KindRules.kind
-        let anchor = e.referenceImage.flatMap { ImageFiles.cgImage(at: store.imageURL($0, story: story)) }
+        let anchor = PlateRules.sceneReference(e.referenceImage, of: e).flatMap { ImageFiles.cgImage(at: store.imageURL($0, story: story)) }
         var p = ImagePrompt(scene: e.name, style: visualGuide.style, looks: [], references: [], seed: 0,
                             kind: figure ? .characterSheet : .placeSheet)
         let r = visualGuide.resolved(e, at: layer.start)
@@ -175,13 +175,27 @@ extension GameSession {
     }
 
     func queueSheet(_ key: String) {
-        guard !artJobs.contains(where: { $0.key == key && $0.promptID == nil && $0.draft != true }) else { return }
-        // Sheets go before scenes that haven't gone to the PC yet, so those scenes can use them.
-        let job = PendingArt(key: key, look: visualGuide.entry(key)?.look)
+        guard !artJobs.contains(where: { $0.key == key && $0.promptID == nil && $0.draft != true && $0.plate == nil }) else { return }
+        insertBeforeScenes(PendingArt(key: key, look: visualGuide.entry(key)?.look))
+    }
+
+    /// A plate for an entry (Core/PlateRules.swift). Plates are PC work: the caller asks only on the PC.
+    func queuePlate(_ key: String, role: Plate.Role) {
+        guard !artJobs.contains(where: { $0.key == key && $0.plate == role && $0.promptID == nil }) else { return }
+        var job = PendingArt(key: key, look: visualGuide.entry(key)?.look)
+        job.plate = role
+        insertBeforeScenes(job)
+    }
+
+    /// Sheets and plates go before scenes that haven't gone to the PC yet, so those scenes can use them.
+    private func insertBeforeScenes(_ job: PendingArt) {
         let at = artJobs.firstIndex { $0.key == nil && $0.promptID == nil && artTasks[$0.id] == nil } ?? artJobs.endIndex
         artJobs.insert(job, at: at)
         artChanged()
     }
+
+    /// The PC paints plates; the phone and the web generator don't (klein 0-1 of 3, picture-foundation step 3b).
+    var paintsPlates: Bool { phoneSettings.backend is QwenEditBackend && canMakeSheets }
 
     func addArt(_ job: PendingArt) {
         artJobs.append(job)
@@ -225,7 +239,8 @@ extension GameSession {
 
     func pumpArt() {
         let limit = onPC ? 8 : 1                     // the web generator gets one at a time
-        let sheetKeys = Set(artJobs.filter { $0.draft != true }.compactMap(\.key))    // a draft isn't used until kept
+        // A draft isn't used until kept; a plate isn't a scene's reference, except a creature's turnaround (its sheet).
+        let sheetKeys = Set(artJobs.filter { $0.draft != true && ($0.plate == nil || $0.plate == .turnaround) }.compactMap(\.key))
         for job in artJobs where artTasks[job.id] == nil && !stalled.contains(job.id) {
             guard artTasks.count < limit else { return }
             // A scene that hasn't gone yet waits for the sheets it will use: its focus people's (a third one's on
@@ -250,6 +265,7 @@ extension GameSession {
             if let promptID = job.promptID {
                 // Sent to the PC earlier: collect it.
                 if let image = try await collect(promptID, tag: job.tag) {
+                    if await repaintedForWriting(image, job: job) { return }
                     attach(image, to: job, by: "PC")
                     mirror(image, job: job, prompt: nil, backend: backend, by: "PC")
                     // A new sheet to compare says so itself (keepDraft).
@@ -274,6 +290,13 @@ extension GameSession {
                 guard canMakeSheets, let e = visualGuide.entry(key), let layer = e.layers?.first(where: { $0.id == id }),
                       let p = layerPrompt(e, layer: layer) else { finishArt(job.id); return }
                 prompt = p
+            } else if let key = job.key, let role = job.plate {
+                guard paintsPlates, let e = visualGuide.entry(key),
+                      let words = PlateRules.words(for: role, entry: e, style: paintingStyle) else { finishArt(job.id); return }
+                prompt = ImagePrompt(scene: e.name, style: visualGuide.style, looks: [(e.name, e.look)], references: [], seed: 0,
+                                     kind: PlateRules.isFigure(role) ? .characterSheet : .placeSheet)
+                prompt.words = words
+                prompt.size = PlateRules.size(role)
             } else if let key = job.key {
                 guard canMakeSheets, let e = visualGuide.entry(key) else { finishArt(job.id); return }
                 // The anchor's sheet: from the player's photo if there is one; a member of a made-up kind from
@@ -289,16 +312,27 @@ extension GameSession {
                     prompt.kindLook = k.look
                     prompt.mustShow = DossierRules.mustShowLine(kindName: k.name, card: k.card)
                 }
+                // The phone paints a place from its building style's plate (klein 3/3 with it, 0/3 from words);
+                // the PC paints places from words (Qwen copied the plate's towers, step 3b).
+                if backend is PhonePainter, let arch = PlateRules.architecture(for: e, guide: visualGuide.entries),
+                   let image = ImageFiles.cgImage(at: store.imageURL(arch.plate.file, story: story)) {
+                    prompt.references = [image]
+                    prompt.words = PlateRules.placeSheetPrompt(card: arch.design.look, place: e.look,
+                                                               style: ArtStyleRules.forPainting(paintingStyle))
+                }
             } else {
                 prompt = scenePrompt(job.sceneLine, turn: job.turn ?? 0, chapter: job.chapter)
             }
             prompt.jobTag = job.tag
+            // Painted again for writing: a new seed (the PC picks its own each time; the phone uses this one).
+            if let n = job.textRepaints, n > 0 { prompt.seed = prompt.seed &+ n &* 104_729 }
             let jobID = job.id
             prompt.onQueued = { [weak self] promptID in
                 Task { @MainActor in self?.sentToPC(jobID, promptID: promptID) }
             }
             let fallback = job.key == nil       // the web generator can't draw from a picture
             let (image, by) = try await draw(prompt, with: backend, fallback: fallback)
+            if await repaintedForWriting(image, job: job) { return }
             attach(image, to: job, by: by)
             mirror(image, job: job, prompt: prompt, backend: backend, by: by)
         } catch {
@@ -359,6 +393,9 @@ extension GameSession {
         } else if job.draft == true {
             do { try keepDraft(image, job: job) }
             catch { self.error = "Couldn't save that reference sheet: \(error.localizedDescription)" }
+        } else if let key = job.key, let role = job.plate {
+            do { try keepPlate(image, key: key, role: role, look: job.look ?? visualGuide.entry(key)?.look ?? "") }
+            catch { self.error = "Couldn't save that picture: \(error.localizedDescription)" }
         } else if let key = job.key, let layer = job.layer {
             do { try keepLayerSheet(image, key: key, layer: layer) }
             catch { self.error = "Couldn't save that reference sheet: \(error.localizedDescription)" }
@@ -500,10 +537,67 @@ extension GameSession {
         catch { self.error = "Couldn't save that picture: \(error.localizedDescription)" }
     }
 
-    /// Draws a reference sheet for a character, place or vehicle (again, if it has one).
+    /// Draws a reference sheet for a character, place or vehicle (again, if it has one). On the PC a kind's picture
+    /// is its plate: a people's line-up, a creature's turnaround (which is also its sheet).
     func makeSheet(for key: String) {
-        guard canMakeSheets, visualGuide.entry(key) != nil else { return }
+        guard canMakeSheets, let e = visualGuide.entry(key) else { return }
+        if paintsPlates, e.kind == KindRules.kind, let role = PlateRules.autoRole(for: e, guide: visualGuide.entries, world: world) {
+            queuePlate(key, role: role)
+            return
+        }
         queueSheet(key)
+    }
+
+    var paintingStyle: String { visualGuide.style.isEmpty ? ImagePrompt.defaultStyle : visualGuide.style }
+
+    /// Sheets and plates are read for writing; one with writing in it is painted again with a new seed, twice at
+    /// most (TextCheckRules). True when this picture was set aside: the job went back in the queue, or a plate
+    /// that kept its writing was dropped.
+    func repaintedForWriting(_ image: CGImage, job: PendingArt) async -> Bool {
+        guard job.key != nil, job.fix == nil, job.draft != true else { return false }
+        let done = job.textRepaints ?? 0
+        let outcome = TextCheckRules.outcome(writing: await TextCheck.hasWriting(image), done: done, plate: job.plate != nil)
+        guard outcome != .keep, artJobs.contains(where: { $0.id == job.id }) else { return false }
+        finishArt(job.id)
+        if outcome == .repaint {
+            var again = PendingArt(key: job.key, look: job.look)
+            again.layer = job.layer
+            again.plate = job.plate
+            again.textRepaints = done + 1
+            insertBeforeScenes(again)
+        }
+        return true
+    }
+
+    /// Saves a plate on its entry, in place of the one it had in that role (deleted). A people's line-up becomes
+    /// the kind's picture (shown, never a reference); a creature's turnaround becomes its sheet.
+    func keepPlate(_ image: CGImage, key: String, role: Plate.Role, look: String) throws {
+        let id = PlateRules.newID()
+        let file = PlateRules.fileName(role, id: id)
+        let data = PlateRules.isFigure(role) ? ImageFiles.png(SheetBackground.snapped(image))
+                                             : ImageFiles.jpeg(image, quality: PlateRules.jpegQuality)
+        guard let data else { throw DMError(message: "Couldn't encode the picture.") }
+        try data.write(to: store.imageURL(file, story: story))
+        guard let i = visualGuide.entries.firstIndex(where: { $0.key == key }) else {
+            try? FileManager.default.removeItem(at: store.imageURL(file, story: story))
+            return
+        }
+        var plates = visualGuide.entries[i].plates ?? []
+        for old in plates where old.role == role {
+            try? FileManager.default.removeItem(at: store.imageURL(old.file, story: story))
+        }
+        plates.removeAll { $0.role == role }
+        plates.append(Plate(id: id, role: role, file: file, lookHash: PlateRules.lookHash(look), engine: PlateRules.pcEngine, kept: Date()))
+        visualGuide.entries[i].plates = plates
+        if role == .lineup || role == .turnaround {
+            let old = visualGuide.entries[i].referenceImage
+            deleteKindPicture(old)
+            if let old, old.hasPrefix("sheet-") { try? FileManager.default.removeItem(at: store.imageURL(old, story: story)) }
+            visualGuide.entries[i].referenceImage = file
+            visualGuide.entries[i].sheet = role == .turnaround
+            if visualGuide.entries[i].look == look { staleSheets.remove(key) }
+        }
+        store.saveVisualGuide(visualGuide, for: story)
     }
 
     /// Characters without a reference picture get a sheet, once, when the PC draws the pictures.
@@ -513,9 +607,32 @@ extension GameSession {
         guard canMakeSheets, phoneSettings.autoSheets else { return }
         let figures = visualGuide.entries.filter { $0.kind == "character" || $0.kind == KindRules.kind }
         for key in figures.map(\.key) {
-            guard let e = visualGuide.entry(key), e.referenceImage == nil || staleSheets.contains(key), !sheetsTried.contains(key) else { continue }
+            guard let e = visualGuide.entry(key), !sheetsTried.contains(key) else { continue }
+            // On the PC a people gets its line-up when it has none painted from its look now, unless the host
+            // picked its picture (a "kind-" file). A creature's turnaround is its sheet: painted like one, when it
+            // has none or its look changed (a sheet the host already has is kept).
+            if paintsPlates, e.kind == KindRules.kind, let role = PlateRules.autoRole(for: e, guide: visualGuide.entries, world: world) {
+                let wanted = role == .lineup
+                    ? PlateRules.usable(.lineup, of: e) == nil && !(e.referenceImage?.hasPrefix(Self.kindPicturePrefix) ?? false)
+                    : e.referenceImage == nil || staleSheets.contains(key)
+                guard wanted else { continue }
+                sheetsTried.insert(key)
+                queuePlate(key, role: role)
+                continue
+            }
+            guard e.referenceImage == nil || staleSheets.contains(key) else { continue }
             sheetsTried.insert(key)
             makeSheet(for: key)
+        }
+        // A building style used by a place gets its architecture plate, which the phone paints that place from.
+        if paintsPlates {
+            let used = Set(visualGuide.entries.filter { $0.kind == "place" }.flatMap { ($0.shares ?? []).map(\.key) })
+            for e in visualGuide.entries where used.contains(e.key) && !sheetsTried.contains(e.key + "#plate") {
+                guard PlateRules.autoRole(for: e, guide: visualGuide.entries, world: world) == .architecture,
+                      PlateRules.usable(.architecture, of: e) == nil else { continue }
+                sheetsTried.insert(e.key + "#plate")
+                queuePlate(e.key, role: .architecture)
+            }
         }
         // Changes that need a sheet of their own (a new body, swapped traits) get one once the anchor has one.
         for e in visualGuide.entries where e.referenceImage != nil || e.kind == "character" {
