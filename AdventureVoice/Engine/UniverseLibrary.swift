@@ -140,12 +140,17 @@ enum UniverseLibrary {
             // Only changes that are part of the world as it stands; anything begun in play stays with the story.
             e.layers = e.layers?.filter { $0.world == true && $0.secret != true }
             if e.layers?.isEmpty == true { e.layers = nil }
+            // Only plates painted from the look as it goes (a stale one would teach the wrong look).
+            e.plates = e.plates?.filter { $0.lookHash == PlateRules.lookHash(e.look) }
+            if e.plates?.isEmpty == true { e.plates = nil }
             if pictures.contains(group(of: e)) {
                 if let r = e.referenceImage { files.insert(r) }
                 for l in e.layers ?? [] { if let s = l.sheet { files.insert(s) } }
+                for p in e.plates ?? [] { files.insert(p.file) }
             } else {
                 e.referenceImage = nil
                 e.sheet = nil
+                e.plates = nil
                 e.layers = e.layers?.map { var l = $0; l.sheet = nil; return l }
             }
             out.entries.append(e)
@@ -478,6 +483,8 @@ enum UniverseLibrary {
             l.sheet = safePicture(l.sheet, art: art)
             return l
         }
+        e.plates = e.plates?.filter { safePicture($0.file, art: art) != nil }
+        if e.plates?.isEmpty == true { e.plates = nil }
         return e
     }
 

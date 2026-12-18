@@ -38,6 +38,11 @@ struct ImagePrompt {
     /// A third focus person on the PC (SceneShotRules.third): `scene` is then the first two people's part, and
     /// this person is added onto that picture in a second pass, in the same job.
     var secondPass: SecondPass? = nil
+    /// Finished words (without the no-writing line), used as they are: a plate, or a place sheet painted from its
+    /// building style's plate (Core/PlateRules.swift).
+    var words: String? = nil
+    /// The picture's size on the PC when it isn't the kind's usual one (a plate: PlateRules.size).
+    var size: (width: Int, height: Int)? = nil
     struct SecondPass {
         var reference: CGImage      // their front view
         var name: String
@@ -207,6 +212,7 @@ struct QwenEditBackend: ImageBackend {
         }
         var size = (width: 1280, height: 832)
         if p.kind == .scene { size = (1344, 768) }
+        if let s = p.size { size = s }
         if p.fixEdit != nil, let ref = p.references.first {     // a fix keeps the sheet's own shape
             size = SheetFixRules.size(width: ref.width, height: ref.height, pixels: 1280 * 832)
         }
@@ -251,6 +257,7 @@ struct QwenEditBackend: ImageBackend {
     /// both models, 2026-12-13). `fits` (phone scenes) is the painter's length check: the prompt gives up
     /// crowd lines, then setting words, then the long moment until it fits (SceneShotRules.Trim).
     static func prompt(for p: ImagePrompt, engine: Engine = .pc, fits: ((String) -> Bool)? = nil) -> String {
+        if let words = p.words { return PictureWords.ready(words) }
         let styleLast = engine == .pc && p.kind == .characterSheet && sheetFromWords(p)
         func ready(_ trim: SceneShotRules.Trim) -> String {
             let text = rawPrompt(for: p, leadingStyle: !styleLast, trim: trim)
@@ -547,6 +554,13 @@ enum ImageFiles {
         let data = NSMutableData()
         guard let dest = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else { return nil }
         CGImageDestinationAddImage(dest, image, nil)
+        return CGImageDestinationFinalize(dest) ? data as Data : nil
+    }
+
+    static func jpeg(_ image: CGImage, quality: Double) -> Data? {
+        let data = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(dest, image, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
         return CGImageDestinationFinalize(dest) ? data as Data : nil
     }
 
