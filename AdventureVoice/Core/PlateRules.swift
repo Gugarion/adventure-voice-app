@@ -45,6 +45,18 @@ enum PlateRules {
     /// Figure plates are painted on the grey sheet background and kept as PNG; the others are JPEG.
     static func isFigure(_ role: Plate.Role) -> Bool { role == .lineup || role == .turnaround || role == .costume }
 
+    /// What the Codex calls a plate under its look's name.
+    static func label(_ role: Plate.Role) -> String {
+        switch role {
+        case .lineup: return "line-up"
+        case .turnaround: return "all sides"
+        case .architecture: return "buildings"
+        case .biome: return "the land"
+        case .costume: return "costume"
+        case .view: return "view"
+        }
+    }
+
     static let filePrefix = "plate-"
     static func fileName(_ role: Plate.Role, id: String) -> String { "\(filePrefix)\(id).\(isFigure(role) ? "png" : "jpg")" }
 
@@ -115,7 +127,7 @@ enum PlateRules {
 
     // MARK: Words (the tested step 3 wordings; PictureWords.ready adds the no-writing line)
 
-    static let fits = "Each full figure fits inside the frame with empty space above the head and below the feet."
+    static let fits = "Each full figure fits inside the frame with empty space above the head and below the soles."
     static let grey = "Plain flat even grey background, the same grey everywhere, with no floor, horizon, vignette or shading."
     static let clothes = "Each wears their own plain medieval everyday clothes in undyed wool and linen: a tunic or a simple dress, a belt, and trousers or a skirt."
     static let empty = "Empty, with nobody in it."
@@ -125,14 +137,21 @@ enum PlateRules {
     /// stay out (per-member colours bled, "child-sized" added a fourth figure, step 3a).
     static func lineupPrompt(kindName: String, look: String, card: KindCard?, style: String) -> String {
         let one = singular(kindName)
-        var members = ["a \(one) woman", "a \(one) man", "an older \(one) man"]
+        var members = ["\(article(one)) \(one) woman", "\(article(one)) \(one) man", "an older \(one) man"]
         if let options = shapeOptions(card?.varies ?? [:]) {
             members = zip(members, options).map { "\($0) with \($1)" }
         }
         let marks = (card?.mustShow ?? []).filter { !$0.isEmpty }
         let every = marks.isEmpty ? "" : " Every one shows: \(marks.joined(separator: ", "))."
-        return "\(lead(style)) Exactly three different members of one kind standing side by side, evenly spaced, full figure, front view: \(trimmed(look)).\(every) From left to right: \(members.joined(separator: "; ")). \(clothes) \(fits) \(grey)"
+        let legless = ([look] + marks).contains { $0.range(of: noLegs, options: [.regularExpression, .caseInsensitive]) != nil }
+        return "\(lead(style)) Exactly three different members of one kind standing side by side, evenly spaced, full figure, front view: \(trimmed(look)).\(every) From left to right: \(members.joined(separator: "; ")). \(legless ? topOnly : clothes) \(fits) \(grey)"
     }
+
+    /// A kind with a tail in place of legs wears a top only (merrow in step 3b: trousers were painted on the tail).
+    static let topOnly = "Each rests upright on the coiled tail and wears a simple wrapped linen top and no trousers or skirt."
+    private static let noLegs = #"\bwaist down\b|\bin place of legs\b|\bno legs\b|\blegless\b"#
+
+    static func article(_ word: String) -> String { word.range(of: #"^[aeiouAEIOU]"#, options: .regularExpression) != nil ? "an" : "a" }
 
     /// One creature three times: front, side and back. Only the creature's own parts are named "in every view": a
     /// tortoise told its wings show grew wings 4/4 (step 3d).
@@ -206,14 +225,18 @@ enum PlateRules {
 
     private static let colourOrSize = #"\b(?:black|white|grey|gray|silver|gold\w*|red\w*|auburn|copper|blond\w*|brown|tan|green|blue|purple|violet|pink|orange|yellow|amber|ash\w*|pale|dark|light|bronze|ivory|olive|russet|crimson|scarlet|teal|tall|short|small|large|big|tiny|huge|giant|child\w*|height|sized?|\d)\b"#
 
+    private static let note = #"^(?:in|with|some|usually|often|any|most|mostly)\b"#
+
     /// One option of one varying trait per member (first, middle, last), from a trait whose options say nothing of
     /// colour or size: "with short stub tusks", "with long curved tusks", "with metal-capped tusks".
     static func shapeOptions(_ varies: [String: String]) -> [String]? {
         for trait in varies.keys.sorted() {
             guard let text = varies[trait] else { continue }
             for group in text.split(separator: ";") {
+                // Short options only: "in a brighter colour than the scales" is a note, not a shape.
                 let options = group.replacingOccurrences(of: " or ", with: ", ")
-                    .split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+                    .split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+                    .filter { !$0.isEmpty && $0.split(separator: " ").count <= 3 && $0.range(of: note, options: [.regularExpression, .caseInsensitive]) == nil }
                 guard options.count >= 2,
                       !options.contains(where: { $0.range(of: colourOrSize, options: [.regularExpression, .caseInsensitive]) != nil })
                 else { continue }

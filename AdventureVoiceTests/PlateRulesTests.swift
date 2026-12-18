@@ -105,6 +105,14 @@ final class PlateRulesTests: XCTestCase {
         let plain = PlateRules.lineupPrompt(kindName: "the Saurin", look: "scaled", card: nil, style: "Painted illustration.")
         XCTAssertTrue(plain.hasPrefix("Painted illustration. Exactly three"))
         XCTAssertTrue(plain.contains("From left to right: a Saurin woman; a Saurin man; an older Saurin man. "))
+        XCTAssertTrue(plain.contains(PlateRules.clothes))
+        let elves = PlateRules.lineupPrompt(kindName: "Elves", look: "slender", card: nil, style: "S")
+        XCTAssertTrue(elves.contains("From left to right: an elf woman; an elf man; an older elf man. "))
+        var tailCard = KindCard()
+        tailCard.mustShow = ["fish tail from the waist down"]
+        let tailed = PlateRules.lineupPrompt(kindName: "Brinefolk", look: "sea people", card: tailCard, style: "S")
+        XCTAssertTrue(tailed.contains(PlateRules.topOnly))
+        XCTAssertFalse(tailed.contains(PlateRules.clothes))
     }
 
     func testTurnaroundNamesOnlyItsOwnParts() {
@@ -139,5 +147,7 @@ final class PlateRulesTests: XCTestCase {
         XCTAssertNil(PlateRules.shapeOptions(["build": "small, large"]))                      // so do sizes
         XCTAssertEqual(PlateRules.shapeOptions(["tusks": "stubby, long curved tusks, capped"]),
                        ["stubby tusks", "long curved tusks", "capped tusks"])
+        XCTAssertEqual(PlateRules.shapeOptions(["crest": "plain, striped or spotted, in a brighter colour than the scales"]),
+                       ["plain crest", "striped crest", "spotted crest"])                        // a note isn't an option
     }
 }

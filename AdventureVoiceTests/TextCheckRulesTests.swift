@@ -41,6 +41,11 @@ final class TextCheckRulesTests: XCTestCase {
         let off = UniverseLibrary.exportGuide(g, players: [], readyMade: [], pictures: [])
         XCTAssertNil(off.guide.entries.first?.plates)
         XCTAssertTrue(off.files.isEmpty)
+        // A sealed entry goes as words only.
+        let sealed = UniverseLibrary.exportGuide(g, players: [], readyMade: [], pictures: [.kinds],
+                                                 sealed: [WorldEntry(id: "vorn", kind: .creature, name: "Vorn")])
+        XCTAssertNil(sealed.guide.entries.first?.plates)
+        XCTAssertFalse(sealed.files.contains("plate-pl-1.png"))
         // A file that names a picture it doesn't hold loses that plate.
         XCTAssertNil(UniverseLibrary.safePictures(e, art: []).plates)
         XCTAssertEqual(UniverseLibrary.safePictures(e, art: ["plate-pl-2.png"]).plates?.map(\.id), ["pl-2"])

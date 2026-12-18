@@ -119,7 +119,7 @@ enum UniverseLibrary {
 
     /// The visual guide as it goes into a universe, the art files it points at, and what was left out.
     static func exportGuide(_ g: VisualGuide, players: Set<String>, readyMade: Set<String>,
-                            pictures: Set<UniverseManifest.PictureGroup>) -> (guide: VisualGuide, files: Set<String>, leftOut: [LeftOut]) {
+                            pictures: Set<UniverseManifest.PictureGroup>, sealed: [WorldEntry] = []) -> (guide: VisualGuide, files: Set<String>, leftOut: [LeftOut]) {
         var out = VisualGuide(style: UniversePackage.capped(g.style), entries: [], clock: g.clock)
         var files = Set<String>()
         var leftOut: [LeftOut] = []
@@ -140,8 +140,10 @@ enum UniverseLibrary {
             // Only changes that are part of the world as it stands; anything begun in play stays with the story.
             e.layers = e.layers?.filter { $0.world == true && $0.secret != true }
             if e.layers?.isEmpty == true { e.layers = nil }
-            // Only plates painted from the look as it goes (a stale one would teach the wrong look).
+            // Only plates painted from the look as it goes (a stale one would teach the wrong look), and none for a
+            // sealed entry: it stays words until a story reveals it.
             e.plates = e.plates?.filter { $0.lookHash == PlateRules.lookHash(e.look) }
+            if NamePages.entry(for: e, in: World(entries: sealed)) != nil { e.plates = nil }
             if e.plates?.isEmpty == true { e.plates = nil }
             if pictures.contains(group(of: e)) {
                 if let r = e.referenceImage { files.insert(r) }
@@ -165,7 +167,7 @@ enum UniverseLibrary {
         let players = playerKeys(story: s, store: store)
         let world = store.world(for: s)
         let split = UniverseRules.split(world, base: store.baseCanon(for: s)?.world, mode: o.secrets, changed: o.changed, leaveOut: o.leaveOutEntries)
-        let looks = exportGuide(store.visualGuide(for: s), players: players, readyMade: o.readyMade, pictures: o.pictures)
+        let looks = exportGuide(store.visualGuide(for: s), players: players, readyMade: o.readyMade, pictures: o.pictures, sealed: split.sealed)
         guard !split.world.entries.isEmpty || !split.sealed.isEmpty || !looks.guide.entries.isEmpty else {
             throw DMError(message: "This story has no world to share yet. Play a little first, or describe the world in session zero.")
         }
