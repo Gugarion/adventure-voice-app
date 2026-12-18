@@ -103,6 +103,7 @@ struct NamePageView: View {
                 lookSection(page)
                 photoSection(page)
                 paintingSection(page)
+                if let look = page.look, look.kind == "place" { PlaceViewsSection(session: session, key: look.key) }
                 if let player = Binding($draft) {
                     PlayerSections(session: session, player: player, isNew: false, mine: mine,
                                    editArc: { editingArc = true }, remove: { confirmRemove = true })

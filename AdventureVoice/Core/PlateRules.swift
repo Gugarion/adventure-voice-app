@@ -16,6 +16,7 @@ struct Plate: Codable, Hashable, Identifiable {
     var file: String                     // in the art folder, a plain name
     var lookHash: String                 // PlateRules.lookHash of the look it was painted from
     var label: String? = nil             // views only: "from the north hill"
+    var draft: Bool? = nil               // views only: painted, waiting for the host to keep it
     var engine: String                   // PlateRules.pcEngine or phoneEngine
     var kept: Date
 }
@@ -36,7 +37,7 @@ enum PlateRules {
 
     /// The entry's plate of that role, if it was painted from the look the entry has now.
     static func usable(_ role: Plate.Role, of e: VisualEntry) -> Plate? {
-        guard let p = plate(role, of: e), p.lookHash == lookHash(e.look) else { return nil }
+        guard let p = e.plates?.first(where: { $0.role == role && $0.draft != true }), p.lookHash == lookHash(e.look) else { return nil }
         return p
     }
 
@@ -116,13 +117,17 @@ enum PlateRules {
     /// The look of the building design a place uses, when that design has an architecture plate painted from its
     /// look now: the phone paints the place sheet from it (klein 3/3 with it, 0/3 without, step 3b).
     static func architecture(for place: VisualEntry, guide: [VisualEntry]) -> (design: VisualEntry, plate: Plate)? {
-        guard place.kind == "place" else { return nil }
-        for use in place.shares ?? [] {
-            guard let d = guide.first(where: { $0.key == use.key }), d.kind == SharedDesignRules.kind,
-                  SharedDesignRules.Form(d.form) == .building, let p = usable(.architecture, of: d) else { continue }
-            return (d, p)
+        for d in buildingDesigns(of: place, guide: guide) {
+            if let p = usable(.architecture, of: d) { return (d, p) }
         }
         return nil
+    }
+
+    /// The building designs a place uses, in its order.
+    static func buildingDesigns(of place: VisualEntry, guide: [VisualEntry]) -> [VisualEntry] {
+        guard place.kind == "place" else { return [] }
+        return (place.shares ?? []).compactMap { use in guide.first { $0.key == use.key } }
+            .filter { $0.kind == SharedDesignRules.kind && SharedDesignRules.Form($0.form) == .building }
     }
 
     // MARK: Words (the tested step 3 wordings; PictureWords.ready adds the no-writing line)
@@ -174,6 +179,66 @@ enum PlateRules {
     static func placeSheetPrompt(card: String, place: String, style: String) -> String {
         "\(lead(style)) Picture 1 shows only how buildings are made here: \(trimmed(card)). Reference painting of \(trimmed(place)). \(LookRules.placeSheetLayout)"
     }
+
+    // MARK: Views (record §9): a place seen from one spot, the reference of a wide shot that names it
+
+    static let maxViews = 3
+
+    /// A place's kept views painted from its look now, in the order they were kept.
+    static func views(of e: VisualEntry) -> [Plate] {
+        (e.plates ?? []).filter { $0.role == .view && $0.draft != true && $0.lookHash == lookHash(e.look) }
+    }
+
+    /// The views waiting for the host to keep or drop them.
+    static func viewDrafts(of e: VisualEntry) -> [Plate] { (e.plates ?? []).filter { $0.role == .view && $0.draft == true } }
+
+    /// The name the DM uses for a view: its label in lower case with hyphens, without "from" and "the"
+    /// ("from the north hill" -> "north-hill").
+    static func viewID(_ label: String) -> String {
+        let skip: Set<String> = ["from", "the", "a", "an", "of", "on", "at", "in"]
+        let words = label.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        let kept = words.filter { !skip.contains($0) }
+        return (kept.isEmpty ? words : kept).prefix(4).joined(separator: "-")
+    }
+
+    /// The view a scene line names, if the place has it kept and painted from its look now.
+    static func view(_ id: String?, of place: VisualEntry) -> Plate? {
+        guard let id, !id.isEmpty else { return nil }
+        return views(of: place).first { viewID($0.label ?? "") == id }
+    }
+
+    /// A label as the host typed it, made into a viewpoint ("north hill" -> "from north hill").
+    static func viewLabel(_ typed: String) -> String {
+        let t = typed.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+        guard !t.isEmpty else { return "" }
+        let lower = t.prefix(1).lowercased() + t.dropFirst()
+        return lower.hasPrefix("from ") || lower.hasPrefix("inside ") || lower.hasPrefix("above ") ? lower : "from " + lower
+    }
+
+    /// For the DM's look block: each place's views, so it can name one in a wide shot's scene line.
+    static func viewDigest(_ guide: [VisualEntry]) -> String? {
+        let lines = guide.filter { $0.kind == "place" }.compactMap { e -> String? in
+            let v = views(of: e)
+            guard !v.isEmpty else { return nil }
+            return "\(e.key): " + v.map { "\(viewID($0.label ?? "")) = \($0.label ?? "")" }.joined(separator: "; ")
+        }
+        guard !lines.isEmpty else { return nil }
+        return "Views (for a wide shot at that place, add | view: <name> to the scene line): " + lines.joined(separator: ". ") + "."
+    }
+
+    /// A view painted from the place sheet (picture 1). Tested 3/3 on both engines; naming how the buildings are
+    /// made kept Qwen from filling new ground with generic houses (1/3 -> 3/3, step 3b).
+    static func viewPrompt(label: String, card: String?, style: String) -> String {
+        let made = card.map { "; every building in view, near or far, is made of \(trimmed($0))" } ?? ""
+        return "\(lead(style)) Picture 1 shows this place. Paint one single full-frame view of the same place seen \(trimmed(label)), empty, with nobody in it. Keep every building's shape and colours\(made)."
+    }
+
+    /// "Keep as a view": a kept wide scene with everyone taken out. Without "in the sky" and the fire, Qwen kept a
+    /// flying wyvern and its fire in 2 of 3 (picture-foundation 4.6); with them 1 of 3.
+    static let emptiedViewPrompt = "Remove every person and creature from picture 1, including any in the sky, and the fire and smoke they make; paint the ground, roofs, walls and sky that were behind them. Keep everything else exactly as it is: the land, every building, the light and the camera."
+
+    /// The view clause of a wide shot painted from a view (picture 1, step 3c P1: klein 12/12, Qwen 9/12).
+    static let viewClause = "Picture 1 shows the setting: keep every building and landmark exactly where picture 1 has them, with the same shapes and colours."
 
     /// Body parts a creature's look names, in a fixed order.
     static func parts(in look: String) -> [String] {

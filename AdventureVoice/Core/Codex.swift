@@ -126,7 +126,8 @@ enum Codex {
     /// hidden from the host (record §10: a hidden entry stays words until the story reveals it).
     static func plates(guide: [VisualEntry], hidden: [WorldEntry]) -> [(look: VisualEntry, plate: Plate)] {
         visibleLooks(guide, hidden: hidden).flatMap { e in
-            Plate.Role.allCases.compactMap { PlateRules.usable($0, of: e) }.map { (look: e, plate: $0) }
+            (Plate.Role.allCases.filter { $0 != .view }.compactMap { PlateRules.usable($0, of: e) } + PlateRules.views(of: e))
+                .map { (look: e, plate: $0) }
         }
     }
 

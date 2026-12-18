@@ -707,9 +707,20 @@ private struct IllustrationStrip: View {
                                    if current != nil { PhoneStats.used(.redoPicture) }
                                    session.illustrate(entry)
                                },
-                               pickFromPC: { windows.show { PCPicturesView(session: session, entry: entry) } })
+                               pickFromPC: { windows.show { PCPicturesView(session: session, entry: entry) } },
+                               keepAsView: viewable(current).map { p in {
+                                   windows.show {
+                                       ViewNameWindow(title: "Keep as a view", button: "Keep", start: "") { session.keepAsView(p, label: $0) }
+                                   }
+                               } })
             }
         }
+    }
+
+    /// A kept wide shot of a place that can take another view.
+    private func viewable(_ p: Illustration?) -> Illustration? {
+        guard let p, SceneShotRules.shot(p.shot) == .wide, let key = p.place, session.canAddView(key) else { return nil }
+        return p
     }
 }
 
@@ -720,6 +731,8 @@ struct PictureButtons: View {
     let fromPC: Bool
     let paint: () -> Void
     let pickFromPC: () -> Void
+    /// A wide picture of a place with room for another view: keep it as one, everyone taken out (PlaceViews).
+    var keepAsView: (() -> Void)? = nil
 
     var body: some View {
         if let painting {
@@ -731,6 +744,7 @@ struct PictureButtons: View {
             ButtonRow {
                 Button(painted ? "Paint again" : "Paint", systemImage: "paintbrush", action: paint).pill()
                 if fromPC { Button("From my PC", systemImage: "desktopcomputer", action: pickFromPC).pill() }
+                if let keepAsView { Button("Keep as a view", systemImage: "binoculars", action: keepAsView).pill() }
             }
         }
     }

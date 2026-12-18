@@ -306,7 +306,7 @@ struct CodexSheetsView: View {
                             StoredImage(url: StoryStore.shared.imageURL(item.plate.file, story: session.story), fit: true, viewable: true,
                                         description: item.look.name).frame(height: 200)
                             NavigationLink(value: "guide:" + item.look.key) {
-                                Label("\(item.look.name): \(PlateRules.label(item.plate.role))", systemImage: "chevron.right")
+                                Label("\(item.look.name): \(item.plate.label ?? PlateRules.label(item.plate.role))", systemImage: "chevron.right")
                                     .labelStyle(.titleAndIcon).font(.headline).oneLine()
                             }
                         }

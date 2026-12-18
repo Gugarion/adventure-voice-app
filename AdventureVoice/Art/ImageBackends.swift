@@ -20,6 +20,8 @@ struct ImagePrompt {
     var referenceKeys: [String] = []        // the visual guide key of each reference picture, for "from picture N"
     var background: [String] = []
     var placeName: String? = nil
+    /// Picture 1 is one of the place's views (a wide shot that names it): the view clause introduces it.
+    var fromView = false
     /// A change's own sheet (Core/Dossier.swift): a whole new body from words, swapped traits edited from the
     /// anchor's sheet in picture 1, or a look an older story restated in full, drawn from the anchor's sheet.
     var layerSheet: LayerSheet? = nil
@@ -325,7 +327,7 @@ struct QwenEditBackend: ImageBackend {
                 && l.name != p.secondPass?.name }      // added in the second pass
             return SceneShotRules.prompt(style: style, shot: p.shot, scene: p.scene, pictured: pictured,
                                          pictureKeys: Array(p.referenceKeys.prefix(pictured.count)),
-                                         unpictured: unpictured, placeName: p.placeName, crowds: p.crowds, trim: trim)
+                                         unpictured: unpictured, placeName: p.placeName, crowds: p.crowds, fromView: p.fromView, trim: trim)
         }
     }
 }
