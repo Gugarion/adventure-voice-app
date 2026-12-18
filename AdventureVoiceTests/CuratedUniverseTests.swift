@@ -25,7 +25,9 @@ final class CuratedUniverseTests: XCTestCase {
             let opened = try UniverseLibrary.open(shipped)
             XCTAssertEqual(opened.manifest.license, .curated)
             XCTAssertTrue(opened.manifest.fanSources.isEmpty, "a curated universe never borrows another universe")
-            let all = opened.files.values.map { String(decoding: $0, as: UTF8.self) }.joined().lowercased()
+            // Text files only: picture bytes read as text hold "d&d" by chance.
+            let all = opened.files.filter { !$0.key.hasPrefix("art/") }.values
+                .map { String(decoding: $0, as: UTF8.self) }.joined().lowercased()
             for word in ["d&d", "dungeons", "forgotten realms", "tolkien", "middle-earth", "warcraft", "skyrim", "tamriel", "dragonborn", "golarion"] {
                 XCTAssertFalse(all.contains(word), "\(source.fileName) mentions \(word)")
             }
