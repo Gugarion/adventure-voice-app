@@ -71,8 +71,10 @@ final class WindowStaysOpenUITests: XCTestCase {
         staysOpen(add, "the look editor")
         scrollTo(add, in: app)
         add.tap()
-        let fromMenu = app.buttons["New design..."].firstMatch
-        if !fromMenu.waitForExistence(timeout: 5) { add.tap() }   // a slow runner sometimes drops the first tap on a menu
+        let fromMenu = app.descendants(matching: .any)["New design..."].firstMatch
+        if !fromMenu.waitForExistence(timeout: 5), let dir = ProcessInfo.processInfo.environment["LAYOUT_SHOTS_DIR"], !dir.isEmpty {
+            try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("window-add-design-menu.png"))
+        }
         XCTAssertTrue(fromMenu.waitForExistence(timeout: 5),
                       "the Add a design menu didn't open; buttons: \(app.buttons.allElementsBoundByIndex.prefix(40).map(\.label))")
         fromMenu.tap()
