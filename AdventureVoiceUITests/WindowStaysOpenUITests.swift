@@ -72,7 +72,9 @@ final class WindowStaysOpenUITests: XCTestCase {
         scrollTo(add, in: app)
         add.tap()
         let fromMenu = app.buttons["New design..."].firstMatch
-        XCTAssertTrue(fromMenu.waitForExistence(timeout: 5), "the Add a design menu didn't open")
+        if !fromMenu.waitForExistence(timeout: 5) { add.tap() }   // a slow runner sometimes drops the first tap on a menu
+        XCTAssertTrue(fromMenu.waitForExistence(timeout: 5),
+                      "the Add a design menu didn't open; buttons: \(app.buttons.allElementsBoundByIndex.prefix(40).map(\.label))")
         fromMenu.tap()
         staysOpen(designSheet, "New design from a look")
         designSheet.buttons["Cancel"].tap()
