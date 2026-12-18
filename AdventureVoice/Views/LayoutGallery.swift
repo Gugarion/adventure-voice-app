@@ -17,6 +17,7 @@ struct LayoutGallery: View {
         case eraPicker                    // New story's choice of era
         case rowActions                   // rows with their "…" button
         case namePage, namePageGuest      // a name's page on the host's phone and on a joined phone
+        case placeViews                   // a place's views on its page
         case lookWindows, rowWindows      // the window tests (WindowStaysOpenUITests), not the layout pictures
     }
 
@@ -117,6 +118,15 @@ struct LayoutGallery: View {
                 NavigationStack {
                     NamePageView(session: Self.session, target: .name("guide:aldous"))
                         .toolbar { NavigationLink("Designs") { DesignsView(session: Self.session) } }
+                }
+            } else if screen == .placeViews {
+                // A place's views: a draft to keep, two kept ones with their "…", one painting, and Paint a view.
+                Form {
+                    PlaceViewsList(place: "The Salt Gate",
+                                   views: [(Self.viewPlate("pl-gallery1", "from the top of the old harbour lighthouse"), Self.sample(.sheet)),
+                                           (Self.viewPlate("pl-gallery2", "inside the gatehouse"), Self.sample(.square))],
+                                   drafts: [(Self.viewPlate("pl-gallery3", "from the drowned causeway at low tide", draft: true), Self.sample(.sheet))],
+                                   painting: true, canPaint: true, paint: { _ in }, keep: { _ in }, remove: { _ in }, rename: { _, _ in })
                 }
             } else if screen == .namePageGuest {
                 // The player's own character's page on a joined phone: look, photo, faces, arc card, stepping away.
@@ -317,7 +327,7 @@ struct LayoutGallery: View {
             // A guided tour's card: a first step (no Back), a step waiting for the player and the
             // longest step, with an outlined spot under them.
             ForEach(Self.tourCards, id: \.self) { run in TourCard(run: run) }
-        case .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .namePage, .namePageGuest, .lookWindows, .rowWindows, .tableRules, .tableRulesGuest, .tableRulesWizard, .codex, .codexGuest, .storySoFar,
+        case .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .namePage, .namePageGuest, .placeViews, .lookWindows, .rowWindows, .tableRules, .tableRulesGuest, .tableRulesWizard, .codex, .codexGuest, .storySoFar,
              .privacy, .statsQuestion, .sharedScreen, .themes, .themeEditor, .storyTheme, .welcome, .universe, .universeUpdate, .universeEraGone, .eraPicker, .rowActions:
             EmptyView()
         }
@@ -487,6 +497,10 @@ struct LayoutGallery: View {
                              mode: .narrative, spotlight: nil, reaction: nil, you: me, yourMove: nil, skipVote: nil)
         return g
     }()
+
+    private static func viewPlate(_ id: String, _ label: String, draft: Bool? = nil) -> Plate {
+        Plate(id: id, role: .view, file: id + ".jpg", lookHash: "", label: label, draft: draft, engine: PlateRules.pcEngine, kept: Date())
+    }
 
     // Made-up reference pictures, painted here and saved as files the way a story keeps them.
     private enum Sample: String { case sheet, tall, square, missing }

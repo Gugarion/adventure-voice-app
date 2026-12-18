@@ -207,17 +207,23 @@ enum SceneShotRules {
     /// it afterwards. `trim` shortens it for the phone (`Trim`).
     static func prompt(style: String, shot: Shot?, scene: String, pictured: [(name: String, look: String)],
                        pictureKeys: [String] = [], unpictured: [(name: String, look: String)], placeName: String?,
-                       crowds: [String] = [], trim: Trim = .full) -> String {
+                       crowds: [String] = [], fromView: Bool = false, trim: Trim = .full) -> String {
         func sentence(_ t: String) -> String { t.hasSuffix(".") ? t : t + "." }
         func look(_ l: (name: String, look: String)) -> String { l.look.isEmpty ? l.name : withoutExpression(l.look) }
         let people = pictured.filter { $0.name != placeName }.count
         let solo = people == 1 && !unpictured.contains { $0.name != placeName }
         var parts = [sentence(style)]
         if let shot { parts.append(sentence(camera(shot))) }
+        // A view is picture 1 and is introduced before the moment, as tested (step 3c P1); its words aren't repeated.
+        let view = fromView && pictured.first?.name == placeName && placeName != nil
+        if view { parts.append(PlateRules.viewClause) }
         parts.append(sentence(linked(scene, pictureKeys: pictureKeys)))
         if let shot { parts.append(shot == .closeUp ? closeUpMoment : solo ? soloMoment : trim >= .shortMoment ? shortMoment : moment) }
-        if let shot, let line = solo && shot != .closeUp ? Optional(soloOnce) : once(people: people, shot: shot) { parts.append(line) }
+        let once = solo && shot != .closeUp ? (view ? soloOnce.replacingOccurrences(of: "picture 1", with: "picture 2") : soloOnce)
+            : shot.flatMap { Self.once(people: people, shot: $0) }
+        if shot != nil, let once { parts.append(once) }
         for (i, l) in pictured.enumerated() {
+            if view && i == 0 { continue }
             if l.name == placeName {
                 let intro = setting(picture: i + 1, shot: shot)
                 parts.append(trim >= .settingWords ? String(intro.dropLast()) + "." : intro + " \(look(l)).")

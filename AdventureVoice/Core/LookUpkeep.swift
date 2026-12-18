@@ -94,6 +94,7 @@ enum LookUpkeep {
             let l = "Also saved: " + rest.joined(separator: ", ") + "."
             if used + l.count <= maxChars + 600 { lines.append(l); used += l.count }
         }
+        if let views = PlateRules.viewDigest(guide.entries) { lines.append(views) }
         let g = gaps(guide: guide, now: now, limit: 5)
         if !g.isEmpty { lines.append(note(g)) }
         return lines.joined(separator: "\n")

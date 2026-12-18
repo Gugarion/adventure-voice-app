@@ -69,7 +69,19 @@ extension GameSession {
             guard let file = e.look.era.referenceImage, let image = ImageFiles.cgImage(at: store.imageURL(file, story: story)) else { return nil }
             return qwen && e.look.era.figureSheet ? ImageFiles.frontView(image) : image
         }
-        for e in inView where prompt.references.count < 3 && (focus.contains(e.key) || e.key == scene.place) {
+        // A wide shot that names one of the place's views is painted from that spot: the view is picture 1, the
+        // focus people after it (record §9, step 3c P1). Without one the place sheet goes last, as before.
+        var viewed: String? = nil
+        if prompt.shot == .wide, let key = scene.place, let place = visualGuide.entry(key),
+           let v = PlateRules.view(scene.view, of: place), let image = ImageFiles.cgImage(at: store.imageURL(v.file, story: story)),
+           let look = inView.first(where: { $0.key == key }) {
+            prompt.references.append(image)
+            prompt.referenceLooks.append((look.look.name, look.look.look))
+            prompt.referenceKeys.append(key)
+            prompt.fromView = true
+            viewed = key
+        }
+        for e in inView where prompt.references.count < 3 && e.key != viewed && (focus.contains(e.key) || e.key == scene.place) {
             guard let image = picture(e) else { continue }
             prompt.references.append(image)
             prompt.referenceLooks.append((e.look.name, e.look.look))
@@ -290,6 +302,9 @@ extension GameSession {
                 guard canMakeSheets, let e = visualGuide.entry(key), let layer = e.layers?.first(where: { $0.id == id }),
                       let p = layerPrompt(e, layer: layer) else { finishArt(job.id); return }
                 prompt = p
+            } else if let key = job.key, job.plate == .view {
+                guard let p = viewJobPrompt(job, key: key) else { finishArt(job.id); return }
+                prompt = p
             } else if let key = job.key, let role = job.plate {
                 guard paintsPlates, let e = visualGuide.entry(key),
                       let words = PlateRules.words(for: role, entry: e, style: paintingStyle) else { finishArt(job.id); return }
@@ -394,7 +409,7 @@ extension GameSession {
             do { try keepDraft(image, job: job) }
             catch { self.error = "Couldn't save that reference sheet: \(error.localizedDescription)" }
         } else if let key = job.key, let role = job.plate {
-            do { try keepPlate(image, key: key, role: role, look: job.look ?? visualGuide.entry(key)?.look ?? "") }
+            do { try keepPlate(image, key: key, role: role, look: job.look ?? visualGuide.entry(key)?.look ?? "", label: job.viewLabel) }
             catch { self.error = "Couldn't save that picture: \(error.localizedDescription)" }
         } else if let key = job.key, let layer = job.layer {
             do { try keepLayerSheet(image, key: key, layer: layer) }
@@ -571,7 +586,7 @@ extension GameSession {
 
     /// Saves a plate on its entry, in place of the one it had in that role (deleted). A people's line-up becomes
     /// the kind's picture (shown, never a reference); a creature's turnaround becomes its sheet.
-    func keepPlate(_ image: CGImage, key: String, role: Plate.Role, look: String) throws {
+    func keepPlate(_ image: CGImage, key: String, role: Plate.Role, look: String, label: String? = nil) throws {
         let id = PlateRules.newID()
         let file = PlateRules.fileName(role, id: id)
         let data = PlateRules.isFigure(role) ? ImageFiles.png(SheetBackground.snapped(image))
@@ -583,11 +598,20 @@ extension GameSession {
             return
         }
         var plates = visualGuide.entries[i].plates ?? []
+        let engine = phoneSettings.backend is PhonePainter ? PlateRules.phoneEngine : PlateRules.pcEngine
+        if role == .view {
+            // A place keeps several views; a new one waits for the host to keep it (PlaceViews.swift).
+            plates.append(Plate(id: id, role: .view, file: file, lookHash: PlateRules.lookHash(look), label: label,
+                                draft: true, engine: engine, kept: Date()))
+            visualGuide.entries[i].plates = plates
+            store.saveVisualGuide(visualGuide, for: story)
+            return
+        }
         for old in plates where old.role == role {
             try? FileManager.default.removeItem(at: store.imageURL(old.file, story: story))
         }
         plates.removeAll { $0.role == role }
-        plates.append(Plate(id: id, role: role, file: file, lookHash: PlateRules.lookHash(look), engine: PlateRules.pcEngine, kept: Date()))
+        plates.append(Plate(id: id, role: role, file: file, lookHash: PlateRules.lookHash(look), engine: engine, kept: Date()))
         visualGuide.entries[i].plates = plates
         if role == .lineup || role == .turnaround {
             let old = visualGuide.entries[i].referenceImage
@@ -683,7 +707,7 @@ extension GameSession {
         let file = "\(UUID().uuidString).png"
         try png.write(to: store.imageURL(file, story: story))
         addScenePicture(Illustration(chapter: chapter, turn: turn, scene: scene.scene, cast: scene.cast,
-                                     place: scene.place, shot: scene.shot, focus: scene.focus,
+                                     place: scene.place, shot: scene.shot, focus: scene.focus, view: scene.view,
                                      file: file, backend: backend), redraw: redraw)
     }
 

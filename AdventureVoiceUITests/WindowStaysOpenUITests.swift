@@ -140,4 +140,29 @@ final class WindowStaysOpenUITests: XCTestCase {
         XCTAssertTrue(removeQuestion.waitForNonExistence(timeout: 5), "tapping outside didn't close the question")
         app.terminate()
     }
+
+    /// A place's views: Paint a view and a view's Rename open their window from inside the section's rows.
+    func testPlaceViewWindowsStayOpen() throws {
+        let app = launch("placeViews")
+
+        let paint = app.buttons["Paint a view..."].firstMatch
+        scrollTo(paint, in: app)
+        paint.tap()
+        let paintSheet = app.navigationBars["Paint a view"]
+        staysOpen(paintSheet, "Paint a view")
+        paintSheet.buttons["Cancel"].tap()
+        XCTAssertTrue(paintSheet.waitForNonExistence(timeout: 5), "Cancel didn't close Paint a view")
+
+        let actions = app.buttons["Actions for inside the gatehouse"].firstMatch
+        scrollTo(actions, in: app)
+        actions.tap()
+        let rename = app.buttons["Rename"].firstMatch
+        XCTAssertTrue(rename.waitForExistence(timeout: 5), "the view's menu didn't open")
+        rename.tap()
+        let renameSheet = app.navigationBars["Rename view"]
+        staysOpen(renameSheet, "Rename view")
+        renameSheet.buttons["Cancel"].tap()
+        XCTAssertTrue(renameSheet.waitForNonExistence(timeout: 5), "Cancel didn't close Rename view")
+        app.terminate()
+    }
 }

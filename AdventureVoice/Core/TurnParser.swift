@@ -6,6 +6,7 @@ struct SceneLine: Hashable {
     var place: String?
     var shot: String? = nil         // close-up, medium or wide (SceneShotRules)
     var focus: [String] = []        // the one or two in the cast the moment is about; only they get reference pictures
+    var view: String? = nil         // wide shots: one of the place's views (PlateRules.viewID), painted from that spot
 }
 
 struct ParsedTurn: Hashable {
@@ -161,11 +162,11 @@ enum TurnParser {
         return key.isEmpty ? nil : key
     }
 
-    /// [[scene: ... | shot: medium | focus: a | cast: a, b | place: c]]
+    /// [[scene: ... | shot: medium | focus: a | cast: a, b | place: c | view: d]]
     static func parseScene(_ line: String) -> SceneLine? {
         guard line.hasPrefix("[["), let end = line.range(of: "]]") else { return nil }
         let inner = line[line.index(line.startIndex, offsetBy: 2)..<end.lowerBound]
-        var scene = "", cast: [String] = [], place: String?, shot: String?, focus: [String] = []
+        var scene = "", cast: [String] = [], place: String?, shot: String?, focus: [String] = [], view: String?
         func keys(_ s: String) -> [String] {
             s.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
         }
@@ -178,11 +179,12 @@ enum TurnParser {
             case "focus": focus = keys(kv[1])
             case "shot": shot = kv[1].isEmpty ? nil : kv[1].lowercased()
             case "place": place = kv[1].isEmpty ? nil : kv[1].lowercased()
+            case "view": view = kv[1].isEmpty ? nil : kv[1].lowercased()
             default: break
             }
         }
         // Focus people are in view too, whether or not the DM listed them in the cast, and come first.
         cast = focus + cast.filter { !focus.contains($0) }
-        return scene.isEmpty ? nil : SceneLine(scene: scene, cast: cast, place: place, shot: shot, focus: focus)
+        return scene.isEmpty ? nil : SceneLine(scene: scene, cast: cast, place: place, shot: shot, focus: focus, view: view)
     }
 }

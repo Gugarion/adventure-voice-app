@@ -142,7 +142,7 @@ enum UniverseLibrary {
             if e.layers?.isEmpty == true { e.layers = nil }
             // Only plates painted from the look as it goes (a stale one would teach the wrong look), and none for a
             // sealed entry: it stays words until a story reveals it.
-            e.plates = e.plates?.filter { $0.lookHash == PlateRules.lookHash(e.look) }
+            e.plates = e.plates?.filter { $0.lookHash == PlateRules.lookHash(e.look) && $0.draft != true }
             if NamePages.entry(for: e, in: World(entries: sealed)) != nil { e.plates = nil }
             if e.plates?.isEmpty == true { e.plates = nil }
             if pictures.contains(group(of: e)) {

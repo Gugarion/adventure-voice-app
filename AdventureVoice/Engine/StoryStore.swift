@@ -112,6 +112,7 @@ struct PendingArt: Codable, Hashable, Identifiable {
     var place: String?
     var shot: String? = nil
     var focus: [String]? = nil
+    var view: String? = nil
     // Or a reference sheet
     var key: String?
     var look: String?
@@ -132,6 +133,10 @@ struct PendingArt: Codable, Hashable, Identifiable {
     var plate: Plate.Role? = nil
     /// How many times this picture was painted again because it had writing in it (TextCheckRules).
     var textRepaints: Int? = nil
+    /// A view plate: where it is seen from ("from the north hill"), and the kept scene it is made from ("Keep as
+    /// a view"), else it is painted from the place sheet.
+    var viewLabel: String? = nil
+    var fromPicture: String? = nil
 
     var label: String {
         if plate != nil { return "Plate" }
@@ -147,6 +152,7 @@ struct PendingArt: Codable, Hashable, Identifiable {
         place = line.place
         shot = line.shot
         focus = line.focus
+        view = line.view
         self.redraw = redraw
     }
 
@@ -168,7 +174,7 @@ struct PendingArt: Codable, Hashable, Identifiable {
     }
 
     var sceneLine: SceneLine {
-        SceneLine(scene: scene ?? "", cast: cast ?? [], place: place, shot: shot, focus: focus ?? [])
+        SceneLine(scene: scene ?? "", cast: cast ?? [], place: place, shot: shot, focus: focus ?? [], view: view)
     }
 }
 
@@ -270,13 +276,14 @@ struct Illustration: Codable, Identifiable, Hashable {
     var place: String?
     var shot: String? = nil
     var focus: [String] = []
+    var view: String? = nil
     var file: String
     var backend: String
     var created = Date()
     var chosen = false            // the one kept for that turn in the timeline
     var draft: Bool? = nil        // a new painting waiting beside the one in use (RepaintRules)
 
-    var sceneLine: SceneLine { SceneLine(scene: scene, cast: cast, place: place, shot: shot, focus: focus) }
+    var sceneLine: SceneLine { SceneLine(scene: scene, cast: cast, place: place, shot: shot, focus: focus, view: view) }
 }
 
 /// All story data lives in the app's private Application Support folder, which isn't visible in the
