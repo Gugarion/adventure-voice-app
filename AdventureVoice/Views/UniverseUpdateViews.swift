@@ -62,9 +62,9 @@ struct UniverseUpdateList: View {
                 if update == nil && canUndo { Section { Text(nothingToUpdate) } }
                 if canUndo {
                     Section {
-                        Button("Undo the update", systemImage: "arrow.uturn.backward") { undo() }.pill().disabled(busy)
+                        Button("Undo", systemImage: "arrow.uturn.backward") { undo() }.pill().disabled(busy)
                     } footer: {
-                        Text("Puts the world, looks and voices back as they were before the last update. Changes made to them since then are undone too.")
+                        Text("Undoes the last update: the world, looks and voices go back as they were before it. Changes made to them since then are undone too.")
                     }
                 }
             }
