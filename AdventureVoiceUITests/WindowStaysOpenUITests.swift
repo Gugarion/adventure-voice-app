@@ -55,28 +55,28 @@ final class WindowStaysOpenUITests: XCTestCase {
         app.navigationBars["Ser Aldous Brook"].buttons["Designs"].tap()
         let designs = app.navigationBars["Designs"]
         XCTAssertTrue(designs.waitForExistence(timeout: 5), "Designs didn't open")
-        let newDesign = app.buttons["New shared design"].firstMatch
+        let newDesign = app.buttons["New design"].firstMatch
         scrollTo(newDesign, in: app)
         newDesign.tap()
-        let designSheet = app.navigationBars["New shared design"]
-        staysOpen(designSheet, "New shared design from Designs")
+        let designSheet = app.navigationBars["New design"]
+        staysOpen(designSheet, "New design from Designs")
         designSheet.buttons["Cancel"].tap()
-        XCTAssertTrue(designSheet.waitForNonExistence(timeout: 5), "Cancel didn't close New shared design")
+        XCTAssertTrue(designSheet.waitForNonExistence(timeout: 5), "Cancel didn't close New design")
         XCTAssertTrue(designs.exists, "Designs closed too")
         designs.buttons.firstMatch.tap()               // back to the page
 
         scrollTo(change, in: app)
         change.tap()
-        let add = app.buttons["Add a shared design"].firstMatch
+        let add = app.buttons["Add a design"].firstMatch
         staysOpen(add, "the look editor")
         scrollTo(add, in: app)
         add.tap()
-        let fromMenu = app.buttons["New shared design..."].firstMatch
-        XCTAssertTrue(fromMenu.waitForExistence(timeout: 5), "the Add a shared design menu didn't open")
+        let fromMenu = app.buttons["New design..."].firstMatch
+        XCTAssertTrue(fromMenu.waitForExistence(timeout: 5), "the Add a design menu didn't open")
         fromMenu.tap()
-        staysOpen(designSheet, "New shared design from a look")
+        staysOpen(designSheet, "New design from a look")
         designSheet.buttons["Cancel"].tap()
-        XCTAssertTrue(designSheet.waitForNonExistence(timeout: 5), "Cancel didn't close New shared design")
+        XCTAssertTrue(designSheet.waitForNonExistence(timeout: 5), "Cancel didn't close New design")
         sleep(1)
         XCTAssertTrue(add.exists, "the look editor closed too")
 

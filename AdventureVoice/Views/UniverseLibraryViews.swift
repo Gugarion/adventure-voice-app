@@ -118,7 +118,7 @@ struct UniversePreviewView: View {
                     count("Houses and realms", m.highlights.houses.count, m.highlights.houses)
                     count("Places", m.counts.places, m.highlights.places)
                     count("Characters", m.counts.people, m.highlights.people)
-                    count("Shared designs", m.counts.designs, m.highlights.designs)
+                    count("Designs", m.counts.designs, m.highlights.designs)
                     if m.counts.pictures > 0 { LabeledContent("Pictures", value: "\(m.counts.pictures), painted already") }
                     if m.counts.voices > 0 { LabeledContent("Voices", value: "\(m.counts.voices)") }
                     if m.counts.sealed > 0 { Label("Plus some surprises only the DM sees", systemImage: "lock") }

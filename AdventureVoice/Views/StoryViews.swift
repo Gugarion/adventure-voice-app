@@ -134,7 +134,7 @@ struct DesignsView: View {
                         // The screen asks first (deletingDesign).
                         .rowActions(e.name, [.removeAsked("Delete design") { deletingDesign = e }])
                 }
-                Button("New shared design", systemImage: "plus") { makingDesign = true }
+                Button("New design", systemImage: "plus") { makingDesign = true }
             } footer: {
                 Text("A sigil, uniform, pattern or building style that several characters, peoples or places share, painted the same everywhere.")
             }
@@ -240,7 +240,7 @@ struct NewDesignSheet: View {
                 DMDescribeSection(session: session, name: name, kind: SharedDesignRules.kind, form: form.rawValue, look: $look)
                 DesignFromPictureSection(session: session, name: name, form: form, look: $look)
             }
-            .navigationTitle("New shared design")
+            .navigationTitle("New design")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -518,12 +518,12 @@ extension LookEditor {
                 ForEach(designs) { d in
                     Button(d.name) { session.setDesign(d.key, for: entry.key) }
                 }
-                Button("New shared design...", systemImage: "plus") { makingDesign = true }
+                Button("New design...", systemImage: "plus") { makingDesign = true }
             } label: {
-                Label("Add a shared design", systemImage: "seal")
+                Label("Add a design", systemImage: "seal")
             }
         } header: {
-            Text("Shared designs")
+            Text("Designs")
         } footer: {
             Text("A sigil, uniform, pattern or building style that others share too, painted the same on everything that shows it. Tap one to say where it shows on \(entry.name); the red button takes it off.")
         }
