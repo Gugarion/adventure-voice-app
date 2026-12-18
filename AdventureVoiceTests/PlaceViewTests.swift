@@ -61,7 +61,14 @@ final class PlaceViewTests: XCTestCase {
         XCTAssertLessThan(text.range(of: PlateRules.viewClause)!.lowerBound, text.range(of: "The ship comes in")!.lowerBound)
         XCTAssertFalse(text.contains("a stone harbour"), text)      // the view shows the place; its words aren't repeated
         XCTAssertTrue(text.contains("Picture 2: red hair."), text)
-        XCTAssertTrue(text.contains("The person from picture 2 appears exactly once"), text)    // the view is picture 1
+        XCTAssertTrue(text.contains(SceneShotRules.viewMoment + " " + SceneShotRules.viewSoloOnce), text)    // the view is picture 1
+        XCTAssertFalse(text.contains(SceneShotRules.soloMoment), text)    // "centred on one person" put a rider on a lone creature
+        XCTAssertTrue(text.contains(SceneShotRules.viewOnlyDescribed), text)
+        let empty = SceneShotRules.prompt(style: "Oil painting", shot: .wide, scene: "Rain falls on the quay at night",
+                                          pictured: [("Gull Harbour", "a stone harbour")], unpictured: [],
+                                          placeName: "Gull Harbour", fromView: true)
+        XCTAssertTrue(empty.contains(SceneShotRules.viewEmptyMoment), empty)    // "the people interact" invented a crowd
+        XCTAssertFalse(empty.contains("appears exactly once"), empty)
         let plain = SceneShotRules.prompt(style: "Oil painting", shot: .wide, scene: "The ship comes in to the quay",
                                           pictured: [("Gull Harbour", "a stone harbour"), ("Mira", "red hair")], unpictured: [],
                                           placeName: "Gull Harbour")

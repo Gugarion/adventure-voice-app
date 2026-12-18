@@ -143,6 +143,15 @@ enum SceneShotRules {
     /// person") made the model add four to eight strangers; people the DM describes, such as guards, still appear.
     static let onlyDescribed = "Only the people described here appear."
 
+    /// A wide shot painted from a place's view (picture 1) uses these instead of `moment`, `once` and `onlyDescribed`:
+    /// with them both engines invented people the scene never named (Qwen 4/9, klein 1/9 clean; "centred on one
+    /// person" put a rider on a lone wyvern, picture-foundation 4.6). With these: Qwen 8/9, klein 8/9 clean.
+    static let viewMoment = "Cinematic film still of this one moment, caught mid-action, with strong readable emotion in every pose. Not a group portrait, nobody posing for the camera, one single continuous picture with no panels. The pictures only show what each one looks like; draw them in new poses that fit the moment."
+    static let viewEmptyMoment = "Cinematic film still of this one moment, one single continuous picture with no panels."
+    static let viewOnce = "Each one from the pictures appears exactly once."
+    static let viewSoloOnce = "The one from picture 2 appears exactly once, and nothing else in the scene looks like it."
+    static let viewOnlyDescribed = "Only the people and creatures described here appear."
+
     /// A close-up has one person, so it asks for the feeling in the face instead of people interacting.
     static let closeUpMoment = "Cinematic film still of this one moment: one face fills the picture, with strong readable emotion in the eyes, brows and mouth. Nobody posing for the camera, one single continuous picture with no panels. The picture only shows what this person looks like; draw them with the expression and pose of this moment."
 
@@ -218,10 +227,14 @@ enum SceneShotRules {
         let view = fromView && pictured.first?.name == placeName && placeName != nil
         if view { parts.append(PlateRules.viewClause) }
         parts.append(sentence(linked(scene, pictureKeys: pictureKeys)))
-        if let shot { parts.append(shot == .closeUp ? closeUpMoment : solo ? soloMoment : trim >= .shortMoment ? shortMoment : moment) }
-        let once = solo && shot != .closeUp ? (view ? soloOnce.replacingOccurrences(of: "picture 1", with: "picture 2") : soloOnce)
-            : shot.flatMap { Self.once(people: people, shot: $0) }
-        if shot != nil, let once { parts.append(once) }
+        if view {
+            let nobody = people == 0 && !unpictured.contains { $0.name != placeName }
+            parts.append(nobody ? viewEmptyMoment : viewMoment)
+            if people > 0 { parts.append(solo ? viewSoloOnce : viewOnce) }
+        } else {
+            if let shot { parts.append(shot == .closeUp ? closeUpMoment : solo ? soloMoment : trim >= .shortMoment ? shortMoment : moment) }
+            if let shot, let once = solo && shot != .closeUp ? soloOnce : Self.once(people: people, shot: shot) { parts.append(once) }
+        }
         for (i, l) in pictured.enumerated() {
             if view && i == 0 { continue }
             if l.name == placeName {
@@ -234,7 +247,7 @@ enum SceneShotRules {
         for l in unpictured {
             parts.append(l.name == placeName ? "Setting: \(look(l))." : "Also in front: \(look(l)).")
         }
-        if let shot, shot != .closeUp { parts.append(onlyDescribed) }
+        if let shot, shot != .closeUp { parts.append(view ? viewOnlyDescribed : onlyDescribed) }
         if trim < .crowds { parts += crowds }
         return parts.joined(separator: " ")
     }

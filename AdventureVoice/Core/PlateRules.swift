@@ -233,8 +233,9 @@ enum PlateRules {
         return "\(lead(style)) Picture 1 shows this place. Paint one single full-frame view of the same place seen \(trimmed(label)), empty, with nobody in it. Keep every building's shape and colours\(made)."
     }
 
-    /// "Keep as a view": a kept wide scene with everyone taken out.
-    static let emptiedViewPrompt = "Remove every person and creature from picture 1 and paint the ground, walls and sky that were behind them. Keep everything else exactly as it is: the land, every building, the light and the camera."
+    /// "Keep as a view": a kept wide scene with everyone taken out. Without "in the sky" and the fire, Qwen kept a
+    /// flying wyvern and its fire in 2 of 3 (picture-foundation 4.6); with them 1 of 3.
+    static let emptiedViewPrompt = "Remove every person and creature from picture 1, including any in the sky, and the fire and smoke they make; paint the ground, roofs, walls and sky that were behind them. Keep everything else exactly as it is: the land, every building, the light and the camera."
 
     /// The view clause of a wide shot painted from a view (picture 1, step 3c P1: klein 12/12, Qwen 9/12).
     static let viewClause = "Picture 1 shows the setting: keep every building and landmark exactly where picture 1 has them, with the same shapes and colours."
