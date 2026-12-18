@@ -25,7 +25,9 @@ final class CuratedUniverseTests: XCTestCase {
             let opened = try UniverseLibrary.open(shipped)
             XCTAssertEqual(opened.manifest.license, .curated)
             XCTAssertTrue(opened.manifest.fanSources.isEmpty, "a curated universe never borrows another universe")
-            let all = opened.files.values.map { String(decoding: $0, as: UTF8.self) }.joined().lowercased()
+            // Text files only: picture bytes read as text hold "d&d" by chance.
+            let all = opened.files.filter { !$0.key.hasPrefix("art/") }.values
+                .map { String(decoding: $0, as: UTF8.self) }.joined().lowercased()
             for word in ["d&d", "dungeons", "forgotten realms", "tolkien", "middle-earth", "warcraft", "skyrim", "tamriel", "dragonborn", "golarion"] {
                 XCTAssertFalse(all.contains(word), "\(source.fileName) mentions \(word)")
             }
@@ -72,6 +74,18 @@ final class CuratedUniverseTests: XCTestCase {
             XCTAssertFalse(k.card?.mustShow.isEmpty ?? true, "\(k.name) needs traits every member shows")
             XCTAssertFalse(k.card?.varies.isEmpty ?? true, "\(k.name) needs traits members differ in")
         }
+        // The picture library reached the story: a line-up for each non-human kind, Highmoor's sheet and views, and
+        // every file they name is in the story's art folder.
+        for k in kinds where k.key != "humans" {
+            XCTAssertNotNil(PlateRules.usable(.lineup, of: k), "\(k.name) needs its line-up")
+        }
+        let highmoor = try XCTUnwrap(guide.entries.first { $0.key == "highmoor" })
+        XCTAssertEqual(PlateRules.views(of: highmoor).map(\.label), Myrrhavel.views.map(\.1))
+        XCTAssertNotNil(PlateRules.viewDigest(guide.entries))
+        XCTAssertNotNil(guide.entries.first { $0.key == "highmoor-stone" }.flatMap { PlateRules.usable(.architecture, of: $0) })
+        for file in PlateRules.files(guide.entries).union([Myrrhavel.placeSheet]) {
+            XCTAssertTrue(FileManager.default.fileExists(atPath: store.artDir(story).appendingPathComponent(file).path), file)
+        }
         // The DM's secrets came along sealed and reached the story, never the open part.
         XCTAssertNotNil(store.world(for: story).entries.first { !($0.secret ?? "").isEmpty })
         XCTAssertTrue(store.universeBible(installed.universe).contains("Universe Vault"))
@@ -92,16 +106,57 @@ enum Myrrhavel: CuratedSource {
     static func pack() throws -> Data {
         var m = UniverseManifest(title: "Myrrhavel, Kingdom of Many Peoples")
         m.id = id
-        m.version = 1
+        m.version = 2      // 2: the picture library (plates) and the medium-only style
         m.blurb = "A river-and-sky kingdom where orcs, elves, lizard folk, dragon folk and peoples of the air, the deep water and the underground live under one uneasy crown. Ships on the water, airships above, light magic, and old grudges everywhere."
         m.license = .curated
         m.secrets = .sealed
         m.tone = .init(violence: 2, dark: 2, romance: 1, horror: 1)
-        m.pictureGroups = []
+        m.pictureGroups = [.kinds, .designs, .places]
         m.madeWith = "curated"
         m.created = Date(timeIntervalSince1970: 1_796_774_400)     // fixed, so the packed file is the same every time
         let (open, sealed) = world()
-        return try UniverseLibrary.pack(m, world: open, sealed: sealed, guide: guide(), bible: bible, sealedBible: bible + vault)
+        return try UniverseLibrary.pack(m, world: open, sealed: sealed, guide: guide(), bible: bible, sealedBible: bible + vault, art: try art())
+    }
+
+    // MARK: Pictures
+
+    /// The picture library painted for this universe on the PC (Qwen Image Edit 2511, picture-foundation step 3 and
+    /// 4.7), kept in tools/curated-art/Myrrhavel: a line-up per non-human kind, how Highmoor's buildings are made,
+    /// Highmoor's place sheet and two views of it. Figure plates PNG, the rest JPEG.
+    static let artFolder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .appendingPathComponent("tools/curated-art/Myrrhavel")
+    static let kept = Date(timeIntervalSince1970: 1_797_552_000)    // 2026-12-18, fixed like `created`
+    static let lineups = ["orcs": "pl-0c1a0001", "elves": "pl-0c1a0002", "saurin": "pl-0c1a0003", "wyrmkin": "pl-0c1a0004",
+                          "zephyri": "pl-0c1a0005", "merrow": "pl-0c1a0006", "gloamkin": "pl-0c1a0007"]
+    static let buildings = "pl-0c1a0008"
+    static let placeSheet = "highmoor-sheet.jpg"
+    static let views = [("pl-0c1a0009", "from the lake shore below the cliffs"), ("pl-0c1a000a", "from high above the city")]
+
+    static func plate(_ role: Plate.Role, _ id: String, look: String, label: String? = nil) -> Plate {
+        Plate(id: id, role: role, file: PlateRules.fileName(role, id: id), lookHash: PlateRules.lookHash(look),
+              label: label, engine: PlateRules.pcEngine, kept: kept)
+    }
+
+    /// The guide with its pictures on.
+    static func plated(_ guide: VisualGuide) -> VisualGuide {
+        var g = guide
+        for i in g.entries.indices {
+            let e = g.entries[i]
+            if let id = lineups[e.key] { g.entries[i].plates = [plate(.lineup, id, look: e.look)] }
+            if e.key == "highmoor-stone" { g.entries[i].plates = [plate(.architecture, buildings, look: e.look)] }
+            if e.key == "highmoor" {
+                g.entries[i].referenceImage = placeSheet
+                g.entries[i].sheet = true
+                g.entries[i].plates = views.map { plate(.view, $0.0, look: e.look, label: $0.1) }
+            }
+        }
+        return g
+    }
+
+    /// Every picture the guide names, read from the art folder.
+    static func art() throws -> [String: Data] {
+        let names = guide().entries.flatMap { [$0.referenceImage].compactMap { $0 } + ($0.plates ?? []).map(\.file) }
+        return try Dictionary(uniqueKeysWithValues: names.map { ($0, try Data(contentsOf: artFolder.appendingPathComponent($0))) })
     }
 
     // MARK: World
@@ -202,8 +257,9 @@ enum Myrrhavel: CuratedSource {
         skyship.shares = [SharedUse(key: "royal-sigil", on: "its main sail")]
         let galley = VisualEntry(key: "river-galley", kind: "vehicle", name: "Glasswater galley",
                                  look: "a long low river galley with two rows of oars, a single square sail, painted eyes on the prow, awnings over the deck")
-        return VisualGuide(style: "Richly painted high-fantasy illustration, luminous golden-hour light, clear readable silhouettes, detailed costumes and textures, colourful and adventurous",
-                           entries: [
+        // Medium and technique only (record step 3): light, colour lists and subjects in a style bled into sheets.
+        return plated(VisualGuide(style: "Richly painted fantasy illustration in oils, with visible brushwork",
+                                  entries: [
             kind("humans", "Humans", "people of every build and colouring, in practical wool and linen, with river-trade jewellery",
                  mustShow: ["an ordinary human face and body"],
                  varies: ["skin": "pale to deep brown", "hair": "black, brown, red, blond or grey, any length", "build": "slight to heavy"],
@@ -253,7 +309,7 @@ enum Myrrhavel: CuratedSource {
             VisualEntry(key: "skyreach", kind: "place", name: "The Skyreach Isles", look: "floating islands of rock with roots hanging beneath, drifting among clouds, rope bridges and nest-like towers"),
             VisualEntry(key: "sunken-court", kind: "place", name: "The Sunken Court", look: "an underwater city of coral and drowned stone arches, shafts of green light from far above"),
             VisualEntry(key: "underdeep", kind: "place", name: "The Underdeep", look: "vast caverns with galleries carved into the walls, lit by hanging lamps and glowing crystals"),
-        ])
+        ]))
     }
 
     // MARK: Bible
