@@ -251,7 +251,7 @@ struct LayoutGallery: View {
                     Section {
                         Button {} label: { LabeledContent("House Corrin sigil", value: "the chest of their clothing") }
                         LabeledContent("Salt Watch uniform", value: "From the Drowned")
-                        Menu {} label: { Label("Add a design", systemImage: "seal") }
+                        Menu {} label: { Label("Add a design", systemImage: "seal").frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()) }
                     } header: {
                         Text("Designs")
                     }

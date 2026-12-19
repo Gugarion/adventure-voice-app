@@ -520,7 +520,8 @@ extension LookEditor {
                 }
                 Button("New design...", systemImage: "plus") { makingDesign = true }
             } label: {
-                Label("Add a design", systemImage: "seal")
+                // The whole row opens the menu, not just the words.
+                Label("Add a design", systemImage: "seal").frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }
         } header: {
             Text("Designs")
