@@ -52,7 +52,7 @@ struct CharacterPhotoButtons: View {
 enum PhotoConsent {
     static let key = "photo.describeConsent"
     static let explanation = "A character photo is sent once to Anthropic, the company that makes Claude, so it can write a description of the person for the pictures. After that it's kept only on the phone that paints the pictures (and on the PC that paints them, if one does). At a shared table that's the host's phone, and the host can see the photo. It's never shown to the other players. A photo can be removed at any time."
-    static let designExplanation = "A picture you pick for a shared design is sent once to Anthropic, the company that makes Claude, so it can write a description of the design. Only that description is kept; the picture isn't saved. Character photos you add later are sent the same way, so they can be described."
+    static let designExplanation = "A picture you pick for a design is sent once to Anthropic, the company that makes Claude, so it can write a description of the design. Only that description is kept; the picture isn't saved. Character photos you add later are sent the same way, so they can be described."
     /// Footer wording for the screens that take a photo.
     static let footer = "The photo is sent once to Anthropic to be described, then kept only on the phone that paints the pictures (and the PC, if one paints them). It's never shown to other players."
 }

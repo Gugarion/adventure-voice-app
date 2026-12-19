@@ -243,7 +243,7 @@ struct LayoutGallery: View {
                         LookRow(name: "Tidewalker", kindLine: "One of the Drowned · Shows House Corrin sigil, Salt Watch uniform",
                                 look: Self.longLook, picture: Self.sample(.tall))
                     }
-                    Section("Shared designs") {
+                    Section("Designs") {
                         LookRow(name: "House Corrin sigil", kindLine: "Emblem or sigil · Shown by Ser Aldous Brook, Mira of the Fens, The Salt Gate",
                                 look: "A large silver crescent moon above three wavy black lines, on a deep blue field.")
                     }
@@ -251,9 +251,9 @@ struct LayoutGallery: View {
                     Section {
                         Button {} label: { LabeledContent("House Corrin sigil", value: "the chest of their clothing") }
                         LabeledContent("Salt Watch uniform", value: "From the Drowned")
-                        Menu {} label: { Label("Add a shared design", systemImage: "seal") }
+                        Menu {} label: { Label("Add a design", systemImage: "seal").frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()) }
                     } header: {
-                        Text("Shared designs")
+                        Text("Designs")
                     }
                     Section("Places") {
                         LookRow(name: "The Salt Gate", look: "A sea wall of black stone with a rusted portcullis.",

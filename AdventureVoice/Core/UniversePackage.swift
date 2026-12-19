@@ -122,7 +122,7 @@ struct UniverseManifest: Codable, Hashable {
             switch self {
             case .characters: return "Character sheets"
             case .kinds: return "Kind and species sheets"
-            case .designs: return "Shared designs"
+            case .designs: return "Designs"
             case .places: return "Places"
             case .things: return "Vehicles, creatures and things"
             }

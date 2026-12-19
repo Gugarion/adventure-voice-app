@@ -96,7 +96,7 @@ enum DescriptionCheck {
         guard !nouns.isEmpty || !shows.isEmpty else { return [] }
         let named = (nouns.isEmpty ? shows : nouns).prefix(2).map { "\"\($0)\"" }.joined(separator: " and ")
         return [Tip(problem: "The painter paints whatever the art style names, so \(named) may show up in every picture.",
-                    fix: "Keep the style to how pictures are painted (medium, light, mood), and put a group's colours or sigil in a shared design in Looks.")]
+                    fix: "Keep the style to how pictures are painted (medium, light, mood), and put a group's colours or sigil in a design (Codex, Designs).")]
     }
 
     private static let headwearItems = #"(?:crowns?|circlets?|diadems?|coronets?|tiaras?|helms?|helmets?|headdress(?:es)?|hats?|hoods?|masks?|caps?|headbands?)"#
