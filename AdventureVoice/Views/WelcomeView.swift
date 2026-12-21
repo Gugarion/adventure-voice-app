@@ -100,7 +100,7 @@ private struct OwnStorySetup: View {
                 }
             } header: { Text("1. Your API key") } footer: {
                 VStack(alignment: .leading, spacing: 4) {
-                    Link("Get a key at console.anthropic.com", destination: URL(string: "https://console.anthropic.com/settings/keys")!)
+                    Link("Get a key at platform.claude.com", destination: URL(string: "https://platform.claude.com/settings/keys")!)
                     Text("Anthropic bills you for what the story uses. The key stays in your iPhone's Keychain and is only sent to Anthropic; checking it costs nothing.")
                 }
             }

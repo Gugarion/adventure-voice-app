@@ -59,6 +59,18 @@ struct AdventureVoiceApp: App {
     }
 }
 
+/// Whether this copy is for testing: from TestFlight, or built for debugging. Settings > Developer and the debug
+/// mirror exist only there. An App Store copy's receipt has another name, so it never shows them.
+enum TestBuild {
+    static let isOn: Bool = {
+        #if DEBUG
+        return true
+        #else
+        return Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt"
+        #endif
+    }()
+}
+
 /// The layout UI tests launch an unsigned test build on a simulator, where iCloud and push aren't there and
 /// CloudKit stops the app outright. In that launch none of them are touched. Always false in release builds.
 enum TestLaunch {

@@ -79,7 +79,7 @@ struct ClaudeClient: DMProvider {
             switch (response as? HTTPURLResponse)?.statusCode ?? 0 {
             case 200: return keyWorks
             case 401: return "Anthropic didn't accept that key. Check it was copied in full."
-            case 403: return "That key isn't allowed to use the API. Check its permissions at console.anthropic.com."
+            case 403: return "That key isn't allowed to use the API. Check its permissions at platform.claude.com."
             case let code: return "Anthropic answered with an error (\(code)). Try again in a moment."
             }
         } catch {

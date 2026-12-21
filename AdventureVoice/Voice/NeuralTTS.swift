@@ -222,7 +222,7 @@ actor TTSHost {
             let freeNow = Self.availableMemoryMB()
             guard freeNow >= realNeed else {
                 throw ImageError(message: "Not enough memory for this voice: it needs about \(realNeed) MB and iOS allows the app about \(freeNow) MB more right now."
-                    + (canEvict ? "" : " Close other voices with Test voice engines, or use one engine for both narrator and characters."))
+                    + (canEvict ? "" : " Use one engine for both narrator and characters."))
             }
             // The download may have taken a while: still on screen? Loading off screen gets the app closed.
             guard !Self.isPaused else { throw ImageError(message: "Voices load only while the app is on screen.") }

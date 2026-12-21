@@ -3,14 +3,12 @@ import CoreGraphics
 import ImageIO
 import UniformTypeIdentifiers
 
-// Settings > Developer > "Send pictures to my PC (for debugging)" (DebugMirrorRules): every picture the host
+// Test copies only (TestBuild): Settings > Developer > "Send pictures to my PC (for debugging)" (DebugMirrorRules): every picture the host
 // phone paints goes to the PC helper with the words and inputs that made it. Fire and forget: the picture is
 // already in the story before this starts, nothing waits for it, and a failed send is dropped.
 enum DebugMirror {
-    static var isOn: Bool {
-        get { UserDefaults.standard.bool(forKey: DebugMirrorRules.key) }
-        set { UserDefaults.standard.set(newValue, forKey: DebugMirrorRules.key) }
-    }
+    /// A switch left on in a test copy does nothing once the App Store copy replaces it.
+    static var isOn: Bool { TestBuild.isOn && UserDefaults.standard.bool(forKey: DebugMirrorRules.key) }
 
     /// The final words the painter was given: the PC's built-in graph and the iPhone painter use the same
     /// wording; a custom ComfyUI workflow and the web generator get the plain prompt.

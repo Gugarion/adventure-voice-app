@@ -14,7 +14,8 @@ gets it through `SessionRecords` (`Engine/SessionPorts.swift`), and `Engine/Sess
 
 ## Before App Store review
 
-- `project.yml`: `PRIVACY_POLICY_URL` must become the publisher's real page (not hosted in this repo).
+- The publisher's real addresses (`PRIVACY_POLICY_URL`, `SUPPORT_URL`, `SUPPORT_EMAIL`) are repository variables that
+  `testflight.yml` puts in the build; `project.yml` holds placeholders.
 - App Store Connect privacy answers: Usage Data > Product Interaction; Diagnostics > Performance Data and Other
   Diagnostic Data; all "not linked to you", "not used for tracking" (the same as `PrivacyInfo.xcprivacy`).
 - The upload address is a setting with no default (Settings > Privacy > Send stats to). Once there is a public

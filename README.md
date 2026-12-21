@@ -44,13 +44,13 @@ Then choose Deploy Schema Changes to send all three to Production. That one inde
 
 ## What it costs
 
-Building is free (a public repository gets free build minutes); installing through TestFlight needs the Apple Developer account. The Claude API is billed per use (it isn't part of a Claude subscription): create a key at console.anthropic.com and add a little credit. Rough guide, not a quote: Opus 5.5 costs about 1 to 2 cents a turn, Sonnet 5.5 about half that, and Haiku 5.5 a small fraction of a cent, with simpler storytelling. Switch models in Settings any time. Kokoro, Qwen3-TTS and Apple voices, listening and Apple's pictures are free.
+Building is free (a public repository gets free build minutes); installing through TestFlight needs the Apple Developer account. The Claude API is billed per use (it isn't part of a Claude subscription): create a key at platform.claude.com and add a little credit. Rough guide, not a quote: Opus 5.5 costs about 1 to 2 cents a turn, Sonnet 5.5 about half that, and Haiku 5.5 a small fraction of a cent, with simpler storytelling. Switch models in Settings any time. Kokoro, Qwen3-TTS and Apple voices, listening and Apple's pictures are free.
 
 ## First run on the phone
 
 1. Download a Premium voice: Settings, Accessibility, Read & Speak (Spoken Content), Voices, English, then pick one marked Premium (for example Ava or Zoe).
 2. For pictures, pick an engine in Settings: On iPhone (download the picture model there first), Apple (needs Apple Intelligence), the free web generator, or your PC.
-3. Open the app, tap the gear, paste your Anthropic API key (console.anthropic.com), and pick your voice.
+3. Open the app, tap the gear, paste your Anthropic API key (platform.claude.com), and pick your voice.
 4. Tap your story (or "Start a brand-new story" for a session zero), allow the microphone, and play.
 
 ## Moving stories to another copy of the app
@@ -74,7 +74,7 @@ Story bibles never go in the repository: they're personal and full of spoilers. 
 - **My voices** (Settings > Voices > Voice library): design a voice by describing it (Qwen3-TTS 1.7B VoiceDesign, 4-bit, about 2 GB, loaded only while designing), or clone one from a 5 to 15 second recording. Saved voices can be picked for the narrator or any character, re-rolled, renamed and deleted, and the play menu's Character voices can design a voice for every character from the DM's descriptions. Lines are then spoken by the Qwen3-TTS 0.6B Base model from the saved clip. A cloned voice keeps the delivery of its clip, so per-line moods don't change it. Clone only your own voice or a voice whose owner agreed; the app asks you to confirm that. Voices stay on the phone and in story backups.
 
 - Kokoro (about 350 MB) and Qwen3-TTS (0.6B, 8-bit, about 2 GB, since its audio decoder stays full size) download from Hugging Face inside the app the first time they're used. Nothing is bundled, so the app stays small. A line is only ever read in its own voice: the first time, the story waits for the download (in hands-free, those lines are skipped meanwhile).
-- Even with the increased memory limit, the bigger models come close to what iOS allows. The app checks free memory before loading a model and never loads one while it's off screen. If iOS closes the app twice in a row while a model loads or speaks on screen, that engine is switched off (and says so) and its lines are skipped. Each new build clears that, so a fixed crash does not keep an engine off. Settings > Voices > Advanced > Test voice engines downloads each engine, shows the memory it used and how fast it speaks, and turns a switched-off engine back on.
+- Even with the increased memory limit, the bigger models come close to what iOS allows. The app checks free memory before loading a model and never loads one while it's off screen. If iOS closes the app twice in a row while a model loads or speaks on screen, that engine is switched off (and says so) and its lines are skipped. Each new build clears that, so a fixed crash does not keep an engine off. In TestFlight copies, Settings > Developer > Test voice engines downloads each engine, shows the memory it used and how fast it speaks, and turns a switched-off engine back on.
 - iOS doesn't let apps use the GPU in the background, so with the app in the background or the screen locked, lines already voiced keep playing and new ones are skipped (the text stays on screen).
 - Kokoro reads faster than real time on recent iPhones. Qwen3-TTS may be slower, which shows up as short pauses between lines.
 

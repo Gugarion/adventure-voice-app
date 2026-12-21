@@ -3,8 +3,8 @@ import AVFoundation
 import UniformTypeIdentifiers
 
 /// App settings, everyday choices first: The DM, Narrator voice, Reading aloud, Hands-free, Pictures, Playing
-/// with friends, Stories and backups, then On this phone, Storage, Privacy, About and a closed Developer
-/// section. Each control lives in exactly one place. Reachable from the Library and, as "App settings", from
+/// with friends, Stories and backups, then On this phone, Storage, Privacy, About and, in test copies only
+/// (TestBuild), a closed Developer section. Each control lives in exactly one place. Reachable from the Library and, as "App settings", from
 /// inside a story.
 struct SettingsView: View {
     var inStory = false
@@ -55,14 +55,16 @@ struct SettingsView: View {
                     NavigationLink("Privacy") { PrivacySettingsView(model: PhoneStats.model) }
                     NavigationLink("About") { AboutView() }
                 }
-                Section {
-                    DisclosureGroup("Developer", isExpanded: $showDeveloper) {
-                        NavigationLink("Voice model names") { ModelNamesView() }
-                        NavigationLink("Test voice engines") { VoiceEngineTestView() }
-                        if !joined { debugMirror }
+                if TestBuild.isOn {
+                    Section {
+                        DisclosureGroup("Developer", isExpanded: $showDeveloper) {
+                            NavigationLink("Voice model names") { ModelNamesView() }
+                            NavigationLink("Test voice engines") { VoiceEngineTestView() }
+                            if !joined { debugMirror }
+                        }
+                    } footer: {
+                        Text("For testing. The defaults are the tested ones.")
                     }
-                } footer: {
-                    Text("For testing. The defaults are the tested ones.")
                 }
             }
             .navigationTitle(inStory ? "App settings" : "Settings")
@@ -417,8 +419,14 @@ struct AboutView: View {
                 Text("Models are downloaded from Hugging Face when you choose them; none are bundled. Full licence texts are in the app's third-party notices.")
             }
             Section {
-                Text("Your API key stays in this iPhone's Keychain. Story text goes to Anthropic to be told. A photo for a character's look is sent once to Anthropic to be described and kept only on the phone that paints. Nothing is sent anywhere else unless you choose the free web painter, which gets the scene description only.")
-                    .font(.callout)
+                Group {
+                    Text("Your API key stays in this iPhone's Keychain and is sent only to Anthropic.")
+                    Text("Anthropic gets the story and everyone's moves, to tell it. It also gets a character's photo, once, to describe it; a picture you choose to design something from; and painted pictures when you ask for a review of the looks or a fix. A picture painted from a photo shows that person's likeness.")
+                    Text("If you paint on your own PC, it gets the descriptions and reference pictures, character photos included. If you choose the free web painter, it gets only the scene description.")
+                    Text("At a shared table, the players' phones exchange the story, moves and pictures. A character's photo goes only to the host.")
+                    Text("Apple's speech recognition turns what you say into text, on this iPhone where it can and on Apple's servers otherwise. Stories sync through your own iCloud unless you turn that off.")
+                }
+                .font(.callout)
             } header: { Text("Your data") }
         }
         .navigationTitle("About")

@@ -1,7 +1,8 @@
 # Builds a SIGNED app with the Apple Developer team and uploads it to TestFlight.
 # It does nothing until the repository has these set up (Settings > Secrets and variables > Actions):
 #   secrets   ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 (the whole .p8 file), APPLE_TEAM_ID
-#   variable  BUNDLE_ID (the app's bundle ID in App Store Connect)
+#   variables BUNDLE_ID (the app's bundle ID in App Store Connect), and the addresses shown in Settings > About:
+#             PRIVACY_POLICY_URL, SUPPORT_URL, SUPPORT_EMAIL
 # Until then only the small check job runs.
 name: TestFlight
 on:
@@ -24,12 +25,16 @@ jobs:
           P8: ${{ secrets.ASC_KEY_P8 }}
           TEAM: ${{ secrets.APPLE_TEAM_ID }}
           BUNDLE: ${{ vars.BUNDLE_ID }}
+          PRIVACY: ${{ vars.PRIVACY_POLICY_URL }}
+          SUPPORT: ${{ vars.SUPPORT_URL }}
+          EMAIL: ${{ vars.SUPPORT_EMAIL }}
         run: |
-          if [ -n "$KEY_ID" ] && [ -n "$ISSUER" ] && [ -n "$P8" ] && [ -n "$TEAM" ] && [ -n "$BUNDLE" ]; then
+          if [ -n "$KEY_ID" ] && [ -n "$ISSUER" ] && [ -n "$P8" ] && [ -n "$TEAM" ] && [ -n "$BUNDLE" ] \
+             && [ -n "$PRIVACY" ] && [ -n "$SUPPORT" ] && [ -n "$EMAIL" ]; then
             echo "ok=true" >> "$GITHUB_OUTPUT"
           else
             echo "ok=false" >> "$GITHUB_OUTPUT"
-            echo "TestFlight isn't set up yet (secrets ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8, APPLE_TEAM_ID and variable BUNDLE_ID). Skipping."
+            echo "TestFlight isn't set up yet (secrets ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8, APPLE_TEAM_ID and variables BUNDLE_ID, PRIVACY_POLICY_URL, SUPPORT_URL, SUPPORT_EMAIL). Skipping."
           fi
 
   testflight:
@@ -42,6 +47,9 @@ jobs:
       TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      PRIVACY_POLICY_URL: ${{ vars.PRIVACY_POLICY_URL }}
+      SUPPORT_URL: ${{ vars.SUPPORT_URL }}
+      SUPPORT_EMAIL: ${{ vars.SUPPORT_EMAIL }}
     steps:
       - uses: actions/checkout@v4
       - name: Use the newest Xcode on the runner
@@ -68,6 +76,7 @@ jobs:
             -authenticationKeyPath "$ASC_KEY_PATH" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
             DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic \
             CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+            PRIVACY_POLICY_URL="$PRIVACY_POLICY_URL" SUPPORT_URL="$SUPPORT_URL" SUPPORT_EMAIL="$SUPPORT_EMAIL" \
             archive 2>&1 | tee "$RUNNER_TEMP/build.log" | tail -n 200
           status=${PIPESTATUS[0]}
           echo "---- errors ----"

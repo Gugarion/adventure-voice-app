@@ -2,9 +2,14 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- No tracking. Stories, keys and pictures stay on the phone, in the player's own iCloud, or go only to
-	     services the player sets up themselves. The one thing collected: anonymous usage stats (which settings are
-	     used, rough timings, what fails), only if the player says "Share stats", never linked to them. -->
+	<!-- No tracking. The one thing collected: anonymous usage stats (which settings are used, rough timings, what
+	     fails), only if the player says "Share stats", never linked to them. The App Store privacy answers and the
+	     privacy policy say the same three types; change all of them together.
+	     Not declared, because Apple counts data as collected when the developer, or a partner whose code is in the
+	     app, can read it: story text, photos and painted pictures sent to Anthropic with the player's own key, scene
+	     descriptions sent to the free web painter if the player picks it, and speech that Apple recognises. None of
+	     it reaches the developer, and no code of those services is in the app. The privacy policy and
+	     Settings > About name each of them. -->
 	<key>NSPrivacyTracking</key>
 	<false/>
 	<key>NSPrivacyTrackingDomains</key>
