@@ -167,22 +167,34 @@ final class AppSettings: ObservableObject {
 }
 
 enum Keychain {
-    static func set(_ value: String, for key: String) {
+    /// Whether it's saved now.
+    @discardableResult
+    static func set(_ value: String, for key: String) -> Bool {
         let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: key]
         SecItemDelete(q as CFDictionary)
-        guard !value.isEmpty else { return }
+        guard !value.isEmpty else { return true }
         var add = q
         add[kSecValueData as String] = Data(value.utf8)
         add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        SecItemAdd(add as CFDictionary, nil)
+        return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
     }
 
     static func get(_ key: String) -> String? {
+        if case .value(let s) = read(key) { return s }
+        return nil
+    }
+
+    /// `unreadable`: there may be a value, but not now (before the phone's first unlock after a restart).
+    enum Reading { case value(String), missing, unreadable }
+
+    static func read(_ key: String) -> Reading {
         let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: key,
                                 kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne]
         var out: AnyObject?
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let data = out as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
+        let status = SecItemCopyMatching(q as CFDictionary, &out)
+        if status == errSecItemNotFound { return .missing }
+        guard status == errSecSuccess, let data = out as? Data, let s = String(data: data, encoding: .utf8) else { return .unreadable }
+        return .value(s)
     }
 }
 

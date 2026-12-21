@@ -60,7 +60,8 @@ struct AdventureVoiceApp: App {
 }
 
 /// Whether this copy is for testing: from TestFlight, or built for debugging. Settings > Developer and the debug
-/// mirror exist only there. An App Store copy's receipt has another name, so it never shows them.
+/// mirror exist only there. An App Store copy's receipt has another name, so it never shows them; the copy App Review
+/// runs may count as a test copy.
 enum TestBuild {
     static let isOn: Bool = {
         #if DEBUG

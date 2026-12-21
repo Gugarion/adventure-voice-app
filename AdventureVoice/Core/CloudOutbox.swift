@@ -2,11 +2,12 @@ import Foundation
 
 /// A joined phone's moves over iCloud, kept until iCloud has them. A write that fails (no signal, iCloud busy)
 /// used to be lost without a word, so an option typed at the table could vanish; now each move waits here, in
-/// order, and is tried again until it's in. Saved on the phone, so a move survives the app being closed.
+/// order, and is tried again until it's in. Saved on the phone, so a move survives the app being closed. It waits
+/// here as it is and is sealed for the host only when it's written, so it always gets the host's current key.
 struct CloudOutbox: Codable, Equatable {
     struct Item: Codable, Equatable {
         var path: String
-        var data: Data
+        var move: Data                     // the move itself (SharedMove), not sealed yet
         var choice: ChoiceAction?          // a Party choice move, still shown on this phone until the host has it
         var written: Date?                 // when iCloud took it
         var created = Date()
@@ -14,30 +15,45 @@ struct CloudOutbox: Codable, Equatable {
 
     private(set) var items: [Item] = []
 
+    /// The outbox as it was saved. `lost` when it held something that can't go out any more: it was saved by an
+    /// older build, or for the id this phone had before.
+    static func load(_ saved: Data?, phone: String) -> (box: CloudOutbox, lost: Bool) {
+        guard let saved else { return (CloudOutbox(), false) }
+        guard var box = try? JSONDecoder().decode(CloudOutbox.self, from: saved) else { return (CloudOutbox(), true) }
+        let waiting = box.unwritten.count
+        box.items.removeAll { CloudRules.moveSender($0.path) != phone }
+        return (box, box.unwritten.count < waiting)
+    }
+
+    static let lostNotice = "Something you sent earlier may not have gone out. Check your last move and send it again if it's missing."
+
     /// How long after a move reached iCloud the host's table is trusted to include it: two of the host's checks.
     static let hostCatchUp: TimeInterval = 15
     /// Waits between tries of a write that failed: quickly at first, then once a minute.
     static func retryDelay(attempt: Int) -> TimeInterval { [2, 5, 10, 20, 30, 60][min(max(attempt, 0), 5)] }
 
-    mutating func add(path: String, data: Data, choice: ChoiceAction?) {
-        items.append(Item(path: path, data: data, choice: choice))
+    mutating func add(path: String, move: Data, choice: ChoiceAction?) {
+        items.append(Item(path: path, move: move, choice: choice))
     }
 
     /// The moves still to write, oldest first.
     var unwritten: [Item] { items.filter { $0.written == nil } }
 
+    /// iCloud has it. Only a Party choice stays, to be shown until the host has it; anything else (a photo, a
+    /// secret) leaves this phone at once.
     mutating func markWritten(_ path: String, at date: Date) {
-        if let i = items.firstIndex(where: { $0.path == path }) { items[i].written = date }
+        guard let i = items.firstIndex(where: { $0.path == path }) else { return }
+        if items[i].choice == nil { items.remove(at: i) } else { items[i].written = date }
     }
 
-    /// Drops moves the host has surely picked up: written, and the host's table updated well after. True when
-    /// anything went.
+    /// Drops Party choices the host has surely picked up: written, and the host's table updated well after. True
+    /// when anything went.
     @discardableResult
     mutating func forget(hostUpdated: Date) -> Bool {
         let before = items.count
         items.removeAll { item in
             guard let w = item.written else { return false }
-            return item.choice == nil || hostUpdated > w.addingTimeInterval(Self.hostCatchUp)
+            return hostUpdated > w.addingTimeInterval(Self.hostCatchUp)
         }
         return items.count != before
     }

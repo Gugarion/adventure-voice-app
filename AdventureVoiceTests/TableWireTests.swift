@@ -13,6 +13,13 @@ final class TableWireTests: XCTestCase {
         XCTAssertEqual(back, player)
     }
 
+    func testOnlyAHostThatOpensSealedMovesGetsThem() {
+        XCTAssertTrue(TableWire.hostOpensMoves(TableWire.version))
+        XCTAssertTrue(TableWire.hostOpensMoves(14))
+        XCTAssertFalse(TableWire.hostOpensMoves(13))
+        XCTAssertFalse(TableWire.hostOpensMoves(nil))
+    }
+
     func testNonsenseIsRefusedNotMisread() {
         XCTAssertNil(TableWire.decode(Data("{\"no-such-message\":{}}".utf8)))
         XCTAssertNil(TableWire.decode(Data()))

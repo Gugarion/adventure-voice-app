@@ -16,9 +16,9 @@ final class CloudOutboxTests: XCTestCase {
 
     func testMovesWaitUntilICloudHasThemInOrder() {
         var box = CloudOutbox()
-        box.add(path: "s/moves/p-1.json", data: Data([1]), choice: .writing(true))
-        box.add(path: "s/moves/p-2.json", data: Data([2]), choice: .add("Climb the mast"))
-        box.add(path: "s/moves/p-3.json", data: Data([3]), choice: nil)
+        box.add(path: "s/moves/p-1.json", move: Data([1]), choice: .writing(true))
+        box.add(path: "s/moves/p-2.json", move: Data([2]), choice: .add("Climb the mast"))
+        box.add(path: "s/moves/p-3.json", move: Data([3]), choice: nil)
         XCTAssertEqual(box.unwritten.map(\.path), ["s/moves/p-1.json", "s/moves/p-2.json", "s/moves/p-3.json"])
         box.markWritten("s/moves/p-1.json", at: Date())
         XCTAssertEqual(box.unwritten.map(\.path), ["s/moves/p-2.json", "s/moves/p-3.json"])
@@ -27,23 +27,41 @@ final class CloudOutboxTests: XCTestCase {
     func testAWrittenMoveIsForgottenOnceTheHostHasHadTimeToTakeIt() {
         var box = CloudOutbox()
         let t = Date(timeIntervalSince1970: 1_000_000)
-        box.add(path: "a", data: Data(), choice: .add("Climb the mast"))
-        box.add(path: "b", data: Data(), choice: nil)
-        box.add(path: "c", data: Data(), choice: .vote("B"))
+        box.add(path: "a", move: Data(), choice: .add("Climb the mast"))
+        box.add(path: "b", move: Data(), choice: nil)
+        box.add(path: "c", move: Data(), choice: .vote("B"))
         box.markWritten("a", at: t)
         box.markWritten("b", at: t)
-        XCTAssertTrue(box.forget(hostUpdated: t.addingTimeInterval(5)))     // a plain move goes once written
-        XCTAssertEqual(box.items.map(\.path), ["a", "c"])
+        XCTAssertEqual(box.items.map(\.path), ["a", "c"])                   // a plain move (a photo, a secret) goes once written
         XCTAssertFalse(box.forget(hostUpdated: t.addingTimeInterval(10)))   // the host may not have it yet
         box.forget(hostUpdated: t.addingTimeInterval(CloudOutbox.hostCatchUp + 1))
         XCTAssertEqual(box.items.map(\.path), ["c"])                        // never written: kept
     }
 
+    func testASavedOutboxComesBackAndWhatCantGoOutIsToldNotKept() throws {
+        var box = CloudOutbox()
+        box.add(path: "s/moves/new-id-1.json", move: Data([1]), choice: nil)
+        let same = CloudOutbox.load(try JSONEncoder().encode(box), phone: "new-id")
+        XCTAssertEqual(same.box.items.map(\.move), [Data([1])])
+        XCTAssertFalse(same.lost)
+        // Nothing saved: nothing lost.
+        XCTAssertFalse(CloudOutbox.load(nil, phone: "new-id").lost)
+        // Named for the id this phone had before: the host would take it for a forgery.
+        box.add(path: "s/moves/old-id-2.json", move: Data([2]), choice: nil)
+        let moved = CloudOutbox.load(try JSONEncoder().encode(box), phone: "new-id")
+        XCTAssertEqual(moved.box.items.map(\.path), ["s/moves/new-id-1.json"])
+        XCTAssertTrue(moved.lost)
+        // Saved by a build that kept readable signed moves.
+        let old = CloudOutbox.load(Data(#"{"items":[{"path":"s/moves/new-id-1.json","data":"AQ==","created":0}]}"#.utf8), phone: "new-id")
+        XCTAssertTrue(old.box.items.isEmpty)
+        XCTAssertTrue(old.lost)
+    }
+
     func testMyOptionAndVoteStayShownWhileTheyTravel() {
         var box = CloudOutbox()
-        box.add(path: "1", data: Data(), choice: .writing(true))
-        box.add(path: "2", data: Data(), choice: .add("Climb the mast"))
-        box.add(path: "3", data: Data(), choice: .vote("A"))
+        box.add(path: "1", move: Data(), choice: .writing(true))
+        box.add(path: "2", move: Data(), choice: .add("Climb the mast"))
+        box.add(path: "3", move: Data(), choice: .vote("A"))
         var host = round()
         host.apply(.writing(true), by: me)                     // the host only heard the first
         let shown = box.overlay(host, by: me)
@@ -55,8 +73,8 @@ final class CloudOutboxTests: XCTestCase {
 
     func testOldVotesArentSentLateButOtherMovesAre() {
         var box = CloudOutbox()
-        box.add(path: "vote", data: Data(), choice: .vote("A"))
-        box.add(path: "move", data: Data(), choice: nil)
+        box.add(path: "vote", move: Data(), choice: .vote("A"))
+        box.add(path: "move", move: Data(), choice: nil)
         box.dropOldChoices(now: Date().addingTimeInterval(CloudOutbox.choiceTooOld + 5))
         XCTAssertEqual(box.items.map(\.path), ["move"])
     }

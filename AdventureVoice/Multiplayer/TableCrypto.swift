@@ -1,95 +1,65 @@
 import CryptoKit
 import Foundation
+import os
 
-/// Who a phone is when playing over iCloud, where anyone with the invite link can read and write the table's
-/// files. Each phone has two keys of its own, kept in its Keychain:
-/// - a signing key: every move it sends is signed, so no one else can act as its player;
-/// - a key-agreement key: the host seals that player's file (their private messages) so only that phone opens it.
+/// Who this phone is when playing over iCloud: two keys of its own, kept in its Keychain. What they seal and sign
+/// is in Core/TableSeal.swift.
+/// - the signing key signs every move it sends, so no one else can act as its player;
+/// - the key-agreement key opens what is sealed for it: a player's own file, or the moves sent to a host.
 /// The phone's id is made of the two public keys, so nothing secret is ever written to the table.
 enum TableIdentity {
-    private static func key(_ name: String) -> Data {
-        if let s = Keychain.get(name), let d = Data(base64Encoded: s), d.count == 32 { return d }
+    private struct Keys: Sendable {
+        var signing: TableSeal.SigningKey
+        var agreement: TableSeal.AgreementKey
+    }
+
+    private static let loaded = OSAllocatedUnfairLock<Keys?>(initialState: nil)
+
+    /// Nil only while the Keychain can't be read: iOS can wake the app for a push before the first unlock after a
+    /// restart. New keys are made only when there are none, never then, because a phone that loses its keys loses
+    /// its seat, and a host the moves waiting for it.
+    private static var keys: Keys? {
+        loaded.withLock { stored in
+            if let stored { return stored }
+            guard let s = key("table.signing"), let signing = try? TableSeal.SigningKey(rawRepresentation: s),
+                  let a = key("table.agreement"), let agreement = try? TableSeal.AgreementKey(rawRepresentation: a) else { return nil }
+            stored = Keys(signing: signing, agreement: agreement)
+            return stored
+        }
+    }
+
+    private static func key(_ name: String) -> Data? {
+        switch Keychain.read(name) {
+        case .unreadable: return nil
+        case .value(let s): if let d = Data(base64Encoded: s), d.count == 32 { return d }
+        case .missing: break
+        }
         let d = Data(SymmetricKey(size: .bits256).withUnsafeBytes { Array($0) })
-        Keychain.set(d.base64EncodedString(), for: name)
-        return d
+        return Keychain.set(d.base64EncodedString(), for: name) ? d : nil      // unsaved, it would be another phone next time
     }
 
-    static let signing: Curve25519.Signing.PrivateKey =
-        (try? Curve25519.Signing.PrivateKey(rawRepresentation: key("table.signing"))) ?? Curve25519.Signing.PrivateKey()
-
-    static let agreement: Curve25519.KeyAgreement.PrivateKey =
-        (try? Curve25519.KeyAgreement.PrivateKey(rawRepresentation: key("table.agreement"))) ?? Curve25519.KeyAgreement.PrivateKey()
-
-    /// "<signing public key>.<agreement public key>", URL-safe base64, usable in file names.
-    static let phoneID: String =
-        b64(signing.publicKey.rawRepresentation) + "." + b64(agreement.publicKey.rawRepresentation)
-
-
-    static func b64(_ d: Data) -> String {
-        d.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
-            .replacingOccurrences(of: "=", with: "")
+    /// This phone's id; empty while the Keychain can't be read.
+    static var phoneID: String {
+        keys.map { TableSeal.phoneID(signing: $0.signing.publicKey, agreement: $0.agreement.publicKey) } ?? ""
     }
 
-    static func unb64(_ s: Substring) -> Data? {
-        var t = s.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
-        while t.count % 4 != 0 { t += "=" }
-        return Data(base64Encoded: t)
+    /// The key a host publishes in table.json, for players' phones to seal their moves for.
+    static var hostKey: String? { keys.map { TableSeal.hostKey($0.agreement.publicKey) } }
+
+    static func sealMove(_ body: Data, path: String, to hostKey: String) -> Data? {
+        keys.flatMap { TableSeal.sealMove(body, path: path, to: hostKey, signing: $0.signing) }
     }
 
-    private static func parts(_ phone: String) -> (sign: Data, agree: Data)? {
-        let p = phone.split(separator: ".")
-        guard p.count == 2, let s = unb64(p[0]), let a = unb64(p[1]) else { return nil }
-        return (s, a)
+    /// Nil while the Keychain can't be read: the file stays for the next check.
+    static func openMove(_ data: Data, path: String) -> TableSeal.Opened? {
+        keys.map { TableSeal.openMove(data, path: path, agreement: $0.agreement) }
     }
 
-    // MARK: Moves
-
-    /// A move as it goes in iCloud: the move's bytes and the sending phone's signature over them.
-    struct Signed: Codable {
-        var phone: String
-        var body: Data
-        var signature: Data
+    static func sealSeat(_ data: Data, for phone: String) -> Data? {
+        keys.flatMap { TableSeal.sealSeat(data, for: phone, agreement: $0.agreement) }
     }
 
-    static func sign(_ body: Data) -> Data? {
-        guard let sig = try? signing.signature(for: body) else { return nil }
-        return TableCodec.encode(Signed(phone: phoneID, body: body, signature: sig))
+    static func openSeat(_ data: Data, hostKey: String) -> Data? {
+        keys.flatMap { TableSeal.openSeat(data, hostKey: hostKey, agreement: $0.agreement) }
     }
-
-    /// The move inside a signed file, if the signature is good and it's from the phone it says.
-    static func verify(_ data: Data?) -> SharedMove? {
-        guard let signed = TableCodec.decode(Signed.self, data), let keys = parts(signed.phone),
-              let pub = try? Curve25519.Signing.PublicKey(rawRepresentation: keys.sign),
-              pub.isValidSignature(signed.signature, for: signed.body),
-              let move = TableCodec.decode(SharedMove.self, signed.body), move.phone == signed.phone else { return nil }
-        return move
-    }
-
-    // MARK: A player's own file
-
-    struct Sealed: Codable { var sealed: Data }
-
-    private static func symmetric(_ mine: Curve25519.KeyAgreement.PrivateKey, _ theirs: Data) -> SymmetricKey? {
-        guard let pub = try? Curve25519.KeyAgreement.PublicKey(rawRepresentation: theirs),
-              let shared = try? mine.sharedSecretFromKeyAgreement(with: pub) else { return nil }
-        return shared.hkdfDerivedSymmetricKey(using: SHA256.self, salt: Data("adventure-voice-seat".utf8),
-                                              sharedInfo: Data(), outputByteCount: 32)
-    }
-
-    /// The host seals a player's file for that player's phone.
-    static func seal(_ data: Data, for phone: String) -> Data? {
-        guard let keys = parts(phone), let key = symmetric(agreement, keys.agree),
-              let box = try? ChaChaPoly.seal(data, using: key) else { return nil }
-        return TableCodec.encode(Sealed(sealed: box.combined))
-    }
-
-    /// The player's phone opens it with the host's public key from table.json.
-    static func open(_ data: Data?, hostKey: String) -> Data? {
-        guard let sealed = TableCodec.decode(Sealed.self, data), let host = unb64(Substring(hostKey)),
-              let key = symmetric(agreement, host), let box = try? ChaChaPoly.SealedBox(combined: sealed.sealed) else { return nil }
-        return try? ChaChaPoly.open(box, using: key)
-    }
-
-    /// This phone's agreement public key, published by a host in table.json.
-    static var hostKey: String { b64(agreement.publicKey.rawRepresentation) }
 }

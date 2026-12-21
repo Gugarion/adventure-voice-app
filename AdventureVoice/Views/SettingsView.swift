@@ -423,7 +423,7 @@ struct AboutView: View {
                     Text("Your API key stays in this iPhone's Keychain and is sent only to Anthropic.")
                     Text("Anthropic gets the story and everyone's moves, to tell it. It also gets a character's photo, once, to describe it; a picture you choose to design something from; and painted pictures when you ask for a review of the looks or a fix. A picture painted from a photo shows that person's likeness.")
                     Text("If you paint on your own PC, it gets the descriptions and reference pictures, character photos included. If you choose the free web painter, it gets only the scene description.")
-                    Text("At a shared table, the players' phones exchange the story, moves and pictures. A character's photo goes only to the host.")
+                    Text("At a shared table, the players' phones exchange the story, moves, pictures and the voices it's read in. A character's photo goes only to the host, and a cloned voice is shared only if its owner turns on Players at my table can hear it.")
                     Text("Apple's speech recognition turns what you say into text, on this iPhone where it can and on Apple's servers otherwise. Stories sync through your own iCloud unless you turn that off.")
                 }
                 .font(.callout)

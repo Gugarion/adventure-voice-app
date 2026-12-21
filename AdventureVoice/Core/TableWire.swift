@@ -6,8 +6,12 @@ import Foundation
 enum TableWire {
     static let service = "adv-table"           // also listed under NSBonjourServices in project.yml
     /// Raise when phones on different builds could misunderstand each other. Builds before this had none (1).
-    static let version = 13                    // 3: planning rounds; 4: undo with objections; 6: character photos; 7: iCloud only; 8: undo asks the players it affects; 9: Party choice, Your call, arc cards; 10: reaction faces drawn from recipes; 11: a reaction face of the player themself; 12: reactions on options outside a vote; 13: the world record instead of the lore glossary, table rules, corrections, the display role, fate results, the Story so far page instead of the story notes
+    static let version = 14                    // 3: planning rounds; 4: undo with objections; 6: character photos; 7: iCloud only; 8: undo asks the players it affects; 9: Party choice, Your call, arc cards; 10: reaction faces drawn from recipes; 11: a reaction face of the player themself; 12: reactions on options outside a vote; 13: the world record instead of the lore glossary, table rules, corrections, the display role, fate results, the Story so far page instead of the story notes; 14: moves over iCloud are sealed for the host
     static let mismatch = "The phones at this table have different versions of Adventure Together. Update every phone to the latest build so nothing goes missing."
+
+    /// Whether a host on this version opens sealed moves. An older one would throw them away, so they wait on the
+    /// player's phone until it's updated; they are never sent unsealed.
+    static func hostOpensMoves(_ hostVersion: Int?) -> Bool { (hostVersion ?? 1) >= 14 }
 
     static func encode(_ m: TableMessage) -> Data? {
         let e = JSONEncoder(); e.dateEncodingStrategy = .iso8601

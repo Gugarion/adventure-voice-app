@@ -210,7 +210,7 @@ final class WorldWireTests: XCTestCase {
     }
 
     func testTheVersionWentUpOnce() {
-        XCTAssertEqual(TableWire.version, 13)
+        XCTAssertEqual(TableWire.version, 14)
     }
 
     // MARK: What the DM reads

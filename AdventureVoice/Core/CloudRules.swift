@@ -40,6 +40,26 @@ enum CloudRules {
         return Double(digits).map { $0 / 1000 }
     }
 
+    /// The name of a move's file: the phone that sends it, and when.
+    static func moveFile(phone: String, at date: Date) -> String {
+        "\(phone)-\(Int(date.timeIntervalSince1970 * 1000)).json"
+    }
+
+    /// The phone a move file is from: everything before the last dash of its name (a phone's id can hold dashes).
+    /// Nil when the name has no time.
+    static func moveSender(_ path: String) -> String? {
+        let file = name(path)
+        guard moveTime(file) != nil, let dash = file.lastIndex(of: "-"), dash > file.startIndex else { return nil }
+        return String(file[..<dash])
+    }
+
+    /// Whether a player's phone may trust a file in a shared table's zone: only what the zone's owner, the host,
+    /// wrote last. iCloud says who that was, not the app that wrote it. The owner's own phone (whose zones belong
+    /// to `me`, iCloud's name for the signed-in user) reads files from everyone: moves are checked by signature.
+    static func fromHost(editor: String?, zoneOwner: String, me: String) -> Bool {
+        zoneOwner == me || editor == zoneOwner
+    }
+
     /// What a push from iCloud is for, by the subscription that sent it: a table shared with this phone
     /// ("shared-changes"), or this phone's own zones, its hosted tables' moves and its synced stories
     /// ("private-changes"). An unknown one does both.

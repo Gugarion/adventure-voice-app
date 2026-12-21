@@ -60,8 +60,8 @@ actor StorySync {
         for chunk in plan.upload.chunked(20) {
             var records: [CKRecord] = [], temps: [URL] = [], sent: [CKRecord.ID: (path: String, date: Date)] = [:]
             for p in chunk {
-                guard let data = try? Data(contentsOf: url(p)), let date = local[p] else { continue }
-                let (record, temp) = CloudItem.record(p, data, updated: date, zone: zone)
+                guard let data = try? Data(contentsOf: url(p)), let date = local[p],
+                      let (record, temp) = CloudItem.record(p, data, updated: date, zone: zone) else { continue }
                 records.append(record)
                 if let temp { temps.append(temp) }
                 sent[record.recordID] = (p, date)

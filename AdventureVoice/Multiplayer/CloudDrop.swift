@@ -9,8 +9,9 @@ enum CloudItem {
         CKRecord.ID(recordName: CloudRules.recordName(path), zoneID: zone)
     }
 
-    /// A record holding `data` (the asset's temporary file, if any, is removed once it's saved).
-    static func record(_ path: String, _ data: Data, updated: Date, zone: CKRecordZone.ID) -> (record: CKRecord, temp: URL?) {
+    /// A record holding `data`, or nil when a big file couldn't be put in one (the phone is full). The asset's
+    /// temporary file, if any, is to be removed once the record is saved.
+    static func record(_ path: String, _ data: Data, updated: Date, zone: CKRecordZone.ID) -> (record: CKRecord, temp: URL?)? {
         let r = CKRecord(recordType: CloudRules.recordType, recordID: id(path, zone: zone))
         r["path"] = path as CKRecordValue
         r["updated"] = updated as CKRecordValue
@@ -19,7 +20,7 @@ enum CloudItem {
             return (r, nil)
         }
         let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        guard (try? data.write(to: temp)) != nil else { return (r, nil) }
+        guard (try? data.write(to: temp)) != nil else { return nil }
         r["file"] = CKAsset(fileURL: temp)
         return (r, temp)
     }
@@ -49,8 +50,12 @@ actor CloudDrop: TableDrop {
         self.zone = zone
     }
 
+    /// On a player's phone, only files the host wrote: anyone at the table can overwrite any file, and a table.json
+    /// with another key in it would have players seal their moves for whoever put it there.
     func read(_ path: String) async -> Data? {
-        guard let r = try? await db.record(for: CloudItem.id(path, zone: zone)) else { return nil }
+        guard let r = try? await db.record(for: CloudItem.id(path, zone: zone)),
+              CloudRules.fromHost(editor: r.lastModifiedUserRecordID?.recordName, zoneOwner: zone.ownerName,
+                                  me: CKCurrentUserDefaultName) else { return nil }
         return CloudItem.data(r)
     }
 
@@ -59,7 +64,7 @@ actor CloudDrop: TableDrop {
     func write(_ path: String, _ data: Data) async -> Bool {
         let digest = SHA256.hash(data: data)
         if written[path] == digest { return true }
-        let (record, temp) = CloudItem.record(path, data, updated: Date(), zone: zone)
+        guard let (record, temp) = CloudItem.record(path, data, updated: Date(), zone: zone) else { return false }
         defer { if let temp { try? FileManager.default.removeItem(at: temp) } }
         guard let result = try? await db.modifyRecords(saving: [record], deleting: [], savePolicy: .allKeys),
               case .success = result.saveResults[record.recordID] else { return false }

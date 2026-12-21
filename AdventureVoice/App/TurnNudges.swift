@@ -15,7 +15,9 @@ extension CloudTables {
 
     /// Subscribes this phone to the nudges addressed to it. False when the subscription couldn't be saved.
     func subscribeToNudges() async -> Bool {
-        let predicate = NSPredicate(format: "to == %@", TableCodec.phoneID)
+        let me = TableCodec.phoneID
+        guard !me.isEmpty else { return false }          // woken before the phone's first unlock: at the next launch
+        let predicate = NSPredicate(format: "to == %@", me)
         let s = CKQuerySubscription(recordType: Self.nudgeType, predicate: predicate, subscriptionID: "nudges",
                                     options: [.firesOnRecordCreation, .firesOnRecordUpdate])
         let info = CKSubscription.NotificationInfo()

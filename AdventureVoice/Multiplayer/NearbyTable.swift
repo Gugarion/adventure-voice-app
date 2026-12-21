@@ -408,6 +408,8 @@ final class TableGuest: NSObject, ObservableObject {
     var cloudLive = false
     var cloudTask: Task<Void, Never>?
     var outbox = CloudOutbox()                                  // moves not yet in iCloud (GuestOutbox in CloudHost.swift)
+    var visit = 0                                              // goes up whenever this phone leaves a table
+    var moveKey: String?                                       // the host key moves are sealed for (takeHostKey); none: they wait
     var outboxRetry: Task<Void, Never>?
     var outboxAttempt = 0
     var flushingOutbox = false
@@ -458,7 +460,9 @@ final class TableGuest: NSObject, ObservableObject {
         guard !toldVersion, hostVersion != TableWire.version else { return }
         toldVersion = true
         if let v = hostVersion, v < TableWire.version {
-            notice = "The host's app is older than yours. Ask them to update to the latest build so everything works."
+            notice = usesCloud && !TableWire.hostOpensMoves(v)
+                ? "The host's app is older than yours. Ask them to update it. Until then, what you send waits on this phone."
+                : "The host's app is older than yours. Ask them to update to the latest build so everything works."
         } else {
             notice = "The host has a newer version of Adventure Together. Update this app to the latest build so everything works."
         }
@@ -617,6 +621,11 @@ final class TableGuest: NSObject, ObservableObject {
             Self.forgetSeat(story)
             CloudTables.forgetZone(story)
         }
+        if let cloudStory { Self.forgetOutbox(cloudStory) }
+        outbox = CloudOutbox()
+        cloudStory = nil
+        moveKey = nil
+        visit += 1
         cloudTask?.cancel()
         cloudTask = nil
         rejoin = nil
@@ -652,12 +661,14 @@ final class TableGuest: NSObject, ObservableObject {
     }
 
     func stop() {
+        visit += 1
         cloudTask?.cancel()
         cloudTask = nil
         outboxRetry?.cancel()
         outboxRetry = nil
         iCloud = nil
         cloudStory = nil
+        moveKey = nil
         cloudLive = false
         waitingToBeAdded = false
         screenAsked = false

@@ -4,8 +4,9 @@ import Foundation
 /// still runs the story. Each story's files in the zone:
 ///   <story id>/table.json              written by the host: the shared story and who plays from which phone
 ///   <story id>/players/<id>.json       written by the host: one player's record, with their private messages,
-///                                      sealed so only that player's phone can open it (TableCrypto.swift)
-///   <story id>/moves/<phone>-<n>.json  written by players' phones, signed, read and removed by the host
+///                                      sealed so only that player's phone can open it (Core/TableSeal.swift)
+///   <story id>/moves/<phone>-<n>.json  written by players' phones, signed and sealed so only the host's phone
+///                                      can open it, read and removed by the host
 ///   <story id>/images, <story id>/voices  the table's pictures and voice clips, put there by the host
 
 struct SharedTable: Codable {
@@ -13,7 +14,7 @@ struct SharedTable: Codable {
     var claims: [String: UUID]          // phone id -> player id
     var deadline: Date?
     var updated = Date()
-    var hostKey: String? = nil          // the host phone's public key, to open this phone's sealed player file
+    var hostKey: String? = nil          // the host phone's public key: players' phones seal their moves for it and open their own file with it
     var removed: [String]? = nil        // phones the host took off the table
 }
 
@@ -33,7 +34,6 @@ struct SharedMove: Codable {
     var phone: String
     var name: String
     var message: TableMessage
-    var created = Date()
     var ownTime: Bool? = nil            // the player chose to play on their own time
 }
 
@@ -77,7 +77,7 @@ final class CloudHost: ObservableObject {
     private var sharedPictures: Set<String>?        // pictures already in the table's images
     private var sharedVoices: Set<String>?          // voice clips already in the table's voices
     private var voiceShareTries = FetchTries(retryAfter: 60, maxTries: .max)   // clips that couldn't be made wait a minute
-    private var toldUnsigned = false
+    private var toldUnreadable = false, toldJoiner = false
 
     var isConnected: Bool { iCloud != nil }
     /// How often it looks for moves; iCloud's pushes usually bring them sooner.
@@ -86,6 +86,8 @@ final class CloudHost: ObservableObject {
 
     func connect(_ iCloud: any TableDrop, name: String) {
         disconnect()
+        toldUnreadable = false
+        toldJoiner = false
         self.iCloud = iCloud
         self.name = name
         loop = Task { @MainActor [weak self] in
@@ -138,12 +140,13 @@ final class CloudHost: ObservableObject {
     }
 
     private func publish() async {
-        guard let s = session, let iCloud, let story, !s.party.players.isEmpty else { return }      // a host alone can be joined
+        guard let s = session, let iCloud, let story, !s.party.players.isEmpty,      // a host alone can be joined
+              let hostKey = TableIdentity.hostKey else { return }
         var claims: [String: UUID] = [:]
         for p in s.party.players { if let d = p.deviceID { claims[d] = p.id } }
         var table = SharedTable(state: s.tableState(for: nil, taken: { id in s.party.player(id)?.deviceID != nil }),
                                 claims: claims, deadline: s.party.onOwnTime.isEmpty ? nil : s.party.deadline)
-        table.hostKey = TableIdentity.hostKey
+        table.hostKey = hostKey
         table.removed = s.party.removedPhones.isEmpty ? nil : s.party.removedPhones
         guard let data = TableCodec.encode(table) else { return }
         await iCloud.write("\(story)/table.json", data)
@@ -156,7 +159,7 @@ final class CloudHost: ObservableObject {
             if let seat = TableCodec.encode(SharedSeat(player: p, move: move, choice: s.party.choice?.visible(to: p.id),
                                                        world: WorldUpdate(full: true, cards: s.worldCards(for: p.id)),
                                                        corrections: waiting.isEmpty ? nil : waiting)),
-               let sealed = TableIdentity.seal(seat, for: phone) {
+               let sealed = TableIdentity.sealSeat(seat, for: phone) {
                 await iCloud.write("\(story)/players/\(p.id.uuidString).json", sealed)
             }
         }
@@ -212,17 +215,32 @@ final class CloudHost: ObservableObject {
         var seen = UserDefaults.standard.dictionary(forKey: seenKey) as? [String: Double] ?? [:]
         defer { UserDefaults.standard.set(seen, forKey: seenKey) }
         var held = Set<String>()                   // phones whose move to the DM waits: their later ones wait too
+        var asked = Set<String>()                  // phones asked to send something again
         for name in await iCloud.list("\(story)/moves") {
             let path = "\(story)/moves/\(name)"
-            let data = await iCloud.read(path)
-            guard let move = TableIdentity.verify(data) else {
-                // Not fully synced yet, or not signed by the phone it claims to be from.
-                if let data, JSON.parse(data) != nil {
-                    await iCloud.remove(path)
-                    if TableCodec.decode(SharedMove.self, data) != nil, !toldUnsigned {
-                        toldUnsigned = true
-                        s.notice = "A player's phone has an older version of Adventure Together. They need the latest build to play."
+            guard let data = await iCloud.read(path), let opened = TableIdentity.openMove(data, path: path) else { continue }
+            // Not from the phone it says: gone without a word.
+            guard opened != .forged, let at = CloudRules.moveTime(name) else { await iCloud.remove(path); continue }
+            if case .otherKey(let phone) = opened {
+                await iCloud.remove(path)
+                if s.party.removedPhones.contains(phone) { continue }
+                if let p = s.party.players.first(where: { $0.deviceID == phone }) {
+                    // Once for each move (putting the file back doesn't repeat it), and one message for them all.
+                    if at > seen[phone + "|key"] ?? 0 {
+                        seen[phone + "|key"] = at
+                        if asked.insert(phone).inserted { s.askToSendAgain(p.id) }
                     }
+                } else if !toldJoiner {
+                    toldJoiner = true
+                    s.notice = "Someone joining sent something that didn't arrive, because the game moved to this iPhone. Ask them to choose their character again."
+                }
+                continue
+            }
+            guard case .move(let phone, let body) = opened, let move = TableCodec.decode(SharedMove.self, body), move.phone == phone else {
+                await iCloud.remove(path)
+                if !toldUnreadable {
+                    toldUnreadable = true
+                    s.notice = "A player's phone has a different version of Adventure Together, so what it sent didn't arrive. Everyone needs the latest build."
                 }
                 continue
             }
@@ -232,7 +250,6 @@ final class CloudHost: ObservableObject {
             let line = toDM ? move.phone : move.phone + "|table"
             // A copy of a move already taken (iCloud can still list a file for a while after it was removed, or an
             // earlier move is put back) is dropped, not taken again. Times are to the millisecond, from the name.
-            let at = CloudRules.moveTime(name) ?? move.created.timeIntervalSince1970
             if let last = seen[line] ?? seen[move.phone], at <= last { await iCloud.remove(path); continue }
             if s.applyRemoteMove(move, live: !(move.ownTime ?? false)) {
                 seen[line] = at
@@ -247,6 +264,13 @@ final class CloudHost: ObservableObject {
 extension GameSession {
     func setTurnHours(_ hours: Int) {
         updateParty { $0.turnHours = max(1, min(hours, 168)) }
+    }
+
+    /// A player's phone sent something sealed for the phone this story was hosted on before, so it can't be opened
+    /// here and is gone. It may only have been the app saying they're there, so this doesn't say a move was lost.
+    func askToSendAgain(_ player: UUID) {
+        let text = "The host's game moved to another iPhone, so something you sent may not have arrived. If your last move is missing, please send it again."
+        updateParty { $0.update(player) { $0.inbox.append(PrivateBeat(text: text)) } }
     }
 
     /// A move a player made on their own phone over iCloud. Returns false when it has to wait (the DM is
@@ -342,35 +366,70 @@ extension TableGuest {
 extension TableGuest {
     private static func outboxKey(_ story: String) -> String { "cloud.outbox.\(story)" }
 
-    static func savedOutbox(_ story: String) -> CloudOutbox {
-        UserDefaults.standard.data(forKey: outboxKey(story)).flatMap { try? JSONDecoder().decode(CloudOutbox.self, from: $0) }
-            ?? CloudOutbox()
+    private static func savedOutbox(_ story: String) -> (box: CloudOutbox, lost: Bool) {
+        CloudOutbox.load(UserDefaults.standard.data(forKey: outboxKey(story)), phone: TableCodec.phoneID)
     }
 
-    func saveOutbox(_ story: String) {
-        if outbox.items.isEmpty { UserDefaults.standard.removeObject(forKey: Self.outboxKey(story)); return }
-        if let d = try? JSONEncoder().encode(outbox) { UserDefaults.standard.set(d, forKey: Self.outboxKey(story)) }
+    private static func save(_ box: CloudOutbox, _ story: String) {
+        if box.items.isEmpty { forgetOutbox(story) }
+        else if let d = try? JSONEncoder().encode(box) { UserDefaults.standard.set(d, forKey: outboxKey(story)) }
     }
 
-    /// Writes the waiting moves in order. One that iCloud won't take stops the rest (so they arrive in order)
-    /// and is tried again shortly, then about once a minute, and whenever the app comes back.
+    /// This phone has no more to say at that table: nothing it would have sent stays behind.
+    static func forgetOutbox(_ story: String) { UserDefaults.standard.removeObject(forKey: outboxKey(story)) }
+
+    /// Picks up the moves still waiting from last time.
+    private func loadOutbox(_ story: String) {
+        let saved = Self.savedOutbox(story)
+        outbox = saved.box
+        outbox.dropOldChoices(now: Date())
+        if saved.lost {
+            saveOutbox(story)
+            notice = CloudOutbox.lostNotice
+        }
+    }
+
+    /// The key moves are sealed for, from a table.json only the host can have written (CloudDrop.read). None while
+    /// the host's app is too old to open sealed moves: they wait here.
+    func takeHostKey(_ table: SharedTable) {
+        let key = table.hostKey.flatMap { TableWire.hostOpensMoves(table.state.version) && TableSeal.isHostKey($0) ? $0 : nil }
+        guard key != moveKey else { return }
+        if moveKey != nil { waitingToBeAdded = false }      // the host's game moved to another phone: choose a player again
+        moveKey = key
+        flushOutbox()
+    }
+
+    func saveOutbox(_ story: String) { Self.save(outbox, story) }
+
+    /// Writes the waiting moves in order, each sealed for the host now. One that iCloud won't take stops the rest
+    /// (so they arrive in order) and is tried again shortly, then about once a minute, and whenever the app comes back.
+    /// Leaving the table doesn't stop it: what was sent, the leaving included, still goes out from the saved outbox.
     func flushOutbox() {
-        guard !flushingOutbox, let iCloud, let story = cloudStory, !outbox.unwritten.isEmpty else { return }
+        guard !flushingOutbox, let iCloud, let story = cloudStory, let keyNow = moveKey, !outbox.unwritten.isEmpty else { return }
+        outbox.dropOldChoices(now: Date())          // votes that waited long for a host's update are for old rounds
+        saveOutbox(story)
         flushingOutbox = true
         outboxRetry?.cancel()
         outboxRetry = nil
         Task { @MainActor in
-            var failed = false
-            for item in outbox.unwritten {
-                guard cloudStory == story else { break }
-                if await iCloud.write(item.path, item.data) {
+            var failed = false, key = keyNow
+            while let item = (cloudStory == story ? outbox : Self.savedOutbox(story).box).unwritten.first {
+                if cloudStory == story {
+                    guard let now = moveKey else { break }
+                    key = now
+                }
+                guard let sealed = TableIdentity.sealMove(item.move, path: item.path, to: key),
+                      await iCloud.write(item.path, sealed) else { failed = true; break }
+                // Saved after each one, so a photo doesn't stay on this phone once iCloud has it.
+                if cloudStory == story {
                     outbox.markWritten(item.path, at: Date())
+                    saveOutbox(story)
                 } else {
-                    failed = true
-                    break
+                    var box = Self.savedOutbox(story).box
+                    box.markWritten(item.path, at: Date())
+                    Self.save(box, story)
                 }
             }
-            if cloudStory == story { saveOutbox(story) }
             flushingOutbox = false
             guard failed, cloudStory == story else {
                 outboxAttempt = 0
@@ -392,6 +451,10 @@ extension TableGuest {
     /// Goes to a story's table shared over iCloud.
     func open(_ d: any TableDrop, live: Bool, story: String) {
         stop()
+        guard !TableCodec.phoneID.isEmpty else {
+            status = .ended("This iPhone couldn't read its Keychain, so it can't show the host who you are. Restart the iPhone and try again.")
+            return
+        }
         status = .rejoining("the table")
         // Files can take a little while to reach iCloud, so keep asking for longer than nearby.
         voiceTries = FetchTries(retryAfter: 15, maxTries: 40)
@@ -399,18 +462,19 @@ extension TableGuest {
         iCloud = d
         cloudLive = live
         if live { StayActive.shared.hold("guest") }
+        let here = visit
         Task {
             let t = TableCodec.decode(SharedTable.self, await d.read("\(story)/table.json"))
-            guard case .rejoining = status else { return }          // cancelled meanwhile
+            guard here == visit else { return }          // cancelled, or another table opened meanwhile
             guard let t else { status = .ended(RejoinRules.hostClosed); return }
+            takeHostKey(t)
             join(CloudTableFound(story: story, title: t.state.title))
         }
     }
 
     func join(_ f: CloudTableFound) {
         cloudStory = f.story
-        outbox = Self.savedOutbox(f.story)
-        outbox.dropOldChoices(now: Date())
+        loadOutbox(f.story)
         flushOutbox()
         status = .connected
         Self.activeStory = f.story
@@ -427,20 +491,24 @@ extension TableGuest {
 
     func refreshFromCloud() async {
         guard let iCloud, let story = cloudStory else { return }
+        let here = visit                       // changed: this phone left, and what comes back is another table's
         let tableData = await iCloud.read("\(story)/table.json")
+        guard here == visit else { return }
         guard let table = TableCodec.decode(SharedTable.self, tableData) else {
-            // Complete JSON that still doesn't read was written by a different build (a half-synced file isn't JSON).
+            // Complete JSON that still doesn't read was written by a different build.
             if let tableData, JSON.parse(tableData) != nil { checkVersion(nil) }
             return
         }
         if table.removed?.contains(TableCodec.phoneID) == true { wasRemoved(); return }
+        takeHostKey(table)
         hostAway = cloudLive && RejoinRules.hostAway(updated: table.updated, now: Date())
         var s = table.state
         let mine = table.claims[TableCodec.phoneID]
         var seatData: Data?
-        if let mine, let hostKey = table.hostKey {
-            seatData = TableIdentity.open(await iCloud.read("\(story)/players/\(mine.uuidString).json"), hostKey: hostKey)
+        if let mine, let hostKey = table.hostKey, let sealed = await iCloud.read("\(story)/players/\(mine.uuidString).json") {
+            seatData = TableIdentity.openSeat(sealed, hostKey: hostKey)
         }
+        guard here == visit else { return }
         if let mine, let seat = TableCodec.decode(SharedSeat.self, seatData) {
             s.you = seat.player
             s.yourMove = seat.move ?? (state?.you?.id == mine ? state?.yourMove : nil)
@@ -463,11 +531,13 @@ extension TableGuest {
         // yet is tried again later, so it never holds up the others.
         for id in voiceTries.next(from: missingVoices, limit: 2) {
             let data = await iCloud.read("\(story)/voices/\(id).json")
+            guard here == visit else { return }
             if let clip = TableCodec.decode(TableVoiceClip.self, data) { keepVoice(clip) }
         }
         // Fetch a few of the pictures this phone doesn't have yet.
         for id in pictureTries.next(from: missingPictures.map(\.id), limit: 3) {
             let data = await iCloud.read("\(story)/images/\(id).json")
+            guard here == visit else { return }
             if let pic = TableCodec.decode(SharedPicture.self, data) { keepPicture(id, jpeg: pic.jpeg) }
         }
     }
@@ -475,11 +545,10 @@ extension TableGuest {
     func sendThroughCloud(_ m: TableMessage, iCloud: any TableDrop, story: String) {
         var move = SharedMove(phone: TableCodec.phoneID, name: Self.savedName.isEmpty ? "Player" : Self.savedName, message: m)
         move.ownTime = !cloudLive
-        let file = "\(TableCodec.phoneID)-\(Int(Date().timeIntervalSince1970 * 1000)).json"
-        guard let body = TableCodec.encode(move), let data = TableIdentity.sign(body) else { return }
+        guard let body = TableCodec.encode(move) else { return }
         var choice: ChoiceAction?
         if case .choice(let a) = m { choice = a }
-        outbox.add(path: "\(story)/moves/\(file)", data: data, choice: choice)
+        outbox.add(path: "\(story)/moves/\(CloudRules.moveFile(phone: move.phone, at: Date()))", move: body, choice: choice)
         saveOutbox(story)
         flushOutbox()
         switch m {
@@ -500,6 +569,12 @@ extension TableGuest {
             if !cloudLive { notice = "Your question is in. The answer comes to you the next time the host's phone has the story open." }
         default:
             break
+        }
+        if moveKey == nil {
+            switch m {
+            case .present, .readInbox, .choice(.writing): break             // nothing the player sent themselves
+            default: notice = "This waits on your phone until the host updates Adventure Together."
+            }
         }
     }
 }

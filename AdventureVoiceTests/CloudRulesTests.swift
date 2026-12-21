@@ -25,6 +25,25 @@ final class CloudRulesTests: XCTestCase {
         XCTAssertNil(CloudRules.story(fromZone: "table-nope"))
     }
 
+    func testAMoveFileSaysWhoSentItAndWhen() {
+        let phone = "ab-_C.d-9"
+        let file = CloudRules.moveFile(phone: phone, at: Date(timeIntervalSince1970: 1_733_283_478.5))
+        XCTAssertEqual(file, "ab-_C.d-9-1733283478500.json")
+        XCTAssertEqual(CloudRules.moveSender("story/moves/" + file), phone)
+        XCTAssertEqual(CloudRules.moveTime(file), 1_733_283_478.5)
+        XCTAssertNil(CloudRules.moveSender("story/moves/ab.cd.json"))
+        XCTAssertNil(CloudRules.moveSender("story/moves/-1733283478500.json"))
+    }
+
+    func testAPlayersPhoneOnlyTrustsWhatTheHostWrote() {
+        let me = "__me__"
+        XCTAssertTrue(CloudRules.fromHost(editor: "host", zoneOwner: "host", me: me))
+        XCTAssertFalse(CloudRules.fromHost(editor: "someone", zoneOwner: "host", me: me))
+        XCTAssertFalse(CloudRules.fromHost(editor: me, zoneOwner: "host", me: me))
+        XCTAssertFalse(CloudRules.fromHost(editor: nil, zoneOwner: "host", me: me))
+        XCTAssertTrue(CloudRules.fromHost(editor: "someone", zoneOwner: me, me: me), "the host reads everyone's moves")
+    }
+
     func testWhatSyncs() {
         XCTAssertTrue(CloudRules.syncs("Stories/abc/meta.json"))
         XCTAssertTrue(CloudRules.syncs("Universes/u1/bible.md"))
