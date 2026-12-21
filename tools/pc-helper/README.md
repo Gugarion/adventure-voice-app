@@ -12,6 +12,8 @@ Make it reachable from your phone only through your tailnet:
 
     tailscale serve --bg --https=8444 8789
 
-The app calls `POST /start?what=comfy` before it needs ComfyUI and polls `GET /status` until it says `running`. `POST /stop` stops it now. ComfyUI counts as used while it has jobs queued.
+The app calls `POST /start?what=comfy` before it needs ComfyUI and polls `GET /status` until it says `running`. `POST /stop` stops it now. ComfyUI counts as used while it has jobs queued, until `--idle-minutes` after its last finished job (checked every 30 seconds).
+
+A ComfyUI that something else started (you, a script) is never stopped or killed. After the same idle time the helper sends it `POST /free` (`unload_models`, `free_memory`) once, so its models leave graphics memory; it asks again only after new work.
 
 Debug mirror (off unless turned on in the app under Settings > Developer, which only TestFlight and debug copies have): the host phone sends each picture it paints to `POST /debug/picture` (JSON: the prompt fields, the final words the painter got, the picture and its reference pictures), and "Send this story to my PC" sends one story's backup to `POST /debug/story`. They are saved under `--debug-dir` (default `<log-dir>/debug`), one folder per story: `<time>_<tag>.png`, `.json` and `_refN.jpg`, and `story_<time>.json`. The debug routes work only when a token is set. A story backup holds the whole story, its secrets and pictures included (up to 1 GB). Keep the debug folder out of shared places. Tests: `python -m unittest -v` here.

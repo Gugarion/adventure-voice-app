@@ -1,4 +1,5 @@
-"""Adventure Together PC helper: starts ComfyUI when the app asks, and stops it when idle.
+"""Adventure Together PC helper: starts ComfyUI when the app asks, and stops it when idle. A ComfyUI started by
+anyone else is never stopped; when idle it is only asked to free its memory.
 
 Uses only Python's standard library. It is tiny and idle most of the time, so it can be left running;
 the heavy programs (ComfyUI holds the graphics card) only run while you're playing.
@@ -111,7 +112,16 @@ class Service:
         self.name, self.cmd, self.cwd, self.port, self.health_path, self.log_path = name, cmd, cwd, port, health_path, log_path
         self.proc = None
         self.last_used = time.time()
+        self.asked = 0.0            # when the app last asked for it; unlike last_used, not set by the helper starting
         self.lock = threading.Lock()
+
+    def touch(self, now=None):
+        """The app asked for it, so it is in use."""
+        self.last_used = self.asked = time.time() if now is None else now
+
+    def ours(self):
+        """True while the process this helper started is alive."""
+        return self.proc is not None and self.proc.poll() is None
 
     def healthy(self):
         try:
@@ -131,7 +141,7 @@ class Service:
 
     def start(self):
         with self.lock:
-            self.last_used = time.time()
+            self.touch()
             if self.state() != "stopped":
                 return
             log = open(self.log_path, "ab")
@@ -149,13 +159,95 @@ class Service:
             self.proc = None
 
 
+def comfy_json(port, path):
+    with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=3) as r:
+        return json.load(r)
+
+
 def comfy_busy(port):
-    """True while ComfyUI has work queued or running."""
+    """True while ComfyUI has work queued or running, None when it can't be told."""
     try:
-        q = json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/queue", timeout=3))
-        return bool(q.get("queue_running") or q.get("queue_pending"))
+        q = comfy_json(port, "/queue")
+        return bool(q["queue_running"] or q["queue_pending"])
     except Exception:
-        return False
+        return None
+
+
+def newest_job(port):
+    """The last finished job as (id, when it finished or None); (None, None) when the history is empty."""
+    for job_id, job in comfy_json(port, "/history?max_items=1").items():
+        messages = (job.get("status") or {}).get("messages") or []
+        stamps = [data["timestamp"] for _, data in messages if "timestamp" in data]
+        return job_id, max(stamps) / 1000 if stamps else None
+    return None, None
+
+
+def free_memory(port):
+    """Asks ComfyUI to unload its models. Raises when it doesn't take the request."""
+    body = json.dumps({"unload_models": True, "free_memory": True}).encode()
+    request = urllib.request.Request(f"http://127.0.0.1:{port}/free", body, {"Content-Type": "application/json"})
+    urllib.request.urlopen(request, timeout=10).close()
+
+
+class IdleWatch:
+    """What happens to an unused ComfyUI. The one this helper started is stopped. One started by anyone else is only
+    asked to free its memory, once, until it has had new work; its process is left alone."""
+    NEVER_LOOKED = object()
+
+    def __init__(self, service, idle_seconds):
+        self.service, self.idle_seconds = service, idle_seconds
+        self.job = self.NEVER_LOOKED    # id of the newest finished job seen
+        self.worked = 0.0               # when it last had (or may have had) work
+        self.freed = False
+
+    def check(self, now):
+        s = self.service
+        state = s.state()
+        if state == "running":
+            self.look(now)
+        else:
+            self.worked = now           # no answer is no proof it was idle
+        if s.ours():
+            if now - s.last_used > self.idle_seconds:
+                print(f"{s.name}: idle for {self.idle_seconds / 60:g} min, stopping", flush=True)
+                s.stop()
+        elif state == "running" and not self.freed and now - max(self.worked, s.asked) > self.idle_seconds:
+            self.free(now)
+
+    def look(self, now):
+        """Notes work that is queued now, or that finished since the last check."""
+        s = self.service
+        busy = comfy_busy(s.port)
+        try:
+            job, finished = newest_job(s.port)
+        except Exception:
+            busy = None
+        else:
+            if job != self.job:
+                first = self.job is self.NEVER_LOOKED
+                self.job = job
+                self.worked = max(self.worked, finished or now)
+                if job is not None:
+                    s.last_used = max(s.last_used, finished or now)
+                if not first:
+                    self.freed = False
+        if busy is not False:
+            self.worked = s.last_used = now
+            if busy:
+                self.freed = False
+
+    def free(self, now):
+        s = self.service
+        if comfy_busy(s.port) is not False:     # work may have arrived since the look
+            self.worked = s.last_used = now
+            return
+        try:
+            free_memory(s.port)
+        except Exception as e:
+            print(f"{s.name}: could not free its memory, will try again: {e}", flush=True)
+            return
+        self.freed = True
+        print(f"{s.name}: idle for {self.idle_seconds / 60:g} min, asked it to free its memory", flush=True)
 
 
 def main():
@@ -163,7 +255,7 @@ def main():
     ap.add_argument("--port", type=int, default=8789)
     ap.add_argument("--comfy-dir", required=True, help="the ComfyUI_Windows_portable folder")
     ap.add_argument("--comfy-port", type=int, default=8188)
-    ap.add_argument("--idle-minutes", type=float, default=20, help="stop a service after this long unused")
+    ap.add_argument("--idle-minutes", type=float, default=20, help="after this long unused, stop ComfyUI, or free its memory if something else started it")
     ap.add_argument("--log-dir", default=HERE)
     ap.add_argument("--debug-dir", default=None,
                     help="where pictures and stories the app sends for debugging are saved (default: <log-dir>/debug)")
@@ -185,15 +277,15 @@ def main():
                     a.comfy_dir, a.comfy_port, "/system_stats", os.path.join(a.log_dir, "comfy.log"))
     services = {"comfy": comfy}
 
+    watch = IdleWatch(comfy, a.idle_minutes * 60)
+
     def watchdog():
         while True:
             time.sleep(30)
-            if comfy.state() == "running" and comfy_busy(a.comfy_port):
-                comfy.last_used = time.time()
-            for s in services.values():
-                if s.proc and s.state() != "stopped" and time.time() - s.last_used > a.idle_minutes * 60:
-                    print(f"{s.name}: idle for {a.idle_minutes} min, stopping", flush=True)
-                    s.stop()
+            try:
+                watch.check(time.time())
+            except Exception as e:      # this thread must outlive anything ComfyUI answers
+                print(f"watchdog: {e!r}", flush=True)
 
     threading.Thread(target=watchdog, daemon=True).start()
 
@@ -261,7 +353,7 @@ def main():
             if ts is None or path not in ("/start", "/stop", "/touch"):
                 return self.reply(404, {"error": "use /start, /stop or /touch with what=comfy|all"})
             for s in ts:
-                s.start() if path == "/start" else s.stop() if path == "/stop" else setattr(s, "last_used", time.time())
+                s.start() if path == "/start" else s.stop() if path == "/stop" else s.touch()
             self.reply(200, self.status())
 
         def debug(self, path):
