@@ -29,6 +29,10 @@ struct PlayView: View {
     @State private var lookShown: VisualEntry?         // a look opened from a notice (its sheet, a new sheet to compare)
     @State private var scrollTarget: Int?              // a turn a notice took the reader to
     @FocusState private var typing: Bool
+
+    /// At the story's end as far as the reader knows: the keyboard opening over it isn't leaving it.
+    private var atEnd: Bool { atBottom || (typing && keepsUp) }
+
     @State private var confirmLeave = false
     @State private var showRewind = false
     @State private var confirmLast: (redo: Bool, entry: RewindEntry)?
@@ -196,7 +200,7 @@ struct PlayView: View {
             let speakers = session.speakers(for: cards), links = WorldWire.nameLinks(cards)
             let names = speakers.names, sheets = speakers.sheets.mapValues { session.imageURL(file: $0) }
             let replies = GameSession.replies(session.entries)
-            StoryPage(sections: sections, resting: stageResting, typing: typing, atBottom: atBottom,
+            StoryPage(sections: sections, resting: stageResting, typing: typing, atBottom: atEnd,
                       stage: { stageContent($0, in: sections, faulty: $1, names: names, sheets: sheets, cards: cards) }) {
                 ScrollViewReader { proxy in
                     ScrollView {
@@ -247,7 +251,7 @@ struct PlayView: View {
                         return .handled
                     })
                     .overlay(alignment: .bottomTrailing) {
-                        if !atBottom {
+                        if !atEnd {
                             JumpToLatestButton(newCount: max(0, session.entries.count - countWhenLeft)) {
                                 // The start of the DM's latest turn, so it reads from the top.
                                 withAnimation(reduceMotion ? nil : .default) {
@@ -299,6 +303,7 @@ struct PlayView: View {
                     .onChange(of: scrollTarget) { _, id in
                         guard let id else { return }
                         scrollTarget = nil
+                        followingTurn = false        // the reader chose to look there
                         withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo(id, anchor: .top) }
                     }
                     // A turn streaming in shows from its start; the reader scrolls on from there.

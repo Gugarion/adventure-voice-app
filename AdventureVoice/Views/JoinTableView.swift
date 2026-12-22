@@ -333,6 +333,10 @@ struct GuestPlayView: View {
     @State private var lastWhenLeft = 0
     @State private var lastSeen: Int?          // the last entry they saw, for "new since you last looked"
     @FocusState private var typing: Bool
+
+    /// At the story's end as far as the reader knows: the keyboard opening over it isn't leaving it.
+    private var atEnd: Bool { atBottom || (typing && keepsUp) }
+
     @State private var showSettings = false
     @State private var showArc = false
     @State private var showConfess = false
@@ -358,7 +362,7 @@ struct GuestPlayView: View {
             let sections = SceneStageRules.sections(SceneStageRules.rows(state.entries))
             let sheets = state.storyID.map { TablePictures.sheets(state.pictures, of: state.speakers ?? [:], story: $0) } ?? [:]
             let links = WorldWire.nameLinks(guest.world), replies = GameSession.replies(state.entries)
-            StoryPage(sections: sections, resting: stageResting, typing: typing, atBottom: atBottom,
+            StoryPage(sections: sections, resting: stageResting, typing: typing, atBottom: atEnd,
                       stage: { stageContent($0, in: sections, faulty: $1, sheets: sheets) }) {
                 ScrollViewReader { proxy in
                     ScrollView {
@@ -398,7 +402,7 @@ struct GuestPlayView: View {
                         return .handled
                     })
                     .overlay(alignment: .bottomTrailing) {
-                        if !atBottom {
+                        if !atEnd {
                             JumpToLatestButton(newCount: state.entries.filter { $0.id > lastWhenLeft }.count) {
                                 // The start of the DM's latest turn, so it reads from the top.
                                 withAnimation(reduceMotion ? nil : .default) {
@@ -629,7 +633,7 @@ struct GuestPlayView: View {
 
     private func pastTurn(_ e: TableEntry, sheets: [String: URL], links: [NameLink], reply: String?) -> some View {
         let speech = e.speech ?? []
-        let reactions = e.options.isEmpty ? [:] : guest.optionReactions.filter { $0.key.hasPrefix("\(e.id):") }
+        let reactions = guest.optionReactions.filter { $0.key.hasPrefix("\(e.id):") }
         return PastTurnView(id: e.id, text: e.text, speech: speech, notes: e.notes ?? [], identifier: "storyTurn\(e.id)",
                             names: speech.isEmpty ? [:] : state.speakers ?? [:], sheets: speech.isEmpty ? [:] : sheets, links: links,
                             narrator: guest.narrator, options: e.options.map { TurnOption(letter: $0.letter, text: $0.text) },
@@ -638,7 +642,7 @@ struct GuestPlayView: View {
                             faces: reactions.isEmpty ? [:] : state.faces ?? [:],
                             drawn: AnyHashable(state.pictures.filter { $0.entry == e.id }.map(\.id)), pictures: pictureActions(e.id),
                             ask: { asking = AskRequest(about: e.text) }, retouch: { retouching = RetouchTarget(id: e.id) },
-                            readAgain: { guest.prepareNarrator(); guest.narrator.speakAll(e.spoken ?? e.text) })
+                            readAgain: { guest.prepareNarrator(); guest.narrator.speakAll(e.text) })
             .equatable()
     }
 
