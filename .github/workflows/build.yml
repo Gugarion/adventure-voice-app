@@ -112,14 +112,17 @@ jobs:
           SELECT=()
           for t in $LIST; do SELECT+=("$PICK:AdventureVoiceUITests/LayoutGalleryUITests/$t"); done
           # The newest iPhone Pro Max simulator on the runner (the biggest phone, like the one it's played on).
-          DEVICE=$(xcrun simctl list devices available | grep -E "iPhone [0-9]+ Pro Max" | tail -1 \
-                   | sed -E 's/^ *(iPhone [^(]*[^ (]) *\(.*/\1/')
-          if [ -z "$DEVICE" ]; then DEVICE=$(xcrun simctl list devices available | grep -E "iPhone" | tail -1 | sed -E 's/^ *(iPhone [^(]*[^ (]) *\(.*/\1/'); fi
+          DEVICE=$(xcrun simctl list devices available | grep -E "iPhone [0-9]+ Pro Max" | tail -1)
+          if [ -z "$DEVICE" ]; then DEVICE=$(xcrun simctl list devices available | grep -E "iPhone" | tail -1); fi
           echo "Simulator: $DEVICE"
+          DEVICE_ID=$(echo "$DEVICE" | grep -oE "[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}")
+          # Started before the build, so it has settled by the first test: a cold one can take over a minute to open
+          # the app, and that test then fails. At most 5 minutes; without it the tests start the simulator themselves.
+          perl -e 'alarm 300; exec @ARGV' xcrun simctl bootstatus "$DEVICE_ID" -b || true
           mkdir -p "$RUNNER_TEMP/layout-shots"
           TEST_RUNNER_LAYOUT_SHOTS_DIR="$RUNNER_TEMP/layout-shots" \
           xcodebuild -project AdventureVoice.xcodeproj -scheme AdventureVoiceLayout \
-            -destination "platform=iOS Simulator,name=$DEVICE" \
+            -destination "platform=iOS Simulator,id=$DEVICE_ID" \
             "${SELECT[@]}" \
             CODE_SIGNING_ALLOWED=NO test 2>&1 | tee "$RUNNER_TEMP/layout.log" | tail -n 60
           status=${PIPESTATUS[0]}
