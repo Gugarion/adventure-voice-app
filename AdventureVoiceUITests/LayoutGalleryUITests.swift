@@ -234,7 +234,8 @@ final class LayoutGalleryUITests: XCTestCase {
                 guard f.maxY > covered else { return nil }
                 f = CGRect(x: f.minX, y: covered, width: f.width, height: f.maxY - covered)
             }
-            if b.label == "More for this part of the story", f.maxY > floor {
+            // The menu's button holds an unnamed one of its own, which scrolls under the row with it.
+            if b.label == "More for this part of the story" || b.label.isEmpty, f.maxY > floor {
                 guard f.minY < floor else { return nil }
                 f.size.height = floor - f.minY
             }

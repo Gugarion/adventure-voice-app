@@ -244,6 +244,7 @@ struct TableVotes: View {
 struct PartyBar: View {
     @ObservedObject var session: GameSession
     let invite: () -> Void
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         let party = session.party
@@ -251,7 +252,10 @@ struct PartyBar: View {
             HStack(spacing: 6) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
-                        Text("Playing now:").font(.caption).foregroundStyle(.secondary).oneLine()
+                        // At the largest text sizes the names need its room, or the first one is cut off.
+                        if !textSize.isAccessibilitySize {
+                            Text("Playing now:").font(.caption).foregroundStyle(.secondary).oneLine()
+                        }
                         ForEach(party.players) { p in chip(p, active: p.id == party.active?.id) }
                     }
                 }
