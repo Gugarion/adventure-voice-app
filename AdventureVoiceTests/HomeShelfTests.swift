@@ -69,7 +69,11 @@ final class HomeShelfTests: XCTestCase {
     func testANewNameDoesntMoveAStoryToTheFront() throws {
         var old = store.createStory(title: "Tide", bible: "# Bible")
         old = try XCTUnwrap(store.stories().first)
-        let new = store.createStory(title: "Alone", bible: "# Bible")
+        var new = store.createStory(title: "Alone", bible: "# Bible")
+        // Times are kept in whole seconds, so two stories made at once would tie.
+        new.updated = Date(timeIntervalSinceNow: -60)
+        store.save(new, played: false)
+        old.updated = Date(timeIntervalSinceNow: -3600)
         old.title = "High Tide"
         store.save(old, played: false)
         XCTAssertEqual(HomeShelf.titles(store: store).hero?.id, new.id)
