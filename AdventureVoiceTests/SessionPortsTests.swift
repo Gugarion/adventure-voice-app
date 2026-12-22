@@ -800,6 +800,39 @@ extension SessionPortsTests {
         }
     }
 
+    /// A new chapter starts from the last scene and the entries around it, frozen once.
+    func testANewChapterStartsFromTheLastScene() async throws {
+        let end = "Kit bars the mill door as the bells stop.\n[[scene: a mill at dusk | cast: kit | place: old-mill]]"
+        let client = playing([.text(Self.turnReply), .text(end), .text(Self.turnReply), .text(Self.turnReply)])
+        var w = World()
+        w.entries = [WorldEntry(id: "old-mill", kind: .place, name: "The old mill", known: "By the river."),
+                     WorldEntry(id: "miller", kind: .person, name: "Tam", known: "Grinds the grain.",
+                                links: [WorldLink(rel: .locatedIn, to: "old-mill")])]
+        for i in 0..<300 {      // more, and more recent, than the world digest holds
+            w.entries.append(WorldEntry(id: "stall-\(i)", kind: .place, name: "Stall \(i)",
+                                        known: String(repeating: "A market stall with a long story. ", count: 6), lastChapter: 2))
+        }
+        let session = makeSession(world: w)
+        XCTAssertFalse(session.frozenWorld.contains(ContextBuilder.lastSceneHead), "a first chapter has nothing before it")
+        for move in ["I walk.", "I bar the door."] {
+            session.send(move)
+            await session.turnTask?.value
+        }
+        session.beginNextChapter()
+        await session.turnTask?.value
+        XCTAssertNil(session.error)
+        let frozen = session.frozenWorld
+        XCTAssertTrue(frozen.contains("The road bends."))
+        XCTAssertTrue(frozen.hasSuffix("Kit bars the mill door as the bells stop."), "the last words come last, without the scene line")
+        XCTAssertFalse(frozen.contains("A) Walk on"))
+        XCTAssertTrue(ContextBuilder.fullEntries(in: frozen, world: session.world).isSuperset(of: ["old-mill", "miller"]),
+                      "where the chapter stopped, and who is there, come in full")
+        XCTAssertTrue(client.requests[2].instructions.sections.last?.text.contains(frozen) ?? false)
+        session.send("I listen.")
+        await session.turnTask?.value
+        XCTAssertEqual(client.requests[3].instructions, client.requests[2].instructions, "the same for the whole chapter")
+    }
+
     func testRecallSendsAnEntryThePlayerNamesOnceAndHidesIt() async throws {
         let client = playing([.text(Self.turnReply), .text(Self.turnReply)])
         var w = World()

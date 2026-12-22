@@ -2,7 +2,7 @@ import Foundation
 
 /// Builds what the DM reads each turn from budgets, so the stored world can grow without limit while each
 /// request stays capped. The frozen part (rules, a rules pack, universe digest, story notes, world digest, world
-/// index, recaps and the last scene of the previous chapter) is made once at chapter start and cached; entries
+/// index and the last scene of the previous chapter) is made once at chapter start and cached; entries
 /// named during the chapter that aren't in the digest are appended later as hidden notes (recall), which keeps
 /// the cached history untouched; standing context such as the table rules goes once with each turn instead of
 /// riding every message in the history (DMRequest.standing). Token counts are estimates (charsPerToken),
@@ -19,7 +19,8 @@ struct ContextBuilder {
         var notes = 3_000
         var digest = 12_000
         var index = 6_000
-        var recaps = 5_000
+        /// The previous chapter's last turns, word for word.
+        var lastScene = 2_500
         /// Kept for a rules pack (a game system's rules the DM plays by). No pack exists yet: the slot is empty.
         var rulesPack = 1_500
         /// Full entries recalled with one move, at most: the rest come with a later move, when named again.
@@ -36,13 +37,6 @@ struct ContextBuilder {
 
     static func tokens(_ s: String) -> Int { Int((Double(s.count) / charsPerToken).rounded(.up)) }
 
-    struct Recap: Hashable {
-        var chapter: Int
-        var text: String
-        /// One line for older chapters.
-        var line: String
-    }
-
     struct Input {
         var rules: String
         /// A rules pack, clipped to its budget. Nil until there is such a thing.
@@ -55,12 +49,11 @@ struct ContextBuilder {
         /// Where the party is: entries linked to it (one step) go in the digest.
         var place: String? = nil
         var chapter: Int
-        var recaps: [Recap] = []
-        /// The previous chapter's last DM turns, word for word, so a new chapter picks up mid-scene.
-        var lastScene: String? = nil
+        /// The previous chapter's last DM turns, word for word and oldest first, so a new chapter picks up where it stopped.
+        var lastScene: [String] = []
     }
 
-    enum Part: String, CaseIterable { case rules, rulesPack, universe, notes, digest, index, recaps }
+    enum Part: String, CaseIterable { case rules, rulesPack, universe, notes, digest, index, lastScene }
 
     struct Block: Hashable {
         var part: Part
@@ -117,7 +110,7 @@ struct ContextBuilder {
         }
         if !digestText.isEmpty { add(.digest, digestHead + "\n" + digestText.joined(separator: "\n")) }
         if !indexText.isEmpty { add(.index, indexHead + "\n" + indexText.joined(separator: "\n")) }
-        add(.recaps, recapText(input))
+        add(.lastScene, lastSceneText(input.lastScene))
         return Plan(blocks: blocks, digest: digest, index: index, left: left)
     }
 
@@ -126,11 +119,12 @@ struct ContextBuilder {
     static let indexHead = "# World index (one line each; the full entry comes when it is named in play)"
 
     /// The world part of a chapter's frozen instructions: the rules pack slot, then the world digest and index
-    /// within budget. Empty for a story with no world entries and no pack, so such a story reads as before.
+    /// within budget, then where the last chapter stopped. Empty for a first chapter with no world entries and no pack.
     /// The player characters (`party`, entry ids) always go in full.
-    func frozenWorld(_ world: World, party: [String], place: String? = nil, chapter: Int, rulesPack: String? = nil) -> String {
+    func frozenWorld(_ world: World, party: [String], place: String? = nil, chapter: Int,
+                     lastScene: [String] = [], rulesPack: String? = nil) -> String {
         let p = plan(Input(rules: "", rulesPack: rulesPack, world: world, party: party.filter { world.entry($0) != nil },
-                           place: place, chapter: chapter))
+                           place: place, chapter: chapter, lastScene: lastScene))
         return p.blocks.map(\.text).joined(separator: "\n\n")
     }
 
@@ -217,25 +211,32 @@ struct ContextBuilder {
         return "- \(e.id) · \(e.kind.rawValue) · \(e.name)" + (hook.isEmpty ? "" : ": \(hook)")
     }
 
-    /// The last three chapters' recaps in full, older ones a line each, newest kept first when over budget,
-    /// then the previous chapter's last scene.
-    func recapText(_ input: Input) -> String {
-        let sorted = input.recaps.sorted { $0.chapter > $1.chapter }
-        var parts: [String] = []
-        var used = 0
-        if let scene = input.lastScene?.trimmingCharacters(in: .whitespacesAndNewlines), !scene.isEmpty {
-            let t = "# Where the last chapter stopped\n" + Self.clip(scene, budget.recaps / 2)
-            parts.append(t); used += Self.tokens(t)
+    static let lastSceneHead = "# Where the last chapter stopped (its last turns, word for word; the players have read them: carry on from here, don't tell them again)"
+
+    /// The previous chapter's last turns within budget, or "" when there are none. The end matters most: earlier
+    /// turns are left out first, and a last turn too long by itself loses its beginning.
+    func lastSceneText(_ turns: [String]) -> String {
+        let told = turns.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        guard let last = told.last else { return "" }
+        let room = budget.lastScene - Self.tokens(Self.lastSceneHead + "\n")
+        var kept = Self.clipStart(last, room)
+        for t in told.dropLast().reversed() {
+            let more = t + "\n\n" + kept
+            if Self.tokens(more) > room { break }
+            kept = more
         }
-        var recapLines: [String] = []
-        for (i, r) in sorted.enumerated() {
-            let t = i < 3 ? "Chapter \(r.chapter): \(r.text)" : "Chapter \(r.chapter): \(r.line)"
-            let n = Self.tokens(t)
-            if used + n > budget.recaps { break }
-            recapLines.append(t); used += n
+        return Self.lastSceneHead + "\n" + kept
+    }
+
+    /// The end of a text that fits a token budget, from the start of a sentence or word.
+    static func clipStart(_ s: String, _ tokens: Int) -> String {
+        let limit = Int(Double(tokens) * charsPerToken)
+        guard s.count > limit else { return s }
+        let cut = String(s.suffix(limit))
+        if let r = cut.range(of: ". "), cut.distance(from: cut.startIndex, to: r.upperBound) < limit / 2 {
+            return String(cut[r.upperBound...])
         }
-        if !recapLines.isEmpty { parts.insert("# Chapters so far\n" + recapLines.reversed().joined(separator: "\n"), at: 0) }
-        return parts.joined(separator: "\n\n")
+        return cut.split(separator: " ").dropFirst().joined(separator: " ")
     }
 
     /// Text cut to a token budget at a sentence or word end.

@@ -29,8 +29,7 @@ final class ContextBuilderTests: XCTestCase {
     private func input(_ w: World, chapter: Int = 10) -> ContextBuilder.Input {
         ContextBuilder.Input(rules: String(repeating: "rule ", count: 2000), notes: "Premise and current state.", world: w,
                              party: ["knight"], place: "galeford", chapter: chapter,
-                             recaps: (1..<chapter).map { ContextBuilder.Recap(chapter: $0, text: "Long recap of chapter \($0). " + String(repeating: "Events. ", count: 40), line: "Short line \($0).") },
-                             lastScene: "The gate creaks open.")
+                             lastScene: [String(repeating: "The road goes on. ", count: 1_000), "The gate creaks open."])
     }
 
     func testTheRequestStaysWithinBudgetHoweverBigTheWorld() {
@@ -39,7 +38,7 @@ final class ContextBuilderTests: XCTestCase {
             let plan = b.plan(input(world(extra: n)))
             XCTAssertLessThanOrEqual(plan.tokens(.digest), b.budget.digest + 1, "digest at \(n)")
             XCTAssertLessThanOrEqual(plan.tokens(.index), b.budget.index + 1, "index at \(n)")
-            XCTAssertLessThanOrEqual(plan.tokens(.recaps), b.budget.recaps + 20, "recaps at \(n)")
+            XCTAssertLessThanOrEqual(plan.tokens(.lastScene), b.budget.lastScene, "last scene at \(n)")
             XCTAssertEqual(plan.digest.count + plan.index.count + plan.left.count, n + 5)
         }
     }
@@ -71,13 +70,43 @@ final class ContextBuilderTests: XCTestCase {
         XCTAssertTrue(text.contains("squire (believes: Fell from his horse.)"))
     }
 
-    func testRecentRecapsInFullOlderOnesAsLines() {
-        let text = ContextBuilder().recapText(input(world(extra: 0), chapter: 6))
-        XCTAssertTrue(text.contains("Long recap of chapter 5"))
-        XCTAssertTrue(text.contains("Long recap of chapter 3"))
-        XCTAssertTrue(text.contains("Short line 2."))
-        XCTAssertFalse(text.contains("Long recap of chapter 2"))
-        XCTAssertTrue(text.contains("The gate creaks open."))
+    func testTheLastSceneKeepsItsEnd() {
+        let b = ContextBuilder()
+        XCTAssertEqual(b.lastSceneText([]), "")
+        XCTAssertEqual(b.lastSceneText([" ", ""]), "")
+        XCTAssertEqual(b.lastSceneText(["Kit knocks.", "The gate creaks open."]),
+                       ContextBuilder.lastSceneHead + "\nKit knocks.\n\nThe gate creaks open.", "oldest first")
+        let filler = String(repeating: "The road goes on. ", count: 1_000)
+        XCTAssertEqual(b.lastSceneText([filler, "The gate creaks open."]),
+                       ContextBuilder.lastSceneHead + "\nThe gate creaks open.", "an earlier turn that doesn't fit is left out")
+        let long = b.lastSceneText([filler + "The gate creaks open."])
+        XCTAssertTrue(long.hasSuffix("The gate creaks open."), "a turn too long by itself loses its beginning")
+        XCTAssertTrue(long.hasPrefix(ContextBuilder.lastSceneHead + "\nThe road goes on."))
+        XCTAssertLessThanOrEqual(ContextBuilder.tokens(long), b.budget.lastScene)
+    }
+
+    func testTheHandoverReadsTheLastTurnsWithoutMarkersOrHiddenExchanges() {
+        let options = "\n\nA) Walk on\nB) Rest\nC) Turn back"
+        let call = DMPart.toolCall(DMToolCall(id: "t1", name: "save_bible", input: [:]))
+        let result = DMPart.toolResult(DMToolResult(callID: "t1", text: "Saved.", isError: false))
+        let messages = [
+            DMMessage.table("Begin Chapter 1."),
+            DMMessage(.dm, [.text("One." + options)]),
+            DMMessage(.table, [.said("A) Walk on", by: nil)]),
+            DMMessage(.dm, [.text("Two.\n[[scene: a mill at dusk | cast: kit | place: mill]]" + options)]),
+            DMMessage(.table, [.said("B) Rest", by: nil)]),
+            DMMessage(.dm, [.text("Three."), call]),
+            DMMessage(.table, [result]),
+            DMMessage(.dm, [.text("Still three." + options)]),
+            DMMessage(.table, [.text(ApplyNow.dmNote(rulesChanged: false))]),
+            DMMessage(.dm, [.text("[The ferry is red, not blue.]")]),
+            DMMessage(.table, [.said("C) Turn back", by: nil)]),
+            DMMessage(.dm, [.text("Four.")]),
+        ]
+        let scene = ChapterHandover.lastScene(of: messages)
+        XCTAssertEqual(scene.texts, ["Two.", "Three.\nStill three.", "Four."])
+        XCTAssertEqual(scene.place, "mill")
+        XCTAssertEqual(ChapterHandover.lastScene(of: []), ChapterHandover.Scene())
     }
 
     func testRecallAddsOnlyEntriesTheDMDoesNotHave() {

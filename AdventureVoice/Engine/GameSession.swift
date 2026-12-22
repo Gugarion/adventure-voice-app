@@ -271,9 +271,14 @@ final class GameSession: ObservableObject {
         let universe: String? = story.universeID == nil ? nil
             : frozen("universe") { store.universeContext(for: story) ?? "" }
         let rules = StoryStore.resource("app-instructions", "md") ?? ""
-        // The world as the DM sees it, planned within budget and frozen with the bible (a chapter frozen by an
-        // older build keeps its copy); nothing for a story with no world entries.
-        let worldText = frozen("world") { context.frozenWorld(world, party: partyEntries, chapter: story.chapter) }
+        // The world as the DM sees it and the last chapter's last scene, planned within budget and frozen with the
+        // bible (a chapter frozen by an older build keeps its copy).
+        let worldText = frozen("world") {
+            let before = story.chapter > 1
+                ? ChapterHandover.lastScene(of: store.messages(for: story, chapter: story.chapter - 1)) : .init()
+            return context.frozenWorld(world, party: partyEntries, place: before.place.flatMap(worldPlace),
+                                       chapter: story.chapter, lastScene: before.texts)
+        }
         frozenWorld = worldText
         instructions = DMInstructions.story(appRules: rules, framework: store.framework(),
                                             universe: (universe?.isEmpty ?? true) ? nil : universe,
@@ -890,6 +895,12 @@ extension GameSession {
     /// The player characters' world entries, which the frozen world always holds in full.
     var partyEntries: [String] {
         party.players.compactMap { WorldWire.characterID(key: $0.characterKey, name: $0.character) }
+    }
+
+    /// The world entry a scene line's place means: by its visual guide key, else by the look's name or the word itself.
+    private func worldPlace(_ place: String) -> String? {
+        if let same = world.entry(place) { return same.id }
+        return (visualGuide.entry(place).flatMap { NamePages.entry(for: $0, in: world) } ?? world.find(place))?.id
     }
 
     /// Full entries for what this move and the latest narration name and the DM doesn't have in full yet
