@@ -164,7 +164,7 @@ extension GameSession {
     func keepLookedUp(term: String, text: String, asker: UUID?) {
         let name = WorldRules.fold(term)
         if let old = world.entries.first(where: { e in ([e.name] + e.allNames).contains { WorldRules.fold($0) == name } }) {
-            guard old.source == .keeper, old.known.isEmpty, party.isMultiplayer, let me = character(of: asker),
+            guard old.isLookUp, party.isMultiplayer, let me = character(of: asker),
                   !old.knownBy.contains(where: { $0.character == me }) else { return }
             updateWorld([WorldRules.Patch(id: old.id, knownBy: [WorldEntry.Knowing(character: me, version: text)])], by: .keeper)
             return

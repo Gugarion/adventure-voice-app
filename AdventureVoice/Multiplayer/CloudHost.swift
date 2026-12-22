@@ -157,9 +157,7 @@ final class CloudHost: ObservableObject {
         table.hostKey = hostKey
         table.removed = s.party.removedPhones.isEmpty ? nil : s.party.removedPhones
         guard let data = TableCodec.encode(table) else { return }
-        await iCloud.write("\(story)/table.json", data)
-        await CloudTables.shared.sendNudges(table, story: story)
-        await CloudTables.shared.sendPrivateNudges(Self.unread(s.party.players), phones: Set(claims.keys), story: story)
+        // Each player's own file first: a phone that reads the new turn finds its own options for it already there.
         for p in s.party.players {
             guard let phone = p.deviceID else { continue }
             let move = s.declarations[p.id] ?? s.party.ownTimeMoves[p.id.uuidString]
@@ -171,6 +169,9 @@ final class CloudHost: ObservableObject {
                 await iCloud.write("\(story)/players/\(p.id.uuidString).json", sealed)
             }
         }
+        await iCloud.write("\(story)/table.json", data)
+        await CloudTables.shared.sendNudges(table, story: story)
+        await CloudTables.shared.sendPrivateNudges(Self.unread(s.party.players), phones: Set(claims.keys), story: story)
         await sharePictures(table.state.pictures, iCloud: iCloud, story: story, session: s)
         await shareVoices(table.state.voices?.clips ?? [], iCloud: iCloud, story: story, session: s)
         problem = nil

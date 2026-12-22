@@ -144,17 +144,26 @@ extension GameSession {
 
     /// The voices one reader gets: none of a character their cards leave out (the voice list would name them), unless
     /// the story has let that character speak. Then the voice goes, so their lines sound, without the name. Every
-    /// clip is listed from the start (an id says nothing), so it's on the phone before the first line that needs it.
+    /// clip is listed from the start (an id says nothing), so it's on the phone before the first line that needs it;
+    /// only one that says a hidden character's name waits until they speak.
     func tableVoices(for cards: [WorldCard], told: [String], withheld: Set<String>) -> TableVoiceSet {
-        var set = tableVoices
+        var set = tableVoices, naming = Set<String>()
         let looks = Set(self.looks(shown: Set(cards.map(\.id)), withheld: withheld).map(\.key))
         let hidden = Set(world.entries.filter { $0.kind != .design && !$0.isLookUp }.map(\.id)).subtracting(cards.map(\.id))
         for key in Array(set.characters.keys) {
             let known = visualGuide.entry(key) != nil ? looks.contains(key)
                 : !hidden.contains(key) && !withheld.contains(WorldRules.fold(key.replacingOccurrences(of: "-", with: " ")))
             guard !known else { continue }
+            let name = set.names[key] ?? key
             set.names[key] = nil
-            if !Self.hasSpoken(key, in: told) { set.characters[key] = nil }
+            guard !Self.hasSpoken(key, in: told), let voice = set.characters.removeValue(forKey: key) else { continue }
+            if let clip = CustomVoices.voice(voice.voice), clip.transcript.range(of: name, options: .caseInsensitive) != nil {
+                naming.insert(voice.voice)
+            }
+        }
+        if !naming.isEmpty {
+            let used = Set(([set.narrator] + Array(set.characters.values)).map(\.voice))
+            set.clips.removeAll { naming.contains($0) && !used.contains($0) }
         }
         return set
     }

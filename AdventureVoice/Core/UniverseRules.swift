@@ -80,6 +80,8 @@ enum UniverseRules {
                 visible.append(open)
             }
         }
+        let sealedNames = Set(sealed.filter { $0.kind != .design }.flatMap { [$0.name] + $0.allNames }.map(WorldRules.fold)).subtracting([""])
+        sealed.removeAll { $0.kind == .design && WorldRules.holds($0.name, untold) && !WorldRules.holds($0.name, sealedNames) }
         let keptIDs = Set(visible.map(\.id)).union(sealed.map(\.id))
         func trimLinks(_ e: WorldEntry, to ids: Set<String>) -> WorldEntry {
             var e = e

@@ -242,9 +242,10 @@ enum WorldRules {
                 if t.isEmpty { emptied.append(field) } else { apply(t) }
             }
             text(p.name, "name") { e.name = $0 }
-            if e.isLookUp, source != .keeper, !(p.known ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                // The DM's own words take the place of the answers players got to their look-ups.
-                for j in e.knownBy.indices { e.knownBy[j].version = nil; e.knownBy[j].status = nil }
+            if e.source == .keeper, e.known.isEmpty, source != .keeper, !(p.known ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                // The DM's own words take the place of the answers players got to their look-ups. Having asked isn't
+                // knowing: who knows it now is what this patch says.
+                e.knownBy.removeAll { $0.version != nil && ($0.names ?? []).isEmpty }
             }
             text(p.known, "known") { e.known = $0 }
             text(p.secret, "secret") { e.secret = $0 }

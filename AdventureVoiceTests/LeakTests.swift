@@ -172,6 +172,51 @@ final class LeakTests: XCTestCase {
         for c in ["kit", "mira"] { XCTAssertEqual(WorldRules.text(of: w.entries[0], for: c, openWorld: false), "The king's brother.", c) }
     }
 
+    func testHavingAskedIsntKnowing() {
+        var e = WorldEntry(id: "bram", kind: .custom, name: "Bram", knownBy: [.init(character: "kit", version: "The smith you met.")])
+        e.source = .keeper
+        // Only Mira learns the truth: Kit, who once looked the name up, doesn't read it.
+        let w = WorldRules.apply([.init(id: "bram", known: "The king's brother.", knownBy: [.init(character: "mira")])],
+                                 to: World(entries: [e]), by: .dm, chapter: 1).world
+        XCTAssertEqual(WorldRules.text(of: w.entries[0], for: "mira", openWorld: false), "The king's brother.")
+        XCTAssertNil(WorldRules.text(of: w.entries[0], for: "kit", openWorld: false))
+        // With a secret or a private name on it, it's hidden like anything else.
+        XCTAssertTrue(e.isLookUp)
+        e.secret = "He is the king's brother."
+        XCTAssertFalse(e.isLookUp)
+        e.secret = nil
+        e.knownBy.append(.init(character: "mira", names: ["Truename"]))
+        XCTAssertFalse(e.isLookUp)
+        XCTAssertTrue(WorldRules.withheldNames(World(entries: [e]), shown: []).contains("truename"))
+    }
+
+    func testADesignStaysBehindWithoutWhatItIsNamedAfter() {
+        let w = World(entries: [WorldEntry(id: "hand", kind: .faction, name: "Crimson Hand", known: "Killers."),
+                                WorldEntry(id: "badge", kind: .design, name: "Crimson Hand badge", revealed: true)])
+        XCTAssertTrue(UniverseRules.split(w, mode: .sealed, leaveOut: ["hand"]).sealed.isEmpty)
+        let badge = VisualEntry(key: "badge", kind: SharedDesignRules.kind, name: "Crimson Hand badge", look: "a red palm")
+        func out(_ sealed: [WorldEntry]) -> [String] {
+            UniverseLibrary.exportGuide(VisualGuide(style: "", entries: [badge]), players: [], readyMade: [], pictures: [],
+                                        sealed: sealed, hidden: UniverseLibrary.Hidden(w)).secret.map(\.key)
+        }
+        XCTAssertEqual(out([w.entries[1]]), [])
+        XCTAssertEqual(out(w.entries), ["badge"])
+        // A reader who knows the name sees the design, whatever entry of that name is still hidden.
+        XCTAssertEqual(Codex.visibleLooks([badge], hidden: [w.entries[0]], withheld: []).count, 1)
+    }
+
+    #if !canImport(AdventureCore)
+    func testAPlayersOwnOptionsReplaceTheTablesOnlyOnTheSameTurn() {
+        let table = [TableEntry(id: 1, dm: true, text: "Before."), TableEntry(id: 2, dm: true, text: "Now.")]
+        var mine = table[1]
+        mine.options = [TableOption(letter: "A", text: "Climb")]
+        XCTAssertEqual(SharedSeat.overlay(mine, on: table), [table[0], mine])
+        XCTAssertEqual(SharedSeat.overlay(nil, on: table), table)
+        mine.id = 3
+        XCTAssertEqual(SharedSeat.overlay(mine, on: table), table, "a file ahead of the table changes nothing yet")
+    }
+    #endif
+
     func testASecretMoveHasNoLabel() {
         let l = RewindRules.label("[[secret from Sam]] Sam does this in secret: pockets the coin", speaker: "Sam (Mira)")
         XCTAssertEqual(l, RewindRules.neutralLabel)

@@ -246,7 +246,7 @@ extension CastVoicesView {
             for (i, sp) in todo.enumerated() {
                 if Task.isCancelled { break }
                 designing = "Designing \(sp.name)'s voice (\(i + 1) of \(todo.count))..."
-                let line = "My name is \(sp.name). Listen closely, because I won't say this twice."
+                let line = "Listen closely, because I won't say this twice. What happens next is up to you."
                 do {
                     let audio = try await TTSHost.shared.design(description: sp.description ?? "", line: line, repo: repo)
                     let v = CustomVoice(name: sp.name, kind: .designed, description: sp.description ?? "", transcript: line,

@@ -154,8 +154,12 @@ enum UniverseLibrary {
                 e.plates = nil
                 e.layers = e.layers?.map { var l = $0; l.sheet = nil; return l }
                 // Only with the sealed entry that keeps it hidden in the new story; without one it would lie open there.
-                let name = WorldRules.fold(e.name)
-                if sealed.contains(where: { s in s.id == e.key || ([s.name] + s.allNames).contains { WorldRules.fold($0) == name } }) { secret.append(e) }
+                let name = WorldRules.fold(e.name), design = e.kind == SharedDesignRules.kind
+                if sealed.contains(where: { s in
+                    guard s.kind != .design else { return false }
+                    let names = Set(([s.name] + s.allNames).map(WorldRules.fold)).subtracting([""])
+                    return s.id == e.key || names.contains(name) || (design && WorldRules.holds(e.name, names))
+                }) { secret.append(e) }
                 continue
             }
             if pictures.contains(group(of: e)) {

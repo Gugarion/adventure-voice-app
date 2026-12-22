@@ -664,20 +664,19 @@ final class GameSession: ObservableObject {
     struct Speaker: Identifiable { var key: String; var name: String; var description: String?; var id: String { key } }
 
     /// Everyone who has a voice or could speak, as far as the host may know: voiced speakers first, then other
-    /// characters in the guide. One the world record still keeps from them is there once they have spoken, under the
-    /// name the story used, or without a name.
+    /// characters in the guide. One the world record still keeps from them goes under the name the story
+    /// has used, or without a name.
     var speakers: [Speaker] {
         let seen = hostWorldView, withheld = withheldNames(shown: seen.flatMap { [$0.name] + $0.aliases })
         let shown = Set(seen.map(\.id)), looks = self.looks(shown: shown, withheld: withheld)
         let hidden = Set(world.entries.filter { $0.kind != .design && !$0.isLookUp && !shown.contains($0.id) }.map(\.id))
         let told = toldTexts()
-        var out: [Speaker] = voices.keys.sorted().compactMap { k in
+        var out: [Speaker] = voices.keys.sorted().map { k in
             if let e = looks.first(where: { $0.key == k }) { return Speaker(key: k, name: e.name, description: e.voice) }
             let name = visualGuide.entry(k)?.name ?? k.replacingOccurrences(of: "-", with: " ").capitalized
             if visualGuide.entry(k) == nil, !hidden.contains(k), !withheld.contains(WorldRules.fold(name)) {
                 return Speaker(key: k, name: name, description: nil)
             }
-            guard Self.hasSpoken(k, in: told) else { return nil }
             let named = told.contains { StoryText.stripTags($0).range(of: name, options: .caseInsensitive) != nil }
             return Speaker(key: k, name: named ? name : "Someone not named yet", description: nil)
         }
