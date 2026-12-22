@@ -217,13 +217,6 @@ final class TableHost: NSObject, ObservableObject {
         try? mc.send(data, toPeers: [peer], with: .reliable)
     }
 
-    /// The streaming reply as the player sees it: no speaker tags, options or scene line.
-    nonisolated static func liveView(_ raw: String) -> String {
-        var s = raw.components(separatedBy: "[[")[0]
-        if let open = s.lastIndex(of: "{"), !s[open...].contains("}") { s = String(s[..<open]) }
-        return TurnParser.parse(s).body
-    }
-
     // MARK: Messages from phones
 
     private func received(_ m: TableMessage, from peer: MCPeerID) {
@@ -784,7 +777,10 @@ extension GameSession {
     func tableState(for playerID: UUID?, taken: (UUID) -> Bool) -> TableState {
         let latest = latestDMTurn?.id
         let keys = party.player(playerID)?.optionKeys ?? []      // this phone's player's own options, when there are some
-        let shown = Self.tableEntries(entries, latest: latest, keys: keys)
+        // The names every phone may show: the whole table's, so the turns are the same for everyone.
+        let names = speakerNames(for: worldCards(for: nil))
+        let shown = Self.tableEntries(entries, latest: latest, keys: keys, speakers: names)
+        let live = TurnParser.live(liveText)
         let seats = party.players.map { p in
             TableSeat(id: p.id, name: p.name, character: p.character, present: p.present || p.ownTime,
                       active: p.id == party.active?.id,
@@ -792,11 +788,14 @@ extension GameSession {
                       taken: p.id == party.hostID || taken(p.id), host: p.id == party.hostID, ownTime: p.ownTime)
         }
         var state = TableState(storyID: story.id, title: story.title, chapter: story.chapter, entries: shown,
-                          live: TableHost.liveView(liveText), busy: phase == .thinking, seats: seats,
+                          live: live.body, busy: phase == .thinking, seats: seats,
                           mode: party.mode, spotlight: party.spotlightID, reaction: party.reaction,
                           you: party.player(playerID),
                           yourMove: playerID.flatMap { declarations[$0] ?? party.ownTimeMoves[$0.uuidString] },
                           skipVote: party.skipVote)
+        state.liveSpeech = Self.tableSpeech(live, speakers: names)
+        let heard = Set((entries.compactMap(\.parsed) + [live]).flatMap { $0.speech.map(\.key) })
+        state.speakers = names.filter { heard.contains($0.key) }
         let cards = worldCards(for: playerID)          // nil: what the whole table knows
         state.world = WorldUpdate(full: true, cards: cards)   // TableHost sends only the changes
         state.pictures = tablePictures(for: Array(entries.suffix(Self.tableEntryCount)), cards: cards)

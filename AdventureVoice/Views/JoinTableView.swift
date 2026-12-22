@@ -372,7 +372,12 @@ struct GuestPlayView: View {
                                 entryView(e)
                             }
                             if let crawl = state.crawl { CrawlCard(chapter: state.chapter, awards: crawl) }
-                            if !state.live.isEmpty { Text(state.live).id("live") }
+                            if !state.live.isEmpty {
+                                TurnText(text: state.live, speech: state.liveSpeech ?? [], names: state.speakers ?? [:],
+                                         narrator: guest.narrator, active: false)
+                                    .equatable()
+                                    .id("live")
+                            }
                             else if state.busy { ProgressView("The DM is thinking...").id("live") }
                             Color.clear.frame(height: 1).id("bottom")
                                 .onAppear { if !atBottom { atBottom = true } }
@@ -552,9 +557,9 @@ struct GuestPlayView: View {
     @ViewBuilder private func entryView(_ e: TableEntry) -> some View {
         if e.dm {
             VStack(alignment: .leading, spacing: 8) {
-                ReadingText(text: e.text, links: WorldWire.nameLinks(guest.world), narrator: guest.narrator,
-                            active: e.id == state.entries.last(where: \.dm)?.id)
-                    .accessibilityIdentifier("storyTurn\(e.id)")
+                TurnText(text: e.text, speech: e.speech ?? [], names: state.speakers ?? [:], links: WorldWire.nameLinks(guest.world),
+                         narrator: guest.narrator, active: e.id == state.entries.last(where: \.dm)?.id, identifier: "storyTurn\(e.id)")
+                    .equatable()
                     // Exempt from row actions (RowActionRulesTests): the visible TurnActionsMenu carries the same actions.
                     .contextMenu {
                         Button("Ask about this", systemImage: "questionmark.bubble") { asking = AskRequest(about: e.text) }

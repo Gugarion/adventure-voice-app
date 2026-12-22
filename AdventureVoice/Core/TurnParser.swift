@@ -11,6 +11,7 @@ struct SceneLine: Hashable {
 
 struct ParsedTurn: Hashable {
     var body: String                         // narration to show (options and scene line removed)
+    var speech: [SpeechMark] = []            // who says which words of it, from the speaker tags
     var options: [TurnOption]                // the shared A) B) C)
     var scene: SceneLine?
     var playerOptions: [PlayerOptions] = []  // encounter and planning rounds: each player's own options
@@ -46,7 +47,14 @@ struct TurnOption: Hashable {
 }
 
 enum TurnParser {
-    private enum Line { case text(String), option(Int) }
+    private enum Line { case text(String, [SpeechMark]), option(Int) }
+
+    /// The turn while it streams in: no speaker tag still being written, and nothing from the first marker on.
+    static func live(_ raw: String) -> ParsedTurn {
+        var s = raw.components(separatedBy: "[[")[0]
+        if let open = s.lastIndex(of: "{"), !s[open...].contains("}") { s = String(s[..<open]) }
+        return parse(s)
+    }
 
     static func parse(_ text: String) -> ParsedTurn {
         var lines: [Line] = []
@@ -61,7 +69,7 @@ enum TurnParser {
         var stakes: FateStakes?
 
         for tagged in withoutOutOfCharacterBrackets(text).components(separatedBy: "\n") {
-            let raw = StoryText.stripTags(tagged)           // {speaker|mood} tags are for the voices only
+            let (raw, speech) = SpeechMarks.line(tagged)    // {speaker|mood} tags never show
             let line = raw.trimmingCharacters(in: .whitespaces)
             if let key = optionsMarker(line) { blocks.append((key, [])); continue }
             if let m = YourCallRules.marker(line) { call = YourCallCheck(key: m.key, text: m.text); continue }
@@ -69,7 +77,7 @@ enum TurnParser {
             if LobbyRules.isInterviewsMarker(line) { interviews = true; continue }
             if let r = TogetherRules.reconcileMarker(line) {
                 reconcile = Reconciliation(keys: r.keys, text: r.text)
-                if !r.text.isEmpty { lines.append(.text(r.text)) }        // the clash is part of the story
+                if !r.text.isEmpty { lines.append(.text(r.text, [])) }        // the clash is part of the story
                 continue
             }
             if let c = TogetherRules.clockMarker(line) { clock = c; continue }
@@ -87,7 +95,7 @@ enum TurnParser {
                 }
                 continue
             }
-            lines.append(.text(raw))
+            lines.append(.text(raw, speech))
         }
         // The buttons are the last clean A, B, C run. The DM sometimes describes its ideas as a lettered list and
         // then sums them up as short A) B) C) lines: the long ones stay in the text, the short ones are buttons.
@@ -100,10 +108,10 @@ enum TurnParser {
                 break
             }
         }
-        var bodyLines: [String] = lines.compactMap {
+        var bodyLines: [(text: String, speech: [SpeechMark])] = lines.compactMap {
             switch $0 {
-            case .text(let t): return t
-            case .option(let i): return chosen?.contains(i) == true ? nil : options[i].raw
+            case .text(let t, let speech): return (text: t, speech: speech)
+            case .option(let i): return chosen?.contains(i) == true ? nil : (text: options[i].raw, speech: [])
             }
         }
         var players: [PlayerOptions] = []
@@ -112,12 +120,20 @@ enum TurnParser {
             if letters == ["A", "B"] || letters == ["A", "B", "C"], !players.contains(where: { $0.key == b.key }) {
                 players.append(PlayerOptions(key: b.key, options: b.options.map { TurnOption(letter: $0.0, text: $0.1) }))
             } else {
-                bodyLines += b.options.map { "\($0.0)) \($0.1)" }
+                bodyLines += b.options.map { (text: "\($0.0)) \($0.1)", speech: []) }
             }
         }
-        let body = bodyLines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        let whole = bodyLines.map { $0.text }.joined(separator: "\n")
+        let body = whole.trimmingCharacters(in: .whitespacesAndNewlines)
+        let blank = whole.unicodeScalars.prefix { CharacterSet.whitespacesAndNewlines.contains($0) }
+        var at = -String(String.UnicodeScalarView(blank)).utf16.count
+        var speech: [SpeechMark] = []
+        for line in bodyLines {
+            speech += line.speech.map { SpeechMark(key: $0.key, start: $0.start + at, length: $0.length) }
+            at += line.text.utf16.count + 1
+        }
         let buttons = chosen.map { range in options[range].map { TurnOption(letter: $0.letter, text: $0.text) } } ?? []
-        return ParsedTurn(body: body, options: buttons, scene: scene, playerOptions: players, yourCall: call, snap: snap,
+        return ParsedTurn(body: body, speech: speech, options: buttons, scene: scene, playerOptions: players, yourCall: call, snap: snap,
                           startsInterviews: interviews, reconcile: reconcile, clock: clock, stakes: stakes)
     }
 

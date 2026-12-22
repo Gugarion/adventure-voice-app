@@ -44,6 +44,7 @@ struct TableEntry: Codable, Identifiable, Hashable {
     var result: ChoiceResult? = nil  // a closed Party choice, shown as its options rather than as text
     var fate: FateOutcome? = nil     // the fate check drawn for this turn, when there was one
     var notes: [String]? = nil       // the DM's short answers to Apply now, shown under the turn (nil: none)
+    var speech: [SpeechMark]? = nil  // who says which words of `text`; only speakers the whole table may know keep their key
 
     /// The table's turns with a player's own latest one in place of the table's (only when both are the same turn).
     static func overlay(_ mine: TableEntry?, on entries: [TableEntry]) -> [TableEntry] {
@@ -119,6 +120,8 @@ struct TableState: Codable {
     var hiddenVotes: Bool? = nil                 // votes stay hidden until everyone has voted
     var ceiling: [String: Int]? = nil            // the host's content limits for the whole table
     var canPaint: Bool? = nil                    // the host's phone paints pictures by itself, so a player can ask for one
+    var speakers: [String: String]? = nil        // the names of the speakers in `entries` and `live`, by key
+    var liveSpeech: [SpeechMark]? = nil          // who says which words of `live`
     var picturesOn: Bool? = nil                  // the story gets pictures by itself (nil: an older host, which doesn't say)
     var takeBack: Bool? = nil                    // this player has a move they can take back now
     var tableRules: TableRules? = nil            // the story's table rules, Open world included (read-only here)

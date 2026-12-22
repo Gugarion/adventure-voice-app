@@ -169,7 +169,7 @@ struct PlayView: View {
                             }
                             ForEach(GameSession.storyEntries(session.entries)) { entry in entryView(entry) }
                             if session.streaming {
-                                LiveTurnText(live: session.live, narrator: session.phoneNarrator).id("live")
+                                LiveTurnText(live: session.live, names: session.speakerNames(for: session.hostWorldCards), narrator: session.phoneNarrator).id("live")
                             } else if session.phase == .thinking {
                                 ProgressView("The DM is thinking...").id("live")
                             }
@@ -661,8 +661,10 @@ private struct EntryView: View {
         case .dm:
             VStack(alignment: .leading, spacing: 10) {
                 let passage = entry.parsed?.body ?? entry.text
-                ReadingText(text: passage, links: session.worldLinks, narrator: session.phoneNarrator,
-                            active: isLatest && !session.streaming)
+                let cards = session.hostWorldCards, speech = entry.parsed?.speech ?? []
+                TurnText(text: passage, speech: speech, names: speech.isEmpty ? [:] : session.speakerNames(for: cards),
+                         links: WorldWire.nameLinks(cards), narrator: session.phoneNarrator, active: isLatest && !session.streaming)
+                    .equatable()
                     .tourSpot(.story, active: isLatest)
                     // Exempt from row actions (RowActionRulesTests): the visible TurnActionsMenu carries the same actions.
                     .contextMenu {
@@ -1050,17 +1052,12 @@ private struct PCThumbnail: View {
 /// The DM's turn while it streams. Only this redraws as words arrive.
 private struct LiveTurnText: View {
     @ObservedObject var live: LiveTurn
+    let names: [String: String]
     let narrator: Narrator
 
     var body: some View {
-        ReadingText(text: TurnParser.parse(Self.withoutPartialTag(live.text.components(separatedBy: "[[")[0])).body,
-                    links: [], narrator: narrator, active: true)
-    }
-
-    /// Hides a speaker tag that is still streaming in, like "{mi".
-    private static func withoutPartialTag(_ s: String) -> String {
-        guard let open = s.lastIndex(of: "{"), !s[open...].contains("}") else { return s }
-        return String(s[..<open])
+        let turn = TurnParser.live(live.text)
+        TurnText(text: turn.body, speech: turn.speech, names: names, narrator: narrator, active: true).equatable()
     }
 }
 

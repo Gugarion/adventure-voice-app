@@ -7,7 +7,7 @@ import XCTest
 /// covers any text (a wide character sheet once spilled over the names in Looks); labels
 /// wrapping onto two lines is ruled out in the source (ButtonLabelRulesTests), and the pictures show the rest.
 final class LayoutGalleryUITests: XCTestCase {
-    static let screens = ["pictures", "play", "playNoPicture", "playGroup", "playJoined", "vote", "summary", "moments", "lobby", "settings", "faces", "faceEditor", "faceSection", "optionReactions", "tips", "looks", "sheetFix", "namePage", "namePageGuest", "placeViews", "tableRules", "tableRulesGuest", "tableRulesWizard", "codex", "codexGuest", "storySoFar", "privacy", "statsQuestion", "sharedScreen", "themes", "themeEditor", "storyTheme", "tours", "welcome", "universe", "universeUpdate", "eraPicker", "rowActions"]
+    static let screens = ["pictures", "play", "playNoPicture", "playGroup", "playSpeakers", "playJoined", "vote", "summary", "moments", "lobby", "settings", "faces", "faceEditor", "faceSection", "optionReactions", "tips", "looks", "sheetFix", "namePage", "namePageGuest", "placeViews", "tableRules", "tableRulesGuest", "tableRulesWizard", "codex", "codexGuest", "storySoFar", "privacy", "statsQuestion", "sharedScreen", "themes", "themeEditor", "storyTheme", "tours", "welcome", "universe", "universeUpdate", "eraPicker", "rowActions"]
     static let sizes = [
         "UICTContentSizeCategoryL",                     // the default
         "UICTContentSizeCategoryXXXL",                  // the largest before the accessibility sizes
@@ -57,6 +57,7 @@ final class LayoutGalleryUITests: XCTestCase {
     func testPlay() throws { try check("play") }
     func testPlayNoPicture() throws { try check("playNoPicture") }
     func testPlayGroup() throws { try check("playGroup") }
+    func testPlaySpeakers() throws { try check("playSpeakers") }
     func testPlayJoined() throws { try check("playJoined") }
     func testPlayInParchment() throws { try check("play", theme: "parchment") }
     func testPlayInStarlight() throws { try check("play", theme: "starlight") }

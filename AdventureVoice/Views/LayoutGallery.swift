@@ -11,6 +11,7 @@ struct LayoutGallery: View {
         case tableRules, tableRulesGuest, tableRulesWizard, codex, codexGuest, storySoFar, privacy, statsQuestion, sharedScreen
         case themes, themeEditor, storyTheme
         case play, playNoPicture, playGroup   // the Play screen's stage with the story under it
+        case playSpeakers                     // eight people talking in one turn
         case playJoined                       // the same on a joined phone, with its own controls
         case tours, welcome
         case universe                     // a shared universe's page, before it's added
@@ -81,7 +82,7 @@ struct LayoutGallery: View {
                 // The same page on a joined phone: values only, with its own sound switch.
                 TableRulesPage(values: Self.tableRulesValues, host: nil, proposeStyle: { _ in },
                                sound: AnyView(GuestScreenSound(inRoom: .constant(true))))
-            } else if screen == .play || screen == .playNoPicture || screen == .playGroup {
+            } else if screen == .play || screen == .playNoPicture || screen == .playGroup || screen == .playSpeakers {
                 NavigationStack { PlayStageSample(screen: screen, pictures: [Self.sample(.square), Self.sample(.scene)]) }
             } else if screen == .playJoined {
                 NavigationStack {
@@ -334,7 +335,7 @@ struct LayoutGallery: View {
             // A guided tour's card: a first step (no Back), a step waiting for the player and the
             // longest step, with an outlined spot under them.
             ForEach(Self.tourCards, id: \.self) { run in TourCard(run: run) }
-        case .play, .playNoPicture, .playGroup, .playJoined, .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .namePage, .namePageGuest, .placeViews, .lookWindows, .rowWindows, .tableRules, .tableRulesGuest, .tableRulesWizard, .codex, .codexGuest, .storySoFar,
+        case .play, .playNoPicture, .playGroup, .playSpeakers, .playJoined, .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .namePage, .namePageGuest, .placeViews, .lookWindows, .rowWindows, .tableRules, .tableRulesGuest, .tableRulesWizard, .codex, .codexGuest, .storySoFar,
              .privacy, .statsQuestion, .sharedScreen, .themes, .themeEditor, .storyTheme, .welcome, .universe, .universeUpdate, .universeEraGone, .eraPicker, .rowActions:
             EmptyView()
         }
@@ -670,6 +671,27 @@ private struct PlayStageSample: View {
         "Ser Aldous lifts his lamp. The gate stands open a hand's width, and the chain that held it lies cut on the stones. Nobody in the watch house has raised the alarm.",
         "Inside, the passage slopes down towards the water. You can hear the tide breathing in the dark, and under it something slower: a bell, wrapped in cloth, rung once.",
     ]
+
+    /// Eight speakers, one of them someone the players don't know, with narration in between.
+    private static let talk = TurnParser.parse("""
+        Ser Aldous lifts his lamp. The watch house is full, and everyone talks at once.
+
+        {mira|low} "That chain was cut from the inside," Mira says. {narrator}She turns the link over. {mira} "Look at the edge."
+        {aldous} "Then whoever did it is still here."
+        {captain} "Nobody leaves until I've counted every lantern, every key and every boat on this quay. Twice."
+        {ferryman} "My boat's been tied since noon!"
+        {ferryman} "Ask anyone."
+        {innkeeper} "I saw a light on the water."
+
+        Something scrapes behind the stores door, and the room goes quiet.
+
+        {stranger|whispered} "Don't open it."
+        {clerk} "Who said that?"
+        {bell_ringer} "Not me."
+        """)
+    private static let speakers = ["mira": "Mira of the Fens", "aldous": "Ser Aldous Brook", "captain": "Captain Theodora Wexcombe-Hallow",
+                                   "ferryman": "Old Pell", "innkeeper": "Bettany", "clerk": "Ivo", "bell_ringer": "Sister Quill"]
+
     private let sections = SceneStageRules.sections(PlayStageSample.turns.indices.map { SceneStageRules.Row(id: $0, isDM: true, turn: $0) })
 
     private func content(_ section: SceneStageRules.Section?) -> StageContent {
@@ -690,7 +712,12 @@ private struct PlayStageSample: View {
                         LazyVStack(alignment: .leading, spacing: 16) {
                             ForEach(Self.turns.indices, id: \.self) { i in
                                 VStack(alignment: .leading, spacing: 10) {
-                                    Text(.init(Self.turns[i])).accessibilityIdentifier("storyTurn\(i)")
+                                    if screen == .playSpeakers && i == 1 {
+                                        TurnText(text: Self.talk.body, speech: Self.talk.speech, names: Self.speakers,
+                                                 narrator: LayoutGallery.session.phoneNarrator, active: false, identifier: "storyTurn1")
+                                    } else {
+                                        Text(.init(Self.turns[i])).accessibilityIdentifier("storyTurn\(i)")
+                                    }
                                     TurnActionsMenu(ask: {}, copy: {}, pictures: content(nil).actions)
                                 }
                                 // Taller than the reading line is deep, so the turn jumped to is the one being read.

@@ -1,32 +1,29 @@
 import SwiftUI
 
-/// Story text that lights up the line being read aloud, and the word the voice is on.
+/// Story text that lights up the line being read aloud (`range`), and the word the voice is on.
 /// Everything happens on the phone, so it costs nothing.
 struct ReadingText: View {
     let text: String
     let links: [NameLink]               // world names this phone may open from the text
-    @ObservedObject var narrator: Narrator
-    var active: Bool
-    @AppStorage("highlightReading") private var highlight = true
-    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    let reading: Narrator.Reading?
+    let range: NSRange?
     @Environment(\.themePalette) private var palette
 
     var body: some View {
-        // No highlighting under VoiceOver: redrawing the text many times a second makes its focus jump.
-        if active && highlight && !voiceOver, let r = narrator.reading {
+        if let r = reading, let range {
             // Neural voices with word timings need a quick refresh; Apple voices report each word themselves.
             TimelineView(.periodic(from: .now, by: r.words == nil ? 1 : 0.08)) { context in
-                Text(Self.marked(text, links: links, reading: r, now: context.date, light: Color(palette.rgb(.accent))))
+                Text(Self.marked(text, line: range, links: links, reading: r, now: context.date, light: Color(palette.rgb(.accent))))
             }
         } else {
             Text(GameSession.linked(text, links: links))
         }
     }
 
-    static func marked(_ text: String, links: [NameLink], reading r: Narrator.Reading, now: Date, light: Color) -> AttributedString {
+    static func marked(_ text: String, line: NSRange, links: [NameLink], reading r: Narrator.Reading, now: Date, light: Color) -> AttributedString {
         var a = GameSession.linked(text, links: links)
-        guard let line = lineRange(of: r.text, in: text) else { return a }
         let ns = text as NSString
+        guard line.length > 0, NSMaxRange(line) <= ns.length else { return a }
         if let range = Range(line, in: text), let ar = Range<AttributedString.Index>(range, in: a) {
             a[ar].backgroundColor = light.opacity(0.16)
         }
@@ -58,16 +55,6 @@ struct ReadingText: View {
             a[ar].backgroundColor = light.opacity(0.45)
         }
         return a
-    }
-
-    /// Where the line being read sits in the passage, matching its words whatever the spacing or line breaks.
-    private static func lineRange(of line: String, in text: String) -> NSRange? {
-        let words = line.split(whereSeparator: \.isWhitespace).map(String.init)
-        guard !words.isEmpty else { return nil }
-        let pattern = words.map(NSRegularExpression.escapedPattern(for:)).joined(separator: "\\s+")
-        guard let re = try? NSRegularExpression(pattern: pattern) else { return nil }
-        let m = re.firstMatch(in: text, range: NSRange(location: 0, length: (text as NSString).length))
-        return m.flatMap { $0.range.length > 0 ? $0.range : nil }
     }
 }
 

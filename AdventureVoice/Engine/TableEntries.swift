@@ -12,13 +12,26 @@ extension GameSession {
     /// fate check drawn for a move, so every phone shows the same "Fate: ..." line as the host, and the DM's notes
     /// from Apply now. After Apply now the latest turn's options are already the new ones (rebuildEntries).
     /// Session zero isn't sent once the story has begun: other phones show the story from Chapter 1.
-    static func tableEntries(_ entries: [Entry], latest: Int?, keys: [String]) -> [TableEntry] {
+    /// Speakers outside `speakers` (names by key) go without their key.
+    static func tableEntries(_ entries: [Entry], latest: Int?, keys: [String], speakers: [String: String] = [:]) -> [TableEntry] {
         storyEntries(entries).suffix(tableEntryCount).map { e in
             TableEntry(id: e.id, dm: e.role == .dm, text: e.role == .dm ? (e.parsed?.body ?? e.text) : e.text,
                        options: e.id == latest ? (e.parsed?.options(for: keys) ?? []).map { TableOption(letter: $0.letter, text: $0.text) } : [],
                        spoken: e.id == latest ? (e.role == .dm ? TurnParser.spoken(e.text, keys: keys) : e.text) : nil, result: e.result, fate: e.fate,
-                       notes: e.notes.isEmpty ? nil : e.notes)
+                       notes: e.notes.isEmpty ? nil : e.notes, speech: tableSpeech(e.parsed, speakers: speakers))
         }
+    }
+
+    /// Who says what in a turn as other phones get it; nil when nobody speaks.
+    static func tableSpeech(_ turn: ParsedTurn?, speakers: [String: String]) -> [SpeechMark]? {
+        guard let turn, !turn.speech.isEmpty else { return nil }
+        return SpeechMarks.known(turn.speech, to: speakers)
+    }
+
+    /// The names story text may show beside a speaker's words, by key: only people a reader of these cards may know.
+    func speakerNames(for cards: [WorldCard]) -> [String: String] {
+        Dictionary(looks(for: cards).filter { !$0.name.trimmingCharacters(in: .whitespaces).isEmpty }
+                       .map { ($0.key.lowercased(), $0.name) }, uniquingKeysWith: { a, _ in a })
     }
 
     /// The rows of the phone running the story, for its stage (SceneStageRules).
@@ -32,7 +45,7 @@ extension GameSession {
     /// file in iCloud, since the table's file there is one for everyone.
     func ownLatestEntry(for p: PartyPlayer) -> TableEntry? {
         guard let turn = latestDMTurn, turn.parsed?.playerOptions.isEmpty == false else { return nil }
-        return Self.tableEntries([turn], latest: turn.id, keys: p.optionKeys).last
+        return Self.tableEntries([turn], latest: turn.id, keys: p.optionKeys, speakers: speakerNames(for: worldCards(for: nil))).last
     }
 
     /// The latest turns as the story told them to everyone, speaker tags included: without any player's own options
