@@ -7,10 +7,20 @@ struct StageContent {
         var caption: String             // for VoiceOver: the public story text, never the painter's scene line
     }
 
+    /// Someone who speaks in the part being read.
+    struct Speaker: Identifiable {
+        var id: String                  // their key
+        var name: String
+        var sheet: URL?
+        var open: () -> Void            // their page
+    }
+
     var picture: Picture?
     var title: String                   // on the title card, while the chapter has no picture yet
     var status: String?                 // what's being painted right now
     var actions = PictureActions()
+    var speakers: [Speaker] = []        // only those this phone may know
+    var openCodex: () -> Void = {}      // for the ones there's no room for
 }
 
 /// What can be done with a turn's picture, in the stage's menu and in the turn's own "..." menu.
@@ -146,36 +156,79 @@ struct SceneStageView: View {
 
     // MARK: Its buttons
 
+    /// On the full stage only: a small one has no room for them.
+    private var speakers: [StageContent.Speaker] { mode == .full ? content.speakers : [] }
+    private static let mostFaces = 4
+
     private var controls: some View {
-        HStack(alignment: .bottom, spacing: 8) {
-            if let status = content.status {
-                HStack(spacing: 6) {
-                    ProgressView().controlSize(.small)
-                    Text(status).font(.caption)
-                }
-                .stageChip()
-            } else if let compare = content.actions.compare {
-                Button(action: compare) { Label("New painting ready", systemImage: "square.on.square").font(.caption.bold()).stageChip() }
-                    .buttonStyle(.plain)
+        VStack(alignment: .leading, spacing: 0) {
+            if !speakers.isEmpty { news }
+            HStack(alignment: .bottom, spacing: 0) {
+                if speakers.isEmpty { news } else { faces }
+                Spacer(minLength: 8)
+                menu
             }
-            Spacer(minLength: 0)
-            Menu {
-                if content.picture != nil {
-                    Button("See the whole picture", systemImage: "arrow.up.left.and.arrow.down.right") { openWhole() }
-                }
-                content.actions.buttons
-                Toggle("Small picture", systemImage: "rectangle.compress.vertical", isOn: $small)
-            } label: {
-                Image(systemName: "photo").font(.system(size: 16)).foregroundStyle(.theme(.text))
-                    .frame(width: 36, height: 36)
-                    .background(.theme(.background, 0.85), in: Circle())
-                    .frame(width: 44, height: 44)
-            }
-            .accessibilityLabel("Picture options")
         }
         .padding(.horizontal, 12)
         .padding(.bottom, 6)
         .frame(width: width)
+    }
+
+    private var faces: some View {
+        HStack(spacing: 4) {
+            ForEach(speakers.prefix(Self.mostFaces)) { s in
+                Button(action: s.open) {
+                    SpeakerFace(name: s.name, sheet: s.sheet)
+                        .background(.theme(.background), in: Circle())
+                        .padding(2)
+                        .background(.theme(.background, 0.85), in: Circle())
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(s.name)
+                .accessibilityHint("Opens their page")
+            }
+            if speakers.count > Self.mostFaces {
+                Button(action: content.openCodex) {
+                    Text("+\(speakers.count - Self.mostFaces)").font(.system(size: 15, weight: .semibold)).foregroundStyle(.theme(.text))
+                        .frame(width: 44, height: 44)
+                        .background(.theme(.background, 0.85), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(speakers.count - Self.mostFaces) more speaking")
+                .accessibilityHint("Opens the Codex")
+            }
+        }
+    }
+
+    /// What's being painted, or a new painting to look at.
+    @ViewBuilder private var news: some View {
+        if let status = content.status {
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.small)
+                Text(status).font(.caption)
+            }
+            .stageChip()
+        } else if let compare = content.actions.compare {
+            Button(action: compare) { Label("New painting ready", systemImage: "square.on.square").font(.caption.bold()).stageChip() }
+                .buttonStyle(.plain)
+        }
+    }
+
+    private var menu: some View {
+        Menu {
+            if content.picture != nil {
+                Button("See the whole picture", systemImage: "arrow.up.left.and.arrow.down.right") { openWhole() }
+            }
+            content.actions.buttons
+            Toggle("Small picture", systemImage: "rectangle.compress.vertical", isOn: $small)
+        } label: {
+            Image(systemName: "photo").font(.system(size: 16)).foregroundStyle(.theme(.text))
+                .frame(width: 36, height: 36)
+                .background(.theme(.background, 0.85), in: Circle())
+                .frame(width: 44, height: 44)
+        }
+        .accessibilityLabel("Picture options")
     }
 }
 

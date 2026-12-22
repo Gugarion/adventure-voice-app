@@ -74,6 +74,16 @@ enum TablePictures {
 extension TablePictures {
     /// The key a world entry's own picture goes by at the table.
     static func worldKey(_ id: String) -> String { "world:" + id }
+
+    /// The sheets that have arrived on a joined phone, of the speakers it knows, by the speaker's key.
+    static func sheets(_ pictures: [TablePicture], of speakers: [String: String], story: UUID) -> [String: URL] {
+        var out: [String: URL] = [:]
+        for p in pictures where p.sheet == true {
+            guard let key = p.key?.lowercased(), speakers[key] != nil, has(p.id, story: story) else { continue }
+            out[key] = url(p.id, story: story)
+        }
+        return out
+    }
 }
 
 extension GameSession {
@@ -88,7 +98,9 @@ extension GameSession {
             }
         }
         for v in looks(for: cards) {
-            if let file = v.referenceImage { out.append(TablePicture(id: Self.pictureID(file), key: v.key, name: v.name)) }
+            if let file = v.referenceImage {
+                out.append(TablePicture(id: Self.pictureID(file), key: v.key, name: v.name, sheet: v.faceSheet == nil ? nil : true))
+            }
         }
         for c in cards {
             guard let file = c.picture, !out.contains(where: { $0.id == Self.pictureID(file) }) else { continue }

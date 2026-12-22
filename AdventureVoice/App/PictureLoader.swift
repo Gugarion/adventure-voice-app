@@ -22,19 +22,25 @@ struct PictureRequest: Hashable, Sendable {
 }
 
 /// Decodes pictures off the main thread, at the size they're shown, and keeps the recent ones.
-final class PictureLoader: @unchecked Sendable {      // both caches and the queue are thread safe
+final class PictureLoader: @unchecked Sendable {      // its caches and the queue are thread safe
     static let shared = PictureLoader()
 
     private let pictures = NSCache<NSString, UIImage>()
     private let shapes = NSCache<NSString, NSValue>()
+    private let faces = NSCache<NSString, UIImage>()
+    private let faceless = NSCache<NSString, NSNumber>()       // pictures no face was found in
     private let queue = OperationQueue()
 
     private init() {
         pictures.totalCostLimit = PictureSizeRules.cacheLimit
+        faces.countLimit = 60                                  // about 70 KB each
         queue.maxConcurrentOperationCount = 2
         queue.qualityOfService = .userInitiated
         NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification,
-                                               object: nil, queue: nil) { [pictures] _ in pictures.removeAllObjects() }
+                                               object: nil, queue: nil) { [pictures, faces] _ in
+            pictures.removeAllObjects()
+            faces.removeAllObjects()
+        }
     }
 
     /// The file and its shape, read from its header without decoding, so a view can take its place at once.
@@ -65,13 +71,30 @@ final class PictureLoader: @unchecked Sendable {      // both caches and the que
     /// Decodes in turn. Nil when the file can't be read, or when the asking task was cancelled.
     func load(_ request: PictureRequest) async -> UIImage? {
         if let hit = cached(request) { return hit }
+        return await inTurn { [self] in decode(request) }
+    }
+
+    /// The face on a character sheet if it's already cut out.
+    func cachedFace(on sheet: URL) -> UIImage? {
+        file(at: sheet).flatMap { faces.object(forKey: $0.stamp as NSString) }
+    }
+
+    /// The face on a character sheet (FaceCropRules). Kept in memory only. Nil when there's none to be found, or
+    /// when the asking task was cancelled.
+    func face(on sheet: URL) async -> UIImage? {
+        guard let file = file(at: sheet), faceless.object(forKey: file.stamp as NSString) == nil else { return nil }
+        if let hit = faces.object(forKey: file.stamp as NSString) { return hit }
+        return await inTurn { [self] in cutFace(file) }
+    }
+
+    private func inTurn(_ work: @escaping () -> UIImage?) async -> UIImage? {
         let gone = OSAllocatedUnfairLock(initialState: false)
         return await withTaskCancellationHandler {
             await withCheckedContinuation { (done: CheckedContinuation<UIImage?, Never>) in
-                queue.addOperation { [self] in
+                queue.addOperation {
                     // Its view left while it waited in line.
                     guard !gone.withLock({ $0 }) else { return done.resume(returning: nil) }
-                    done.resume(returning: autoreleasepool { decode(request) })
+                    done.resume(returning: autoreleasepool(invoking: work))
                 }
             }
         } onCancel: {
@@ -93,6 +116,29 @@ final class PictureLoader: @unchecked Sendable {      // both caches and the que
         pictures.setObject(picture, forKey: request.key as NSString,
                            cost: PictureSizeRules.cost(PictureSize(width: image.width, height: image.height)))
         return picture
+    }
+
+    private func cutFace(_ file: PictureFile) -> UIImage? {
+        let key = file.stamp as NSString
+        if let hit = faces.object(forKey: key) { return hit }          // another line by the same speaker asked first
+        guard faceless.object(forKey: key) == nil else { return nil }
+        // Unreadable for now (memory may be short) isn't the same as having no face: only the second is remembered.
+        guard let source = Self.source(file.url), let sheet = CGImageSourceCreateImageAtIndex(source, 0, nil),
+              let pixels = ImageFiles.rgba(sheet) else { return nil }
+        guard let box = FaceCropRules.face(rgba: pixels, width: sheet.width, height: sheet.height),
+              let cut = sheet.cropping(to: CGRect(x: box.x, y: box.y, width: box.width, height: box.height)) else {
+            faceless.setObject(true, forKey: key)
+            return nil
+        }
+        let side = FaceCropRules.side
+        guard let ctx = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        ctx.interpolationQuality = .high
+        ctx.draw(cut, in: CGRect(x: 0, y: 0, width: side, height: side))      // a copy, so the whole sheet isn't kept
+        guard let small = ctx.makeImage() else { return nil }
+        let face = UIImage(cgImage: small)
+        faces.setObject(face, forKey: key)
+        return face
     }
 
     private static func source(_ url: URL) -> CGImageSource? {

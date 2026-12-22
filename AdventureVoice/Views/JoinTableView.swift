@@ -355,8 +355,9 @@ struct GuestPlayView: View {
     var body: some View {
         VStack(spacing: 0) {
             let sections = SceneStageRules.sections(SceneStageRules.rows(state.entries))
+            let sheets = state.storyID.map { TablePictures.sheets(state.pictures, of: state.speakers ?? [:], story: $0) } ?? [:]
             StoryPage(sections: sections, resting: stageResting, typing: typing, atBottom: atBottom,
-                      stage: { stageContent($0, in: sections, faulty: $1) }) {
+                      stage: { stageContent($0, in: sections, faulty: $1, sheets: sheets) }) {
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 14) {
@@ -370,11 +371,11 @@ struct GuestPlayView: View {
                                         .frame(maxWidth: .infinity)
                                         .id("new")
                                 }
-                                entryView(e)
+                                entryView(e, sheets: sheets)
                             }
                             if let crawl = state.crawl { CrawlCard(chapter: state.chapter, awards: crawl) }
                             if !state.live.isEmpty {
-                                TurnText(text: state.live, speech: state.liveSpeech ?? [], names: state.speakers ?? [:],
+                                TurnText(text: state.live, speech: state.liveSpeech ?? [], names: state.speakers ?? [:], sheets: sheets,
                                          narrator: guest.narrator, active: false)
                                     .equatable()
                                     .id("live")
@@ -555,10 +556,10 @@ struct GuestPlayView: View {
     }
 
     /// One row of the story: the DM's turn with what belongs under it, or a player's move.
-    @ViewBuilder private func entryView(_ e: TableEntry) -> some View {
+    @ViewBuilder private func entryView(_ e: TableEntry, sheets: [String: URL]) -> some View {
         if e.dm {
             VStack(alignment: .leading, spacing: 8) {
-                TurnText(text: e.text, speech: e.speech ?? [], names: state.speakers ?? [:], links: WorldWire.nameLinks(guest.world),
+                TurnText(text: e.text, speech: e.speech ?? [], names: state.speakers ?? [:], sheets: sheets, links: WorldWire.nameLinks(guest.world),
                          narrator: guest.narrator, active: e.id == state.entries.last(where: \.dm)?.id, identifier: "storyTurn\(e.id)")
                     .equatable()
                     // Exempt from row actions (RowActionRulesTests): the visible TurnActionsMenu carries the same actions.
@@ -669,7 +670,7 @@ struct GuestPlayView: View {
 
     /// Pictures go by the entry they belong to here, where the host's phone uses the turn's number.
     private func stageContent(_ section: SceneStageRules.Section?, in sections: [SceneStageRules.Section],
-                              faulty: Set<PictureFile>) -> StageContent {
+                              faulty: Set<PictureFile>, sheets: [String: URL]) -> StageContent {
         var content = StageContent(title: state.lobby == true ? state.title : "Chapter \(state.chapter)")
         func readable(_ url: URL) -> Bool { PictureLoader.shared.file(at: url).map { !faulty.contains($0) } ?? false }
         let shown = SceneStageRules.pictureTurn(for: section, in: sections) { pictureURL(for: $0).map(readable) ?? false }
@@ -679,6 +680,16 @@ struct GuestPlayView: View {
         if let section {
             if pictureComing(section.id) { content.status = "Picture on its way" }
             content.actions = pictureActions(section.id)
+            content.openCodex = { showCodex = true }
+            let names = state.speakers ?? [:]
+            let speech = state.entries.first { $0.id == section.id }?.speech ?? []
+            content.speakers = SpeechLines.speakers(speech, known: names).map { key in
+                let name = names[key] ?? ""
+                let page = SpeechLines.page(of: key, name: name, in: guest.world)
+                return StageContent.Speaker(id: key, name: name, sheet: sheets[key]) {
+                    if let page { loreShown = PlayView.LoreLink(id: page) } else { showCodex = true }
+                }
+            }
         }
         return content
     }

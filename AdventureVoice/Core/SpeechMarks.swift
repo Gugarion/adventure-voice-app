@@ -106,6 +106,20 @@ enum SpeechMarks {
 
 /// Lays a turn out as narration and speech lines. Cuts only between sentences, so `"Run," she said` stays whole.
 enum SpeechLines {
+    /// Who speaks in a turn, in the order they first do. Only those in `names`: the ones this phone may know.
+    static func speakers(_ marks: [SpeechMark], known names: [String: String]) -> [String] {
+        marks.reduce(into: []) { out, m in
+            if names[m.key] != nil, !out.contains(m.key) { out.append(m.key) }
+        }
+    }
+
+    /// The Codex page of a speaker among the cards this phone has: by key, else by name.
+    static func page(of key: String, name: String, in cards: [WorldCard]) -> String? {
+        if let same = cards.first(where: { $0.id.lowercased() == key }) { return same.id }
+        let folded = WorldRules.fold(name)
+        return cards.first { c in ([c.name] + (c.aliases ?? [])).contains { WorldRules.fold($0) == folded } }?.id
+    }
+
     struct Block: Hashable, Identifiable {
         var id: Int
         var text: String

@@ -84,7 +84,7 @@ struct LayoutGallery: View {
                 TableRulesPage(values: Self.tableRulesValues, host: nil, proposeStyle: { _ in },
                                sound: AnyView(GuestScreenSound(inRoom: .constant(true))))
             } else if screen == .play || screen == .playNoPicture || screen == .playGroup || screen == .playSpeakers {
-                NavigationStack { PlayStageSample(screen: screen, pictures: [Self.sample(.square), Self.sample(.scene)]) }
+                NavigationStack { PlayStageSample(screen: screen, pictures: [Self.sample(.square), Self.sample(.scene)], sheet: Self.sample(.sheet)) }
             } else if screen == .playJoined {
                 NavigationStack {
                     if let state = Self.joinedPlay.state {
@@ -619,6 +619,9 @@ struct LayoutGallery: View {
                 for i in 0..<figures {
                     UIColor.systemOrange.setFill()            // any theme: a sample picture
                     c.fill(CGRect(x: CGFloat(i) * w + w * 0.3, y: size.height * 0.1, width: w * 0.4, height: size.height * 0.85))
+                    guard kind == .sheet else { continue }
+                    UIColor.systemYellow.setFill()            // any theme: a sample picture (a head, for the round faces)
+                    c.cgContext.fillEllipse(in: CGRect(x: CGFloat(i) * w + w * 0.38, y: size.height * 0.11, width: w * 0.24, height: w * 0.3))
                 }
             }
             try? png.write(to: url)
@@ -711,6 +714,7 @@ struct LayoutGallery: View {
 private struct PlayStageSample: View {
     let screen: LayoutGallery.Screen
     let pictures: [URL]                 // the first turn's and the second's; the third has none of its own
+    let sheet: URL                      // two of the speakers have one, the others show their letter
 
     static let turns = [
         "Rain drums on the **harbour roofs** as the last lantern on the quay goes out. Somewhere behind you a door closes, softly, the way a careful person closes it.",
@@ -740,6 +744,8 @@ private struct PlayStageSample: View {
 
     private let sections = SceneStageRules.sections(PlayStageSample.turns.indices.map { SceneStageRules.Row(id: $0, isDM: true, turn: $0) })
 
+    private var sheets: [String: URL] { ["mira": sheet, "captain": sheet] }
+
     private func content(_ section: SceneStageRules.Section?) -> StageContent {
         var c = StageContent(title: "Chapter 4")
         let turn = SceneStageRules.pictureTurn(for: section, in: sections) { screen != .playNoPicture && pictures.indices.contains($0) }
@@ -747,6 +753,11 @@ private struct PlayStageSample: View {
         c.status = screen == .play ? nil : "Painting on your PC, about 40 seconds"
         c.actions.paint = (title: "Paint again", run: {})
         if screen == .play { c.actions.compare = {} }
+        if screen == .playSpeakers, section?.id == 1 {
+            c.speakers = SpeechLines.speakers(Self.talk.speech, known: Self.speakers).map {
+                StageContent.Speaker(id: $0, name: Self.speakers[$0] ?? "", sheet: sheets[$0], open: {})
+            }
+        }
         return c
     }
 
@@ -759,7 +770,7 @@ private struct PlayStageSample: View {
                             ForEach(Self.turns.indices, id: \.self) { i in
                                 VStack(alignment: .leading, spacing: 10) {
                                     if screen == .playSpeakers && i == 1 {
-                                        TurnText(text: Self.talk.body, speech: Self.talk.speech, names: Self.speakers,
+                                        TurnText(text: Self.talk.body, speech: Self.talk.speech, names: Self.speakers, sheets: sheets,
                                                  narrator: LayoutGallery.session.phoneNarrator, active: false, identifier: "storyTurn1")
                                     } else {
                                         Text(.init(Self.turns[i])).accessibilityIdentifier("storyTurn\(i)")

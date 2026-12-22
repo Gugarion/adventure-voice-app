@@ -209,6 +209,7 @@ struct TablePicture: Codable, Hashable, Identifiable {
     var entry: Int?              // the scene it belongs to (TableEntry id)
     var key: String?             // the visual guide entry it shows, for reference sheets
     var name: String?            // that entry's name
+    var sheet: Bool? = nil       // it's a character's sheet, so their face can be cut from it (FaceCropRules)
 }
 
 /// A picture at a table shared over iCloud: the JPEG rides inside a small JSON file (base64).

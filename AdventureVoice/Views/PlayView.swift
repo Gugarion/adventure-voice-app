@@ -48,8 +48,8 @@ struct PlayView: View {
     struct LoreLink: Identifiable { let id: String }      // a world entry opened from a name in the story
     struct ArcTarget: Identifiable { let id: UUID }
 
-    private func entryView(_ entry: GameSession.Entry, names: [String: String], links: [NameLink]) -> some View {
-        EntryView(entry: entry, session: session, names: names, links: links,
+    private func entryView(_ entry: GameSession.Entry, names: [String: String], sheets: [String: URL], links: [NameLink]) -> some View {
+        EntryView(entry: entry, session: session, names: names, sheets: sheets, links: links,
                   isLatest: entry.id == session.latestDMTurn?.id,
                   ask: { asking = AskRequest(about: $0) },
                   pictures: pictureActions, retouch: { retouching = $0 }, skip: { windows.ask(SkipConfirmation.question { session.requestSkip(by: session.party.active?.id) }) })
@@ -85,8 +85,8 @@ struct PlayView: View {
         }
     }
 
-    private func stageContent(_ section: SceneStageRules.Section?, in sections: [SceneStageRules.Section],
-                              faulty: Set<PictureFile>) -> StageContent {
+    private func stageContent(_ section: SceneStageRules.Section?, in sections: [SceneStageRules.Section], faulty: Set<PictureFile>,
+                              names: [String: String], sheets: [String: URL], cards: [WorldCard]) -> StageContent {
         let chapter = session.story.chapter
         var content = StageContent(title: "Chapter \(chapter)")
         if session.inLobby || session.sessionZero.isRunning {
@@ -106,6 +106,14 @@ struct PlayView: View {
         if let section, let entry = session.entries.first(where: { $0.id == section.id }) {
             if let own = entry.dmTurn, session.illustrating.contains(own) { content.status = session.paintStatus(chapter: chapter, turn: own) }
             content.actions = pictureActions(entry)
+            content.openCodex = { codexAt = .contents }
+            content.speakers = SpeechLines.speakers(entry.parsed?.speech ?? [], known: names).map { key in
+                let name = names[key] ?? ""
+                // A look without an entry has its own page, under the key as the guide writes it.
+                let page = SpeechLines.page(of: key, name: name, in: cards)
+                    ?? "guide:" + (session.visualGuide.entries.first { $0.key.lowercased() == key }?.key ?? key)
+                return StageContent.Speaker(id: key, name: name, sheet: sheets[key]) { loreShown = LoreLink(id: page) }
+            }
         }
         return content
     }
@@ -150,9 +158,10 @@ struct PlayView: View {
             let sections = SceneStageRules.sections(stageRows)
             // What this phone may know, worked out once for all the turns.
             let cards = session.hostWorldCards
-            let names = session.speakerNames(for: cards), links = WorldWire.nameLinks(cards)
+            let speakers = session.speakers(for: cards), links = WorldWire.nameLinks(cards)
+            let names = speakers.names, sheets = speakers.sheets.mapValues { session.imageURL(file: $0) }
             StoryPage(sections: sections, resting: stageResting, typing: typing, atBottom: atBottom,
-                      stage: { stageContent($0, in: sections, faulty: $1) }) {
+                      stage: { stageContent($0, in: sections, faulty: $1, names: names, sheets: sheets, cards: cards) }) {
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 16) {
@@ -165,14 +174,14 @@ struct PlayView: View {
                             let setup = GameSession.setupEntries(session.entries)
                             if !setup.isEmpty {
                                 SessionZeroFold(open: $setupOpen)
-                                if setupOpen { ForEach(setup) { entry in entryView(entry, names: names, links: links) } }
+                                if setupOpen { ForEach(setup) { entry in entryView(entry, names: names, sheets: sheets, links: links) } }
                                 Text("Chapter \(session.story.chapter)").font(.title2.bold()).accessibilityAddTraits(.isHeader)
                             } else if session.sessionZero.isRunning {
                                 Text("Session zero").font(.title2.bold()).accessibilityAddTraits(.isHeader)
                             }
-                            ForEach(GameSession.storyEntries(session.entries)) { entry in entryView(entry, names: names, links: links) }
+                            ForEach(GameSession.storyEntries(session.entries)) { entry in entryView(entry, names: names, sheets: sheets, links: links) }
                             if session.streaming {
-                                LiveTurnText(live: session.live, names: names, narrator: session.phoneNarrator).id("live")
+                                LiveTurnText(live: session.live, names: names, sheets: sheets, narrator: session.phoneNarrator).id("live")
                             } else if session.phase == .thinking {
                                 ProgressView("The DM is thinking...").id("live")
                             }
@@ -610,6 +619,7 @@ private struct EntryView: View {
     let entry: GameSession.Entry
     @ObservedObject var session: GameSession
     let names: [String: String]             // the speakers this phone may know, by key
+    let sheets: [String: URL]               // the sheets their faces are cut from
     let links: [NameLink]                   // world names the text may open
     let isLatest: Bool
     var ask: (String) -> Void = { _ in }
@@ -668,6 +678,7 @@ private struct EntryView: View {
                 let passage = entry.parsed?.body ?? entry.text
                 let speech = entry.parsed?.speech ?? []
                 TurnText(text: passage, speech: speech, names: speech.isEmpty ? [:] : names,
+                         sheets: speech.isEmpty ? [:] : sheets,
                          links: links, narrator: session.phoneNarrator, active: isLatest && !session.streaming)
                     .equatable()
                     .tourSpot(.story, active: isLatest)
@@ -1059,11 +1070,12 @@ private struct PCThumbnail: View {
 private struct LiveTurnText: View {
     @ObservedObject var live: LiveTurn
     let names: [String: String]
+    let sheets: [String: URL]
     let narrator: Narrator
 
     var body: some View {
         let turn = TurnParser.live(live.text)
-        TurnText(text: turn.body, speech: turn.speech, names: names, narrator: narrator, active: true).equatable()
+        TurnText(text: turn.body, speech: turn.speech, names: names, sheets: sheets, narrator: narrator, active: true).equatable()
     }
 }
 

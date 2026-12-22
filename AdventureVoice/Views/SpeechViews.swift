@@ -6,18 +6,19 @@ struct TurnText: View, Equatable {
     let text: String
     var speech: [SpeechMark] = []
     var names: [String: String] = [:]       // the speakers this phone may know, by key
+    var sheets: [String: URL] = [:]         // the character sheets their faces are cut from, by key
     var links: [NameLink] = []              // world names this phone may open from the text
     let narrator: Narrator
     var active: Bool                        // the turn being read aloud, when anything is
     var identifier = ""                     // of its first text, for the layout checks
 
     static func == (a: Self, b: Self) -> Bool {
-        a.text == b.text && a.speech == b.speech && a.names == b.names && a.links == b.links && a.narrator === b.narrator
-            && a.active == b.active && a.identifier == b.identifier
+        a.text == b.text && a.speech == b.speech && a.names == b.names && a.sheets == b.sheets && a.links == b.links
+            && a.narrator === b.narrator && a.active == b.active && a.identifier == b.identifier
     }
 
     var body: some View {
-        TurnBlocks(text: text, blocks: SpeechLines.blocks(text, marks: speech), names: names, links: links,
+        TurnBlocks(text: text, blocks: SpeechLines.blocks(text, marks: speech), names: names, sheets: sheets, links: links,
                    narrator: narrator, active: active, identifier: identifier)
     }
 }
@@ -27,6 +28,7 @@ private struct TurnBlocks: View {
     let text: String
     let blocks: [SpeechLines.Block]
     let names: [String: String]
+    let sheets: [String: URL]
     let links: [NameLink]
     @ObservedObject var narrator: Narrator
     let active: Bool
@@ -42,8 +44,8 @@ private struct TurnBlocks: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             ForEach(blocks) { b in
-                SpeechBlock(block: b, name: b.speaker.flatMap { names[$0] }, links: links, lit: lit(b),
-                            identifier: b.id == 0 ? identifier : "")
+                SpeechBlock(block: b, name: b.speaker.flatMap { names[$0] }, sheet: b.speaker.flatMap { sheets[$0] },
+                            links: links, lit: lit(b), identifier: b.id == 0 ? identifier : "")
                     .equatable()
             }
         }
@@ -66,13 +68,14 @@ private struct TurnBlocks: View {
 private struct SpeechBlock: View, Equatable {
     let block: SpeechLines.Block
     let name: String?
+    let sheet: URL?
     let links: [NameLink]
     let lit: ReadingText.Lit?
     let identifier: String
     @Environment(\.dynamicTypeSize) private var textSize
 
     static func == (a: Self, b: Self) -> Bool {
-        a.block == b.block && a.name == b.name && a.links == b.links && a.lit == b.lit
+        a.block == b.block && a.name == b.name && a.sheet == b.sheet && a.links == b.links && a.lit == b.lit
             && a.identifier == b.identifier
     }
 
@@ -84,7 +87,7 @@ private struct SpeechBlock: View, Equatable {
             VStack(alignment: .leading, spacing: 6) {
                 if block.showsSpeaker {
                     HStack(spacing: 10) {
-                        SpeakerFace(name: name)
+                        SpeakerFace(name: name, sheet: sheet)
                         nameLine
                     }
                 }
@@ -92,7 +95,11 @@ private struct SpeechBlock: View, Equatable {
             }
         } else {
             HStack(alignment: .top, spacing: 10) {
-                SpeakerFace(name: name).opacity(block.showsSpeaker ? 1 : 0)
+                if block.showsSpeaker {
+                    SpeakerFace(name: name, sheet: sheet)
+                } else {
+                    Color.clear.frame(width: SpeakerFace.side, height: 1)
+                }
                 VStack(alignment: .leading, spacing: 2) {
                     if block.showsSpeaker { nameLine }
                     words
@@ -123,19 +130,38 @@ private struct SpeechBlock: View, Equatable {
     }
 }
 
-/// A speaker's first letter in a circle; an empty circle for someone this phone may not know.
-private struct SpeakerFace: View {
+/// A speaker's face, cut from their character sheet, in a circle. Their first letter until it's cut or when they have
+/// no sheet; an empty circle for someone this phone may not know.
+struct SpeakerFace: View {
     let name: String?
+    var sheet: URL?
+    @State private var cut: Cut?
+
+    static let side: CGFloat = 40
+
+    private struct Cut {
+        let sheet: URL
+        let face: UIImage
+    }
 
     var body: some View {
+        // A face that's already cut shows in the very first frame.
+        let known = name == nil ? nil : sheet
+        let face = known.flatMap { s in cut?.sheet == s ? cut?.face : PictureLoader.shared.cachedFace(on: s) }
         Circle()
             .fill(.theme(.accent, 0.18))
             .overlay {
-                if let letter = name?.first(where: \.isLetter) {
+                if let face {
+                    Image(uiImage: face).resizable().scaledToFill().clipShape(Circle())
+                } else if let letter = name?.first(where: \.isLetter) {
                     Text(String(letter).uppercased()).font(.system(size: 18, weight: .semibold)).foregroundStyle(.theme(.accent))
                 }
             }
-            .frame(width: 40, height: 40)
+            .frame(width: Self.side, height: Self.side)
             .accessibilityHidden(true)
+            .task(id: known) {
+                guard let known, let face = await PictureLoader.shared.face(on: known), !Task.isCancelled else { return }
+                cut = Cut(sheet: known, face: face)
+            }
     }
 }

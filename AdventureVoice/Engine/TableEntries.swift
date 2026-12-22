@@ -36,9 +36,18 @@ extension GameSession {
     }
 
     /// The names story text may show beside a speaker's words, by key: only people a reader of these cards may know.
-    func speakerNames(for cards: [WorldCard]) -> [String: String] {
-        Dictionary(looks(for: cards).filter { !$0.name.trimmingCharacters(in: .whitespaces).isEmpty }
-                       .map { ($0.key.lowercased(), $0.name) }, uniquingKeysWith: { a, _ in a })
+    func speakerNames(for cards: [WorldCard]) -> [String: String] { speakers(for: cards).names }
+
+    /// Those names, and the sheet each one's face is cut from (a file in the story's art folder), by key.
+    func speakers(for cards: [WorldCard]) -> (names: [String: String], sheets: [String: String]) {
+        var names: [String: String] = [:], sheets: [String: String] = [:]
+        for v in looks(for: cards) where !v.name.trimmingCharacters(in: .whitespaces).isEmpty {
+            let key = v.key.lowercased()
+            guard names[key] == nil else { continue }
+            names[key] = v.name
+            sheets[key] = v.faceSheet
+        }
+        return (names, sheets)
     }
 
     /// The names every phone may show: the whole table's, so the turns are the same for everyone.
@@ -66,4 +75,9 @@ extension GameSession {
         if toldCache?.raw != raw { toldCache = (raw, raw.map { TurnParser.spoken($0, keys: []) }) }
         return (toldCache?.told ?? []) + (liveText.isEmpty ? [] : [TurnParser.spoken(liveText, keys: [])])
     }
+}
+
+extension VisualEntry {
+    /// The sheet this character's face can be cut from. Not a kind's or a design's, nor a scene picked as the reference.
+    var faceSheet: String? { kind == "character" && sheet == true ? referenceImage : nil }
 }

@@ -587,17 +587,23 @@ enum ImageFiles {
 
     /// A character sheet's front view (SheetCropRules), or the whole sheet when it can't be found.
     static func frontView(_ sheet: CGImage) -> CGImage {
-        let w = sheet.width, h = sheet.height
+        guard let pixels = rgba(sheet),
+              let box = SheetCropRules.frontView(rgba: pixels, width: sheet.width, height: sheet.height),
+              let front = sheet.cropping(to: CGRect(x: box.x, y: box.y, width: box.width, height: box.height)) else { return sheet }
+        return front
+    }
+
+    /// The picture's pixels: 4 bytes each, rows top to bottom.
+    static func rgba(_ image: CGImage) -> [UInt8]? {
+        let w = image.width, h = image.height
         var pixels = [UInt8](repeating: 0, count: w * h * 4)
         let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
             guard let ctx = CGContext(data: buffer.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
                                       space: CGColorSpaceCreateDeviceRGB(),
                                       bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return false }
-            ctx.draw(sheet, in: CGRect(x: 0, y: 0, width: w, height: h))
+            ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
             return true
         }
-        guard drawn, let box = SheetCropRules.frontView(rgba: pixels, width: w, height: h),
-              let front = sheet.cropping(to: CGRect(x: box.x, y: box.y, width: box.width, height: box.height)) else { return sheet }
-        return front
+        return drawn ? pixels : nil
     }
 }

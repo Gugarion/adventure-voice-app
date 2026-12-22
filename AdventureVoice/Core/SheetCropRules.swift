@@ -8,7 +8,8 @@ import Foundation
 /// The cut follows the figure, not a fixed third (a fixed third clipped a wingtip): the parts that stand out from
 /// the grey are grouped, the largest group in the left third is the front view, any other group centred in the
 /// left third (a staff, a wingtip) joins it, and a margin goes round it. Works on raw pixels so it is tested
-/// everywhere; the app turns a picture into pixels and back (ImageFiles.frontView).
+/// everywhere; the app turns a picture into pixels and back (ImageFiles.frontView). FaceCropRules cuts the head from
+/// the same figure.
 enum SheetCropRules {
     struct Box: Equatable { var x, y, width, height: Int }
 
@@ -17,9 +18,25 @@ enum SheetCropRules {
     /// Space left round the figure, in pixels of the full picture.
     static let margin = 24
 
+    /// The front view on a coarse grid.
+    struct Figure {
+        var step: Int                   // pixels to a cell
+        var across, down: Int           // cells in the grid
+        var cells: [Bool]               // the figure itself, row by row, without pieces that stand apart
+        var box: Box                    // everything that belongs to it, in cells
+    }
+
     /// Where the front view is in an RGBA picture (4 bytes a pixel, rows top to bottom), or nil when the picture
     /// doesn't look like a sheet on a flat grey (then the whole picture is sent, as before).
     static func frontView(rgba: [UInt8], width: Int, height: Int) -> Box? {
+        guard let f = figure(rgba: rgba, width: width, height: height) else { return nil }
+        let x0 = max(0, f.box.x * f.step - margin), y0 = max(0, f.box.y * f.step - margin)
+        let x1 = min(width, (f.box.x + f.box.width) * f.step + margin), y1 = min(height, (f.box.y + f.box.height) * f.step + margin)
+        return Box(x: x0, y: y0, width: x1 - x0, height: y1 - y0)
+    }
+
+    /// Finds the front view; nil as for `frontView`.
+    static func figure(rgba: [UInt8], width: Int, height: Int) -> Figure? {
         guard width >= 30, height >= 30, rgba.count >= width * height * 4 else { return nil }
         // A coarse grid (about 320 cells across) keeps it quick; each cell reads the pixel at its corner.
         let step = max(1, width / 320)
@@ -58,11 +75,11 @@ enum SheetCropRules {
 
         // Groups of touching cells, with their box, size and centre.
         let third = gw / 3
-        struct Group { var minX, minY, maxX, maxY, count: Int; var sumX: Int; var inLeft: Int }
+        struct Group { var id: Int; var minX, minY, maxX, maxY, count: Int; var sumX: Int; var inLeft: Int }
         var label = [Int](repeating: -1, count: gw * gh)
         var groups: [Group] = []
         for start in 0..<(gw * gh) where grown[start] && label[start] < 0 {
-            var g = Group(minX: gw, minY: gh, maxX: 0, maxY: 0, count: 0, sumX: 0, inLeft: 0)
+            var g = Group(id: groups.count, minX: gw, minY: gh, maxX: 0, maxY: 0, count: 0, sumX: 0, inLeft: 0)
             var stack = [start]
             label[start] = groups.count
             while let i = stack.popLast() {
@@ -85,11 +102,13 @@ enum SheetCropRules {
         guard let main = sized.max(by: { $0.inLeft < $1.inLeft }), main.inLeft >= small else { return nil }
         let left = sized.filter { $0.sumX / $0.count < third }
         var box: (minX: Int, minY: Int, maxX: Int, maxY: Int)
+        var cells = [Bool](repeating: false, count: gw * gh)
         if main.maxX - main.minX > gw / 2 {
             // The views touch (spread wings, a long tail): keep only the figure inside the left third.
             box = (gw, gh, 0, 0)
             for gy in 0..<gh { for gx in 0..<third where figure[gy * gw + gx] {
                 box = (min(box.minX, gx), min(box.minY, gy), max(box.maxX, gx), max(box.maxY, gy))
+                cells[gy * gw + gx] = true
             } }
             guard box.maxX >= box.minX else { return nil }
         } else {
@@ -97,11 +116,11 @@ enum SheetCropRules {
             for g in left {
                 box = (min(box.minX, g.minX), min(box.minY, g.minY), max(box.maxX, g.maxX), max(box.maxY, g.maxY))
             }
+            for i in cells.indices { cells[i] = figure[i] && label[i] == main.id }
         }
         // Too small to be a whole figure: something else is on the grey.
         guard (box.maxY - box.minY + 1) * 4 >= gh else { return nil }
-        let x0 = max(0, box.minX * step - margin), y0 = max(0, box.minY * step - margin)
-        let x1 = min(width, (box.maxX + 1) * step + margin), y1 = min(height, (box.maxY + 1) * step + margin)
-        return Box(x: x0, y: y0, width: x1 - x0, height: y1 - y0)
+        return Figure(step: step, across: gw, down: gh, cells: cells,
+                      box: Box(x: box.minX, y: box.minY, width: box.maxX - box.minX + 1, height: box.maxY - box.minY + 1))
     }
 }
