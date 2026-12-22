@@ -360,7 +360,7 @@ struct GuestPlayView: View {
                       stage: { stageContent($0, in: sections, faulty: $1, sheets: sheets) }) {
                 ScrollViewReader { proxy in
                     ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 14) {
+                        VStack(alignment: .leading, spacing: 14) {            // not lazy: see storyEnds
                             if state.lobby == true {
                                 LobbyCard(players: state.seats.map { (name: $0.name, here: $0.present, ownPhone: $0.taken && $0.host != true) })
                             }
@@ -382,10 +382,9 @@ struct GuestPlayView: View {
                             }
                             else if state.busy { ProgressView("The DM is thinking...").id("live") }
                             Color.clear.frame(height: 1).id("bottom")
-                                .onAppear { if !atBottom { atBottom = true } }
-                                .onDisappear { if atBottom { atBottom = false; lastWhenLeft = state.entries.last?.id ?? 0 } }
                         }
                         .padding()
+                        .storyEnds(atBottom: $atBottom) { lastWhenLeft = state.entries.last?.id ?? 0 }
                     }
                     .environment(\.openURL, OpenURLAction { url in
                         guard let id = GameSession.loreID(url) else { return .systemAction }
@@ -418,8 +417,8 @@ struct GuestPlayView: View {
                             focusedTurn = last.id
                         }
                         if newChapter || (now ?? -1) < (before ?? -1) {
-                            // The story stepped back, or a new chapter began. As on the host's phone, an animated jump
-                            // while the lazy list re-measures can freeze the screen: let it settle, then jump once.
+                            // The story stepped back, or a new chapter began. As on the host's phone: let the turns that
+                            // went leave, then jump once without animation.
                             // Someone rereading an earlier turn keeps their place when the story only steps back.
                             let reading = !newChapter && !atBottom && !followingTurn
                             followingTurn = false

@@ -166,7 +166,7 @@ struct PlayView: View {
                       stage: { stageContent($0, in: sections, faulty: $1, names: names, sheets: sheets, cards: cards) }) {
                 ScrollViewReader { proxy in
                     ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 16) {
+                        VStack(alignment: .leading, spacing: 16) {            // not lazy: see storyEnds
                             if session.inLobby {
                                 LobbyCard(players: session.party.players.map { (name: $0.name, here: $0.present, ownPhone: !session.playsHere($0.id)) },
                                           invite: { showInvite = true }, start: { session.startFromLobby() })
@@ -196,10 +196,9 @@ struct PlayView: View {
                                     .frame(maxWidth: .infinity)
                             }
                             Color.clear.frame(height: 1).id("bottom")
-                                .onAppear { if !atBottom { atBottom = true } }
-                                .onDisappear { if atBottom { atBottom = false; countWhenLeft = session.entries.count } }
                         }
                         .padding()
+                        .storyEnds(atBottom: $atBottom) { countWhenLeft = session.entries.count }
                     }
                     // Lore terms in the story are links that open their entry.
                     .environment(\.openURL, OpenURLAction { url in
@@ -232,9 +231,8 @@ struct PlayView: View {
                             focusedTurn = last.id
                         }
                         if now < before {
-                            // The story stepped back. An animated jump while the lazy list is still re-measuring the
-                            // turns that went can leave it laying itself out forever, freezing the screen. Wait for
-                            // it to settle, then jump once without animation.
+                            // The story stepped back. Let the turns that went leave, then jump once without
+                            // animation: there's nothing to scroll past.
                             followingTurn = false
                             countWhenLeft = min(countWhenLeft, now)
                             Task { @MainActor in
@@ -681,7 +679,8 @@ private struct EntryView: View {
                 let speech = entry.parsed?.speech ?? []
                 TurnText(text: passage, speech: speech, names: speech.isEmpty ? [:] : names,
                          sheets: speech.isEmpty ? [:] : sheets,
-                         links: links, narrator: session.phoneNarrator, active: isLatest && !session.streaming)
+                         links: links, narrator: session.phoneNarrator, active: isLatest && !session.streaming,
+                         identifier: entry.dmTurn.map { "storyTurn\($0)" } ?? "")
                     .equatable()
                     .tourSpot(.story, active: isLatest)
                     // Exempt from row actions (RowActionRulesTests): the visible TurnActionsMenu carries the same actions.

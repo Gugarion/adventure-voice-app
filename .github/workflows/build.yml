@@ -103,7 +103,7 @@ jobs:
             testNamePageGuest testTableRules testTableRulesWizard testCodexGuest testPrivacy testSharedScreen
             testThemeEditor testTours testUniverse testUniverseEraGone testRowActions testSharedScreenInStarlight"
           PART_2="testHome testHomeFirst testHomeAll testHomeInParchment testPlay testPlayNoPicture testPlayGroup
-            testPlaySpeakers testPlayJoined testPlayInParchment testPlayInStarlight"
+            testPlaySpeakers testPlayJoined testLongChapter testPlayInParchment testPlayInStarlight"
           case "$PART" in
             1) PICK=-only-testing; LIST="$PART_1" ;;
             2) PICK=-only-testing; LIST="$PART_2" ;;

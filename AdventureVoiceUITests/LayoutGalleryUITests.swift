@@ -62,6 +62,40 @@ final class LayoutGalleryUITests: XCTestCase {
     func testPlayGroup() throws { try check("playGroup") }
     func testPlaySpeakers() throws { try check("playSpeakers") }
     func testPlayJoined() throws { try check("playJoined") }
+
+    /// The host's real Play screen in a chapter of forty turns: it opens at the latest turn, scrolls all the way back to
+    /// the first without ever stalling, and jumps to the latest again.
+    func testLongChapter() throws {
+        for size in [Self.sizes[0], Self.sizes[2]] {
+            let place = "longChapter at " + size.replacingOccurrences(of: "UICTContentSizeCategory", with: "")
+            let app = XCUIApplication()
+            app.launchArguments = ["-layoutGallery", "longChapter", "-UIPreferredContentSizeCategoryName", size]
+            app.launch()
+            func shows(_ words: String) -> XCUIElement {
+                app.descendants(matching: .any)
+                    .matching(NSPredicate(format: "identifier == 'storyStage.picture' AND label BEGINSWITH %@", words)).firstMatch
+            }
+            let latest = app.buttons["Jump to the latest part of the story"]
+            XCTAssertTrue(shows("Ser Aldous").waitForExistence(timeout: 30), "\(place): it doesn't open at the latest turn")
+            save(XCUIScreen.main.screenshot(), name: place.replacingOccurrences(of: " at ", with: "-") + "-1")
+            var slowest = 0.0, swipes = 0
+            while !shows("Rain drums").exists, swipes < 90 {
+                let start = Date()
+                app.swipeDown(velocity: 6000)
+                slowest = max(slowest, Date().timeIntervalSince(start))
+                swipes += 1
+            }
+            XCTAssertTrue(shows("Rain drums").waitForExistence(timeout: 5), "\(place): \(swipes) swipes back never reached the first turn")
+            XCTAssertLessThan(slowest, 15, "\(place): a swipe took \(Int(slowest)) seconds")
+            print("\(place): \(swipes) swipes, the slowest took \(slowest) seconds")
+            save(XCUIScreen.main.screenshot(), name: place.replacingOccurrences(of: " at ", with: "-") + "-2")
+            XCTAssertTrue(latest.waitForExistence(timeout: 5), "\(place): no way back to the latest turn")
+            if latest.exists { latest.tap() }
+            XCTAssertTrue(shows("Ser Aldous").waitForExistence(timeout: 10), "\(place): the jump didn't reach the latest turn")
+            app.terminate()
+        }
+    }
+
     func testPlayInParchment() throws { try check("play", theme: "parchment") }
     func testPlayInStarlight() throws { try check("play", theme: "starlight") }
     func testVoteInParchment() throws { try check("vote", theme: "parchment") }
@@ -83,11 +117,11 @@ final class LayoutGalleryUITests: XCTestCase {
                 XCTFail("\(screen) at \(short): no pictures found, so the picture check would check nothing")
             }
             if screen.hasPrefix("play") { checkJump(app, where: "\(screen) at \(short)") }
-            var last: Data?, named = false
+            var last: Data?, named = false, ended = false
             for page in 1...(screen.hasPrefix("home") ? 12 : 6) {     // Home runs down the page at the largest sizes
                 let shot = XCUIScreen.main.screenshot()
                 let png = shot.pngRepresentation
-                if png == last { break }                        // scrolled to the end
+                if png == last { ended = true; break }          // scrolled to the end
                 last = png
                 save(shot, name: "\(screen)-\(short)-\(page)")
                 checkButtons(app, where: "\(screen) at \(short), page \(page)")
@@ -99,6 +133,9 @@ final class LayoutGalleryUITests: XCTestCase {
                 app.swipeUp()
             }
             if screen == "playSpeakers" { XCTAssertTrue(named, "\(screen) at \(short): no line says who speaks it") }
+            if screen == "playJoined", ended {
+                XCTAssertFalse(app.buttons["Jump to the latest part of the story"].exists, "\(screen) at \(short): at the end, but it doesn't know")
+            }
             if screen == "playJoined" { checkStageFollows(app, where: "\(screen) at \(short)") }
             app.terminate()
         }

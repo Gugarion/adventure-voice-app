@@ -13,6 +13,7 @@ struct LayoutGallery: View {
         case play, playNoPicture, playGroup   // the Play screen's stage with the story under it
         case playSpeakers                     // eight people talking in one turn
         case playJoined                       // the same on a joined phone, with its own controls
+        case longChapter                      // the real Play screen at the end of a long chapter
         case home, homeFirst, homeAll     // Home with stories, Home on a new phone, and All stories
         case tours, welcome
         case universe                     // a shared universe's page, before it's added
@@ -85,6 +86,8 @@ struct LayoutGallery: View {
                                sound: AnyView(GuestScreenSound(inRoom: .constant(true))))
             } else if screen == .play || screen == .playNoPicture || screen == .playGroup || screen == .playSpeakers {
                 NavigationStack { PlayStageSample(screen: screen, pictures: [Self.sample(.square), Self.sample(.scene)], sheet: Self.sample(.sheet)) }
+            } else if screen == .longChapter {
+                NavigationStack { PlayView(session: Self.longChapter) }
             } else if screen == .playJoined {
                 NavigationStack {
                     if let state = Self.joinedPlay.state {
@@ -596,6 +599,29 @@ struct LayoutGallery: View {
         return g
     }()
 
+    /// A story deep in a chapter of forty turns, saved and opened the way a played one is. The first two turns and the
+    /// last have pictures.
+    @MainActor private static let longChapter: GameSession = {
+        let story = StoryMeta(title: "The Lantern Road", chapter: 2), store = StoryStore.shared
+        let count = 40
+        var messages: [DMMessage] = []
+        for i in 0..<count {
+            messages.append(.table(i == 0 ? "Begin Chapter 2." : "I hold the lamp low and count the steps, \(i) so far."))
+            let words = i == 0 ? PlayStageSample.turns[0]
+                : i % 3 == 0 ? PlayStageSample.talkText : "Bell \(i) sounds. " + PlayStageSample.turns.joined(separator: "\n\n")
+            messages.append(DMMessage(.dm, [.text(words)]))
+        }
+        try? FileManager.default.createDirectory(at: store.artDir(story), withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: store.dir(story).appendingPathComponent("chapters"), withIntermediateDirectories: true)
+        store.saveMessages(messages, for: story, chapter: 2)
+        store.saveIllustrations([0, 1, count - 1].map { turn in
+            let file = "sample-\(turn).png"
+            try? FileManager.default.copyItem(at: sample(turn == 1 ? .scene : .square), to: store.imageURL(file, story: story))
+            return Illustration(chapter: 2, turn: turn, scene: "A gate by the water", cast: [], place: nil, file: file, backend: "sample")
+        }, for: story)
+        return GameSession(story: story, settings: AppSettings())
+    }()
+
     private static func viewPlate(_ id: String, _ label: String, draft: Bool? = nil) -> Plate {
         Plate(id: id, role: .view, file: id + ".jpg", lookHash: "", label: label, draft: draft, engine: PlateRules.pcEngine, kept: Date())
     }
@@ -731,7 +757,8 @@ private struct PlayStageSample: View {
     ]
 
     /// Eight speakers, one of them someone the players don't know, with narration in between.
-    static let talk = TurnParser.parse("""
+    static let talk = TurnParser.parse(talkText)
+    static let talkText = """
         Ser Aldous lifts his lamp. The watch house is full, and everyone talks at once.
 
         {mira|low} "That chain was cut from the inside," Mira says. {narrator}She turns the link over. {mira} "Look at the edge."
@@ -746,12 +773,13 @@ private struct PlayStageSample: View {
         {stranger|whispered} "Don't open it."
         {clerk} "Who said that?"
         {bell_ringer} "Not me."
-        """)
+        """
     static let speakers = ["mira": "Mira of the Fens", "aldous": "Ser Aldous Brook", "captain": "Captain Theodora Wexcombe-Hallow",
                                    "ferryman": "Old Pell", "innkeeper": "Bettany", "clerk": "Ivo", "bell_ringer": "Sister Quill"]
 
     private let sections = SceneStageRules.sections(PlayStageSample.turns.indices.map { SceneStageRules.Row(id: $0, isDM: true, turn: $0) })
 
+    @State private var atBottom = false
     private var sheets: [String: URL] { ["mira": sheet, "captain": sheet] }
 
     private func content(_ section: SceneStageRules.Section?) -> StageContent {
@@ -771,10 +799,10 @@ private struct PlayStageSample: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            StoryPage(sections: sections, resting: resting, typing: false, atBottom: false, stage: { section, _ in content(section) }) {
+            StoryPage(sections: sections, resting: resting, typing: false, atBottom: atBottom, stage: { section, _ in content(section) }) {
                 ScrollViewReader { proxy in
                     ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 16) {
+                        VStack(alignment: .leading, spacing: 16) {
                             ForEach(Self.turns.indices, id: \.self) { i in
                                 VStack(alignment: .leading, spacing: 10) {
                                     if screen == .playSpeakers && i == 1 {
@@ -794,6 +822,7 @@ private struct PlayStageSample: View {
                             Color.clear.frame(height: 500)
                         }
                         .padding()
+                        .storyEnds(atBottom: $atBottom)
                     }
                     .task {
                         try? await Task.sleep(for: .milliseconds(150))

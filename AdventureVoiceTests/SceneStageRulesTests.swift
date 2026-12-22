@@ -31,33 +31,38 @@ final class SceneStageRulesTests: XCTestCase {
         XCTAssertEqual(R.pictureTurn(for: s[1], in: s, pictured: [0, 1].contains), 0)
     }
 
+    private func current(_ reports: [Int: R.Side], atTop: Bool = false, atBottom: Bool = false) -> Int? {
+        R.current(sections, reports: reports, atTop: atTop, atBottom: atBottom)?.id
+    }
+
     func testTheLastRowPastTheLineIsBeingRead() {
-        XCTAssertEqual(R.current(sections, reports: [0: .passed, 1: .passed, 2: .below], atBottom: false)?.id, 2)
-        XCTAssertEqual(R.current(sections, reports: [0: .passed, 1: .below], atBottom: false)?.id, 0)
+        XCTAssertEqual(current([0: .passed, 1: .passed, 2: .below, 3: .below, 4: .below]), 2)
+        XCTAssertEqual(current([0: .passed, 1: .below, 2: .below, 3: .below, 4: .below]), 0)
+        XCTAssertEqual(current([0: .passed, 1: .passed, 2: .passed, 3: .below, 4: .below]), 2)
+        XCTAssertEqual(current([0: .below, 1: .below, 2: .below, 3: .below, 4: .below]), 0)
     }
 
-    func testALongTurnStaysCurrentWhileItFillsTheScreen() {
-        XCTAssertEqual(R.current(sections, reports: [2: .passed], atBottom: false)?.id, 2)
-        // Its end is in sight and the next move hasn't reached the line.
-        XCTAssertEqual(R.current(sections, reports: [2: .passed, 3: .below], atBottom: false)?.id, 2)
-        // The long turn's own row has gone, and only the next move is in sight.
-        XCTAssertEqual(R.current(sections, reports: [3: .below, 4: .below], atBottom: false)?.id, 2)
-        // Its move has gone but the turn is still coming up: it's that turn.
-        XCTAssertEqual(R.current(sections, reports: [4: .below], atBottom: false)?.id, 4)
-    }
-
-    func testAShortLastTurnCountsAtTheBottom() {
-        XCTAssertEqual(R.current(sections, reports: [2: .passed, 3: .below, 4: .below], atBottom: true)?.id, 4)
+    func testAShortTurnAtEitherEndIsReachable() {
+        XCTAssertEqual(current([0: .passed, 1: .passed, 2: .passed, 3: .below, 4: .below], atBottom: true), 4)
+        XCTAssertEqual(current([0: .passed, 1: .passed, 2: .passed, 3: .below, 4: .below], atTop: true), 0)
+        // The whole story fits on the screen: the latest turn.
+        XCTAssertEqual(current([0: .passed, 1: .passed, 2: .passed, 3: .below, 4: .below], atTop: true, atBottom: true), 4)
     }
 
     func testBeforeAnyReportItsTheLatestTurn() {
-        XCTAssertEqual(R.current(sections, reports: [:], atBottom: false)?.id, 4)
-        XCTAssertEqual(R.current(sections, reports: [99: .passed], atBottom: false)?.id, 4)      // a row since undone
-        XCTAssertNil(R.current([], reports: [0: .passed], atBottom: true))
+        XCTAssertEqual(current([:]), 4)
+        XCTAssertEqual(current([99: .passed], atTop: true), 4)      // a row since undone
+        XCTAssertNil(R.current([], reports: [0: .passed], atTop: true, atBottom: true))
     }
 
-    func testAtTheVeryTopItsTheFirstTurn() {
-        XCTAssertEqual(R.current(sections, reports: [0: .below, 1: .below], atBottom: false)?.id, 0)
+    func testTheEndsOfTheStory() {
+        // The story shows from 300 to 800.
+        func ends(_ top: Double, _ bottom: Double) -> R.Ends { R.ends(storyTop: top, storyBottom: bottom, top: 300, bottom: 800) }
+        XCTAssertEqual(ends(300, 2000), R.Ends(top: true, bottom: false))
+        XCTAssertEqual(ends(100, 1800), R.Ends(top: false, bottom: false))
+        XCTAssertEqual(ends(-900, 800), R.Ends(top: false, bottom: true))
+        XCTAssertEqual(ends(300, 600), R.Ends(top: true, bottom: true))
+        XCTAssertEqual(ends(340, 2040), R.Ends(top: true, bottom: false))       // pulled down past its top
     }
 
     func testARowOnTheLineKeepsWhatItSaid() {
@@ -79,7 +84,7 @@ final class SceneStageRulesTests: XCTestCase {
 
     func testAnUndoneTurnsPictureGoesWithIt() {
         let before = Array(sections.dropLast())
-        XCTAssertEqual(R.pictureTurn(for: R.current(before, reports: [4: .passed], atBottom: false), in: before, pictured: [0, 2].contains), 0)
+        XCTAssertEqual(R.pictureTurn(for: R.current(before, reports: [4: .passed], atTop: false, atBottom: false), in: before, pictured: [0, 2].contains), 0)
         XCTAssertNil(R.pictureTurn(for: sections[2], in: before, pictured: [0, 2].contains))
     }
 

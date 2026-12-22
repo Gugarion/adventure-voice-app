@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// The story's page: the scene stage on top (SceneStageView) and the story scrolling away under it. The caller brings
-/// the scroll view, with its rows marked by `stageRow`; this decides where its text starts and tells the stage which
-/// part is being read.
+/// the scroll view, with its rows marked by `stageRow` and all of them by `storyEnds`; this decides where its text
+/// starts and tells the stage which part is being read.
 struct StoryPage<Page: View, Floating: View>: View {
     let sections: [SceneStageRules.Section]
     /// The stage with nobody typing. It sets where the text starts, so the keyboard moves no line.
@@ -32,6 +32,7 @@ struct StoryPage<Page: View, Floating: View>: View {
                 // An inset, not padding: scrolling to a turn's top then stops below the stage.
                 .safeAreaInset(edge: .top, spacing: 0) { Color.clear.frame(height: start).allowsHitTesting(false) }
                 .environment(\.stageReading, StageReading(model: model, line: start + SceneStageRules.readingLine * max(0, area - start)))
+                .environment(\.storyWindow, StoryWindow(top: start, bottom: geo.size.height))
                 .coordinateSpace(name: StageReading.space)
                 .overlay(alignment: .top) {
                     if resting != .none {
@@ -63,6 +64,7 @@ final class StageModel: ObservableObject {
     @Published private(set) var section: SceneStageRules.Section?
     private var sections: [SceneStageRules.Section] = []
     private var reports: [Int: SceneStageRules.Side] = [:]
+    private var atTop = false
     private var atBottom = true
     private var settling: Task<Void, Never>?
 
@@ -83,15 +85,16 @@ final class StageModel: ObservableObject {
         settle()
     }
 
+    func set(atTop t: Bool) {
+        guard t != atTop else { return }
+        atTop = t
+        settle()
+    }
+
     func report(_ side: SceneStageRules.Side, row: Int) {
         let next = SceneStageRules.report(side, row: row, in: reports)
         guard next != reports else { return }
         reports = next
-        settle()
-    }
-
-    func withdraw(row: Int) {
-        guard reports.removeValue(forKey: row) != nil else { return }
         settle()
     }
 
@@ -105,7 +108,7 @@ final class StageModel: ObservableObject {
     }
 
     private func choose() {
-        let now = SceneStageRules.current(sections, reports: reports, atBottom: atBottom)
+        let now = SceneStageRules.current(sections, reports: reports, atTop: atTop, atBottom: atBottom)
         if now != section { section = now }
     }
 }
@@ -140,7 +143,19 @@ struct StageReading: Equatable {
 
 private struct StageReadingKey: EnvironmentKey { static let defaultValue: StageReading? = nil }
 
+/// Where the story shows between the stage and the controls, from the page's top. The keyboard moves its bottom, so
+/// it's kept apart from what every row reads.
+struct StoryWindow: Equatable {
+    var top: Double, bottom: Double
+}
+
+private struct StoryWindowKey: EnvironmentKey { static let defaultValue = StoryWindow(top: 0, bottom: 0) }
+
 extension EnvironmentValues {
+    var storyWindow: StoryWindow {
+        get { self[StoryWindowKey.self] }
+        set { self[StoryWindowKey.self] = newValue }
+    }
     var stageReading: StageReading? {
         get { self[StageReadingKey.self] }
         set { self[StageReadingKey.self] = newValue }
@@ -150,12 +165,40 @@ extension EnvironmentValues {
 extension View {
     /// Marks a row of the story, so the stage knows when it's being read.
     func stageRow(_ id: Int) -> some View { modifier(StageRow(id: id)) }
+
+    /// For the whole story inside its scroll view: keeps `atBottom`, and tells the stage when the story is at its top.
+    /// `left` runs when the reader leaves the bottom.
+    ///
+    /// The rows go in a plain VStack. A LazyVStack guesses the height of rows off screen, and scrolling back up to a
+    /// long turn made it correct its guesses forever, which froze the screen.
+    func storyEnds(atBottom: Binding<Bool>, left: @escaping () -> Void = {}) -> some View {
+        modifier(StoryEnds(atBottom: atBottom, left: left))
+    }
+}
+
+private struct StoryEnds: ViewModifier {
+    @Binding var atBottom: Bool
+    let left: () -> Void
+    @Environment(\.stageReading) private var reading
+    @Environment(\.storyWindow) private var window
+
+    func body(content: Content) -> some View {
+        let window = window
+        content.onGeometryChange(for: SceneStageRules.Ends.self) { geo in
+            let story = geo.frame(in: .named(StageReading.space))
+            return SceneStageRules.ends(storyTop: story.minY, storyBottom: story.maxY, top: window.top, bottom: window.bottom)
+        } action: { now in
+            reading?.model.set(atTop: now.top)
+            guard now.bottom != atBottom else { return }
+            atBottom = now.bottom
+            if !now.bottom { left() }
+        }
+    }
 }
 
 private struct StageRow: ViewModifier {
     let id: Int
     @Environment(\.stageReading) private var reading
-    @State private var side: SceneStageRules.Side?
 
     func body(content: Content) -> some View {
         let line = reading?.line ?? 0
@@ -163,11 +206,7 @@ private struct StageRow: ViewModifier {
             .onGeometryChange(for: SceneStageRules.Side.self) { geo in
                 SceneStageRules.side(rowTop: geo.frame(in: .named(StageReading.space)).minY, line: line)
             } action: { now in
-                side = now
                 reading?.model.report(now, row: id)
             }
-            // A lazy row that comes back at the same place reports no change, so it says it again.
-            .onAppear { if let side { reading?.model.report(side, row: id) } }
-            .onDisappear { reading?.model.withdraw(row: id) }
     }
 }

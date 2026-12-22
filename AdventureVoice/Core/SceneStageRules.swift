@@ -62,17 +62,23 @@ enum SceneStageRules {
         return out
     }
 
-    /// The section being read, from the rows on screen (`reports`; a row that leaves withdraws its own).
-    static func current(_ sections: [Section], reports: [Int: Side], atBottom: Bool) -> Section? {
-        guard let last = sections.last else { return nil }
-        if atBottom { return last }
-        let built = sections.indices.filter { i in sections[i].rows.contains { reports[$0] != nil } }
-        guard let first = built.first else { return last }          // nothing has reported yet
-        if let i = built.last(where: { i in sections[i].rows.contains { reports[$0] == .passed } }) { return sections[i] }
-        // Every row in sight starts below the line. The first one still being its section's opening row means the
-        // section before it is what's being read.
-        let opening = sections[first].rows.first.map { reports[$0] != nil } ?? true
-        return sections[opening ? max(0, first - 1) : first]
+    /// Whether the story is scrolled to its top or its bottom, give or take the space around it. A story that fits
+    /// on the screen is at both.
+    struct Ends: Hashable { var top: Bool, bottom: Bool }
+    static let endBand = 24.0
+
+    static func ends(storyTop: Double, storyBottom: Double, top: Double, bottom: Double) -> Ends {
+        Ends(top: storyTop >= top - endBand, bottom: storyBottom <= bottom + endBand)
+    }
+
+    /// The section being read, from where its rows are (`reports`). The ends of the story count as their own section
+    /// however short it is: a short last turn never reaches the line, and a short first one leaves the second past it.
+    static func current(_ sections: [Section], reports: [Int: Side], atTop: Bool, atBottom: Bool) -> Section? {
+        guard let first = sections.first, let last = sections.last else { return nil }
+        let reported = sections.contains { $0.rows.contains { reports[$0] != nil } }
+        if atBottom || !reported { return last }
+        if atTop { return first }
+        return sections.last { $0.rows.contains { reports[$0] == .passed } } ?? first
     }
 
     // MARK: Which picture shows
