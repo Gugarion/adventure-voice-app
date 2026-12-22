@@ -108,7 +108,6 @@ struct TurnActionsMenu: View {
     var ask: () -> Void
     var copy: () -> Void
     var revise: (title: String, run: () -> Void)? = nil
-    var picture: (() -> Void)? = nil
     var pictures = PictureActions()
     var readAgain: (() -> Void)? = nil
     var stopReading: (() -> Void)? = nil
@@ -121,7 +120,6 @@ struct TurnActionsMenu: View {
             Button("Ask about this", systemImage: "questionmark.bubble", action: ask)
             Button("Copy", systemImage: "doc.on.doc", action: copy)
             if let revise { Button(revise.title, systemImage: "pencil.line", action: revise.run) }
-            if let picture { Button("Ask for a picture", systemImage: "paintbrush", action: picture) }
             pictures.buttons
             if let stopReading {
                 Button("Stop reading", systemImage: "speaker.slash", action: stopReading)

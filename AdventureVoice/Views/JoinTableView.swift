@@ -302,7 +302,7 @@ private struct SeatPicker: View {
 }
 
 /// The story on a joined phone: the shared text, this player's options and moves, and their private messages.
-private struct GuestPlayView: View {
+struct GuestPlayView: View {
     @ObservedObject var guest: TableGuest
     let state: TableState
     @ObservedObject private var talk: TalkInput
@@ -323,6 +323,10 @@ private struct GuestPlayView: View {
     @State private var statsAsked = false
     @State private var loreShown: PlayView.LoreLink?
     @State private var atBottom = true
+    @State private var openChapter: Int?               // the chapter on screen, to tell a new one from a step back
+    @State private var stageWanted: Bool?              // whether this chapter has a stage (SceneStageRules.restingMode)
+    @AppStorage("smallPicture") private var smallPicture = false
+    @Environment(\.dynamicTypeSize) private var textSize
     @State private var followingTurn = false       // a turn started streaming while the reader was at the latest
     @State private var lastWhenLeft = 0
     @State private var lastSeen: Int?          // the last entry they saw, for "new since you last looked"
@@ -349,169 +353,96 @@ private struct GuestPlayView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            let sections = SceneStageRules.sections(SceneStageRules.rows(state.entries))
+            StoryPage(sections: sections, resting: stageResting, typing: typing, atBottom: atBottom,
+                      stage: { stageContent($0, in: sections, faulty: $1) }) {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 14) {
+                            if state.lobby == true {
+                                LobbyCard(players: state.seats.map { (name: $0.name, here: $0.present, ownPhone: $0.taken && $0.host != true) })
+                            }
+                            ForEach(state.entries) { e in
+                                if let seen = lastSeen, e.id == seen + 1 {
+                                    Label("New since you last looked", systemImage: "sparkles")
+                                        .font(.caption).foregroundStyle(.theme(.accent))
+                                        .frame(maxWidth: .infinity)
+                                        .id("new")
+                                }
+                                entryView(e)
+                            }
+                            if let crawl = state.crawl { CrawlCard(chapter: state.chapter, awards: crawl) }
+                            if !state.live.isEmpty { Text(state.live).id("live") }
+                            else if state.busy { ProgressView("The DM is thinking...").id("live") }
+                            Color.clear.frame(height: 1).id("bottom")
+                                .onAppear { if !atBottom { atBottom = true } }
+                                .onDisappear { if atBottom { atBottom = false; lastWhenLeft = state.entries.last?.id ?? 0 } }
+                        }
+                        .padding()
+                    }
+                    .environment(\.openURL, OpenURLAction { url in
+                        guard let id = GameSession.loreID(url) else { return .systemAction }
+                        loreShown = PlayView.LoreLink(id: id)
+                        return .handled
+                    })
+                    .overlay(alignment: .bottomTrailing) {
+                        if !atBottom {
+                            JumpToLatestButton(newCount: state.entries.filter { $0.id > lastWhenLeft }.count) {
+                                // The start of the DM's latest turn, so it reads from the top.
+                                withAnimation(reduceMotion ? nil : .default) {
+                                    if let id = state.entries.last(where: \.dm)?.id { proxy.scrollTo(id, anchor: .top) }
+                                    else { proxy.scrollTo("bottom", anchor: .bottom) }
+                                }
+                            }
+                        }
+                    }
+                    .task {
+                        // Joining or coming back opens at the latest part; the "new since you last looked"
+                        // marker is still there when scrolling up.
+                        try? await Task.sleep(nanoseconds: 150_000_000)
+                        if let id = state.entries.last(where: \.dm)?.id { proxy.scrollTo(id, anchor: .top) }
+                        else { proxy.scrollTo("bottom", anchor: .bottom) }
+                    }
+                    .onChange(of: state.entries.last?.id) { before, now in
+                        // VoiceOver hears that a turn arrived and moves to it.
+                        if (now ?? -1) > (before ?? -1), UIAccessibility.isVoiceOverRunning, let last = state.entries.last, last.dm {
+                            UIAccessibility.post(notification: .announcement, argument: "New turn")
+                            focusedTurn = last.id
+                        }
+                        let newChapter = openChapter != state.chapter
+                        openChapter = state.chapter
+                        if let before, (now ?? -1) < before {
+                            // The story stepped back, or a new chapter began. As on the host's phone, an animated jump
+                            // while the lazy list re-measures can freeze the screen: let it settle, then jump once.
+                            followingTurn = false
+                            lastWhenLeft = min(lastWhenLeft, now ?? 0)
+                            let opening = newChapter ? state.entries.last(where: \.dm)?.id : nil
+                            Task { @MainActor in
+                                try? await Task.sleep(nanoseconds: 300_000_000)
+                                var t = Transaction()
+                                t.disablesAnimations = true
+                                withTransaction(t) {
+                                    if let opening { proxy.scrollTo(opening, anchor: .top) } else { proxy.scrollTo("bottom", anchor: .bottom) }
+                                }
+                            }
+                            return
+                        }
+                        guard atBottom || followingTurn, let last = state.entries.last else { return }
+                        if last.dm { followingTurn = false }
+                        // A new DM turn opens at its start. A player's message just keeps the bottom in view:
+                        // putting it at the top would leave the screen empty while the DM thinks.
+                        withAnimation(reduceMotion ? nil : .default) {
+                            if last.dm { proxy.scrollTo(last.id, anchor: .top) } else { proxy.scrollTo("bottom", anchor: .bottom) }
+                        }
+                    }
+                    // A turn streaming in shows from its start; the reader scrolls on from there.
+                    .onChange(of: state.live.isEmpty) { _, empty in
+                        if !empty && atBottom { followingTurn = true; withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo("live", anchor: .top) } }
+                    }
+                }
+            } floating: {}
+
             TableDownloadsBar(guest: guest)
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 14) {
-                        if state.lobby == true {
-                            LobbyCard(players: state.seats.map { (name: $0.name, here: $0.present, ownPhone: $0.taken && $0.host != true) })
-                        }
-                        ForEach(state.entries) { e in
-                            if let seen = lastSeen, e.id == seen + 1 {
-                                Label("New since you last looked", systemImage: "sparkles")
-                                    .font(.caption).foregroundStyle(.theme(.accent))
-                                    .frame(maxWidth: .infinity)
-                                    .id("new")
-                            }
-                            if e.dm {
-                                VStack(alignment: .leading, spacing: 8) {
-                                    if let url = pictureURL(for: e.id) {
-                                        StoredImage(url: url, fit: true, viewable: true, description: "Picture of this scene").frame(height: 240)
-                                    }
-                                    ReadingText(text: e.text, links: WorldWire.nameLinks(guest.world), narrator: guest.narrator,
-                                                active: e.id == state.entries.last(where: \.dm)?.id)
-                                        // Exempt from row actions (RowActionRulesTests): the visible TurnActionsMenu carries the same actions.
-                                        .contextMenu {
-                                            Button("Ask about this", systemImage: "questionmark.bubble") { asking = AskRequest(about: e.text) }
-                                            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = e.text }
-                                            if state.canPaint == true, pictureURL(for: e.id) == nil {
-                                                Button("Ask for a picture", systemImage: "paintbrush") { guest.send(.wantPicture(e.id)) }
-                                            }
-                                            if state.yourCall == true, me != nil {
-                                                Button("That's not what \(myCharacter) would do", systemImage: "pencil.line") {
-                                                    retouching = RetouchTarget(id: e.id)
-                                                }
-                                            }
-                                        }
-                                    DMNoteLines(notes: e.notes ?? [])
-                                    if !(e.id == lastDM && !state.live.isEmpty) { turnMenu(e) }
-                                    if state.retouched?.contains(e.id) == true {
-                                        Label("Revised", systemImage: "pencil.line").font(.caption2).foregroundStyle(.secondary)
-                                    }
-                                    if state.tableMood == true, e.id == state.entries.last?.id, state.live.isEmpty {
-                                        MoodRow(mood: state.mood ?? [:], me: me?.id,
-                                                names: Dictionary(state.seats.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }),
-                                                face: { guest.faceRecipe(player: $0) }) { guest.send(.mood($0)) }
-                                    }
-                                    if let clock = state.clock, e.id == state.entries.last?.id {
-                                        Label(clock, systemImage: "hourglass").font(.caption).foregroundStyle(.theme(.accent))
-                                    }
-                                    if let rc = state.reconciling, e.id == state.entries.last?.id {
-                                        let names = rc.compactMap { id in state.seats.first { $0.id == id }?.name }
-                                        Label(rc.contains(where: { $0 == me?.id }) ? "Your move settles a clash" : "Settling a clash: " + names.joined(separator: " and ") + " answer",
-                                              systemImage: "arrow.triangle.merge").font(.caption).foregroundStyle(.secondary)
-                                    }
-                                    if let s = state.snapFor, e.id == state.entries.last?.id {
-                                        SnapBadge(name: state.seats.first { $0.id == s }?.name ?? "One player", mine: s == me?.id)
-                                    }
-                                    if e.id == lastDM { guestVotes }
-                                    if let call = state.call, e.id == state.entries.last?.id {
-                                        YourCallCard(character: call.character.isEmpty ? call.name : call.character, player: call.name,
-                                                     text: call.text, alternatives: call.alternatives.map { TurnOption(letter: $0.letter, text: $0.text) },
-                                                     mine: call.player == me?.id, busy: state.busy, answer: { guest.say($0) })
-                                    } else if let c = state.choice, c.turn == e.id {
-                                        // On their own time a player answers with their move for the round, not a vote.
-                                        PartyChoiceCard(choice: c, me: guest.votesLive ? me?.id : nil,
-                                                        names: Dictionary(state.seats.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }),
-                                                        busy: state.busy, face: { guest.faceRecipe(player: $0) }, send: { guest.send(.choice($0)) })
-                                            .tourSpot(.options)
-                                    } else if e.id == lastDM {
-                                        // Reactions don't need anyone else here: they wait with the turn.
-                                        let reactor = state.reactTurn == e.id ? me?.id : nil
-                                        VStack(alignment: .leading, spacing: 8) {      // the turn's own spacing, outlined as one
-                                            ForEach(e.options, id: \.letter) { o in
-                                                ReactableOption(option: TurnOption(letter: o.letter, text: o.text), disabled: state.busy,
-                                                                reactions: OptionReactions.by(guest.optionReactions, turn: e.id, letter: o.letter),
-                                                                names: seatNames, face: { guest.faceRecipe(player: $0) }, me: reactor,
-                                                                pick: { guest.say("\(o.letter)) \(o.text)") },
-                                                                react: { guest.reactToOption(turn: e.id, letter: o.letter, emoji: $0) })
-                                            }
-                                        }
-                                        .tourSpot(.options)
-                                    } else {
-                                        if let picked = picked(after: e) {
-                                            // Older turns keep only what was picked, as one line.
-                                            Label("\(picked.letter)) \(picked.text)", systemImage: "checkmark")
-                                                .font(.callout).foregroundStyle(.secondary)
-                                        }
-                                        PastOptionReactions(all: guest.optionReactions, turn: e.id, names: seatNames,
-                                                            face: { guest.faceRecipe(player: $0) })
-                                    }
-                                }
-                                .id(e.id)
-                                .accessibilityFocused($focusedTurn, equals: e.id)
-                            } else {
-                                VStack(alignment: .trailing, spacing: 4) {
-                                    if let result = e.result {
-                                        ChoiceResultCard(result: result)
-                                    } else {
-                                        Text(e.text)
-                                            .padding(10)
-                                            .background(.theme(.accent, 0.18), in: RoundedRectangle(cornerRadius: 12))
-                                            .frame(maxWidth: .infinity, alignment: .trailing)
-                                    }
-                                    // The fate check the host's phone drew for this move, as the host sees it.
-                                    if let fate = e.fate {
-                                        Text(FateCheck.shown(fate))
-                                            .font(.footnote)
-                                            .foregroundStyle(.secondary)
-                                            .frame(maxWidth: .infinity, alignment: .trailing)
-                                    }
-                                }
-                                .id(e.id)
-                            }
-                        }
-                        if let crawl = state.crawl { CrawlCard(chapter: state.chapter, awards: crawl) }
-                        if !state.live.isEmpty { Text(state.live).id("live") }
-                        else if state.busy { ProgressView("The DM is thinking...").id("live") }
-                        Color.clear.frame(height: 1).id("bottom")
-                            .onAppear { atBottom = true }
-                            .onDisappear { atBottom = false; lastWhenLeft = state.entries.last?.id ?? 0 }
-                    }
-                    .padding()
-                }
-                .environment(\.openURL, OpenURLAction { url in
-                    guard let id = GameSession.loreID(url) else { return .systemAction }
-                    loreShown = PlayView.LoreLink(id: id)
-                    return .handled
-                })
-                .overlay(alignment: .bottomTrailing) {
-                    if !atBottom {
-                        JumpToLatestButton(newCount: state.entries.filter { $0.id > lastWhenLeft }.count) {
-                            // The start of the DM's latest turn, so it reads from the top.
-                            withAnimation(reduceMotion ? nil : .default) {
-                                if let id = state.entries.last(where: \.dm)?.id { proxy.scrollTo(id, anchor: .top) }
-                                else { proxy.scrollTo("bottom", anchor: .bottom) }
-                            }
-                        }
-                    }
-                }
-                .task {
-                    // Joining or coming back opens at the latest part; the "new since you last looked"
-                    // marker is still there when scrolling up.
-                    try? await Task.sleep(nanoseconds: 150_000_000)
-                    if let id = state.entries.last(where: \.dm)?.id { proxy.scrollTo(id, anchor: .top) }
-                    else { proxy.scrollTo("bottom", anchor: .bottom) }
-                }
-                .onChange(of: state.entries.last?.id) { _, id in
-                    // VoiceOver hears that a turn arrived and moves to it.
-                    if UIAccessibility.isVoiceOverRunning, let last = state.entries.last, last.dm {
-                        UIAccessibility.post(notification: .announcement, argument: "New turn")
-                        focusedTurn = last.id
-                    }
-                    guard atBottom || followingTurn, let last = state.entries.last else { return }
-                    if last.dm { followingTurn = false }
-                    // A new DM turn opens at its start. A player's message just keeps the bottom in view:
-                    // putting it at the top would leave the screen empty while the DM thinks.
-                    withAnimation(reduceMotion ? nil : .default) {
-                        if last.dm { proxy.scrollTo(last.id, anchor: .top) } else { proxy.scrollTo("bottom", anchor: .bottom) }
-                    }
-                }
-                // A turn streaming in shows from its start; the reader scrolls on from there.
-                .onChange(of: state.live.isEmpty) { _, empty in
-                    if !empty && atBottom { followingTurn = true; withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo("live", anchor: .top) } }
-                }
-            }
             if let lines = state.interview, let me {
                 let creating = (state.creating ?? []).compactMap { id in state.seats.first { $0.id == id }?.name }
                 InterviewPanel(player: me.name, lines: lines, thinking: state.interviewThinking == true,
@@ -523,11 +454,13 @@ private struct GuestPlayView: View {
         }
         .tourCard()                                    // a guided tour's step, above the story (TourViews)
         .toolbar {
+            Button("Codex", systemImage: "books.vertical") { PhoneStats.used(.codex); showCodex = true }
+                .tourSpot(.codex)
             // Built only from the few values it shows, so narration moving on doesn't rebuild it while it's open.
             GuestStoryMenu(chapter: state.chapter, unread: me?.unread.count ?? 0, handsFree: settings.handsFree, canTakeBack: state.takeBack == true,
                            inLobby: state.lobby == true,
                            setHandsFree: { settings.handsFree = $0; if !$0 { talk.cancelAutoListen() } },
-                           ask: { asking = AskRequest() }, codex: { PhoneStats.used(.codex); showCodex = true },
+                           ask: { asking = AskRequest() },
                            takeBack: { confirmTakeBack = true }, players: { showPlayers = true },
                            tableRules: { showTableRules = true },
                            myCharacter: { showMyCharacter = true }, inbox: { showInbox = true }, secret: { showSecret = true },
@@ -537,6 +470,13 @@ private struct GuestPlayView: View {
                 .equatable()
                 .tourSpot(.storyMenu)
         }
+        // Settled when the screen opens and when a chapter begins; after that a picture only ever brings the stage.
+        .onAppear {
+            if stageWanted == nil { stageWanted = picturesExpected }
+            if openChapter == nil { openChapter = state.chapter }
+        }
+        .onChange(of: state.chapter) { _, _ in stageWanted = picturesExpected }
+        .onChange(of: picturesExpected) { _, now in if now { stageWanted = true } }
         .window(isPresented: $showInbox) { GuestInbox(guest: guest, player: me) }
         .window(isPresented: $showSecret) { SecretMove(guest: guest) }
         .window(item: $asking) { GuestAskView(guest: guest, request: $0) }
@@ -608,6 +548,143 @@ private struct GuestPlayView: View {
         }
     }
 
+    /// One row of the story: the DM's turn with what belongs under it, or a player's move.
+    @ViewBuilder private func entryView(_ e: TableEntry) -> some View {
+        if e.dm {
+            VStack(alignment: .leading, spacing: 8) {
+                ReadingText(text: e.text, links: WorldWire.nameLinks(guest.world), narrator: guest.narrator,
+                            active: e.id == state.entries.last(where: \.dm)?.id)
+                    .accessibilityIdentifier("storyTurn\(e.id)")
+                    // Exempt from row actions (RowActionRulesTests): the visible TurnActionsMenu carries the same actions.
+                    .contextMenu {
+                        Button("Ask about this", systemImage: "questionmark.bubble") { asking = AskRequest(about: e.text) }
+                        Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = e.text }
+                        pictureActions(e.id).buttons
+                        if state.yourCall == true, me != nil {
+                            Button("That's not what \(myCharacter) would do", systemImage: "pencil.line") {
+                                retouching = RetouchTarget(id: e.id)
+                            }
+                        }
+                    }
+                DMNoteLines(notes: e.notes ?? [])
+                if !(e.id == lastDM && !state.live.isEmpty) { turnMenu(e) }
+                if state.retouched?.contains(e.id) == true {
+                    Label("Revised", systemImage: "pencil.line").font(.caption2).foregroundStyle(.secondary)
+                }
+                if state.tableMood == true, e.id == state.entries.last?.id, state.live.isEmpty {
+                    MoodRow(mood: state.mood ?? [:], me: me?.id,
+                            names: Dictionary(state.seats.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }),
+                            face: { guest.faceRecipe(player: $0) }) { guest.send(.mood($0)) }
+                }
+                if let clock = state.clock, e.id == state.entries.last?.id {
+                    Label(clock, systemImage: "hourglass").font(.caption).foregroundStyle(.theme(.accent))
+                }
+                if let rc = state.reconciling, e.id == state.entries.last?.id {
+                    let names = rc.compactMap { id in state.seats.first { $0.id == id }?.name }
+                    Label(rc.contains(where: { $0 == me?.id }) ? "Your move settles a clash" : "Settling a clash: " + names.joined(separator: " and ") + " answer",
+                          systemImage: "arrow.triangle.merge").font(.caption).foregroundStyle(.secondary)
+                }
+                if let s = state.snapFor, e.id == state.entries.last?.id {
+                    SnapBadge(name: state.seats.first { $0.id == s }?.name ?? "One player", mine: s == me?.id)
+                }
+                if e.id == lastDM { guestVotes }
+                if let call = state.call, e.id == state.entries.last?.id {
+                    YourCallCard(character: call.character.isEmpty ? call.name : call.character, player: call.name,
+                                 text: call.text, alternatives: call.alternatives.map { TurnOption(letter: $0.letter, text: $0.text) },
+                                 mine: call.player == me?.id, busy: state.busy, answer: { guest.say($0) })
+                } else if let c = state.choice, c.turn == e.id {
+                    // On their own time a player answers with their move for the round, not a vote.
+                    PartyChoiceCard(choice: c, me: guest.votesLive ? me?.id : nil,
+                                    names: Dictionary(state.seats.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }),
+                                    busy: state.busy, face: { guest.faceRecipe(player: $0) }, send: { guest.send(.choice($0)) })
+                        .tourSpot(.options)
+                } else if e.id == lastDM {
+                    // Reactions don't need anyone else here: they wait with the turn.
+                    let reactor = state.reactTurn == e.id ? me?.id : nil
+                    VStack(alignment: .leading, spacing: 8) {      // the turn's own spacing, outlined as one
+                        ForEach(e.options, id: \.letter) { o in
+                            ReactableOption(option: TurnOption(letter: o.letter, text: o.text), disabled: state.busy,
+                                            reactions: OptionReactions.by(guest.optionReactions, turn: e.id, letter: o.letter),
+                                            names: seatNames, face: { guest.faceRecipe(player: $0) }, me: reactor,
+                                            pick: { guest.say("\(o.letter)) \(o.text)") },
+                                            react: { guest.reactToOption(turn: e.id, letter: o.letter, emoji: $0) })
+                        }
+                    }
+                    .tourSpot(.options)
+                } else {
+                    if let picked = picked(after: e) {
+                        // Older turns keep only what was picked, as one line.
+                        Label("\(picked.letter)) \(picked.text)", systemImage: "checkmark")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
+                    PastOptionReactions(all: guest.optionReactions, turn: e.id, names: seatNames,
+                                        face: { guest.faceRecipe(player: $0) })
+                }
+            }
+            .id(e.id)
+            .stageRow(e.id)
+            .accessibilityFocused($focusedTurn, equals: e.id)
+        } else {
+            VStack(alignment: .trailing, spacing: 4) {
+                if let result = e.result {
+                    ChoiceResultCard(result: result)
+                } else {
+                    Text(e.text)
+                        .padding(10)
+                        .background(.theme(.accent, 0.18), in: RoundedRectangle(cornerRadius: 12))
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                }
+                // The fate check the host's phone drew for this move, as the host sees it.
+                if let fate = e.fate {
+                    Text(FateCheck.shown(fate))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                }
+            }
+            .id(e.id)
+            .stageRow(e.id)
+        }
+    }
+
+    // MARK: The stage
+
+    /// The story gets pictures by itself, or this chapter already has one. A host on an older version doesn't say, so
+    /// there it's whether a picture can be asked for.
+    private var picturesExpected: Bool {
+        (state.picturesOn ?? state.canPaint) == true || state.pictures.contains { $0.entry != nil }
+    }
+
+    private var stageResting: SceneStageRules.Mode {
+        SceneStageRules.restingMode(wanted: stageWanted ?? picturesExpected, small: smallPicture,
+                                    accessibilityText: textSize.isAccessibilitySize,
+                                    gathering: state.lobby == true || state.interview != nil)
+    }
+
+    /// Pictures go by the entry they belong to here, where the host's phone uses the turn's number.
+    private func stageContent(_ section: SceneStageRules.Section?, in sections: [SceneStageRules.Section],
+                              faulty: Set<PictureFile>) -> StageContent {
+        var content = StageContent(title: state.lobby == true ? state.title : "Chapter \(state.chapter)")
+        func readable(_ url: URL) -> Bool { PictureLoader.shared.file(at: url).map { !faulty.contains($0) } ?? false }
+        let shown = SceneStageRules.pictureTurn(for: section, in: sections) { pictureURL(for: $0).map(readable) ?? false }
+        if let shown, let url = pictureURL(for: shown), let entry = state.entries.first(where: { $0.id == shown }) {
+            content.picture = StageContent.Picture(url: url, caption: SceneStageRules.caption(entry.text))
+        }
+        if let section {
+            if guest.missingPictures.contains(where: { $0.entry == section.id && !guest.pictureTries.gaveUp($0.id) }) {
+                content.status = "Picture on its way"
+            }
+            content.actions = pictureActions(section.id)
+        }
+        return content
+    }
+
+    /// What this phone can do about a turn's picture: ask the host's phone for one, when it paints and there is none.
+    private func pictureActions(_ entry: Int) -> PictureActions {
+        guard state.canPaint == true, !state.pictures.contains(where: { $0.entry == entry }) else { return PictureActions() }
+        return PictureActions(paint: (title: "Ask for a picture", run: { guest.send(.wantPicture(entry)) }))
+    }
+
     private var controls: some View {
         VStack(spacing: 8) {
             GuestStatus(narrator: guest.narrator, lines: statusLines)
@@ -618,6 +695,7 @@ private struct GuestPlayView: View {
                     .lineLimit(1...4)
                     .focused($typing)
                     .onSubmit(sendDraft)
+                    .accessibilityIdentifier("typeBox")
                     .tourSpot(.typeBox)
                     .onChange(of: typing) { _, on in
                         guard on else { return }
@@ -672,14 +750,12 @@ private struct GuestPlayView: View {
         if state.yourCall == true && me != nil {
             revise = (title: "That's not what \(myCharacter) would do", run: { retouching = RetouchTarget(id: e.id) })
         }
-        var picture: (() -> Void)? = nil
-        if state.canPaint == true && pictureURL(for: e.id) == nil { picture = { guest.send(.wantPicture(e.id)) } }
         var stop: (() -> Void)? = nil
         if latest && guest.narrator.isSpeaking { stop = { guest.narrator.stop() } }
         var skip: (() -> Void)? = nil
         if latest && state.skipVote == nil { skip = { windows.ask(SkipConfirmation.question { guest.send(.skip) }) } }
         return TurnActionsMenu(ask: { asking = AskRequest(about: e.text) }, copy: { UIPasteboard.general.string = e.text },
-                               revise: revise, picture: picture,
+                               revise: revise, pictures: pictureActions(e.id),
                                readAgain: { guest.prepareNarrator(); guest.narrator.speakAll(e.spoken ?? e.text) },
                                stopReading: stop, skip: skip, report: e.text)
     }
@@ -1032,7 +1108,7 @@ private struct GuestStoryMenu: View, Equatable {
     let canTakeBack: Bool
     let inLobby: Bool                  // nothing to skip or do in secret until the host starts
     let setHandsFree: (Bool) -> Void
-    let ask, codex, takeBack, players, tableRules, myCharacter, inbox, secret: () -> Void
+    let ask, takeBack, players, tableRules, myCharacter, inbox, secret: () -> Void
     let confess, skip, commands, voices, settings, theme: () -> Void
 
     static func == (a: GuestStoryMenu, b: GuestStoryMenu) -> Bool {
@@ -1051,8 +1127,6 @@ private struct GuestStoryMenu: View, Equatable {
                 Button("Voice commands", systemImage: "waveform.and.mic", action: commands)
             }
             Section("Story") {
-                // Story so far, the world's names, pictures and pronunciations, in one place.
-                Button("Codex", systemImage: "books.vertical", action: codex)
                 Button("Take back my last move", systemImage: "arrow.uturn.backward", action: takeBack).disabled(!canTakeBack)
             }
             Section("Table") {

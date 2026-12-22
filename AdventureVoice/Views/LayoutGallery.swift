@@ -11,6 +11,7 @@ struct LayoutGallery: View {
         case tableRules, tableRulesGuest, tableRulesWizard, codex, codexGuest, storySoFar, privacy, statsQuestion, sharedScreen
         case themes, themeEditor, storyTheme
         case play, playNoPicture, playGroup   // the Play screen's stage with the story under it
+        case playJoined                       // the same on a joined phone, with its own controls
         case tours, welcome
         case universe                     // a shared universe's page, before it's added
         case universeUpdate               // Update from universe, with something in every section
@@ -82,6 +83,14 @@ struct LayoutGallery: View {
                                sound: AnyView(GuestScreenSound(inRoom: .constant(true))))
             } else if screen == .play || screen == .playNoPicture || screen == .playGroup {
                 NavigationStack { PlayStageSample(screen: screen, pictures: [Self.sample(.square), Self.sample(.scene)]) }
+            } else if screen == .playJoined {
+                NavigationStack {
+                    if let state = Self.joinedPlay.state {
+                        GuestPlayView(guest: Self.joinedPlay, state: state)
+                            .navigationTitle(state.title)
+                            .navigationBarTitleDisplayMode(.inline)
+                    }
+                }
             } else if screen == .sharedScreen {
                 // The room's shared screen mid-vote: the scene's picture, the story, a move with its fate check,
                 // whose turn it is and the options with live votes.
@@ -325,7 +334,7 @@ struct LayoutGallery: View {
             // A guided tour's card: a first step (no Back), a step waiting for the player and the
             // longest step, with an outlined spot under them.
             ForEach(Self.tourCards, id: \.self) { run in TourCard(run: run) }
-        case .play, .playNoPicture, .playGroup, .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .namePage, .namePageGuest, .placeViews, .lookWindows, .rowWindows, .tableRules, .tableRulesGuest, .tableRulesWizard, .codex, .codexGuest, .storySoFar,
+        case .play, .playNoPicture, .playGroup, .playJoined, .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .namePage, .namePageGuest, .placeViews, .lookWindows, .rowWindows, .tableRules, .tableRulesGuest, .tableRulesWizard, .codex, .codexGuest, .storySoFar,
              .privacy, .statsQuestion, .sharedScreen, .themes, .themeEditor, .storyTheme, .welcome, .universe, .universeUpdate, .universeEraGone, .eraPicker, .rowActions:
             EmptyView()
         }
@@ -496,6 +505,42 @@ struct LayoutGallery: View {
         return g
     }()
 
+    /// A joined phone in the middle of a chapter: two turns with their pictures, and moves waiting for the DM, long
+    /// enough that the second turn can scroll up to the stage.
+    @MainActor private static let joinedPlay: TableGuest = {
+        let g = TableGuest()
+        let story = UUID()
+        var me = PartyPlayer(name: "Ben", character: "Mira of the Fens")
+        me.arcOffered = true
+        let ana = UUID()
+        let waiting = [
+            "Mira of the Fens: I keep to the wall and count the steps down, one hand on the cut chain so it doesn't ring.",
+            "Ser Aldous Brook: I hold the lamp low and listen at the gap before anyone goes in.",
+            "Mira of the Fens: If the bell rings again I want to know how far below us it is.",
+            "Ser Aldous Brook: Then we wait for it. Nobody speaks until it does.",
+            "Mira of the Fens: I look back at the watch house to see whether a shutter has moved.",
+            "Ser Aldous Brook: I pull the gate to behind us, all but a finger's width.",
+        ]
+        let entries: [TableEntry] = PlayStageSample.turns.prefix(2).enumerated().map { TableEntry(id: $0.offset, dm: true, text: $0.element) }
+            + waiting.enumerated().map { TableEntry(id: $0.offset + 2, dm: false, text: $0.element) }
+        var state = TableState(storyID: story, title: "The Lantern Road", chapter: 4, entries: entries, live: "", busy: false,
+                               seats: [TableSeat(id: ana, name: "Anastasia", character: "Ser Aldous Brook", present: true, active: true,
+                                                 declared: true, taken: true),
+                                       TableSeat(id: me.id, name: "Ben", character: "Mira of the Fens", present: true, active: true,
+                                                 declared: true, taken: true)],
+                               mode: .narrative, spotlight: nil, reaction: nil, you: me, yourMove: nil, skipVote: nil)
+        state.canPaint = true
+        state.picturesOn = true
+        for (entry, kind) in [Sample.square, .scene].enumerated() {
+            let picture = TablePicture(id: "gallery-joined-\(entry)", entry: entry)
+            let url = TablePictures.url(picture.id, story: story)
+            try? FileManager.default.copyItem(at: LayoutGallery.sample(kind), to: url)
+            state.pictures.append(picture)
+        }
+        g.state = state
+        return g
+    }()
+
     private static func viewPlate(_ id: String, _ label: String, draft: Bool? = nil) -> Plate {
         Plate(id: id, role: .view, file: id + ".jpg", lookHash: "", label: label, draft: draft, engine: PlateRules.pcEngine, kept: Date())
     }
@@ -620,7 +665,7 @@ private struct PlayStageSample: View {
     let screen: LayoutGallery.Screen
     let pictures: [URL]                 // the first turn's and the second's; the third has none of its own
 
-    private static let turns = [
+    static let turns = [
         "Rain drums on the **harbour roofs** as the last lantern on the quay goes out. Somewhere behind you a door closes, softly, the way a careful person closes it.",
         "Ser Aldous lifts his lamp. The gate stands open a hand's width, and the chain that held it lies cut on the stones. Nobody in the watch house has raised the alarm.",
         "Inside, the passage slopes down towards the water. You can hear the tide breathing in the dark, and under it something slower: a bell, wrapped in cloth, rung once.",

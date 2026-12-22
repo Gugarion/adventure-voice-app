@@ -90,6 +90,28 @@ final class SceneStageRulesTests: XCTestCase {
         XCTAssertEqual(R.caption(""), "")
     }
 
+    /// The same chapter gives a joined phone the same sections and the same picture as the phone running the story,
+    /// though its pictures go by entry and not by turn number.
+    @MainActor
+    func testAJoinedPhoneShowsTheSamePicture() {
+        let entries: [GameSession.Entry] = [
+            .init(id: 0, role: .dm, text: "A river.", parsed: TurnParser.parse("A river."), dmTurn: 0),
+            .init(id: 1, role: .player, text: "Kit: I test the rope."),
+            .init(id: 2, role: .dm, text: "The rope holds.", parsed: TurnParser.parse("The rope holds."), dmTurn: 1),
+            .init(id: 3, role: .player, text: "Mira: I cross."),
+            .init(id: 4, role: .dm, text: "The far bank.", parsed: TurnParser.parse("The far bank."), dmTurn: 2),
+        ]
+        let host = R.sections(GameSession.stageRows(entries))
+        let joined = R.sections(R.rows(GameSession.tableEntries(entries, latest: 4, keys: [])))
+        XCTAssertEqual(joined.map(\.rows), host.map(\.rows))
+        XCTAssertEqual(joined.map(\.id), host.map(\.id))
+        // Only turn 1 (entry 2) has a picture: before it there is none, from it on it stays.
+        let onHost = host.map { R.pictureTurn(for: $0, in: host) { $0 == 1 } }
+        let onJoined = joined.map { R.pictureTurn(for: $0, in: joined) { $0 == 2 } }
+        XCTAssertEqual(onHost, [nil, 1, 1])
+        XCTAssertEqual(onJoined, [nil, 2, 2])
+    }
+
     func testHeights() {
         XCTAssertEqual(R.height(.full, width: 440, screen: 956, bars: 106), 343.2, accuracy: 0.01)
         XCTAssertEqual(R.height(.full, width: 375, screen: 667, bars: 64), 240.12, accuracy: 0.01)

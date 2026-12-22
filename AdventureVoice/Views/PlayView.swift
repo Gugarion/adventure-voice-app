@@ -62,11 +62,7 @@ struct PlayView: View {
 
     /// The story as this phone shows it now, for the stage to tell which part is being read.
     private var stageRows: [SceneStageRules.Row] {
-        let shown = (setupOpen ? GameSession.setupEntries(session.entries) : []) + GameSession.storyEntries(session.entries)
-        return shown.map { e in
-            SceneStageRules.Row(id: e.id, isDM: e.role == .dm, turn: e.dmTurn,
-                                hasWords: (e.parsed?.body ?? e.text).contains { !$0.isWhitespace })
-        }
+        GameSession.stageRows((setupOpen ? GameSession.setupEntries(session.entries) : []) + GameSession.storyEntries(session.entries))
     }
 
     private var chapterHasPicture: Bool { session.illustrations.contains { $0.chapter == session.story.chapter } }

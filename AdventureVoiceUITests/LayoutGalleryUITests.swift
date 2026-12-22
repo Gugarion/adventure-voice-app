@@ -7,7 +7,7 @@ import XCTest
 /// covers any text (a wide character sheet once spilled over the names in Looks); labels
 /// wrapping onto two lines is ruled out in the source (ButtonLabelRulesTests), and the pictures show the rest.
 final class LayoutGalleryUITests: XCTestCase {
-    static let screens = ["pictures", "play", "playNoPicture", "playGroup", "vote", "summary", "moments", "lobby", "settings", "faces", "faceEditor", "faceSection", "optionReactions", "tips", "looks", "sheetFix", "namePage", "namePageGuest", "placeViews", "tableRules", "tableRulesGuest", "tableRulesWizard", "codex", "codexGuest", "storySoFar", "privacy", "statsQuestion", "sharedScreen", "themes", "themeEditor", "storyTheme", "tours", "welcome", "universe", "universeUpdate", "eraPicker", "rowActions"]
+    static let screens = ["pictures", "play", "playNoPicture", "playGroup", "playJoined", "vote", "summary", "moments", "lobby", "settings", "faces", "faceEditor", "faceSection", "optionReactions", "tips", "looks", "sheetFix", "namePage", "namePageGuest", "placeViews", "tableRules", "tableRulesGuest", "tableRulesWizard", "codex", "codexGuest", "storySoFar", "privacy", "statsQuestion", "sharedScreen", "themes", "themeEditor", "storyTheme", "tours", "welcome", "universe", "universeUpdate", "eraPicker", "rowActions"]
     static let sizes = [
         "UICTContentSizeCategoryL",                     // the default
         "UICTContentSizeCategoryXXXL",                  // the largest before the accessibility sizes
@@ -57,6 +57,7 @@ final class LayoutGalleryUITests: XCTestCase {
     func testPlay() throws { try check("play") }
     func testPlayNoPicture() throws { try check("playNoPicture") }
     func testPlayGroup() throws { try check("playGroup") }
+    func testPlayJoined() throws { try check("playJoined") }
     func testPlayInParchment() throws { try check("play", theme: "parchment") }
     func testPlayInStarlight() throws { try check("play", theme: "starlight") }
     func testVoteInParchment() throws { try check("vote", theme: "parchment") }
@@ -180,12 +181,16 @@ final class LayoutGalleryUITests: XCTestCase {
         let onStage = Set(["Picture options", "New painting ready"])
         // Likewise the row at the bottom of the Play screen, for the "..." of a turn that scrolled under it.
         let invite = app.buttons["Invite"]
-        let floor = stage.exists && invite.exists ? invite.frame.minY : screen.maxY
+        // On a joined phone it's the box to type in, with the padding above it.
+        let typeBox = app.descendants(matching: .any)["typeBox"].firstMatch
+        let floor = stage.exists && invite.exists ? invite.frame.minY
+            : stage.exists && typeBox.exists ? typeBox.frame.minY - 16 : screen.maxY
         let barButtons = Set(barFrames.map { "\($0)" })
         let shown = app.buttons.allElementsBoundByIndex.compactMap { b -> (String, CGRect)? in
             guard b.exists else { return nil }
             var f = b.frame
             if b.identifier.hasPrefix("storyStage") { return nil }      // the whole picture is a button, with others on it
+            if b.label == "Jump to the latest part of the story" { return nil }     // floats over the story on purpose
             if !barButtons.contains("\(f)"), !onStage.contains(b.label), f.minY < covered {
                 guard f.maxY > covered else { return nil }
                 f = CGRect(x: f.minX, y: covered, width: f.width, height: f.maxY - covered)

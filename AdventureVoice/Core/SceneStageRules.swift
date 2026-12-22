@@ -20,6 +20,13 @@ enum SceneStageRules {
         var rows: [Int]
     }
 
+    /// The rows of a joined phone. It isn't sent turn numbers: its pictures come by entry, so the entry stands in.
+    static func rows(_ entries: [TableEntry]) -> [Row] {
+        entries.map { Row(id: $0.id, isDM: $0.dm, turn: $0.dm ? $0.id : nil, hasWords: hasWords($0.text)) }
+    }
+
+    static func hasWords(_ text: String) -> Bool { text.contains { !$0.isWhitespace } }
+
     /// The chapter's sections in order. A turn without words this phone may read has none, so its picture can't be
     /// chosen; moves still waiting for the DM belong to the last section.
     static func sections(_ rows: [Row]) -> [Section] {

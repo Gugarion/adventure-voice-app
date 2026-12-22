@@ -184,7 +184,7 @@ enum TourCatalog {
         TourStep(id: "own-words", title: "Your own move",
                  text: "Type or speak anything your character does or says.", spot: .typeBox),
         TourStep(id: "menu", title: "Your menu",
-                 text: "Your character, private messages, secret moves and the Codex (the story so far, names and pictures) are in the menu.", spot: .storyMenu),
+                 text: "Your character, private messages and secret moves are in the menu. The books button next to it opens the Codex: the story so far, names and pictures.", spot: .storyMenu),
         TourStep(id: "done", title: "Enjoy the story",
                  text: "You can see this tour again from Settings > Guided tours."),
     ])

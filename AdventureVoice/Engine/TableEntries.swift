@@ -21,6 +21,13 @@ extension GameSession {
         }
     }
 
+    /// The rows of the phone running the story, for its stage (SceneStageRules).
+    static func stageRows(_ entries: [Entry]) -> [SceneStageRules.Row] {
+        entries.map { e in
+            SceneStageRules.Row(id: e.id, isDM: e.role == .dm, turn: e.dmTurn, hasWords: SceneStageRules.hasWords(e.parsed?.body ?? e.text))
+        }
+    }
+
     /// The latest DM turn as one player gets it, when it has options written for each player: for their own sealed
     /// file in iCloud, since the table's file there is one for everyone.
     func ownLatestEntry(for p: PartyPlayer) -> TableEntry? {

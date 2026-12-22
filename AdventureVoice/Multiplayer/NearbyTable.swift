@@ -839,6 +839,7 @@ extension GameSession {
         state.ceiling = party.ceiling.isEmpty ? nil : party.ceiling
         // A host phone that doesn't paint (Settings > On this phone) doesn't offer friends a Paint button that does nothing.
         state.canPaint = settings.backendKind.isAutomatic && settings.hasBackend && !phoneHoldsPictures
+        state.picturesOn = settings.autoIllustrate && settings.backendKind.isAutomatic
         state.takeBack = playerID.map { canUndo && lastMove(by: $0) != nil }
         state.mood = party.tableMood && !party.mood.isEmpty ? party.mood : nil
         if story.chapterComplete, phase != .thinking { state.crawl = crawlAwards }
