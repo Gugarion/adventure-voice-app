@@ -93,10 +93,13 @@ final class FaceCropRulesTests: XCTestCase {
     }
 
     func testASpeakersPage() {
-        let cards = [WorldCard(id: "Mira", kind: "character", name: "Mira of the Fens", text: ""),
-                     WorldCard(id: "npc-2", kind: "character", name: "Old Tomas", aliases: ["Tomás"], text: "")]
+        let old = WorldCard(id: "npc-2", kind: "person", name: "Old Tomas", aliases: ["Tomás"], text: "")
+        let cards = [WorldCard(id: "Mira", kind: "person", name: "Mira of the Fens", text: ""),
+                     WorldCard(id: "inn-1", kind: "place", name: "Tomas", text: ""), old]
         XCTAssertEqual(SpeechLines.page(of: "mira", name: "Someone else", in: cards), "Mira")
         XCTAssertEqual(SpeechLines.page(of: "tomas", name: "Tomas", in: cards), "npc-2")
+        let young = WorldCard(id: "npc-3", kind: "person", name: "Tomas", text: "")
+        XCTAssertEqual(SpeechLines.page(of: "tomas", name: "Tomas", in: cards + [young]), "npc-3", "their own name before a nickname")
         XCTAssertNil(SpeechLines.page(of: "pell", name: "Pell", in: cards))
     }
 

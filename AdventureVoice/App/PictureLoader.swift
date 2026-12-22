@@ -84,6 +84,10 @@ final class PictureLoader: @unchecked Sendable {      // its caches and the queu
     func face(on sheet: URL) async -> UIImage? {
         guard let file = file(at: sheet), faceless.object(forKey: file.stamp as NSString) == nil else { return nil }
         if let hit = faces.object(forKey: file.stamp as NSString) { return hit }
+        if let cut = await inTurn({ [self] in cutFace(file) }) { return cut }
+        guard !Task.isCancelled, faceless.object(forKey: file.stamp as NSString) == nil else { return nil }
+        try? await Task.sleep(for: .seconds(0.5))              // one more try: memory may have been short for a moment
+        guard !Task.isCancelled else { return nil }
         return await inTurn { [self] in cutFace(file) }
     }
 
@@ -123,7 +127,15 @@ final class PictureLoader: @unchecked Sendable {      // its caches and the queu
         if let hit = faces.object(forKey: key) { return hit }          // another line by the same speaker asked first
         guard faceless.object(forKey: key) == nil else { return nil }
         // Unreadable for now (memory may be short) isn't the same as having no face: only the second is remembered.
-        guard let source = Self.source(file.url), let sheet = CGImageSourceCreateImageAtIndex(source, 0, nil),
+        // Never decoded larger than a sheet is: one from a shared universe can have any size.
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: 1536,
+        ]
+        guard let source = Self.source(file.url),
+              let sheet = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
               let pixels = ImageFiles.rgba(sheet) else { return nil }
         guard let box = FaceCropRules.face(rgba: pixels, width: sheet.width, height: sheet.height),
               let cut = sheet.cropping(to: CGRect(x: box.x, y: box.y, width: box.width, height: box.height)) else {

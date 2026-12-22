@@ -186,7 +186,8 @@ struct SceneStageView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(s.name)
-                .accessibilityHint("Opens their page")
+                .accessibilityHint("Opens the Codex")          // at their page, when they have one
+                .accessibilityIdentifier("stageFace")
             }
             if speakers.count > Self.mostFaces {
                 Button(action: content.openCodex) {
@@ -197,6 +198,7 @@ struct SceneStageView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(speakers.count - Self.mostFaces) more speaking")
                 .accessibilityHint("Opens the Codex")
+                .accessibilityIdentifier("stageFace")
             }
         }
     }

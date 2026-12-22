@@ -568,7 +568,9 @@ struct LayoutGallery: View {
             "Mira of the Fens: I look back at the watch house to see whether a shutter has moved.",
             "Ser Aldous Brook: I pull the gate to behind us, all but a finger's width.",
         ]
-        let entries: [TableEntry] = PlayStageSample.turns.prefix(2).enumerated().map { TableEntry(id: $0.offset, dm: true, text: $0.element) }
+        // The second turn is full of talk, for the faces on the stage and beside the words.
+        let talk = TableEntry(id: 1, dm: true, text: PlayStageSample.talk.body, speech: PlayStageSample.talk.speech)
+        let entries: [TableEntry] = [TableEntry(id: 0, dm: true, text: PlayStageSample.turns[0]), talk]
             + waiting.enumerated().map { TableEntry(id: $0.offset + 2, dm: false, text: $0.element) }
         var state = TableState(storyID: story, title: "The Lantern Road", chapter: 4, entries: entries, live: "", busy: false,
                                seats: [TableSeat(id: ana, name: "Anastasia", character: "Ser Aldous Brook", present: true, active: true,
@@ -584,6 +586,12 @@ struct LayoutGallery: View {
             try? FileManager.default.copyItem(at: LayoutGallery.sample(kind), to: url)
             state.pictures.append(picture)
         }
+        state.speakers = PlayStageSample.speakers
+        var sheet = TablePicture(id: "gallery-joined-sheet")
+        sheet.key = "mira"
+        sheet.sheet = true
+        try? FileManager.default.copyItem(at: LayoutGallery.sample(.sheet), to: TablePictures.url(sheet.id, story: story))
+        state.pictures.append(sheet)
         g.state = state
         return g
     }()
@@ -723,7 +731,7 @@ private struct PlayStageSample: View {
     ]
 
     /// Eight speakers, one of them someone the players don't know, with narration in between.
-    private static let talk = TurnParser.parse("""
+    static let talk = TurnParser.parse("""
         Ser Aldous lifts his lamp. The watch house is full, and everyone talks at once.
 
         {mira|low} "That chain was cut from the inside," Mira says. {narrator}She turns the link over. {mira} "Look at the edge."
@@ -739,7 +747,7 @@ private struct PlayStageSample: View {
         {clerk} "Who said that?"
         {bell_ringer} "Not me."
         """)
-    private static let speakers = ["mira": "Mira of the Fens", "aldous": "Ser Aldous Brook", "captain": "Captain Theodora Wexcombe-Hallow",
+    static let speakers = ["mira": "Mira of the Fens", "aldous": "Ser Aldous Brook", "captain": "Captain Theodora Wexcombe-Hallow",
                                    "ferryman": "Old Pell", "innkeeper": "Bettany", "clerk": "Ivo", "bell_ringer": "Sister Quill"]
 
     private let sections = SceneStageRules.sections(PlayStageSample.turns.indices.map { SceneStageRules.Row(id: $0, isDM: true, turn: $0) })

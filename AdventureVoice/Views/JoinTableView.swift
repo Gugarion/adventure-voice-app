@@ -685,9 +685,12 @@ struct GuestPlayView: View {
             let speech = state.entries.first { $0.id == section.id }?.speech ?? []
             content.speakers = SpeechLines.speakers(speech, known: names).map { key in
                 let name = names[key] ?? ""
-                let page = SpeechLines.page(of: key, name: name, in: guest.world)
                 return StageContent.Speaker(id: key, name: name, sheet: sheets[key]) {
-                    if let page { loreShown = PlayView.LoreLink(id: page) } else { showCodex = true }
+                    if let page = SpeechLines.page(of: key, name: name, in: guest.world) {
+                        loreShown = PlayView.LoreLink(id: page)
+                    } else {
+                        showCodex = true
+                    }
                 }
             }
         }

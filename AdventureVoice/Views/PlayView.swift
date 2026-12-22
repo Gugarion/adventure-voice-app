@@ -109,10 +109,12 @@ struct PlayView: View {
             content.openCodex = { codexAt = .contents }
             content.speakers = SpeechLines.speakers(entry.parsed?.speech ?? [], known: names).map { key in
                 let name = names[key] ?? ""
-                // A look without an entry has its own page, under the key as the guide writes it.
-                let page = SpeechLines.page(of: key, name: name, in: cards)
-                    ?? "guide:" + (session.visualGuide.entries.first { $0.key.lowercased() == key }?.key ?? key)
-                return StageContent.Speaker(id: key, name: name, sheet: sheets[key]) { loreShown = LoreLink(id: page) }
+                return StageContent.Speaker(id: key, name: name, sheet: sheets[key]) {
+                    // A look without an entry has its own page, under the key as the guide writes it.
+                    let page = SpeechLines.page(of: key, name: name, in: cards)
+                        ?? "guide:" + (session.visualGuide.entries.first { $0.key.lowercased() == key }?.key ?? key)
+                    loreShown = LoreLink(id: page)
+                }
             }
         }
         return content

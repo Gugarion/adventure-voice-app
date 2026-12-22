@@ -124,7 +124,7 @@ final class LayoutGalleryUITests: XCTestCase {
     private func checkStageFollows(_ app: XCUIApplication, where place: String) {
         let first = app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier == 'storyStage.picture' AND label BEGINSWITH 'Rain drums'")).firstMatch
-        for _ in 1...8 where !first.waitForExistence(timeout: 1.5) { app.swipeDown() }
+        for _ in 1...12 where !first.waitForExistence(timeout: 1.5) { app.swipeDown() }
         XCTAssertTrue(first.waitForExistence(timeout: 5), "\(place): scrolled back to the first turn, the stage shows \"\(self.stage(app).label)\"")
     }
 
@@ -230,7 +230,7 @@ final class LayoutGalleryUITests: XCTestCase {
             var f = b.frame
             if b.identifier.hasPrefix("storyStage") { return nil }      // the whole picture is a button, with others on it
             if b.label == "Jump to the latest part of the story" { return nil }     // floats over the story on purpose
-            if !barButtons.contains("\(f)"), !onStage.contains(b.label), f.minY < covered {
+            if !barButtons.contains("\(f)"), !onStage.contains(b.label), b.identifier != "stageFace", f.minY < covered {
                 guard f.maxY > covered else { return nil }
                 f = CGRect(x: f.minX, y: covered, width: f.width, height: f.maxY - covered)
             }

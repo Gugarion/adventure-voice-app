@@ -79,5 +79,6 @@ extension GameSession {
 
 extension VisualEntry {
     /// The sheet this character's face can be cut from. Not a kind's or a design's, nor a scene picked as the reference.
+    /// Always the look they were first met with, so a face stays the same through a chapter's changes.
     var faceSheet: String? { kind == "character" && sheet == true ? referenceImage : nil }
 }

@@ -113,11 +113,15 @@ enum SpeechLines {
         }
     }
 
-    /// The Codex page of a speaker among the cards this phone has: by key, else by name.
+    /// The Codex page of a speaker among the cards this phone has: by key, else someone of that name, else someone
+    /// also called that. Never an inn or a ship that shares the name.
     static func page(of key: String, name: String, in cards: [WorldCard]) -> String? {
         if let same = cards.first(where: { $0.id.lowercased() == key }) { return same.id }
         let folded = WorldRules.fold(name)
-        return cards.first { c in ([c.name] + (c.aliases ?? [])).contains { WorldRules.fold($0) == folded } }?.id
+        let beings = cards.filter { ["person", "ruler", "creature"].contains($0.kind) }
+        let found = beings.first { WorldRules.fold($0.name) == folded }
+            ?? beings.first { ($0.aliases ?? []).contains { WorldRules.fold($0) == folded } }
+        return found?.id
     }
 
     struct Block: Hashable, Identifiable {

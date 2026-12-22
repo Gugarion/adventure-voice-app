@@ -77,10 +77,13 @@ extension TablePictures {
 
     /// The sheets that have arrived on a joined phone, of the speakers it knows, by the speaker's key.
     static func sheets(_ pictures: [TablePicture], of speakers: [String: String], story: UUID) -> [String: URL] {
+        let wanted = pictures.filter { p in p.sheet == true && p.key.map { speakers[$0.lowercased()] != nil } == true }
+        guard !wanted.isEmpty else { return [:] }
+        let folder = dir(story)                 // asked once: this runs each time the screen is drawn
         var out: [String: URL] = [:]
-        for p in pictures where p.sheet == true {
-            guard let key = p.key?.lowercased(), speakers[key] != nil, has(p.id, story: story) else { continue }
-            out[key] = url(p.id, story: story)
+        for p in wanted {
+            let file = folder.appendingPathComponent(p.id + ".jpg")
+            if let key = p.key?.lowercased(), FileManager.default.fileExists(atPath: file.path) { out[key] = file }
         }
         return out
     }
