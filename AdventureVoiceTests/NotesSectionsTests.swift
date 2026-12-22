@@ -155,6 +155,9 @@ final class NotesSectionsTests: XCTestCase {
             XCTAssertTrue(saved([Edit(name: name, text: "- New.")], into: modern).contains("## 8. DM Vault (spoilers)\n- New."), name)
         }
         XCTAssertEqual(saved([Edit(name: "DM Vault (spoilers)", text: "New.")], into: "## Cast\nKit.\n## DM Vault\nOld.\n"), "## Cast\nKit.\n## DM Vault\nNew.\n")
+        let chapters = "## Cast\nKit.\n## DM Vault (chapter 1)\nThe bell.\n"
+        XCTAssertTrue(refusal([Edit(name: "DM Vault (chapter 2)", text: "The fog.")], into: chapters).contains("There is no section"))
+        XCTAssertTrue(saved([Edit(name: "DM Vault (chapter 2)", text: "The fog.", isNew: true)], into: chapters).contains("The bell."))
         XCTAssertTrue(saved([Edit(name: "DM's Vault", text: "New.")], into: "## Cast\nKit.\n## DM\u{2019}s Vault\nOld.\n").contains("Vault\nNew."))
         // Its own heading, repeated in the text, isn't kept twice.
         XCTAssertEqual(saved([Edit(name: "Cast", text: "## Cast\n- Kit.")], into: "## Cast\nOld.\n"), "## Cast\n- Kit.\n")
@@ -198,6 +201,8 @@ final class NotesSectionsTests: XCTestCase {
             .contains("also holds \"Magic\""))
         // A list in numbered notes can change freely, and so can the words after a label.
         _ = saved([Edit(name: "Open threads", text: "1. Pay the ferry")], into: "6. Open threads\n1. Find Orla\n2. Pay the ferry\n7. Chapter log\nDusk.\n")
+        XCTAssertTrue(refusal([Edit(name: "Cast", text: "1. Kit\n2. Orla\n3. Wren\n4. Tam")],
+                              into: "3. Cast\n1. Kit\n2. Orla\n3. Wren\n4. Tam\n4. Relationships\nKit owes Orla.\n5. DM Vault\nThe bell.\n").contains("Relationships"))
         _ = saved([Edit(name: "Cast", text: "- Kit: retired.")], into: "**Cast**\n**Kit:** pilot.\n")
         // With "#" headings the DM sees the same sections as the app, so a bold line is only text.
         _ = saved([Edit(name: "Cast", text: "Wren.")], into: "## Cast\n**Friends**\nKit.\n")

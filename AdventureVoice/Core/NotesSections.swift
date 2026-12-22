@@ -407,7 +407,7 @@ enum NotesSections {
 
     /// The section a name means: the full name first, then a heading that only adds a closing bracket ("DM Vault" finds
     /// "DM Vault (spoilers)"). A bracket in the name itself must fit: "Cast (villains)" never means "Cast (allies)".
-    /// Only a Vault is found whatever the brackets, so a second one isn't made by mistake.
+    /// Only a Vault without a bracket is found by a name with one, so a second Vault isn't made by mistake.
     private static func find(_ name: String, sections: [Section], called: [String], exact: Bool) -> Found {
         let wanted = key(name)
         var ways = [called.map { key($0) }, sections.map { key($0.name) }]
@@ -418,14 +418,15 @@ enum NotesSections {
             if hits.count > 1 { return .several(hits.map { called[$0] }) }
         }
         let loose = key(name, bracket: false)
-        let vaults = sections.indices.filter { sections[$0].isVault && key(sections[$0].name, bracket: false) == loose }
+        let vaults = sections.indices.filter { sections[$0].isVault && key(sections[$0].name) == loose }
         if vaults.count == 1 { return .one(vaults[0]) }
         return vaults.isEmpty ? .none : .several(vaults.map { called[$0] })
     }
 
     /// Labels in a section's old text that the new text leaves out. In notes without "#", what follows one may be a
     /// section of its own to the DM. A label is a bold line, or its bold start up to a colon; a line that ends in a
-    /// colon; or a numbered line whose number follows the section's own ("7." in section 6, not its list).
+    /// colon; or a numbered line whose number follows the section's own ("7." in section 6, not its list) or follows
+    /// such a line. A list can reach that number too, so every number that fits stays open.
     private static func lostLabels(_ old: Section, new: String) -> [String] {
         func trimmed(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
         func isItem(_ t: String) -> Bool { t.hasPrefix("- ") || t.hasPrefix("* ") }
@@ -439,15 +440,15 @@ enum NotesSections {
             kept.insert(key(words))
             kept.insert(key(start(words)))
         }
-        var next = number(old.head).map { $0 + 1 }
+        var next = Set(number(old.head).map { [$0 + 1] } ?? [])
         var gone: [String] = []
         for line in lines(old.body) {
             let t = trimmed(line)
             var found: String?
             if isItem(t) {
                 found = nil
-            } else if let n = number(t), n == next {
-                next = n + 1
+            } else if let n = number(t), next.contains(n) {
+                next.insert(n + 1)
                 found = start(t)
             } else if t.hasPrefix("**") || t.hasPrefix("__") {
                 let s = start(t)

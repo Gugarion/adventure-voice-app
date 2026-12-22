@@ -100,7 +100,7 @@ enum UniverseLibrary {
     /// What a player character heading says after those words ("Player character: Mira" -> "Mira"), or nil for any
     /// other heading.
     private static func playerHeading(_ name: String) -> String? {
-        guard let m = name.firstMatch(of: #/(?i)(non[\s\-]?)?player characters?/#), m.1 == nil else { return nil }
+        guard let m = name.firstMatch(of: #/(?i)(non[\s\-]?)?player\s+characters?/#), m.1 == nil else { return nil }
         return name[m.range.upperBound...].trimmingCharacters(in: CharacterSet(charactersIn: "*_:- "))
     }
 
