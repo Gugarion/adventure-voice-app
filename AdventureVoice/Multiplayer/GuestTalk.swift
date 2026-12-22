@@ -40,6 +40,12 @@ extension TableGuest {
             send(.interview(text))
             return true
         }
+        // Sent now, it would turn up as an idea in the story's first vote.
+        if state?.lobby == true {
+            notice = "The host hasn't started the story yet."
+            draft = text
+            return false
+        }
         if let s = state, s.busy && !s.mode.collectsMoves && !usesCloud {
             notice = "The DM is still telling the story. Try again in a moment."
             draft = text

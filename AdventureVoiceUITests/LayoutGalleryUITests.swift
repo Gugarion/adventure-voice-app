@@ -114,8 +114,13 @@ final class LayoutGalleryUITests: XCTestCase {
     /// No picture (StoredImage, found by its identifier) covers any text or runs off the side of the screen.
     private func checkPictures(_ app: XCUIApplication, where place: String) {
         let screen = app.windows.firstMatch.frame
+        // A picture scrolled up under the navigation bar isn't covering the bar's title: only what's below it counts.
+        let bar = app.navigationBars.firstMatch
+        let top = bar.exists ? bar.frame.maxY : screen.minY
+        let below = CGRect(x: screen.minX - 2000, y: top, width: screen.width + 4000, height: max(0, screen.maxY - top))
         let pictures = self.pictures(app).allElementsBoundByIndex
-            .filter(\.exists).map { ($0.label, $0.frame) }.filter { !$0.1.isEmpty && $0.1.intersects(screen) }
+            .filter(\.exists).map { ($0.label, $0.frame.intersection(below)) }
+            .filter { !$0.1.isNull && !$0.1.isEmpty && $0.1.intersects(screen) }
         guard !pictures.isEmpty else { return }
         let texts = app.staticTexts.allElementsBoundByIndex.filter(\.exists)
             .map { ($0.label, $0.frame) }.filter { !$0.1.isEmpty && $0.1.intersects(screen) }

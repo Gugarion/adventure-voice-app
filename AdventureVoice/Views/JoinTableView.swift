@@ -525,6 +525,7 @@ private struct GuestPlayView: View {
         .toolbar {
             // Built only from the few values it shows, so narration moving on doesn't rebuild it while it's open.
             GuestStoryMenu(chapter: state.chapter, unread: me?.unread.count ?? 0, handsFree: settings.handsFree, canTakeBack: state.takeBack == true,
+                           inLobby: state.lobby == true,
                            setHandsFree: { settings.handsFree = $0; if !$0 { talk.cancelAutoListen() } },
                            ask: { asking = AskRequest() }, codex: { PhoneStats.used(.codex); showCodex = true },
                            takeBack: { confirmTakeBack = true }, players: { showPlayers = true },
@@ -1029,12 +1030,14 @@ private struct GuestStoryMenu: View, Equatable {
     let unread: Int
     let handsFree: Bool
     let canTakeBack: Bool
+    let inLobby: Bool                  // nothing to skip or do in secret until the host starts
     let setHandsFree: (Bool) -> Void
     let ask, codex, takeBack, players, tableRules, myCharacter, inbox, secret: () -> Void
     let confess, skip, commands, voices, settings, theme: () -> Void
 
     static func == (a: GuestStoryMenu, b: GuestStoryMenu) -> Bool {
         a.chapter == b.chapter && a.unread == b.unread && a.handsFree == b.handsFree && a.canTakeBack == b.canTakeBack
+            && a.inLobby == b.inLobby
     }
 
     var body: some View {
@@ -1044,7 +1047,7 @@ private struct GuestStoryMenu: View, Equatable {
                 Button("Ask the DM", systemImage: "questionmark.bubble", action: ask)
                 Toggle("Hands-free", systemImage: "ear", isOn: Binding(get: { handsFree }, set: setHandsFree))
                 Button("Confessional", systemImage: "bubble.left.and.text.bubble.right", action: confess)
-                Button("Skip this moment...", systemImage: "forward", action: skip)
+                Button("Skip this moment...", systemImage: "forward", action: skip).disabled(inLobby)
                 Button("Voice commands", systemImage: "waveform.and.mic", action: commands)
             }
             Section("Story") {
@@ -1056,7 +1059,7 @@ private struct GuestStoryMenu: View, Equatable {
                 Button("Players", systemImage: "person.3", action: players)
                 Button("My character", systemImage: "person.crop.square", action: myCharacter)
                 Button(unread > 0 ? "Private messages (\(unread))" : "Private messages", systemImage: "lock", action: inbox)
-                Button("Secret move", systemImage: "eye.slash", action: secret)
+                Button("Secret move", systemImage: "eye.slash", action: secret).disabled(inLobby)
             }
             Section("Settings") {
                 Button("Table rules", systemImage: "slider.horizontal.below.rectangle", action: tableRules)
