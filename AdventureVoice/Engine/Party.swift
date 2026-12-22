@@ -3,7 +3,7 @@ import Foundation
 extension StoryStore {
     /// The player character's name from the bible's "Player character" section (never the DM Vault).
     static func mainCharacter(in bible: String) -> String? {
-        let lines = playerView(of: bible).split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+        let lines = NotesSections.lines(playerView(of: bible)).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         guard let start = lines.firstIndex(where: { l in
             let low = l.lowercased()
             return (l.hasPrefix("#") || l.first?.isNumber == true || l.hasPrefix("**")) && low.contains("player character")

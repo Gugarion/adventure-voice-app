@@ -24,9 +24,8 @@ enum SessionZero {
     }
 
     /// Where session zero ends in Chapter 1's conversation. The story begins at the DM's first save_bible call
-    /// that wasn't refused
-    /// (the end of session zero writes the bible, then the first scene), or at its first text with a scene line
-    /// if it began without saving. `bibleWasEmpty` is whether the chapter started with an empty bible (its frozen
+    /// that wasn't refused (the end of session zero writes the bible, then the first scene), or at its first text
+    /// with a scene line if it began without saving. `bibleWasEmpty` is whether the chapter started with an empty bible (its frozen
     /// copy): a story that came with a bible of its own (an imported one) has no session zero.
     static func state(chapter: Int, messages: [DMMessage], bibleWasEmpty: Bool) -> State {
         guard chapter == 1, bibleWasEmpty else { return .none }

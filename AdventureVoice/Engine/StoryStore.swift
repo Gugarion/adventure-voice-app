@@ -372,6 +372,15 @@ final class StoryStore {
             .sorted { $0.updated > $1.updated }
     }
 
+    /// A story from a text file, named by its first heading or else by the file. Windows line endings are made plain
+    /// first: Swift reads "\r\n" as one character, so the whole file would count as its first line.
+    @discardableResult
+    func importStory(_ raw: String, fileName: String) -> StoryMeta {
+        let text = raw.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+        let heading = text.split(separator: "\n").first { $0.hasPrefix("#") }
+        return createStory(title: heading.map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "# ")) } ?? fileName, bible: text)
+    }
+
     @discardableResult
     func createStory(title: String, bible: String, universe: UniverseMeta? = nil, era: String? = nil, openingNote: String? = nil) -> StoryMeta {
         var s = StoryMeta(title: title)

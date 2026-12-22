@@ -252,10 +252,7 @@ struct LibraryView: View {
                 let ok = url.startAccessingSecurityScopedResource()
                 defer { if ok { url.stopAccessingSecurityScopedResource() } }
                 guard let text = try? String(contentsOf: url, encoding: .utf8) else { return }
-                let heading = text.split(separator: "\n").first { $0.hasPrefix("#") }
-                let title = heading.map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "# ")) }
-                    ?? url.deletingPathExtension().lastPathComponent
-                StoryStore.shared.createStory(title: title, bible: text)
+                StoryStore.shared.importStory(text, fileName: url.deletingPathExtension().lastPathComponent)
                 refresh()
             }
             .confirmationDialog(

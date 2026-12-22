@@ -322,11 +322,8 @@ struct StoryFileImport: View {
                     message = "Couldn't read that file."
                     return
                 }
-                let heading = text.split(separator: "\n").first { $0.hasPrefix("#") }
-                let title = heading.map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "# ")) }
-                    ?? url.deletingPathExtension().lastPathComponent
-                StoryStore.shared.createStory(title: title, bible: text)
-                message = "Added \u{201C}\(title)\u{201D} to your Library."
+                let story = StoryStore.shared.importStory(text, fileName: url.deletingPathExtension().lastPathComponent)
+                message = "Added \u{201C}\(story.title)\u{201D} to your Library."
                 NotificationCenter.default.post(name: StorySync.changed, object: nil)
             }
         }

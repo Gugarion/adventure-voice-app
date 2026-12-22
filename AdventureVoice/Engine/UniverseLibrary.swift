@@ -78,9 +78,23 @@ enum UniverseLibrary {
         return keys
     }
 
-    /// The text of the bible's player character section (template section 2), or "".
+    /// The text under the bible's player character headings, at any level, or "". Missing one would send a player's
+    /// character out with a universe, so a heading inside another section counts too.
     static func playerSection(_ bible: String) -> String {
-        NotesSections.split(bible).filter { !$0.isVault && NotesSections.key($0.name).contains("player character") }.map(\.body).joined()
+        var out = ""
+        var inside: NotesSections.Heading?
+        for line in NotesSections.lines(NotesSections.withoutVaults(bible)) {
+            if let h = NotesSections.heading(line) {
+                if NotesSections.key(h.name).contains("player character") {
+                    inside = h
+                    if let head = h.inlineHead { out += line.dropFirst(head.count) }
+                    continue
+                }
+                if let start = inside, start.marked ? h.marked && h.level <= start.level : true { inside = nil }
+            }
+            if inside != nil { out += line }
+        }
+        return out
     }
 
     /// Which picture group an entry of the visual guide belongs to.

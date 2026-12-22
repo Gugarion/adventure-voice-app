@@ -145,6 +145,26 @@ final class UniverseLibraryTests: XCTestCase {
     func testPlayerSectionOfTheBible() {
         let bible = "# Story\n\n## Premise\nA vale.\n\n## Player character\nMira, a red-haired thief.\n\n## Cast\nGrukk."
         XCTAssertEqual(UniverseLibrary.playerSection(bible).trimmingCharacters(in: .whitespacesAndNewlines), "Mira, a red-haired thief.")
+        // Missing a player's character would send them out with the universe, so every layout counts.
+        for notes in ["## Characters\n### Player character\nMira.\n### Others\nGrukk.\n", "# Story bible\n## 2. Player character\nMira.\n## Cast\nGrukk.\n",
+                      "## Premise\nA vale.\n2. Player character\nMira.\n3. Cast\nGrukk.\n", "**Player character:** Mira.\n**Cast:** Grukk.\n",
+                      "## Player character\r\nMira.\r\n## Cast\r\nGrukk.\r\n"] {
+            let found = UniverseLibrary.playerSection(notes)
+            XCTAssertTrue(found.contains("Mira"), notes)
+            XCTAssertFalse(found.contains("Grukk"), notes)
+        }
+        XCTAssertFalse(UniverseLibrary.playerSection("## Player character\nMira.\n### DM Vault\nTwist.\n").contains("Twist"))
+    }
+
+    func testAnImportedFileWithWindowsLineEndings() {
+        let file = "# The Vale\r\n\r\n## Premise\r\nTone: dark, grim.\r\n\r\n## Player character\r\nMira.\r\n\r\n## DM Vault\r\nTwist.\r\n"
+        let story = store.importStory(file, fileName: "vale")
+        XCTAssertEqual(story.title, "The Vale")
+        XCTAssertEqual(store.bible(for: story), file.replacingOccurrences(of: "\r\n", with: "\n"))
+        XCTAssertEqual(store.importStory("No heading.", fileName: "vale").title, "vale")
+        // One imported before this keeps its line endings, and is still read right.
+        XCTAssertEqual(StoryStore.mainCharacter(in: file), "Mira")
+        XCTAssertEqual(StorySoFar.page(notes: file).about, ["Tone: dark, grim."])
     }
 
     // MARK: Whole files

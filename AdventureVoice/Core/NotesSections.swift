@@ -14,7 +14,8 @@ enum NotesSections {
     static let knownNames = ["premise", "premise and tone", "player character", "player characters", "cast",
                              "world", "world rules", "current state", "open threads", "chapter log", "session zero",
                              "session zero settings", "party", "characters", "places", "factions", "timeline",
-                             "rules of the table"]
+                             "rules of the table", "overview and tone", "art style", "history and timeline",
+                             "recurring characters"]
     private static let vaultNames = ["dm vault", "dm's vault", "universe vault"]
     /// Longest first, so "Premise and tone" isn't read as "Premise".
     private static let namesToFind = (vaultNames + ["vault"] + knownNames).sorted { $0.count > $1.count }
@@ -157,7 +158,10 @@ enum NotesSections {
     private static func layout(_ text: String) -> (sections: [Section], unmarked: Bool) {
         let marked = split(text, unmarked: false)
         if marked.contains(where: { $0.kind == .section && $0.heading?.marked == true && !$0.isVault }) { return (marked, false) }
-        return (split(text, unmarked: true), true)
+        let all = split(text, unmarked: true)
+        // Only a title and a Vault: nothing is written without "#", so new sections can have one.
+        let written = all.compactMap(\.heading?.marked)
+        return (all, written.isEmpty || written.contains(false))
     }
 
     private static func split(_ text: String, unmarked: Bool) -> [Section] {
@@ -293,7 +297,7 @@ enum NotesSections {
         for e in edits {
             let shown = bare(e.name.replacingOccurrences(of: "#", with: ""))
             let index: Int?
-            switch find(e.name, sections: sections, called: called) {
+            switch find(e.name, sections: sections, called: called, exact: e.isNew && !isVaultName(e.name)) {
             case .one(let i): index = i
             case .none: index = nil
             case .several(let fits):
@@ -308,7 +312,7 @@ enum NotesSections {
                 problems.append("\"\(called[index])\" already exists. Leave out new to replace its text.")
                 continue
             }
-            guard used.insert(index.map { "#\($0)" } ?? key(e.name, bracket: false)).inserted else {
+            guard used.insert(index.map { "#\($0)" } ?? key(e.name)).inserted else {
                 problems.append("\"\(shown)\" is in this call twice. Send it once, whole.")
                 continue
             }
@@ -334,6 +338,13 @@ enum NotesSections {
             if was > shrinkFloor, text.count * 5 < was * 2, !e.shorter {
                 problems.append("The new text for \"\(shown)\" is much shorter than the saved one (\(text.count) against \(was) characters). Send the whole section with every fact that still holds, or add shorter: true if you mean to drop the rest.")
                 continue
+            }
+            if unmarked, let old, !e.shorter {
+                let gone = lostLabels(old.body, new: text, sections: sections)
+                if !gone.isEmpty {
+                    problems.append("The saved text of \"\(shown)\" also holds \(gone.map { "\"\($0)\"" }.joined(separator: ", ")), which the new text leaves out. Send the section with that part in it, or add shorter: true if you mean to drop it.")
+                    continue
+                }
             }
             if let index, let old {
                 replaced[index] = rebuilt(old, text: text, isLast: index == sections.count - 1)
@@ -393,14 +404,44 @@ enum NotesSections {
 
     private enum Found { case one(Int), none, several([String]) }
 
-    /// The section a name means: the full name first, then without a closing bracket.
-    private static func find(_ name: String, sections: [Section], called: [String]) -> Found {
-        for bracket in [true, false] {
-            let hits = called.indices.filter { key(called[$0], bracket: bracket) == key(name, bracket: bracket) }
+    /// The section a name means: the full name first, then a heading that only adds a closing bracket ("DM Vault" finds
+    /// "DM Vault (spoilers)"). A bracket in the name itself must fit: "Cast (villains)" never means "Cast (allies)".
+    private static func find(_ name: String, sections: [Section], called: [String], exact: Bool) -> Found {
+        let wanted = key(name)
+        var ways = [called.map { key($0) }, sections.map { key($0.name) }]
+        if !exact { ways.append(sections.map { key($0.name, bracket: false) }) }
+        for keys in ways {
+            let hits = keys.indices.filter { keys[$0] == wanted }
             if hits.count == 1 { return .one(hits[0]) }
             if hits.count > 1 { return .several(hits.map { called[$0] }) }
         }
         return .none
+    }
+
+    /// Lines in a section's old text that look like headings the app doesn't know, and that the new text leaves out.
+    /// In notes without "#", what follows such a line may be a section of its own to the DM.
+    private static func lostLabels(_ old: String, new: String, sections: [Section]) -> [String] {
+        let numbered = sections.contains { $0.heading?.numbered == true }
+        let inline = sections.contains { $0.heading?.inlineHead != nil }
+        var kept = Set<String>()
+        for line in lines(new) {
+            kept.insert(key(line))
+            if let l = label(line, numbered: true, inline: true) { kept.insert(key(l)) }
+        }
+        return lines(old).compactMap { label($0, numbered: numbered, inline: inline) }.filter { !kept.contains(key($0)) }
+    }
+
+    /// The part of a line that reads like a heading: a short line that is all bold or ends in a colon, or, where the
+    /// notes number their headings, a short numbered one. `inline`: the text may follow on the same line.
+    private static func label(_ line: String, numbered: Bool, inline: Bool) -> String? {
+        var t = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        let number = t.prefixMatch(of: #/\d+[.)]\s/#) != nil
+        let bold = t.hasPrefix("**") || t.hasPrefix("__")
+        if inline, number || bold, let colon = t.firstIndex(of: ":") { t = String(t[...colon]) }
+        guard t.count <= 60, !t.hasPrefix("- "), !t.hasPrefix("* "), !key(t).isEmpty else { return nil }
+        let allBold = bold && (t.hasSuffix("**") || t.hasSuffix("__"))
+        guard allBold || t.hasSuffix(":") || (number && numbered) else { return nil }
+        return bare(t)
     }
 
     /// The level a new section gets: the one the notes' sections use.
@@ -412,7 +453,7 @@ enum NotesSections {
     private static func prepare(_ sent: String, name: String, shown: String, vault: Bool, level: Int, flat: Bool, unmarked: Bool,
                                 others: Set<String>) -> Result<String, Refusal> {
         var lines = sent.replacingOccurrences(of: "\r\n", with: "\n").trimmingCharacters(in: .newlines).components(separatedBy: "\n")
-        if let h = heading(lines[0]), key(h.name, bracket: false) == key(name, bracket: false) {
+        if let h = heading(lines[0]), [key(h.name), key(h.name, bracket: false)].contains(key(name)) || key(h.name) == key(name, bracket: false) {
             let sameLine = h.inlineHead.map { String(lines[0].dropFirst($0.count)).trimmingCharacters(in: .whitespaces) }
             lines.removeFirst()
             if let sameLine { lines.insert(sameLine, at: 0) }
@@ -428,7 +469,7 @@ enum NotesSections {
             let h = heading(line)
             if !vault, h?.isVault == true || startsHiding(line) {
                 problems.append("The text for \"\(shown)\" has the line \"\(line.trimmingCharacters(in: .whitespaces))\", which the app reads as the start of the Vault. Secrets go in the DM Vault section; if the line isn't about that, write it as a - list item.")
-            } else if let h, h.marked, h.level <= level, others.contains(key(h.name, bracket: false)) {
+            } else if let h, h.marked, flat || h.level <= level, others.contains(key(h.name, bracket: false)) {
                 problems.append(holds(line))
             } else if unmarked, let h, !h.marked, !h.isVault {
                 problems.append(holds(line))

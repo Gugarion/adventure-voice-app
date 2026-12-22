@@ -68,7 +68,7 @@ enum StorySoFar {
 
     /// The line as a heading, or nil for an ordinary line.
     private static func heading(_ line: String) -> Heading? {
-        let t = line.trimmingCharacters(in: .whitespaces)
+        let t = line.trimmingCharacters(in: .whitespacesAndNewlines)
         let hashes = t.prefix { $0 == "#" }.count
         if hashes > 0 { return Heading(level: hashes, text: String(t.dropFirst(hashes))) }
         let plain = NotesSections.key(t)
@@ -85,7 +85,7 @@ enum StorySoFar {
         var currentLevel = 0
         var skipUntil: Int?                  // inside a denied heading: skip until a heading this level or higher
         var chapter: Int?
-        for raw in notes.components(separatedBy: "\n") {
+        for raw in NotesSections.lines(notes) {
             if let h = heading(raw) {
                 if let s = skipUntil, h.level > s { continue }
                 skipUntil = nil
@@ -142,7 +142,7 @@ enum StorySoFar {
 
     /// A line without its bullet, numbering, markdown and speaker tags.
     static func clean(_ line: String) -> String {
-        var t = StoryText.stripTags(line).trimmingCharacters(in: .whitespaces)
+        var t = StoryText.stripTags(line).trimmingCharacters(in: .whitespacesAndNewlines)
         if let m = t.firstMatch(of: #/^(?:[-*•+]\s+|\d+[.)]\s+)/#) { t = String(t[m.range.upperBound...]) }
         for junk in ["**", "__", "`", "#"] { t = t.replacingOccurrences(of: junk, with: "") }
         return t.trimmingCharacters(in: .whitespaces)

@@ -121,7 +121,7 @@ struct DMToolSpec: Hashable {
     var name: String
     var description: String
     var schema: JSON
-    /// Its input is long and worth streaming as it's written (a whole bible).
+    /// Its input is long and worth streaming as it's written (sections of the bible).
     var streamsInput = false
 }
 
