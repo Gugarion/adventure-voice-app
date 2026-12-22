@@ -71,17 +71,17 @@ jobs:
           if-no-files-found: ignore
 
   # Layout check: the sample screens on an iPhone simulator at large text sizes. Pictures of every screen are
-  # uploaded as the "layout-shots-1" and "layout-shots-2" artifacts, pass or fail. Free on a public repository.
-  # Two halves side by side: one job for everything neared its time limit.
+  # uploaded as the "layout-shots-1" to "layout-shots-3" artifacts, pass or fail. Free on a public repository.
+  # Three parts side by side: one job for everything, and later one for each half, ran out of time.
   layout:
-    name: layout (${{ matrix.half }})
+    name: layout (${{ matrix.part }})
     runs-on: macos-latest
-    # One job took up to 72 min; each new screen adds a few minutes.
+    # A part takes 35 to 60 min; each new screen adds a few minutes.
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        half: [1, 2]
+        part: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
       - name: Use the newest Xcode on the runner
@@ -96,16 +96,21 @@ jobs:
         run: xcodegen generate
       - name: Open the sample screens at large text sizes
         env:
-          HALF: ${{ matrix.half }}
+          PART: ${{ matrix.part }}
         run: |
-          # Half 1 runs only these; half 2 skips only these, so it gets every other test, a newly added one too.
-          FIRST_HALF="testPictures testSummary testLobby testFaces testFaceSection testTips testSheetFix
+          # Parts 1 and 2 run only their own list; part 3 skips both, so it gets every other test, a newly added one too.
+          PART_1="testPictures testSummary testLobby testFaces testFaceSection testTips testSheetFix
             testNamePageGuest testTableRules testTableRulesWizard testCodexGuest testPrivacy testSharedScreen
             testThemeEditor testTours testUniverse testUniverseEraGone testRowActions testSharedScreenInStarlight"
-          PICK=-skip-testing
-          if [ "$HALF" = 1 ]; then PICK=-only-testing; fi
+          PART_2="testHome testHomeFirst testHomeAll testHomeInParchment testPlay testPlayNoPicture testPlayGroup
+            testPlaySpeakers testPlayJoined testPlayInParchment testPlayInStarlight"
+          case "$PART" in
+            1) PICK=-only-testing; LIST="$PART_1" ;;
+            2) PICK=-only-testing; LIST="$PART_2" ;;
+            *) PICK=-skip-testing; LIST="$PART_1 $PART_2" ;;
+          esac
           SELECT=()
-          for t in $FIRST_HALF; do SELECT+=("$PICK:AdventureVoiceUITests/LayoutGalleryUITests/$t"); done
+          for t in $LIST; do SELECT+=("$PICK:AdventureVoiceUITests/LayoutGalleryUITests/$t"); done
           # The newest iPhone Pro Max simulator on the runner (the biggest phone, like the one it's played on).
           DEVICE=$(xcrun simctl list devices available | grep -E "iPhone [0-9]+ Pro Max" | tail -1 \
                    | sed -E 's/^ *(iPhone [^(]*[^ (]) *\(.*/\1/')
@@ -131,6 +136,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: layout-shots-${{ matrix.half }}
+          name: layout-shots-${{ matrix.part }}
           path: ${{ runner.temp }}/layout-shots
           if-no-files-found: warn
