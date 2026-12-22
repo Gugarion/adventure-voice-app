@@ -285,7 +285,9 @@ private struct HomeCard: View {
     var body: some View {
         Button(action: open) {
             VStack(alignment: .leading, spacing: 6) {
-                CoverPicture(url: cover).frame(height: HomePage.pictureHeight)
+                // Decoration: the words below say it all. Left readable, the whole button would take on the picture's
+                // identifier, and the layout check would say it covers its own title.
+                CoverPicture(url: cover).frame(height: HomePage.pictureHeight).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.headline).foregroundStyle(.theme(.text)).lineLimit(3)
                     if news { UniverseNewsLabel() }
