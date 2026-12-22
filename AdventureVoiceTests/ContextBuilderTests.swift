@@ -83,6 +83,45 @@ final class ContextBuilderTests: XCTestCase {
         XCTAssertTrue(long.hasSuffix("The gate creaks open."), "a turn too long by itself loses its beginning")
         XCTAssertTrue(long.hasPrefix(ContextBuilder.lastSceneHead + "\nThe road goes on."))
         XCTAssertLessThanOrEqual(ContextBuilder.tokens(long), b.budget.lastScene)
+        let unspaced = b.lastSceneText([String(repeating: "\u{9053}", count: 20_000)])
+        XCTAssertGreaterThan(unspaced.count, ContextBuilder.lastSceneHead.count + 1_000, "a language without spaces keeps its end too")
+    }
+
+    func testTheHandoverKeepsWhoSpeaksAndLeavesOutTheRest() {
+        let turn = """
+            The door gives.
+            {pip|whispering} "Something is still trying."
+            {kit} "Then we go in."
+            [[scene: a cellar door | cast: kit, pip | place: cellar]]
+            [[snap]]
+            [[your call: kit]] Kit reaches for the latch.
+            A) Stop
+            B) Knock first
+            """
+        let messages = [
+            DMMessage.table("Begin Chapter 2."), DMMessage(.dm, [.text(turn)]),
+            DMMessage(.table, [.said("How many coins do I have?", by: nil)]), DMMessage(.dm, [.text("[You have 12 coins.]")]),
+        ]
+        let scene = ChapterHandover.lastScene(of: messages)
+        XCTAssertEqual(scene.texts, ["""
+            The door gives.
+            {pip|whispering} "Something is still trying."
+            {kit} "Then we go in."
+            Kit reaches for the latch.
+            """])
+        XCTAssertEqual(scene.place, "cellar")
+        XCTAssertFalse(ChapterHandover.isOutOfCharacter("[You have 12 coins.] The road bends."))
+        XCTAssertFalse(ChapterHandover.isOutOfCharacter("[[scene: a road | cast: kit]]"))
+    }
+
+    func testTheHandoverLeavesOutSessionZero() {
+        let messages = [
+            DMMessage.table("Begin Chapter 1."), DMMessage(.dm, [.text("What kind of story?")]),
+            DMMessage(.table, [.said("A quiet one.", by: nil)]),
+            DMMessage(.dm, [.text("Then here we go."), .toolCall(DMToolCall(id: "b", name: "save_bible", input: [:])), .text("The road bends.")]),
+        ]
+        let state = SessionZero.state(chapter: 1, messages: messages, bibleWasEmpty: true)
+        XCTAssertEqual(ChapterHandover.lastScene(of: messages, setup: state).texts, ["The road bends."])
     }
 
     func testTheHandoverReadsTheLastTurnsWithoutMarkersOrHiddenExchanges() {

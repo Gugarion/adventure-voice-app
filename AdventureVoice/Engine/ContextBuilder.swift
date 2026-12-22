@@ -211,7 +211,7 @@ struct ContextBuilder {
         return "- \(e.id) · \(e.kind.rawValue) · \(e.name)" + (hook.isEmpty ? "" : ": \(hook)")
     }
 
-    static let lastSceneHead = "# Where the last chapter stopped (its last turns, word for word; the players have read them: carry on from here, don't tell them again)"
+    static let lastSceneHead = "# Where the last chapter stopped (its last turns, word for word: after the short \"Previously...\" recap, carry on from here; don't retell them in full)"
 
     /// The previous chapter's last turns within budget, or "" when there are none. The end matters most: earlier
     /// turns are left out first, and a last turn too long by itself loses its beginning.
@@ -236,7 +236,9 @@ struct ContextBuilder {
         if let r = cut.range(of: ". "), cut.distance(from: cut.startIndex, to: r.upperBound) < limit / 2 {
             return String(cut[r.upperBound...])
         }
-        return cut.split(separator: " ").dropFirst().joined(separator: " ")
+        guard let space = cut.firstIndex(where: \.isWhitespace) else { return cut }     // a language without spaces
+        let rest = cut[space...].trimmingCharacters(in: .whitespacesAndNewlines)
+        return rest.isEmpty ? cut : rest
     }
 
     /// Text cut to a token budget at a sentence or word end.

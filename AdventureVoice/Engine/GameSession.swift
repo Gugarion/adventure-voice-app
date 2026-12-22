@@ -275,16 +275,27 @@ final class GameSession: ObservableObject {
         // bible (a chapter frozen by an older build keeps its copy).
         let worldText = frozen("world") {
             let before = story.chapter > 1
-                ? ChapterHandover.lastScene(of: store.messages(for: story, chapter: story.chapter - 1)) : .init()
+                ? lastScene(ofChapter: story.chapter - 1) : .init()
             return context.frozenWorld(world, party: partyEntries, place: before.place.flatMap(worldPlace),
                                        chapter: story.chapter, lastScene: before.texts)
         }
         frozenWorld = worldText
+        // An empty bible means session zero, except after Chapter 1: a chapter that ended before the DM saved one
+        // still hands over its last scene.
+        let bibleOnly = worldText.isEmpty || (bibleWasEmpty && story.chapter == 1)
         instructions = DMInstructions.story(appRules: rules, framework: store.framework(),
                                             universe: (universe?.isEmpty ?? true) ? nil : universe,
-                                            bible: worldText.isEmpty || bible.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                                ? bible : bible + "\n\n" + worldText)
+                                            bible: bibleOnly ? bible : bible + "\n\n" + worldText)
         rebuildEntries()
+    }
+
+    /// The end of an earlier chapter, without the setup talk at the start of Chapter 1.
+    private func lastScene(ofChapter chapter: Int) -> ChapterHandover.Scene {
+        let told = store.messages(for: story, chapter: chapter)
+        let url = store.dir(story).appendingPathComponent("chapters/ch\(chapter)-bible-at-start.md")
+        let bible = try? String(contentsOf: url, encoding: .utf8)
+        let empty = bible.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? false
+        return ChapterHandover.lastScene(of: told, setup: SessionZero.state(chapter: chapter, messages: told, bibleWasEmpty: empty))
     }
 
     /// Called when the play screen opens.
