@@ -54,6 +54,7 @@ enum UniverseRules {
         var visible: [WorldEntry] = []
         var sealed: [WorldEntry] = []
         var leftOutChanged: [String] = []
+        let untold = WorldRules.untoldNames(w)
         for var e in w.entries {
             guard !storyKinds.contains(e.kind), e.tier != .claim, e.status != .retired, !leaveOut.contains(e.id) else { continue }
             if endedInPlay(e, base: base) {
@@ -64,7 +65,8 @@ enum UniverseRules {
                 }
             }
             e = fresh(e)
-            let shown = e.common || e.tableKnows
+            // A design named after something the table hasn't heard of is as hidden as that is.
+            let shown = (e.common || e.tableKnows) && !(e.kind == .design && WorldRules.holds(e.name, untold))
             let hasSecret = !(e.secret ?? "").isEmpty || !e.knownBy.isEmpty || e.seenStatus != nil || e.links.contains(where: \.isPrivate)
             if mode == .sealed && (!shown || hasSecret) { sealed.append(e) }
             if shown {

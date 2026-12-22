@@ -659,16 +659,27 @@ final class GameSession: ObservableObject {
         setVoice(narrator.cast(key: key, description: entry?.voice ?? "", engine: engine, avoid: used), for: key)
     }
 
+    var toldCache: (raw: [String], told: [String])?      // toldTexts()
+
     struct Speaker: Identifiable { var key: String; var name: String; var description: String?; var id: String { key } }
 
     /// Everyone who has a voice or could speak, as far as the host may know: voiced speakers first, then other
-    /// characters in the guide.
+    /// characters in the guide. One the world record still keeps from them is there once they have spoken, under the
+    /// name the story used, or without a name.
     var speakers: [Speaker] {
-        let looks = hostLooks, hidden = Set(unseenByHost.map(\.id))
+        let seen = hostWorldView, withheld = withheldNames(shown: seen.flatMap { [$0.name] + $0.aliases })
+        let shown = Set(seen.map(\.id)), looks = self.looks(shown: shown, withheld: withheld)
+        let hidden = Set(world.entries.filter { $0.kind != .design && !$0.isLookUp && !shown.contains($0.id) }.map(\.id))
+        let told = toldTexts()
         var out: [Speaker] = voices.keys.sorted().compactMap { k in
-            let e = looks.first { $0.key == k }
-            guard e != nil || (visualGuide.entry(k) == nil && !hidden.contains(k)) else { return nil }
-            return Speaker(key: k, name: e?.name ?? k.capitalized, description: e?.voice)
+            if let e = looks.first(where: { $0.key == k }) { return Speaker(key: k, name: e.name, description: e.voice) }
+            let name = visualGuide.entry(k)?.name ?? k.replacingOccurrences(of: "-", with: " ").capitalized
+            if visualGuide.entry(k) == nil, !hidden.contains(k), !withheld.contains(WorldRules.fold(name)) {
+                return Speaker(key: k, name: name, description: nil)
+            }
+            guard Self.hasSpoken(k, in: told) else { return nil }
+            let named = told.contains { StoryText.stripTags($0).range(of: name, options: .caseInsensitive) != nil }
+            return Speaker(key: k, name: named ? name : "Someone not named yet", description: nil)
         }
         for e in looks where e.kind == "character" && voices[e.key] == nil {
             out.append(Speaker(key: e.key, name: e.name, description: e.voice))

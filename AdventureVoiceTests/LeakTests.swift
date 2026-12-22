@@ -145,6 +145,31 @@ final class LeakTests: XCTestCase {
         let withheld: Set<String> = [WorldRules.fold("Lord Vane")]
         for t in ["Vane", "Lord Vane", "old lord vane"] { XCTAssertTrue(WorldRules.givesAway(t, withheld), t) }
         for t in ["Van", "Bram", ""] { XCTAssertFalse(WorldRules.givesAway(t, withheld), t) }
+        XCTAssertFalse(WorldRules.givesAway("Vane", withheld, shown: ["Lady Vane"]), "a word of a name everyone knows")
+        XCTAssertTrue(WorldRules.givesAway("Lord Vane", withheld, shown: ["Lady Vane"]))
+    }
+
+    func testADesignNamedAfterSomethingHiddenIsHiddenToo() throws {
+        let w = World(entries: [WorldEntry(id: "hand", kind: .faction, name: "Crimson Hand", known: "Killers."),
+                                WorldEntry(id: "badge", kind: .design, name: "Crimson Hand badge", revealed: true)])
+        let badge = VisualEntry(key: "badge", kind: SharedDesignRules.kind, name: "Crimson Hand badge", look: "a red palm")
+        XCTAssertTrue(Codex.visibleLooks([badge], hidden: [w.entries[0]]).isEmpty)
+        XCTAssertEqual(Codex.visibleLooks([badge], hidden: []).count, 1)
+        let s = UniverseRules.split(w, mode: .sealed)
+        XCTAssertTrue(s.world.entries.isEmpty)
+        XCTAssertEqual(Set(s.sealed.map(\.id)), ["hand", "badge"])
+    }
+
+    func testALookUpHidesNothingFromOthersAndGivesWayToTheDM() {
+        var e = WorldEntry(id: "bram", kind: .custom, name: "Bram", known: "", knownBy: [.init(character: "kit", version: "The smith you met.")])
+        e.source = .keeper
+        var w = World(entries: [e])
+        let look = VisualEntry(key: "bram", kind: "character", name: "Bram", look: "a smith")
+        XCTAssertEqual(Codex.visibleLooks([look], hidden: w.entries, withheld: WorldRules.withheldNames(w, shown: [])).count, 1)
+        XCTAssertFalse(UniverseLibrary.Hidden(w).holds(key: "bram", name: "Bram"))
+        XCTAssertNil(WorldRules.text(of: w.entries[0], for: "mira", openWorld: true))
+        w = WorldRules.apply([.init(id: "bram", known: "The king's brother.", revealed: true)], to: w, by: .dm, chapter: 1).world
+        for c in ["kit", "mira"] { XCTAssertEqual(WorldRules.text(of: w.entries[0], for: c, openWorld: false), "The king's brother.", c) }
     }
 
     func testASecretMoveHasNoLabel() {
@@ -160,6 +185,8 @@ final class LeakTests: XCTestCase {
         for t in ["KITRUN", "KITHIDE", "WHOISTHERE", "shot"] { XCTAssertFalse(mira.contains(t), t) }
         for t in ["{kit|low} Go.", "[[options: mira]]", "B) Climb"] { XCTAssertTrue(mira.contains(t), t) }
         XCTAssertFalse(TurnParser.spoken(turn, keys: []).contains("Climb"))
+        XCTAssertEqual(TurnParser.spoken("[[options: kit]]\nA) Run\nB) Hide\n{bram} Hurry.\n[[ shot: wide | scene: a hall ]]", keys: ["mira"]), "{bram} Hurry.",
+                       "what everyone sees after the options is read to everyone")
         XCTAssertEqual(TurnParser.spoken("Rain.\nA) Run\nB) Hide\nC) Wait", keys: []), "Rain.\nA) Run\nB) Hide\nC) Wait")
     }
 
@@ -169,12 +196,17 @@ final class LeakTests: XCTestCase {
         let guide = VisualGuide(style: "", entries: [VisualEntry(key: "bram", kind: "character", name: "Bram", look: "a smith"), cellar,
                                                      VisualEntry(key: "rider", kind: "character", name: "Truename", look: "a scar")])
         let hidden = UniverseLibrary.Hidden(world())
-        let out = UniverseLibrary.exportGuide(guide, players: [], readyMade: [], pictures: Set(UniverseManifest.PictureGroup.allCases), hidden: hidden)
+        let out = UniverseLibrary.exportGuide(guide, players: [], readyMade: [], pictures: Set(UniverseManifest.PictureGroup.allCases),
+                                              sealed: world().entries, hidden: hidden)
         XCTAssertEqual(out.guide.entries.map(\.key), ["bram"])
         XCTAssertEqual(out.secret.map(\.key), ["cellar", "rider"])
         XCTAssertNil(out.secret[0].referenceImage)
         XCTAssertFalse(out.files.contains("cellar.png"))
         XCTAssertTrue(out.leftOut.isEmpty, "the host isn't told of it either")
+        // Its entry isn't in the file (dead in play, say): nothing would hide the look in the new story, so it stays behind.
+        let alone = UniverseLibrary.exportGuide(guide, players: [], readyMade: [], pictures: [], sealed: [], hidden: hidden)
+        XCTAssertEqual(alone.guide.entries.map(\.key), ["bram"])
+        XCTAssertTrue(alone.secret.isEmpty)
         // A player's character shared on purpose goes, whether or not the record calls it shown.
         let own = UniverseLibrary.exportGuide(guide, players: ["cellar"], readyMade: ["cellar"], pictures: [], hidden: hidden)
         XCTAssertTrue(own.guide.entries.contains { $0.key == "cellar" })

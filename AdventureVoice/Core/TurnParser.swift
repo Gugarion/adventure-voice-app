@@ -161,16 +161,20 @@ enum TurnParser {
                 if line.contains("]]") { inScene = false }
                 continue
             }
-            if let key = optionsMarker(line) {
-                skipping = !mine.contains(key)
-            } else if line.lowercased().hasPrefix("[[scene") {
-                inScene = !line.contains("]]")
-                skipping = false
-                continue
-            } else if skipping, line.hasPrefix("[[") {
-                skipping = false
+            if line.hasPrefix("[[") {
+                if let key = optionsMarker(line) {
+                    skipping = !mine.contains(key)
+                    if skipping { continue }
+                } else if YourCallRules.marker(line) != nil {
+                    skipping = false            // the options after it are that question's
+                } else if line.firstMatch(of: #/(\[\[|\|)\s*scene\s*:/#.ignoresCase()) != nil {
+                    inScene = !line.contains("]]")
+                    continue
+                }
             }
-            if !skipping { out.append(tagged) }
+            // Only another player's options go: anything else after them is told to everyone, as on screen.
+            if skipping, OptionLine.match(line) != nil { continue }
+            out.append(tagged)
         }
         return out.joined(separator: "\n").trimmingCharacters(in: .newlines)
     }

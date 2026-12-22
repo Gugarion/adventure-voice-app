@@ -93,7 +93,7 @@ enum Codex {
         }
         var taken = Set(items.flatMap { [$0.1.name] + $0.1.aliases }.map(WorldRules.fold))
         // A hidden entry's names, so a guide look never names it.
-        taken.formUnion(unseen.flatMap { [$0.name] + $0.aliases }.map(WorldRules.fold))
+        taken.formUnion(unseen.filter { !$0.isLookUp }.flatMap { [$0.name] + $0.aliases }.map(WorldRules.fold))
         for e in visibleLooks(guide, hidden: unseen) {
             let name = e.name.trimmingCharacters(in: .whitespaces)
             // A look of a listed entry, by id or name, is on that entry's page already.

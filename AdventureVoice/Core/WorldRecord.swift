@@ -86,6 +86,10 @@ struct WorldEntry: Codable, Identifiable, Hashable {
         return knower.version == nil ? status : knower.status ?? seenStatus ?? status
     }
 
+    /// A name players looked up that the DM hasn't written about: only the askers' answers are private, so it makes
+    /// nothing else (a look, a voice, the name) a secret.
+    var isLookUp: Bool { source == .keeper && known.isEmpty }
+
     /// True when the whole table knows it: shown to everyone, whatever single characters believe on top.
     var tableKnows: Bool { revealed && (knownBy.isEmpty || audience == .all) }
 

@@ -141,14 +141,29 @@ enum WorldRules {
     /// Every name (folded) that a reader who sees `shown` (each name they're given) mustn't come across: those of the
     /// entries they can't see and those only other characters know.
     static func withheldNames(_ world: World, shown: [String]) -> Set<String> {
-        let entries = world.entries.filter { $0.kind != .design }
+        let entries = world.entries.filter { $0.kind != .design && !$0.isLookUp }
         return Set(entries.flatMap { [$0.name] + $0.allNames }.map(fold)).subtracting(shown.map(fold)).subtracting([""])
     }
 
-    /// Whether a word or phrase gives one of these names away: it is the name, holds it, or is a word of it.
-    static func givesAway(_ term: String, _ withheld: Set<String>) -> Bool {
+    /// The names the whole table hasn't been told.
+    static func untoldNames(_ world: World) -> Set<String> { withheldNames(world, shown: toldNames(world)) }
+
+    /// The names the whole table knows.
+    static func toldNames(_ world: World) -> [String] {
+        world.entries.filter { $0.kind != .design && ($0.common || $0.tableKnows) }.flatMap { [$0.name] + $0.names }
+    }
+
+    /// Whether a longer name ("Crimson Hand sigil") holds one of these.
+    static func holds(_ name: String, _ withheld: Set<String>) -> Bool {
+        let t = " " + fold(name) + " "
+        return withheld.contains { t.contains(" \($0) ") }
+    }
+
+    /// Whether a word or phrase gives one of these names away: it is the name, holds it, or is a word of it (unless
+    /// it's a word of a `shown` name too).
+    static func givesAway(_ term: String, _ withheld: Set<String>, shown: [String] = []) -> Bool {
         let t = " " + fold(term) + " "
-        guard t.count > 2 else { return false }
+        guard t.count > 2, !shown.contains(where: { " \(fold($0)) ".contains(t) }) else { return false }
         return withheld.contains { t.contains(" \($0) ") || " \($0) ".contains(t) }
     }
 
@@ -227,6 +242,10 @@ enum WorldRules {
                 if t.isEmpty { emptied.append(field) } else { apply(t) }
             }
             text(p.name, "name") { e.name = $0 }
+            if e.isLookUp, source != .keeper, !(p.known ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                // The DM's own words take the place of the answers players got to their look-ups.
+                for j in e.knownBy.indices { e.knownBy[j].version = nil; e.knownBy[j].status = nil }
+            }
             text(p.known, "known") { e.known = $0 }
             text(p.secret, "secret") { e.secret = $0 }
             if let look = p.look {

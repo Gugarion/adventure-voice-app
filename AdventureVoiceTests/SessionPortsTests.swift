@@ -658,7 +658,8 @@ extension SessionPortsTests {
         session.updateWorld([WorldRules.Patch(id: "warden", revealed: true)], by: .dm)
         XCTAssertEqual(Set(session.speakers.map(\.key)), ["bram", "warden"])
         XCTAssertTrue(GameSession.hasSpoken("warden", in: ["{warden|low} Halt."]))
-        XCTAssertFalse(GameSession.hasSpoken("warden", in: ["The warden waits."]))
+        XCTAssertTrue(GameSession.hasSpoken("warden", in: ["Dark. { Warden | low} Halt."]))
+        XCTAssertFalse(GameSession.hasSpoken("warden", in: ["The warden waits.", "{warden-two} Halt."]))
     }
 
     func testASecretMoveLeavesNoLineButItsAnswerIsATurnOfItsOwn() {

@@ -48,10 +48,14 @@ enum NamePages {
 
 extension Codex {
     /// The looks a reader may see: none for an entry hidden from them, by its id or by any of its names, and none
-    /// under a name they don't know (`withheld`, from WorldRules.withheldNames).
+    /// under a name they don't know (`withheld`, from WorldRules.withheldNames), nor a design named after one.
     static func visibleLooks(_ guide: [VisualEntry], hidden: [WorldEntry], withheld: Set<String> = []) -> [VisualEntry] {
+        let hidden = hidden.filter { !$0.isLookUp }
         let ids = Set(hidden.map(\.id))
         let names = Set(hidden.flatMap { [$0.name] + $0.aliases + $0.allNames }.map(WorldRules.fold)).union(withheld)
-        return guide.filter { !ids.contains($0.key) && !names.contains(WorldRules.fold($0.name)) }
+        return guide.filter {
+            !ids.contains($0.key) && !names.contains(WorldRules.fold($0.name))
+                && !($0.kind == SharedDesignRules.kind && WorldRules.holds($0.name, names))
+        }
     }
 }

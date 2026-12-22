@@ -20,4 +20,20 @@ extension GameSession {
                        notes: e.notes.isEmpty ? nil : e.notes)
         }
     }
+
+    /// The latest DM turn as one player gets it, when it has options written for each player: for their own sealed
+    /// file in iCloud, since the table's file there is one for everyone.
+    func ownLatestEntry(for p: PartyPlayer) -> TableEntry? {
+        guard let turn = latestDMTurn, turn.parsed?.playerOptions.isEmpty == false else { return nil }
+        return Self.tableEntries([turn], latest: turn.id, keys: p.optionKeys).last
+    }
+
+    /// The latest turns as the story told them to everyone, speaker tags included: without any player's own options
+    /// or the scene line, which may name someone nobody has met. Worked out again only when a turn changes; the turn
+    /// being written is added each time.
+    func toldTexts() -> [String] {
+        let raw = Self.storyEntries(entries).suffix(Self.tableEntryCount).map(\.text)
+        if toldCache?.raw != raw { toldCache = (raw, raw.map { TurnParser.spoken($0, keys: []) }) }
+        return (toldCache?.told ?? []) + (liveText.isEmpty ? [] : [TurnParser.spoken(liveText, keys: [])])
+    }
 }

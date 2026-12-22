@@ -148,12 +148,14 @@ enum UniverseLibrary {
             if NamePages.entry(for: e, in: World(entries: sealed)) != nil { e.plates = nil }
             if e.plates?.isEmpty == true { e.plates = nil }
             // A look the story hasn't shown goes with the secrets, as words: a picture would lie open in the file.
-            if !players.contains(e.key), hidden.holds(key: e.key, name: e.name) {
+            if !players.contains(e.key), hidden.holds(key: e.key, name: e.name, design: e.kind == SharedDesignRules.kind) {
                 e.referenceImage = nil
                 e.sheet = nil
                 e.plates = nil
                 e.layers = e.layers?.map { var l = $0; l.sheet = nil; return l }
-                secret.append(e)
+                // Only with the sealed entry that keeps it hidden in the new story; without one it would lie open there.
+                let name = WorldRules.fold(e.name)
+                if sealed.contains(where: { s in s.id == e.key || ([s.name] + s.allNames).contains { WorldRules.fold($0) == name } }) { secret.append(e) }
                 continue
             }
             if pictures.contains(group(of: e)) {
@@ -175,15 +177,18 @@ enum UniverseLibrary {
     struct Hidden {
         var ids: Set<String> = []
         var names: Set<String> = []
+        var shown: [String] = []
 
         init() {}
         init(_ world: World) {
-            let shown = world.entries.filter { $0.common || $0.tableKnows }
-            ids = Set(world.entries.filter { $0.kind != .design && !($0.common || $0.tableKnows) }.map(\.id))
-            names = WorldRules.withheldNames(world, shown: shown.flatMap { [$0.name] + $0.names })
+            ids = Set(world.entries.filter { $0.kind != .design && !$0.isLookUp && !($0.common || $0.tableKnows) }.map(\.id))
+            names = WorldRules.untoldNames(world)
+            shown = WorldRules.toldNames(world)
         }
 
-        func holds(key: String, name: String) -> Bool { ids.contains(key) || names.contains(WorldRules.fold(name)) }
+        func holds(key: String, name: String, design: Bool = false) -> Bool {
+            ids.contains(key) || names.contains(WorldRules.fold(name)) || (design && WorldRules.holds(name, names))
+        }
     }
 
     /// Packs a story's universe, as it stands in the story. A story that started in an era already holds that era's
@@ -251,7 +256,7 @@ enum UniverseLibrary {
             if !open.isEmpty { files[UniversePackage.biblePath] = Data(open.utf8) }
             if o.secrets == .sealed, bible != open { sealedBible = bible }
         }
-        let terms = store.pronunciations(for: s).filter { $0.scope != .everywhere && !WorldRules.givesAway($0.term, hidden.names) }
+        let terms = store.pronunciations(for: s).filter { $0.scope != .everywhere && !WorldRules.givesAway($0.term, hidden.names, shown: hidden.shown) }
             .map { p -> Pronunciation in var p = p; p.scope = .universe; return p }
         if !terms.isEmpty { files[UniversePackage.pronunciationsPath] = try encoder.encode(terms) }
 

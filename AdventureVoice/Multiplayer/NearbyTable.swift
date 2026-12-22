@@ -804,12 +804,10 @@ extension GameSession {
         state.theme = tableTheme
         let waiting = waitingCorrections(by: playerID)
         state.corrections = waiting.isEmpty ? nil : waiting
-        // What the story has told so far, as the DM wrote it (speaker tags included), with the turn being written.
-        // Never one player's own options or the scene line, which may name someone nobody has met.
-        let told = (Self.storyEntries(entries).suffix(Self.tableEntryCount).map(\.text) + [liveText]).map { TurnParser.spoken($0, keys: []) }
-        state.voices = tableVoices(for: cards, told: told)
+        let told = toldTexts(), withheld = withheldNames(for: cards)
+        state.voices = tableVoices(for: cards, told: told, withheld: withheld)
         state.screenPlaysSound = SharedScreen.soundFlag(hostWants: party.screenSound, screenAtTable: phoneTable.hasScreen)
-        state.pronunciations = tablePronunciations(for: cards, told: told)
+        state.pronunciations = tablePronunciations(told: told, withheld: withheld)
         state.version = TableWire.version
         state.planSpan = party.planSpan
         state.planEnds = planEnds

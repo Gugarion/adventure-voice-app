@@ -77,30 +77,44 @@ extension GameSession {
     /// The visual guide's looks the host may see (Codex.visibleLooks): the lists, pages and menus use only these.
     var hostLooks: [VisualEntry] {
         let seen = hostWorldView                    // built once: it's the costly part
-        let ids = Set(seen.map(\.id))
-        return Codex.visibleLooks(visualGuide.entries, hidden: world.entries.filter { $0.kind != .design && !ids.contains($0.id) },
-                                  withheld: WorldRules.withheldNames(world, shown: seen.flatMap { [$0.name] + $0.aliases }))
+        return looks(shown: Set(seen.map(\.id)), withheld: withheldNames(shown: seen.flatMap { [$0.name] + $0.aliases }))
     }
 
     /// The names a reader of these cards mustn't come across. The players' own characters sit at the table, so
     /// everyone knows theirs.
     func withheldNames(for cards: [WorldCard]) -> Set<String> {
-        WorldRules.withheldNames(world, shown: cards.flatMap { [$0.name] + ($0.aliases ?? []) }
-                                 + party.players.flatMap { [$0.name, $0.character] } + [mainCharacter?.name].compactMap { $0 })
+        withheldNames(shown: cards.flatMap { [$0.name] + ($0.aliases ?? []) })
     }
 
-    /// Whether the story has let this character speak, in any of these texts as the DM wrote them ({key} or {key|mood}).
+    func withheldNames(shown: [String]) -> Set<String> {
+        var known = shown
+        for p in party.players { known += [p.name, p.character] }
+        if let m = mainCharacter { known.append(m.name) }
+        return WorldRules.withheldNames(world, shown: known)
+    }
+
+    /// Whether the story has let this character speak, in any of these texts as the DM wrote them ({key} or
+    /// {key|mood}, read the way the narrator reads them: spaces and capitals don't count).
     static func hasSpoken(_ key: String, in texts: [String]) -> Bool {
-        texts.contains { $0.range(of: "{\(key)}", options: .caseInsensitive) != nil || $0.range(of: "{\(key)|", options: .caseInsensitive) != nil }
+        let key = key.lowercased()
+        return texts.contains { text in
+            text.split(separator: "{", omittingEmptySubsequences: false).dropFirst().contains { part in
+                guard let end = part.firstIndex(where: { $0 == "|" || $0 == "}" }) else { return false }
+                return part[..<end].trimmingCharacters(in: .whitespaces).lowercased() == key
+            }
+        }
     }
 
     /// The looks a reader of these cards may know of: none of an entry the cards leave out, except the players' own
     /// characters, whom the whole table sees.
     func looks(for cards: [WorldCard]) -> [VisualEntry] {
-        let shown = Set(cards.map(\.id))
+        looks(shown: Set(cards.map(\.id)), withheld: withheldNames(for: cards))
+    }
+
+    func looks(shown: Set<String>, withheld: Set<String>) -> [VisualEntry] {
         let hidden = world.entries.filter { $0.kind != .design && !shown.contains($0.id) }
         let own = Set(party.players.compactMap { NamePages.look(of: $0, in: visualGuide.entries)?.key } + [mainCharacter?.key].compactMap { $0 })
-        let visible = Set(Codex.visibleLooks(visualGuide.entries, hidden: hidden, withheld: withheldNames(for: cards)).map(\.key))
+        let visible = Set(Codex.visibleLooks(visualGuide.entries, hidden: hidden, withheld: withheld).map(\.key))
         return visualGuide.entries.filter { visible.contains($0.key) || own.contains($0.key) }
     }
 

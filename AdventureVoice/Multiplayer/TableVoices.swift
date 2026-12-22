@@ -143,11 +143,12 @@ extension GameSession {
     }
 
     /// The voices one reader gets: none of a character their cards leave out (the voice list would name them), unless
-    /// the story has let that character speak. Then the voice goes, so their lines sound, without the name.
-    func tableVoices(for cards: [WorldCard], told: [String]) -> TableVoiceSet {
+    /// the story has let that character speak. Then the voice goes, so their lines sound, without the name. Every
+    /// clip is listed from the start (an id says nothing), so it's on the phone before the first line that needs it.
+    func tableVoices(for cards: [WorldCard], told: [String], withheld: Set<String>) -> TableVoiceSet {
         var set = tableVoices
-        let looks = Set(self.looks(for: cards).map(\.key)), withheld = withheldNames(for: cards)
-        let hidden = Set(world.entries.filter { $0.kind != .design }.map(\.id)).subtracting(cards.map(\.id))
+        let looks = Set(self.looks(shown: Set(cards.map(\.id)), withheld: withheld).map(\.key))
+        let hidden = Set(world.entries.filter { $0.kind != .design && !$0.isLookUp }.map(\.id)).subtracting(cards.map(\.id))
         for key in Array(set.characters.keys) {
             let known = visualGuide.entry(key) != nil ? looks.contains(key)
                 : !hidden.contains(key) && !withheld.contains(WorldRules.fold(key.replacingOccurrences(of: "-", with: " ")))
@@ -155,14 +156,11 @@ extension GameSession {
             set.names[key] = nil
             if !Self.hasSpoken(key, in: told) { set.characters[key] = nil }
         }
-        let used = Set(([set.narrator] + Array(set.characters.values)).map(\.voice))
-        set.clips = set.clips.filter(used.contains)
         return set
     }
 
     /// How to say names, for one reader: none of a name their cards leave out, unless the story has used it.
-    func tablePronunciations(for cards: [WorldCard], told: [String]) -> [Pronunciation]? {
-        let withheld = withheldNames(for: cards)
+    func tablePronunciations(told: [String], withheld: Set<String>) -> [Pronunciation]? {
         let list = Pronunciation.effective(pronunciations).filter { p in
             !WorldRules.givesAway(p.term, withheld) || told.contains { $0.range(of: p.term, options: .caseInsensitive) != nil }
         }
@@ -174,6 +172,8 @@ extension GameSession {
         guard tableVoices.clips.contains(id), let v = CustomVoices.voice(id), v.shareable, let c = TableVoices.clip(id) else { return nil }
         var sent = c
         sent.voice.shareWithTable = nil         // the owner's choice isn't the guest's to pass on
+        sent.voice.name = "Table voice"         // whose voice it is comes with the voice list, once this player may know
+        sent.voice.description = ""
         return sent
     }
 
