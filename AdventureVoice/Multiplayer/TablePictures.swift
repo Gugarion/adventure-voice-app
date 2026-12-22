@@ -77,8 +77,8 @@ extension TablePictures {
 }
 
 extension GameSession {
-    /// The pictures other phones should have: each shown scene's chosen picture, every reference picture
-    /// in the visual guide and the pictures of the world entries that phone may see (`cards`).
+    /// The pictures other phones should have: each shown scene's chosen picture, the reference pictures
+    /// of the looks that phone may know of and the pictures of the world entries that phone may see (`cards`).
     func tablePictures(for entries: [Entry], cards: [WorldCard]) -> [TablePicture] {
         var out: [TablePicture] = []
         for e in entries where e.role == .dm {
@@ -87,7 +87,7 @@ extension GameSession {
                 out.append(TablePicture(id: Self.pictureID(p.file), entry: e.id))
             }
         }
-        for v in visualGuide.entries {
+        for v in looks(for: cards) {
             if let file = v.referenceImage { out.append(TablePicture(id: Self.pictureID(file), key: v.key, name: v.name)) }
         }
         for c in cards {

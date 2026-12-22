@@ -164,8 +164,8 @@ struct NamePageView: View {
                     if s.claim { ClaimMark() }
                     if !s.text.isEmpty { Text(s.text) }
                     if DMDescribe.isThin(s.text), let e = page.entry { describeRow(e) }
-                    if let e = page.entry, !e.aliases.isEmpty {
-                        Text("Also called " + e.aliases.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary)
+                    if !s.aliases.isEmpty {
+                        Text("Also called " + s.aliases.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary)
                     }
                 }
             }

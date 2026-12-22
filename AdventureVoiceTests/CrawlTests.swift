@@ -29,13 +29,13 @@ final class CrawlTests: XCTestCase {
             log.append(e(.emoji, cy, "😂", "C", turn: turn))
             log.append(e(.decided, turn == 4 ? cy : nil, turn == 4 ? "Lower Bo in a bucket" : "Open the well", "A", turn: turn))
         }
-        log.append(e(.meanwhile, bo, "pockets the coin", turn: 4))
+        for turn in 2...5 { log.append(e(.meanwhile, bo, "pockets the coin", turn: turn)) }
         log.append(e(.vote, ana, "choice", "B", turn: 9, chapter: 2))
         let a = Crawl.awards(log, chapter: 1, name: name)
         XCTAssertEqual(a.first, "Wildest idea that won: Cy's \u{201C}Lower Bo in a bucket\u{201D}")
         XCTAssertTrue(a.contains("Lone wolf: Bo voted against the party 2 times"))
         XCTAssertTrue(a.contains("Laughed hardest: Cy (4 😂), most of all at \u{201C}Shout down it\u{201D}"))
-        XCTAssertFalse(a.contains { $0.hasPrefix("Busiest Meanwhile") }, "once isn't busy")
+        XCTAssertFalse(a.contains { $0.contains("Meanwhile") }, "an award would tell the table who acts in secret")
         XCTAssertTrue(Crawl.awards(log, chapter: 3, name: name).isEmpty)
     }
 

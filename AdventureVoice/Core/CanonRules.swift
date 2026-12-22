@@ -64,8 +64,11 @@ enum CanonRules {
         e.firstChapter = 1
         e.lastChapter = 1
         e.revealed = false
+        e.audience = nil
         e.knownBy = []
+        for i in e.links.indices { e.links[i].knownBy = nil }
         if ownStatus {
+            e.seenStatus = nil
             e.status = .active
             e.retiredBecause = nil
         }
@@ -77,7 +80,7 @@ enum CanonRules {
         let before = Dictionary((base?.entries ?? []).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         return Set(mine.entries.filter { e in
             guard let b = before[e.id] else { return true }
-            return b.status != e.status || b.retiredBecause != e.retiredBecause
+            return b.status != e.status || b.seenStatus != e.seenStatus || b.retiredBecause != e.retiredBecause
         }.map(\.id))
     }
 
@@ -104,8 +107,13 @@ enum CanonRules {
         e.firstChapter = mine.firstChapter
         e.lastChapter = mine.lastChapter
         e.revealed = mine.revealed
+        e.audience = mine.audience
         e.knownBy = mine.knownBy
+        for i in e.links.indices {
+            if let l = mine.links.first(where: { $0.rel == e.links[i].rel && $0.to == e.links[i].to }) { e.links[i].knownBy = l.knownBy }
+        }
         if ownStatus {
+            e.seenStatus = mine.seenStatus
             e.status = mine.status
             e.retiredBecause = mine.retiredBecause
         }

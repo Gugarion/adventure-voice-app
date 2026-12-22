@@ -24,11 +24,12 @@ extension GameSession {
         if let universe = store.universeContext(for: story) {
             parts.append("# Universe notes\n\n" + StoryStore.playerView(of: universe))
         }
-        if !visualGuide.entries.isEmpty {
-            parts.append("# Visual guide\n\n" + visualGuide.entries.map { "- \($0.name) (\($0.kind)): \($0.look)" }.joined(separator: "\n"))
-        }
         // The world as the asker's character knows it (the host's character when the host asks); never a secret.
         let cards = asker.flatMap { party.player($0) != nil ? worldCards(for: $0) : nil } ?? hostWorldCards
+        let looks = self.looks(for: cards)
+        if !looks.isEmpty {
+            parts.append("# Visual guide\n\n" + looks.map { "- \($0.name) (\($0.kind)): \($0.look)" }.joined(separator: "\n"))
+        }
         if !cards.isEmpty {
             parts.append("# Lore glossary\n\n" + cards.map { "- \($0.name): \($0.text)" }.joined(separator: "\n"))
         }
@@ -67,7 +68,7 @@ extension GameSession {
         let text = reply.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let term else { return text.isEmpty ? "The DM has nothing to add." : text }
         if text.isEmpty || text.uppercased().hasPrefix("UNKNOWN") { return "The story hasn't told you about \(term) yet." }
-        keepLookedUp(term: term, text: text)
+        keepLookedUp(term: term, text: text, asker: asker)
         return text
     }
 

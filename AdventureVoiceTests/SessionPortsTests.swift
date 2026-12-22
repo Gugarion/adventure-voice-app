@@ -601,6 +601,57 @@ final class SessionPortsTests: XCTestCase {
 // MARK: The world record in a session
 
 extension SessionPortsTests {
+    func testHiddenLooksStayOutOfAskTheDMAndTheTablesPictures() {
+        let session = makeSession()
+        var party = Party()
+        party.players = [PartyPlayer(name: "Host", character: "Kit", characterKey: "kit"),
+                         PartyPlayer(name: "Sam", character: "Mira Fen", characterKey: "mira")]
+        session.party = party
+        let sam = party.players[1].id
+        _ = session.runTool(DMToolCall(id: "l", name: "save_looks", input: ["style": "Ink", "entries": [
+            ["key": "kit", "kind": "character", "name": "Kit", "look": "short copper hair"],
+            ["key": "warden", "kind": "character", "name": "Hidden Warden", "look": "a tall figure in a horned helm"],
+        ]]), invalid: [], truncated: false)
+        session.updateWorld([WorldRules.Patch(id: "warden", kind: .person, name: "Hidden Warden", known: "Waits below."),
+                             WorldRules.Patch(id: "kit", kind: .person, name: "Kit", known: "A lamplighter.",
+                                              knownBy: [WorldEntry.Knowing(character: "kit")])], by: .dm)
+        for asker in [sam, nil] {
+            let t = session.askContext(asker: asker)
+            XCTAssertFalse(t.contains("Hidden Warden") || t.contains("horned helm"))
+            XCTAssertTrue(t.contains("short copper hair"), "a player's own character is never hidden")
+        }
+        XCTAssertFalse(session.describeContext().contains("Hidden Warden"))
+        // Both lists the phones get their pictures from (TablePictures.swift) read this one.
+        XCTAssertEqual(session.looks(for: session.worldCards(for: sam)).map(\.key), ["kit"])
+        session.updateWorld([WorldRules.Patch(id: "warden", revealed: true)], by: .dm)
+        XCTAssertTrue(session.askContext(asker: sam).contains("horned helm"))
+    }
+
+    func testALookedUpNameIsOnlyForTheOneWhoAsked() {
+        let session = makeSession()
+        var party = Party()
+        party.players = [PartyPlayer(name: "Host", character: "Kit", characterKey: "kit"),
+                         PartyPlayer(name: "Sam", character: "Mira Fen", characterKey: "mira")]
+        session.party = party
+        let sam = party.players[1].id
+        session.keepLookedUp(term: "The low door", text: "It opens at dusk.", asker: sam)
+        XCTAssertTrue(session.worldCards(for: sam).contains { $0.name == "The low door" })
+        XCTAssertFalse(session.hostWorldCards.contains { $0.name == "The low door" })
+        XCTAssertFalse(session.worldCards(for: nil).contains { $0.name == "The low door" })
+    }
+
+    func testASecretMoveLeavesNoLineButItsAnswerIsATurnOfItsOwn() {
+        let session = makeSession()
+        session.messages = [.table("Begin Chapter 1"), DMMessage(.dm, [.text("The road bends.")]),
+                            .table("[[secret from Sam]] Sam does this in secret: pockets the coin"),
+                            DMMessage(.dm, [.text("A lamp goes out.")])]
+        session.rebuildEntries()
+        XCTAssertFalse(session.entries.contains { $0.text.contains("Sam") || $0.text.contains("secret") })
+        let turns = session.entries.filter { $0.role == .dm }
+        XCTAssertEqual(turns.map(\.text), ["The road bends.", "A lamp goes out."])
+        XCTAssertEqual(turns.compactMap(\.dmTurn), [0, 1])
+    }
+
     func testTheDMsWorldToolSavesAndEachPlayerSeesTheirOwnPart() throws {
         let session = makeSession()
         var party = Party()

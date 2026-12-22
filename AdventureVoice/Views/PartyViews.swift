@@ -437,7 +437,7 @@ struct PrivateScreenView: View {
                             .disabled(reply.trimmingCharacters(in: .whitespaces).isEmpty || session.phase == .thinking
                                       || TypedText.isOverLimit(reply))
                         } footer: {
-                            Text("The others will only see that \(name) did something in secret, plus whatever their characters could notice.")
+                            Text("The others see nothing of it, unless their characters could notice.")
                         }
                     }
                 }

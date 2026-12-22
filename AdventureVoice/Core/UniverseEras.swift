@@ -132,7 +132,8 @@ enum UniverseEras {
         p.form = p.form.map { UniversePackage.capped($0, 200) }
         p.retire = p.retire.map { UniversePackage.capped($0, 1_000) }
         p.knownBy = p.knownBy.map { $0.prefix(50).map { k in
-            WorldEntry.Knowing(character: UniversePackage.capped(k.character, maxID), version: k.version.map { UniversePackage.capped($0) })
+            WorldEntry.Knowing(character: UniversePackage.capped(k.character, maxID), version: k.version.map { UniversePackage.capped($0) },
+                               names: k.names.map { $0.prefix(20).map { UniversePackage.capped($0, 200) } })
         } }
         p.addLinks = p.addLinks.map(cleaned)
         p.removeLinks = p.removeLinks.map(cleaned)
@@ -143,6 +144,7 @@ enum UniverseEras {
         links.filter { $0.to.count <= maxID }.prefix(20).map { l in
             var l = l
             l.on = l.on.map { UniversePackage.capped($0, 200) }
+            l.knownBy = l.knownBy.map { $0.prefix(50).map { UniversePackage.capped($0, maxID) } }
             return l
         }
     }

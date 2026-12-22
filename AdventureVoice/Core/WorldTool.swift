@@ -16,6 +16,7 @@ enum WorldTool {
             "properties": [
                 "rel": ["type": "string", "enum": .array(relations), "description": "wears, flies and built in style point at a design saved with save_looks (a house flies its sigil, a guard wears the livery, a castle is built in the house style). Who is linked to the owner by serves, member of, part of, seat of or rules shows its designs too."],
                 "to": ["type": "string", "description": "The id of the entry it links to."],
+                "knownBy": ["type": "array", "items": ["type": "string"], "description": "Only when the link itself is a secret (a hidden parent, a spy's real master): the visual guide keys of the characters who know of it. Nobody else sees the link. When it comes out, add the same link again with an empty list."],
             ],
             "required": ["rel", "to"],
             "additionalProperties": false,
@@ -30,7 +31,7 @@ enum WorldTool {
                 "known": ["type": "string", "description": "What the players have learned about it, 1 to 3 plain sentences, in-world."],
                 "secret": ["type": "string", "description": "What only you know about it. Never shown to anyone at the table."],
                 "common": ["type": "boolean", "description": "True when everyone in the world would know it."],
-                "revealed": ["type": "boolean", "description": "True once the story has shown it to the whole table."],
+                "revealed": ["type": "boolean", "description": "True once the story has shown it to the whole table. Everyone then reads known; characters in knownBy with a version of their own read that instead. Leave it out when only the characters in knownBy know it."],
                 "knownBy": [
                     "type": "array",
                     "description": "Characters who know it, by their visual guide key, each with their own version when it differs from known (it may be wrong or incomplete). Merged with the saved list per character.",
@@ -39,6 +40,7 @@ enum WorldTool {
                         "properties": [
                             "character": ["type": "string"],
                             "version": ["type": "string", "description": "Only when this character believes something other than known."],
+                            "names": ["type": "array", "items": ["type": "string"], "description": "Names of it that only this character knows (the true name behind a mask). Never put such a name in aliases, which everyone who knows the entry can read."],
                         ],
                         "required": ["character"],
                         "additionalProperties": false,
@@ -47,6 +49,7 @@ enum WorldTool {
                 "addLinks": ["type": "array", "items": link],
                 "removeLinks": ["type": "array", "items": link],
                 "status": ["type": "string", "enum": .array(statuses)],
+                "seenStatus": ["type": "string", "enum": .array(statuses), "description": "Only when the true status is a secret (a death one character saw): what everyone outside knownBy still believes. Set it to the true status when the truth comes out."],
                 "retire": ["type": "string", "description": "Takes the entry out of play, with the reason (it is kept, never deleted)."],
                 "confirm": ["type": "boolean", "description": "Confirms a player's claim, which makes it canon."],
             ],
@@ -98,6 +101,11 @@ extension DMToolRules {
                 let c = k.character.trimmingCharacters(in: .whitespaces)
                 k.character = characters[WorldRules.fold(c)] ?? WorldRules.slug(c)
                 return k
+            }
+            p.addLinks = p.addLinks?.map { l in
+                var l = l
+                l.knownBy = l.knownBy?.map { characters[WorldRules.fold($0.trimmingCharacters(in: .whitespaces))] ?? WorldRules.slug($0) }
+                return l
             }
             return p
         }

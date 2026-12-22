@@ -14,9 +14,10 @@ extension GameSession {
         if let universe = store.universeContext(for: story) {
             parts.append("# Universe notes\n\n" + String(StoryStore.playerView(of: universe).prefix(4000)))
         }
-        let cards = worldCards(for: nil).filter { !$0.text.isEmpty }.prefix(60)
+        let known = worldCards(for: nil)
+        let cards = known.filter { !$0.text.isEmpty }.prefix(60)
         if !cards.isEmpty { parts.append("# Lore the table knows\n\n" + cards.map { "- \($0.name): \($0.text)" }.joined(separator: "\n")) }
-        let looks = visualGuide.entries.filter { !$0.look.isEmpty }.prefix(40).map { e -> String in
+        let looks = self.looks(for: known).filter { !$0.look.isEmpty }.prefix(40).map { e -> String in
             let what = e.kind == KindRules.kind ? "a made-up people" : e.kind == SharedDesignRules.kind ? "a shared design" : e.kind
             let kind = visualGuide.kind(of: e).map { ", one of the \($0.name)" } ?? ""
             return "- \(e.name) (\(what)\(kind)): \(String(e.look.prefix(240)))"

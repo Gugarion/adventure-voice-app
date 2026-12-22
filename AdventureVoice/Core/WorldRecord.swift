@@ -37,6 +37,18 @@ struct WorldEntry: Codable, Identifiable, Hashable {
     var lastChapter: Int = 1
     /// Why it was retired, kept so a lost fact is never silent.
     var retiredBecause: String? = nil
+    /// Who an entry shown to the table is for, when it also has a known-by list. Missing (older stories): the
+    /// list alone. Read it through `tableKnows`.
+    var audience: Audience? = nil
+    /// What those who don't know the truth take its status to be (a death only one character saw reads as active).
+    var seenStatus: Status? = nil
+
+    enum Audience: String, Codable, CaseIterable {
+        /// The whole table; the known-by list only adds a character's own version.
+        case all
+        /// Only the characters on the known-by list.
+        case listed
+    }
 
     enum Kind: String, Codable, CaseIterable {
         case land, realm, ruler, house, faction, settlement, place, person, people, creature, vehicle,
@@ -61,6 +73,17 @@ struct WorldEntry: Codable, Identifiable, Hashable {
         var character: String
         /// This character's own version, when it differs from `known`.
         var version: String? = nil
+        /// Names of it only this character knows (a true name behind a mask).
+        var names: [String]? = nil
+    }
+
+    /// True when the whole table knows it: shown to everyone, whatever single characters believe on top.
+    var tableKnows: Bool { revealed && (knownBy.isEmpty || audience == .all) }
+
+    /// Every name in use for it, those only some characters know included. For the DM's own look-ups only.
+    var allNames: [String] {
+        (names + knownBy.flatMap { $0.names ?? [] }.map { $0.trimmingCharacters(in: .whitespaces) }.filter { $0.count >= 3 })
+            .sorted { $0.count > $1.count }
     }
 
     /// Every name the story uses for it, longest first.
@@ -78,6 +101,10 @@ struct WorldLink: Codable, Hashable {
     var to: String
     /// Where a design shows on this entry, when that's not its usual place ("on the shield").
     var on: String? = nil
+    /// The characters who know of this link. Missing or empty: everyone who sees both ends.
+    var knownBy: [String]? = nil
+
+    var isPrivate: Bool { !(knownBy ?? []).isEmpty }
 
     enum Relation: String, Codable, CaseIterable {
         case swornTo = "sworn to", rules, holds, seatOf = "seat of", locatedIn = "located in", partOf = "part of",

@@ -192,18 +192,25 @@ struct ContextBuilder {
     static func entryText(_ e: WorldEntry, in w: World) -> String {
         var s = "- \(e.id) · \(e.kind.rawValue) · \(e.name)"
         if !e.aliases.isEmpty { s += " (also \(e.aliases.joined(separator: ", ")))" }
-        if e.status != .active { s += " [\(e.status.rawValue)]" }
+        if let others = e.seenStatus { s += " [\(e.status.rawValue); those not in Known by think: \(others.rawValue)]" }
+        else if e.status != .active { s += " [\(e.status.rawValue)]" }
         if e.tier == .claim { s += " [player's claim, unconfirmed]" }
         if e.tier == .locked { s += " [fixed by the host]" }
         if !e.known.isEmpty { s += ": " + e.known }
         if let secret = e.secret, !secret.isEmpty { s += " SECRET: " + secret }
         if !e.links.isEmpty {
-            s += " Links: " + e.links.map { "\($0.rel.rawValue) \(w.entry($0.to)?.name ?? $0.to)" }.joined(separator: "; ") + "."
+            s += " Links: " + e.links.map { l in
+                "\(l.rel.rawValue) \(w.entry(l.to)?.name ?? l.to)" + (l.isPrivate ? " (only \((l.knownBy ?? []).joined(separator: ", ")) know)" : "")
+            }.joined(separator: "; ") + "."
         }
         if e.common { s += " Common knowledge." }
         if !e.knownBy.isEmpty {
-            s += " Known by: " + e.knownBy.map { k in k.version.map { "\(k.character) (believes: \($0))" } ?? k.character }
-                .joined(separator: ", ") + "."
+            s += e.tableKnows ? " The whole table knows it. Known by: " : " Known by: "
+            s += e.knownBy.map { k in
+                let own = [k.version.map { "believes: \($0)" },
+                           (k.names ?? []).isEmpty ? nil : "alone knows the name \((k.names ?? []).joined(separator: ", "))"].compactMap { $0 }
+                return k.character + (own.isEmpty ? "" : " (\(own.joined(separator: "; ")))")
+            }.joined(separator: ", ") + "."
         } else if !e.revealed && !e.common {
             s += " Not yet revealed."
         }

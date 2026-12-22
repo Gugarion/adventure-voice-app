@@ -42,7 +42,7 @@ enum UniverseRules {
     /// named, and how many more the host hasn't discovered.
     static func changedInPlay(_ w: World, base: World?) -> (named: [WorldEntry], hidden: Int) {
         let all = w.entries.filter { !storyKinds.contains($0.kind) && $0.tier != .claim && endedInPlay($0, base: base) }
-        let named = all.filter { $0.common || $0.revealed }
+        let named = all.filter { ($0.common || $0.tableKnows) && $0.seenStatus == nil }
         return (named, all.count - named.count)
     }
 
@@ -60,17 +60,21 @@ enum UniverseRules {
                 switch changed[e.id] ?? .leaveOut {
                 case .leaveOut: leftOutChanged.append(e.id); continue
                 case .keepAsNow: break
-                case .backToActive: e.status = .active; e.retiredBecause = nil
+                case .backToActive: e.status = .active; e.seenStatus = nil; e.retiredBecause = nil
                 }
             }
             e = fresh(e)
-            let shown = e.common || e.revealed
-            let hasSecret = !(e.secret ?? "").isEmpty || !e.knownBy.isEmpty
+            let shown = e.common || e.tableKnows
+            let hasSecret = !(e.secret ?? "").isEmpty || !e.knownBy.isEmpty || e.seenStatus != nil || e.links.contains(where: \.isPrivate)
             if mode == .sealed && (!shown || hasSecret) { sealed.append(e) }
             if shown {
                 var open = e
                 open.secret = nil
                 open.knownBy = []
+                open.audience = nil
+                open.status = e.seenStatus ?? e.status
+                open.seenStatus = nil
+                open.links.removeAll(where: \.isPrivate)
                 visible.append(open)
             }
         }

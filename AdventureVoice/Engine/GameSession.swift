@@ -706,6 +706,8 @@ final class GameSession: ObservableObject {
         // An Apply now exchange changes the turn it answers instead of making one (Core/ApplyNow.swift): `applying`
         // holds that turn (nil when there's none), its text and notes before the exchange, and the answer so far.
         var applying: (target: Int?, text: String, notes: [String], reply: String)?
+        // A secret move leaves no line of its own, but the DM's answer is still a new turn.
+        var afterSecretMove = false
         for (index, m) in messages.enumerated() {
             if ApplyNow.isRequest(m) {
                 let target = out.lastIndex { $0.role == .dm }
@@ -747,14 +749,17 @@ final class GameSession: ObservableObject {
                 let result = text.hasPrefix("[[party choice]]")
                     ? party.choiceResults[Party.resultKey(chapter: story.chapter, message: index)] : nil
                 let fate = m.texts.lazy.compactMap(FateCheck.outcome(inNote:)).first
+                if text.hasPrefix("[[secret from ") { afterSecretMove = true }
                 text = Self.publicView(of: text)
                 if !text.isEmpty { out.append(Entry(id: out.count, role: .player, text: text, result: result, fate: fate, setup: setup)) }
             } else if !text.isEmpty {
-                if let last = out.last, last.role == .dm, last.setup == setup {       // same DM turn, split by a tool call
+                let newTurn = afterSecretMove
+                afterSecretMove = false
+                if !newTurn, let last = out.last, last.role == .dm, last.setup == setup {       // same DM turn, split by a tool call
                     let merged = last.text + "\n" + text
                     out[out.count - 1].text = merged
                     out[out.count - 1].parsed = TurnParser.parse(merged)
-                } else if let last = out.last, last.role == .dm, last.setup {
+                } else if !newTurn, let last = out.last, last.role == .dm, last.setup {
                     // The DM's reply that ends session zero and opens the story: the setup's words become a turn
                     // of their own, and the story's first scene keeps the turn number the whole reply had (its
                     // pictures are filed under it).

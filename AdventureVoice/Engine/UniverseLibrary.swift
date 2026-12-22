@@ -308,7 +308,8 @@ enum UniverseLibrary {
     /// Stops a universe whose eras wouldn't arrive as written: the maker hears of it, not the people who add it.
     private static func checkEras(_ t: UniverseTimeline, secrets: [UniverseEraSecrets], canon: CanonRules.Canon) throws {
         for e in t.eras {
-            if let p = e.world.first(where: { !($0.secret ?? "").isEmpty || !($0.knownBy ?? []).isEmpty }) {
+            if let p = e.world.first(where: { !($0.secret ?? "").isEmpty || !($0.knownBy ?? []).isEmpty || $0.seenStatus != nil
+                || ($0.addLinks ?? []).contains(where: \.isPrivate) }) {
                 throw DMError(message: "The era \(e.id) gives away a secret of \(p.id): it belongs in the sealed part.")
             }
         }

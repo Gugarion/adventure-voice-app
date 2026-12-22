@@ -77,6 +77,16 @@ extension GameSession {
     /// The visual guide's looks the host may see (Codex.visibleLooks): the lists, pages and menus use only these.
     var hostLooks: [VisualEntry] { Codex.visibleLooks(visualGuide.entries, hidden: unseenByHost) }
 
+    /// The looks a reader of these cards may know of: none of an entry the cards leave out, except the players' own
+    /// characters, whom the whole table sees.
+    func looks(for cards: [WorldCard]) -> [VisualEntry] {
+        let shown = Set(cards.map(\.id))
+        let hidden = world.entries.filter { $0.kind != .design && !shown.contains($0.id) }
+        let own = Set(party.players.compactMap { NamePages.look(of: $0, in: visualGuide.entries)?.key } + [mainCharacter?.key].compactMap { $0 })
+        let visible = Set(Codex.visibleLooks(visualGuide.entries, hidden: hidden).map(\.key))
+        return visualGuide.entries.filter { visible.contains($0.key) || own.contains($0.key) }
+    }
+
     /// "Reveal to me (spoiler)": the host chose to see one entry in full, secret included. Only on this phone.
     func revealToHost(_ id: String) {
         guard world.entry(id) != nil else { return }
@@ -116,14 +126,22 @@ extension GameSession {
         store.saveWorld(w, for: story)
     }
 
-    /// A name a player looked up (Ask the DM's look-up), answered only from what the players have seen: a new
-    /// entry the whole table can read. A name the world already has is left as the DM wrote it.
-    func keepLookedUp(term: String, text: String) {
+    /// A name a player looked up (Ask the DM's look-up), answered from what that player has seen: a new entry.
+    /// With several players only the one who asked gets it, since the answer may rest on what they alone know. A name
+    /// the world already has is left as the DM wrote it.
+    func keepLookedUp(term: String, text: String, asker: UUID?) {
         guard world.find(term) == nil else { return }
         var id = WorldRules.slug(term)
         var n = 2
         while world.entry(id) != nil { id = WorldRules.slug(term) + "-\(n)"; n += 1 }
-        updateWorld([WorldRules.Patch(id: id, kind: .custom, name: term, known: text, revealed: true)], by: .keeper)
+        var p = WorldRules.Patch(id: id, kind: .custom, name: term, known: text)
+        if party.isMultiplayer {
+            let seat = asker.flatMap { party.player($0) }
+            let character = asker == nil ? hostCharacterID : seat.flatMap { WorldWire.characterID(key: $0.characterKey, name: $0.character) }
+            guard let character else { return }
+            p.knownBy = [WorldEntry.Knowing(character: character)]
+        } else { p.revealed = true }
+        updateWorld([p], by: .keeper)
     }
 
     /// The picture of an entry on this phone: its own painted one, else its visual guide entry's reference picture.

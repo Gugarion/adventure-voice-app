@@ -86,37 +86,45 @@ enum WorldRules {
         var claim: Bool
         var status: WorldEntry.Status
         var links: [WorldLink]
+        var aliases: [String] = []
     }
 
-    /// True when this character knows the entry: common knowledge, on its known-by list, or revealed to the
-    /// whole table with no known-by list.
+    /// True when this character knows the entry: common knowledge, on its known-by list, or shown to the whole
+    /// table.
     static func knows(_ character: String, _ e: WorldEntry) -> Bool {
         if e.common { return true }
         if e.knownBy.contains(where: { $0.character == character }) { return true }
-        return e.revealed && e.knownBy.isEmpty
+        return e.tableKnows
     }
 
     /// What a viewer may see. `openWorld` is the table setting that shows every entry's known text to everyone.
     static func view(_ world: World, for viewer: Viewer, openWorld: Bool = false) -> [Seen] {
         var visible: [Seen] = []
         let ids = Set(world.entries.filter { !$0.isRetired }.map(\.id))
-        func seen(_ e: WorldEntry, text: String, secret: String?) -> Seen {
-            Seen(id: e.id, kind: e.kind, name: e.name, text: text, secret: secret, claim: e.tier == .claim,
-                 status: e.status, links: e.links.filter { ids.contains($0.to) })
+        // `character` nil: the whole table. `all`: the DM, or an entry the host unlocked.
+        func seen(_ e: WorldEntry, text: String, character: String? = nil, all: Bool = false) -> Seen {
+            let knower = e.knownBy.first { $0.character == character }
+            let privateNames = all ? e.knownBy.flatMap { $0.names ?? [] } : knower?.names ?? []
+            let links = e.links.filter { l in
+                ids.contains(l.to) && (all || !l.isPrivate || character.map { (l.knownBy ?? []).contains($0) } == true)
+            }
+            return Seen(id: e.id, kind: e.kind, name: e.name, text: text, secret: all ? e.secret : nil,
+                        claim: e.tier == .claim, status: all || knower != nil ? e.status : e.seenStatus ?? e.status,
+                        links: links, aliases: e.aliases + privateNames.filter { !e.aliases.contains($0) })
         }
         for e in world.entries where !e.isRetired {
             switch viewer {
             case .dm:
-                visible.append(seen(e, text: e.known, secret: e.secret))
+                visible.append(seen(e, text: e.known, all: true))
             case .player(let c):
-                if let t = text(of: e, for: c, openWorld: openWorld) { visible.append(seen(e, text: t, secret: nil)) }
+                if let t = text(of: e, for: c, openWorld: openWorld) { visible.append(seen(e, text: t, character: c)) }
             case .host(let c, let spoilers):
                 if spoilers.contains(e.id) {
-                    visible.append(seen(e, text: e.known, secret: e.secret))
+                    visible.append(seen(e, text: e.known, all: true))
                 } else if let c, let t = text(of: e, for: c, openWorld: openWorld) {
-                    visible.append(seen(e, text: t, secret: nil))
-                } else if c == nil, openWorld || e.common || (e.revealed && e.knownBy.isEmpty) {
-                    visible.append(seen(e, text: e.known, secret: nil))
+                    visible.append(seen(e, text: t, character: c))
+                } else if c == nil, openWorld || e.common || e.tableKnows {
+                    visible.append(seen(e, text: e.known))
                 }
             }
         }
@@ -153,6 +161,8 @@ enum WorldRules {
         var retire: String? = nil
         /// The DM confirms a player's claim, which makes it canon.
         var confirm: Bool? = nil
+        /// The status everyone outside the known-by list sees. The same as the status: no difference any more.
+        var seenStatus: WorldEntry.Status? = nil
     }
 
     /// Something a patch couldn't do, or a check found. Goes back to the DM as the tool's result.
@@ -213,13 +223,20 @@ enum WorldRules {
             if let a = p.aliases { e.aliases = Array(Set(e.aliases + a.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty })).sorted() }
             if let k = p.kind, isNew { e.kind = k }
             if let c = p.common { e.common = c }
-            if let r = p.revealed { e.revealed = r }
+            // Shown to the table before anyone had a version of their own: it stays the whole table's.
+            if e.tableKnows, !(p.knownBy ?? []).isEmpty { e.audience = .all }
+            if let r = p.revealed { e.revealed = r; e.audience = r ? .all : nil }
             if let f = p.form { e.form = f }
             if let s = p.status { e.status = s }
+            if let s = p.seenStatus, s != .retired { e.seenStatus = s }
+            if e.seenStatus == e.status { e.seenStatus = nil }
             if let kb = p.knownBy {
                 for k in kb {
-                    if let j = e.knownBy.firstIndex(where: { $0.character == k.character }) { e.knownBy[j] = k }
-                    else { e.knownBy.append(k) }
+                    if let j = e.knownBy.firstIndex(where: { $0.character == k.character }) {
+                        let names = k.names ?? e.knownBy[j].names
+                        e.knownBy[j] = k
+                        e.knownBy[j].names = names
+                    } else { e.knownBy.append(k) }
                 }
             }
             for l in p.removeLinks ?? [] { e.links.removeAll { $0.rel == l.rel && $0.to == l.to } }
@@ -232,7 +249,10 @@ enum WorldRules {
                     issues.append(Issue(id: id, message: "Link \(l.rel.rawValue) points at \(l.to), which isn't a design. Save the design with save_looks first."))
                     continue
                 }
-                if !e.links.contains(where: { $0.rel == l.rel && $0.to == l.to }) { e.links.append(l) }
+                if let j = e.links.firstIndex(where: { $0.rel == l.rel && $0.to == l.to }) {
+                    // Sent again with who knows it: that changes. An empty list opens it to everyone.
+                    if let who = l.knownBy { e.links[j].knownBy = who.isEmpty ? nil : who }
+                } else { e.links.append(l) }
             }
             if let why = p.retire {
                 let t = why.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -277,10 +297,11 @@ enum WorldRules {
         }
     }
 
-    /// Entries named in a text (longest names first, whole words only).
+    /// Entries named in a text (longest names first, whole words only), by names only some characters know too: what
+    /// it finds goes to the DM alone.
     static func named(in text: String, world: World) -> [WorldEntry] {
         let t = " " + fold(text) + " "
-        return world.entries.filter { e in !e.isRetired && e.names.contains { mentions(t, fold($0)) } }
+        return world.entries.filter { e in !e.isRetired && e.allNames.contains { mentions(t, fold($0)) } }
     }
 
     private static func mentions(_ padded: String, _ name: String) -> Bool {

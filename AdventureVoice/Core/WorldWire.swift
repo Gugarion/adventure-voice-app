@@ -91,7 +91,7 @@ enum WorldWire {
         return seen.compactMap { s in
             guard let e = world.entry(s.id) else { return nil }
             var c = WorldCard(id: s.id, kind: s.kind.rawValue, name: s.name,
-                              aliases: e.aliases.isEmpty ? nil : e.aliases, text: s.text)
+                              aliases: s.aliases.isEmpty ? nil : s.aliases, text: s.text)
             let links = s.links.filter { shown.contains($0.to) }.map { Link(rel: $0.rel.rawValue, to: $0.to) }
             c.links = links.isEmpty ? nil : links
             c.status = (s.status == .dead ? Status.dead : s.status == .gone ? Status.gone : Status.active).rawValue

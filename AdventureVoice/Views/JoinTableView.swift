@@ -933,7 +933,7 @@ private struct SecretMove: View {
             Form {
                 TextField("What do you do, in secret?", text: $text.turnLimited, axis: .vertical).lineLimit(2...6)
                 TurnLimitCounter(text: text)
-                Text("The others only see that you did something in secret, plus whatever their characters could notice.")
+                Text("The others see nothing of it, unless their characters could notice.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             .navigationTitle("Secret move")

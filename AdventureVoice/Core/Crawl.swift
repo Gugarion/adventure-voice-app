@@ -47,9 +47,6 @@ enum Crawl {
             out.append(line)
         }
 
-        if let (p, n) = top(count(.meanwhile), atLeast: 2), let who = name(p) {
-            out.append("Busiest Meanwhile: \(who), up to something \(times(n))")
-        }
         if let (p, n) = top(count(.assist) { $0.detail == "help" }), let who = name(p) {
             out.append("Best helper: \(who) lent a hand \(times(n))")
         }
