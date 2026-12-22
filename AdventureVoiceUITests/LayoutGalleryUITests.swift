@@ -80,7 +80,7 @@ final class LayoutGalleryUITests: XCTestCase {
                 XCTFail("\(screen) at \(short): no pictures found, so the picture check would check nothing")
             }
             if screen.hasPrefix("play") { checkJump(app, where: "\(screen) at \(short)") }
-            var last: Data?
+            var last: Data?, named = false
             for page in 1...6 {
                 let shot = XCUIScreen.main.screenshot()
                 let png = shot.pngRepresentation
@@ -89,8 +89,13 @@ final class LayoutGalleryUITests: XCTestCase {
                 save(shot, name: "\(screen)-\(short)-\(page)")
                 checkButtons(app, where: "\(screen) at \(short), page \(page)")
                 checkPictures(app, where: "\(screen) at \(short), page \(page)")
+                if screen == "playSpeakers", !named {
+                    let words = NSPredicate(format: "label BEGINSWITH 'Mira of the Fens: '")
+                    named = app.descendants(matching: .any).matching(words).firstMatch.exists
+                }
                 app.swipeUp()
             }
+            if screen == "playSpeakers" { XCTAssertTrue(named, "\(screen) at \(short): no line says who speaks it") }
             if screen == "playJoined" { checkStageFollows(app, where: "\(screen) at \(short)") }
             app.terminate()
         }
@@ -117,7 +122,7 @@ final class LayoutGalleryUITests: XCTestCase {
         let first = app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier == 'storyStage.picture' AND label BEGINSWITH 'Rain drums'")).firstMatch
         for _ in 1...8 where !first.waitForExistence(timeout: 1.5) { app.swipeDown() }
-        XCTAssertTrue(first.exists, "\(place): scrolled back to the first turn, the stage shows \"\(self.stage(app).label)\"")
+        XCTAssertTrue(first.waitForExistence(timeout: 5), "\(place): scrolled back to the first turn, the stage shows \"\(self.stage(app).label)\"")
     }
 
     private func stage(_ app: XCUIApplication) -> XCUIElement {

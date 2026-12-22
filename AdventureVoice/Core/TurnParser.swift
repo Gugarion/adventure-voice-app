@@ -77,7 +77,10 @@ enum TurnParser {
             if LobbyRules.isInterviewsMarker(line) { interviews = true; continue }
             if let r = TogetherRules.reconcileMarker(line) {
                 reconcile = Reconciliation(keys: r.keys, text: r.text)
-                if !r.text.isEmpty { lines.append(.text(r.text, [])) }        // the clash is part of the story
+                if !r.text.isEmpty {                                          // the clash is part of the story
+                    let part = (raw as NSString).range(of: r.text, options: .backwards)
+                    lines.append(.text(r.text, part.location == NSNotFound ? [] : SpeechMarks.marks(speech, in: part)))
+                }
                 continue
             }
             if let c = TogetherRules.clockMarker(line) { clock = c; continue }

@@ -190,19 +190,21 @@ final class TableHost: NSObject, ObservableObject {
     }
 
     private func pushAll() {
-        for p in phones { push(to: p) }
+        guard let s = session else { return }
+        let names = s.tableSpeakers              // the same for every phone
+        for p in phones { push(to: p, speakers: names) }
     }
 
-    private func push(to phone: Phone) {
+    private func push(to phone: Phone, speakers: [String: String]? = nil) {
         guard let s = session else { return }
         let others = phones.filter { $0.peer != phone.peer }.compactMap(\.playerID)
         var state: TableState
         if phone.display {
-            let base = s.tableState(for: nil, taken: { others.contains($0) })
+            let base = s.tableState(for: nil, speakers: speakers, taken: { others.contains($0) })
             state = TableWire.forDisplay(base, world: base.world)
             state.rejoinToken = screenToken(for: phone)      // the screen's own way back, not a seat
         } else {
-            state = s.tableState(for: phone.playerID, taken: { others.contains($0) })
+            state = s.tableState(for: phone.playerID, speakers: speakers, taken: { others.contains($0) })
             state.rejoinToken = phone.playerID.map { token(for: $0) }
         }
         // Only the world cards this phone doesn't have yet, or that changed, and the ones it may no longer see.
@@ -557,6 +559,13 @@ final class TableGuest: NSObject, ObservableObject {
         send(.wantPictures(Array(ids)))
     }
 
+    /// Asks again for a picture this phone gave up on.
+    func retryPicture(_ id: String) {
+        pictureTries.done(id)
+        pictureTick += 1                         // the stage says it's on its way again
+        if !usesCloud { askForPictures() }       // over iCloud the next look fetches it
+    }
+
     /// Keeps a picture from the host in this phone's copy of the story's pictures.
     func keepPicture(_ id: String, jpeg: Data) {
         guard let s = state, let story = s.storyID, let p = s.pictures.first(where: { $0.id == id }) else { return }
@@ -774,12 +783,12 @@ extension TableGuest: MCNearbyServiceBrowserDelegate, MCSessionDelegate {
 
 extension GameSession {
     /// The table as another phone sees it. `you` is filled in only for that phone's own player.
-    func tableState(for playerID: UUID?, taken: (UUID) -> Bool) -> TableState {
+    /// `speakers`: `tableSpeakers`, when it's already worked out.
+    func tableState(for playerID: UUID?, speakers: [String: String]? = nil, taken: (UUID) -> Bool) -> TableState {
         let latest = latestDMTurn?.id
         let keys = party.player(playerID)?.optionKeys ?? []      // this phone's player's own options, when there are some
-        // The names every phone may show: the whole table's, so the turns are the same for everyone.
-        let names = speakerNames(for: worldCards(for: nil))
-        let shown = Self.tableEntries(entries, latest: latest, keys: keys, speakers: names)
+        let names = speakers ?? tableSpeakers
+        let shown = Self.tableEntries(entries, latest: latest, keys: keys, speakers: names, story: story.id)
         let live = TurnParser.live(liveText)
         let seats = party.players.map { p in
             TableSeat(id: p.id, name: p.name, character: p.character, present: p.present || p.ownTime,
@@ -804,7 +813,7 @@ extension GameSession {
         let waiting = waitingCorrections(by: playerID)
         state.corrections = waiting.isEmpty ? nil : waiting
         let told = toldTexts(), withheld = withheldNames(for: cards)
-        state.voices = tableVoices(for: cards, told: told, withheld: withheld)
+        state.voices = tableVoices(for: cards, told: told, withheld: withheld, speakers: names)
         state.screenPlaysSound = SharedScreen.soundFlag(hostWants: party.screenSound, screenAtTable: phoneTable.hasScreen)
         state.pronunciations = tablePronunciations(told: told, withheld: withheld)
         state.version = TableWire.version

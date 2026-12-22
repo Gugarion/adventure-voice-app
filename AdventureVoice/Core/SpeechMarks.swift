@@ -67,6 +67,41 @@ enum SpeechMarks {
             return SpeechMark(key: "?\((strangers.firstIndex(of: m.key) ?? 0) + 1)", start: m.start, length: m.length)
         }
     }
+
+    /// The marks that fall in one part of a line, counted from that part's beginning.
+    static func marks(_ marks: [SpeechMark], in part: NSRange) -> [SpeechMark] {
+        marks.compactMap { m in
+            SpeechLines.part(of: NSRange(location: m.start, length: m.length), start: part.location, length: part.length)
+                .map { SpeechMark(key: m.key, start: $0.location, length: $0.length) }
+        }
+    }
+
+    // MARK: Speakers other phones may not know, in the text they read aloud
+
+    /// What a speaker's key becomes for phones that may not know them. The same every time within a story, so the
+    /// text and the list of voices agree even when they're sent apart.
+    static func alias(_ key: String, story: UUID) -> String {
+        var hash: UInt64 = 0xcbf2_9ce4_8422_2325                    // FNV-1a
+        for byte in (story.uuidString + key.lowercased()).utf8 {
+            hash = (hash ^ UInt64(byte)) &* 0x0000_0100_0000_01b3
+        }
+        return "someone-" + String(hash, radix: 16)
+    }
+
+    /// A turn's tagged text with the keys of speakers outside `names` replaced by their alias.
+    static func hidingSpeakers(_ tagged: String, except names: [String: String], story: UUID) -> String {
+        guard tagged.contains("{") else { return tagged }
+        var out = "", from = tagged.startIndex
+        for tag in tagged.matches(of: #/\{([A-Za-z0-9_\- ]{1,40})(\|[^{}\n]{0,60})?\}/#) {
+            let key = tag.output.1.trimmingCharacters(in: .whitespaces).lowercased()
+            guard !key.isEmpty, key != "narrator", key != "dm", names[key] == nil else { continue }
+            let mood = tag.output.2.map { String($0) } ?? ""
+            out += String(tagged[from..<tag.range.lowerBound])
+            out += "{\(alias(key, story: story))\(mood)}"
+            from = tag.range.upperBound
+        }
+        return out + String(tagged[from...])
+    }
 }
 
 /// Lays a turn out as narration and speech lines. Cuts only between sentences, so `"Run," she said` stays whole.
@@ -124,7 +159,10 @@ enum SpeechLines {
         for i in parts.indices.dropFirst() where owners[i] == nil && parts[i].range.length <= shortNarration {
             guard let before = parts[i - 1].speaker else { continue }
             let between = i + 1 < owners.count && owners[i + 1] == before
-            let says = owners[i - 1] != nil && isAttribution(ns.substring(with: parts[i].range))
+            // With someone else speaking next, "Tomas shouts from the stairs." is about them unless it names this one.
+            let othersNext = i + 1 < owners.count && owners[i + 1] != nil && !between
+            let says = owners[i - 1] != nil
+                && isAttribution(ns.substring(with: parts[i].range), of: before, mustName: othersNext)
             if between || says { parts[i].speaker = before }
         }
         return parts.reduce(into: []) { out, p in
@@ -137,8 +175,10 @@ enum SpeechLines {
     }
 
     /// `"Run!" Mira says.`: a sentence of its own by its capital, but it belongs to the words before it.
-    private static func isAttribution(_ s: String) -> Bool {
+    private static func isAttribution(_ s: String, of key: String, mustName: Bool) -> Bool {
         let words = s.split { !$0.isLetter && $0 != "'" }.prefix(4).map { $0.lowercased() }
+        guard let first = words.first, !["nobody", "none", "no"].contains(first) else { return false }   // "Nobody answers."
+        if mustName, !key.split(whereSeparator: { !$0.isLetter }).contains(where: { $0 == first }) { return false }
         return words.dropFirst().contains(where: sayingVerbs.contains)
     }
 
@@ -150,14 +190,17 @@ enum SpeechLines {
     private static let shortForms: Set<String> = ["mr", "mrs", "ms", "dr", "st", "sr", "jr", "lt", "sgt", "capt", "prof"]
 
     /// The sentences of a paragraph, each with the space after it. A small letter next means the sentence goes on
-    /// (`"Run!" she says`), and so does a title or an initial ("Mr. Vale").
+    /// (`"Run!" she says`), and so does a title or an initial ("Mr. Vale"). Words cut off by a dash at the end of a
+    /// quote end one too (`"Wait—" The roof caves in.`).
     static func sentences(_ range: NSRange, _ ns: NSString) -> [NSRange] {
         func character(_ i: Int) -> Character? {
             i < NSMaxRange(range) ? Character(Unicode.Scalar(ns.character(at: i)) ?? "\u{FFFD}") : nil
         }
         var out: [NSRange] = [], start = range.location, i = range.location
         while i < NSMaxRange(range) {
-            guard let c = character(i), ".!?…".contains(c) else { i += 1; continue }
+            guard let c = character(i) else { break }
+            let closes = character(i + 1).map { $0 == "\"" || $0 == "\u{201D}" } ?? false
+            guard ".!?…".contains(c) || (closes && "—–-".contains(c)) else { i += 1; continue }
             var next = i + 1
             while let c = character(next), ".!?…\"\u{201D}’')*_".contains(c) { next += 1 }
             var after = next
@@ -189,27 +232,18 @@ enum SpeechLines {
 
     // MARK: Reading along
 
-    /// Where the line being read aloud is: which block, and which of its characters.
-    struct Place: Equatable {
-        var block: Int
-        var range: NSRange
-        var end: Int                 // in the turn, where the next line is looked for
+    /// Where the line being read aloud is in the turn's text. A line can run over several blocks (the narrator reads
+    /// neighbouring lines in one go), so it's looked for in the whole text. Searches on from the last line read, so
+    /// a repeated phrase lights the right one; from the top when it isn't further on (the turn is being read again).
+    static func place(of line: String, in text: String, after cursor: Int) -> NSRange? {
+        find(line, in: text, from: max(0, cursor)) ?? (cursor > 0 ? find(line, in: text) : nil)
     }
 
-    /// Searches on from the last line read, so a repeated phrase lights the right one; from the top when it isn't
-    /// further on (the turn is being read again).
-    static func place(of line: String, in blocks: [Block], after cursor: Int) -> Place? {
-        func search(from: Int) -> Place? {
-            for (i, b) in blocks.enumerated() {
-                let length = (b.text as NSString).length
-                guard b.start + length > from else { continue }
-                if let r = find(line, in: b.text, from: max(0, from - b.start)) {
-                    return Place(block: i, range: r, end: b.start + NSMaxRange(r))
-                }
-            }
-            return nil
-        }
-        return search(from: cursor) ?? (cursor > 0 ? search(from: 0) : nil)
+    /// The part of a stretch of the turn that falls in a text starting at `start`, counted from that text's own
+    /// beginning; nil when none of it does.
+    static func part(of range: NSRange, start: Int, length: Int) -> NSRange? {
+        let a = max(range.location, start), b = min(NSMaxRange(range), start + length)
+        return b > a ? NSRange(location: a - start, length: b - a) : nil
     }
 
     /// A line's words in a text, whatever the spacing or line breaks.

@@ -12,14 +12,21 @@ extension GameSession {
     /// fate check drawn for a move, so every phone shows the same "Fate: ..." line as the host, and the DM's notes
     /// from Apply now. After Apply now the latest turn's options are already the new ones (rebuildEntries).
     /// Session zero isn't sent once the story has begun: other phones show the story from Chapter 1.
-    /// Speakers outside `speakers` (names by key) go without their key.
-    static func tableEntries(_ entries: [Entry], latest: Int?, keys: [String], speakers: [String: String] = [:]) -> [TableEntry] {
+    /// Speakers outside `speakers` (names by key) go without their key: in the text read aloud they have the alias
+    /// their voice is listed under (TableVoiceSet.addAliases).
+    static func tableEntries(_ entries: [Entry], latest: Int?, keys: [String], speakers: [String: String], story: UUID) -> [TableEntry] {
         storyEntries(entries).suffix(tableEntryCount).map { e in
             TableEntry(id: e.id, dm: e.role == .dm, text: e.role == .dm ? (e.parsed?.body ?? e.text) : e.text,
                        options: e.id == latest ? (e.parsed?.options(for: keys) ?? []).map { TableOption(letter: $0.letter, text: $0.text) } : [],
-                       spoken: e.id == latest ? (e.role == .dm ? TurnParser.spoken(e.text, keys: keys) : e.text) : nil, result: e.result, fate: e.fate,
+                       spoken: e.id == latest ? readAloud(e, keys: keys, speakers: speakers, story: story) : nil,
+                       result: e.result, fate: e.fate,
                        notes: e.notes.isEmpty ? nil : e.notes, speech: tableSpeech(e.parsed, speakers: speakers))
         }
+    }
+
+    private static func readAloud(_ e: Entry, keys: [String], speakers: [String: String], story: UUID) -> String {
+        guard e.role == .dm else { return e.text }
+        return SpeechMarks.hidingSpeakers(TurnParser.spoken(e.text, keys: keys), except: speakers, story: story)
     }
 
     /// Who says what in a turn as other phones get it; nil when nobody speaks.
@@ -34,6 +41,9 @@ extension GameSession {
                        .map { ($0.key.lowercased(), $0.name) }, uniquingKeysWith: { a, _ in a })
     }
 
+    /// The names every phone may show: the whole table's, so the turns are the same for everyone.
+    var tableSpeakers: [String: String] { speakerNames(for: worldCards(for: nil)) }
+
     /// The rows of the phone running the story, for its stage (SceneStageRules).
     static func stageRows(_ entries: [Entry]) -> [SceneStageRules.Row] {
         entries.map { e in
@@ -45,7 +55,7 @@ extension GameSession {
     /// file in iCloud, since the table's file there is one for everyone.
     func ownLatestEntry(for p: PartyPlayer) -> TableEntry? {
         guard let turn = latestDMTurn, turn.parsed?.playerOptions.isEmpty == false else { return nil }
-        return Self.tableEntries([turn], latest: turn.id, keys: p.optionKeys, speakers: speakerNames(for: worldCards(for: nil))).last
+        return Self.tableEntries([turn], latest: turn.id, keys: p.optionKeys, speakers: tableSpeakers, story: story.id).last
     }
 
     /// The latest turns as the story told them to everyone, speaker tags included: without any player's own options

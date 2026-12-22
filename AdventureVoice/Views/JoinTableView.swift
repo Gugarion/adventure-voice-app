@@ -689,10 +689,14 @@ struct GuestPlayView: View {
         return !guest.pictureTries.gaveUp(p.id) && pictureURL(for: entry) == nil
     }
 
-    /// What this phone can do about a turn's picture: ask the host's phone for one, when it paints and there is none
-    /// here or on its way.
+    /// What this phone can do about a turn's picture: fetch the host's again when it never arrived, or ask the host's
+    /// phone to paint one when there is none.
     private func pictureActions(_ entry: Int) -> PictureActions {
-        guard state.canPaint == true, pictureURL(for: entry) == nil, !pictureComing(entry) else { return PictureActions() }
+        guard pictureURL(for: entry) == nil, !pictureComing(entry) else { return PictureActions() }
+        if let missed = state.pictures.first(where: { $0.entry == entry }) {
+            return PictureActions(paint: (title: "Get the picture", run: { stageWanted = true; guest.retryPicture(missed.id) }))
+        }
+        guard state.canPaint == true else { return PictureActions() }
         return PictureActions(paint: (title: "Ask for a picture", run: { stageWanted = true; guest.send(.wantPicture(entry)) }))
     }
 

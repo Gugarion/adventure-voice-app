@@ -4,11 +4,13 @@ import Foundation
 
 extension GameSession {
     /// "Ask for a picture" from a joined phone: the host's phone paints that turn when it can. Nothing waits on it.
+    /// A turn that has its picture already keeps it: that phone just hasn't got it yet.
     func paintForTable(_ entryID: Int) {
         guard settings.backendKind.isAutomatic, settings.hasBackend,
               let entry = entries.first(where: { $0.id == entryID && $0.role == .dm }),
               let turn = entry.dmTurn, entry.parsed?.scene != nil,
-              !illustrating.contains(turn) else { return }
+              !illustrating.contains(turn),
+              !illustrations.contains(where: { $0.chapter == story.chapter && $0.turn == turn }) else { return }
         pictures.illustrate(entry)
     }
 

@@ -1267,7 +1267,7 @@ extension SessionPortsTests {
         session.applyNow()
         await session.turnTask?.value
         let latest = session.latestDMTurn?.id
-        let state = GameSession.tableEntries(session.entries, latest: latest, keys: [])
+        let state = GameSession.tableEntries(session.entries, latest: latest, keys: [], speakers: [:], story: UUID())
         XCTAssertEqual(state.last?.options.map(\.text), ["Cross in the dark", "Ask Mira for the lantern", "Call for Mira"])
         XCTAssertEqual(state.last?.notes, ["Kit gave the lantern to Mira, so the choices change."])
         XCTAssertFalse(state.last?.text.contains("Kit gave the lantern") ?? true)
@@ -1611,7 +1611,7 @@ extension SessionPortsTests {
         XCTAssertEqual(story.first?.dmTurn, 1)
         XCTAssertEqual(GameSession.setupEntries(session.entries).map(\.role), [.player, .dm, .player])
         // Other phones get Chapter 1 only.
-        let shown = GameSession.tableEntries(session.entries, latest: session.latestDMTurn?.id, keys: [])
+        let shown = GameSession.tableEntries(session.entries, latest: session.latestDMTurn?.id, keys: [], speakers: [:], story: UUID())
         XCTAssertEqual(shown.map(\.text), [TurnParser.parse(Self.firstScene).body])
         // The DM keeps the whole setup talk in its conversation.
         XCTAssertTrue(client.asked.last?.contains { $0.text.contains("What kind of hero") } ?? false)
@@ -1650,7 +1650,7 @@ extension SessionPortsTests {
         await session.turnTask?.value
         XCTAssertEqual(session.sessionZero, .none)
         XCTAssertFalse(session.entries.contains(where: \.setup))
-        XCTAssertEqual(GameSession.tableEntries(session.entries, latest: nil, keys: []).count, 2)
+        XCTAssertEqual(GameSession.tableEntries(session.entries, latest: nil, keys: [], speakers: [:], story: UUID()).count, 2)
     }
 
     /// The basics tour, driven the way the play screen drives it: each time the latest entry changes, its event.

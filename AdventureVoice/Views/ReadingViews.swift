@@ -1,32 +1,42 @@
 import SwiftUI
 
-/// Story text that lights up the line being read aloud (`range`), and the word the voice is on.
+/// Story text that lights up the line being read aloud, and the word the voice is on.
 /// Everything happens on the phone, so it costs nothing.
 struct ReadingText: View {
     let text: String
     let links: [NameLink]               // world names this phone may open from the text
-    let reading: Narrator.Reading?
-    let range: NSRange?
+    let lit: Lit?                       // the line being read, when some of it is in this text
     @Environment(\.themePalette) private var palette
 
+    /// The line being read aloud, as a stretch of the whole turn: it can start before this text or run on past it.
+    struct Lit: Equatable {
+        var reading: Narrator.Reading
+        var line: NSRange               // in `turn`
+        var turn: String
+        var start: Int                  // where this text begins in `turn`
+    }
+
     var body: some View {
-        if let r = reading, let range {
+        if let lit {
             // Neural voices with word timings need a quick refresh; Apple voices report each word themselves.
-            TimelineView(.periodic(from: .now, by: r.words == nil ? 1 : 0.08)) { context in
-                Text(Self.marked(text, line: range, links: links, reading: r, now: context.date, light: Color(palette.rgb(.accent))))
+            TimelineView(.periodic(from: .now, by: lit.reading.words == nil ? 1 : 0.08)) { context in
+                Text(Self.marked(text, lit: lit, links: links, now: context.date, light: Color(palette.rgb(.accent))))
             }
         } else {
             Text(GameSession.linked(text, links: links))
         }
     }
 
-    static func marked(_ text: String, line: NSRange, links: [NameLink], reading r: Narrator.Reading, now: Date, light: Color) -> AttributedString {
+    static func marked(_ text: String, lit: Lit, links: [NameLink], now: Date, light: Color) -> AttributedString {
         var a = GameSession.linked(text, links: links)
-        let ns = text as NSString
+        let r = lit.reading, line = lit.line, ns = lit.turn as NSString, length = text.utf16.count
         guard line.length > 0, NSMaxRange(line) <= ns.length else { return a }
-        if let range = Range(line, in: text), let ar = Range<AttributedString.Index>(range, in: a) {
-            a[ar].backgroundColor = light.opacity(0.16)
+        func shine(_ range: NSRange, _ strength: Double) {
+            guard let part = SpeechLines.part(of: range, start: lit.start, length: length),
+                  let here = Range(part, in: text), let ar = Range<AttributedString.Index>(here, in: a) else { return }
+            a[ar].backgroundColor = light.opacity(strength)
         }
+        shine(line, 0.16)
         // The word, only when it's known: Apple voices say which characters they're on, and neural voices
         // have word timings from speech recognition. Otherwise just the line stays lit.
         if let times = r.words {
@@ -35,9 +45,7 @@ struct ReadingText: View {
             let shownWords = WordTimer.tokens(ns.substring(with: line)).map { NSRange(location: $0.location + line.location, length: $0.length) }
             guard !shownWords.isEmpty else { return a }
             let k = shownWords.count == times.count ? index : min(shownWords.count - 1, index * shownWords.count / max(times.count, 1))
-            if let range = Range(shownWords[k], in: text), let ar = Range<AttributedString.Index>(range, in: a) {
-                a[ar].backgroundColor = light.opacity(0.45)
-            }
+            shine(shownWords[k], 0.45)
             return a
         }
         guard r.fraction != nil else { return a }
@@ -49,11 +57,8 @@ struct ReadingText: View {
             return letters.contains(u)
         }
         while start > line.location, isWord(start - 1) { start -= 1 }
-        while end < line.location + line.length, isWord(end) { end += 1 }
-        if end > start, let range = Range(NSRange(location: start, length: end - start), in: text),
-           let ar = Range<AttributedString.Index>(range, in: a) {
-            a[ar].backgroundColor = light.opacity(0.45)
-        }
+        while end < NSMaxRange(line), isWord(end) { end += 1 }
+        shine(NSRange(location: start, length: end - start), 0.45)
         return a
     }
 }

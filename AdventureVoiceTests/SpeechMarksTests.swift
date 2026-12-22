@@ -67,13 +67,58 @@ final class SpeechMarksTests: XCTestCase {
     }
 
     func testARepeatedPhraseLightsTheNextOne() throws {
-        let t = TurnParser.parse("{mira} \"No.\"\n{tomas} \"No.\"\nSilence.")
+        let body = TurnParser.parse("{mira} \"No.\"\n{tomas} \"No.\"\nSilence.").body
+        let first = try XCTUnwrap(SpeechLines.place(of: "\"No.\"", in: body, after: 0))
+        let second = try XCTUnwrap(SpeechLines.place(of: "\"No.\"", in: body, after: NSMaxRange(first)))
+        XCTAssertGreaterThan(second.location, first.location)
+        XCTAssertEqual(SpeechLines.place(of: "\"No.\"", in: body, after: NSMaxRange(second)), first)      // read again
+        XCTAssertNil(SpeechLines.place(of: "Not there", in: body, after: 0))
+    }
+
+    /// The narrator reads neighbouring lines in one go: each block they're in lights its own part.
+    func testALineOverTwoBlocksLightsBoth() throws {
+        let t = TurnParser.parse("{mira} \"Go,\" she says.\nThe hall empties.\n{tomas} \"Wait.\"")
         let b = SpeechLines.blocks(t.body, marks: t.speech)
-        let first = try XCTUnwrap(SpeechLines.place(of: "\"No.\"", in: b, after: 0))
-        let second = try XCTUnwrap(SpeechLines.place(of: "\"No.\"", in: b, after: first.end))
-        XCTAssertEqual([first.block, second.block], [0, 1])
-        XCTAssertEqual(SpeechLines.place(of: "\"No.\"", in: b, after: second.end)?.block, 0)      // read again
-        XCTAssertNil(SpeechLines.place(of: "Not there", in: b, after: 0))
+        XCTAssertEqual(b.map(\.speaker), ["mira", nil, "tomas"])
+        let place = try XCTUnwrap(SpeechLines.place(of: "she says. The hall empties.", in: t.body, after: 0))
+        let lit: [String?] = b.map { block in
+            SpeechLines.part(of: place, start: block.start, length: block.text.utf16.count)
+                .map { (block.text as NSString).substring(with: $0) }
+        }
+        XCTAssertEqual(lit, ["she says.", "The hall empties.", nil])
+    }
+
+    func testNarrationAboutTheNextSpeakerIsntTheLastOnes() {
+        XCTAssertEqual(laidOut("{mira} \"Run!\"{narrator} Tomas shouts from the stairs. {tomas}\"Where?\"").count, 3)
+        XCTAssertEqual(laidOut("{mira} \"Run!\"{narrator} Mira shouts from the stairs. {tomas}\"Where?\"").count, 2)
+        XCTAssertEqual(laidOut("{mira} \"Hello?\"{narrator} Nobody answers.").count, 2)
+        XCTAssertEqual(laidOut("{mira} \"Hello?\"{narrator} No one replies.").count, 2)
+    }
+
+    func testWordsCutOffByADashEndASentence() {
+        XCTAssertEqual(laidOut("{mira} \"Wait\u{2014}\"{narrator} The roof caves in.").count, 2)
+        XCTAssertEqual(laidOut("{mira} \"Wait\u{2014}\"{narrator} she says.").count, 1)
+    }
+
+    func testAClashKeepsItsSpeakers() {
+        let t = TurnParser.parse("[[reconcile: mira, tomas]] {mira} \"Mine!\" {narrator}The rope tightens.")
+        XCTAssertNotNil(t.reconcile)
+        XCTAssertEqual(t.speech.map(\.key), ["mira"])
+        XCTAssertEqual(t.speech.map { (t.body as NSString).substring(with: NSRange(location: $0.start, length: $0.length)) }, ["\"Mine!\""])
+    }
+
+    /// Read aloud on another phone, a hidden speaker's words come under an alias, and so does their voice.
+    func testHiddenSpeakersAreReadByAlias() {
+        let story = UUID(), alias = SpeechMarks.alias("hidden_heir", story: story)
+        XCTAssertEqual(SpeechMarks.hidingSpeakers("{mira} \"One.\" { Hidden_Heir |low} \"Two.\" {narrator}Rain.", except: ["mira": "Mira"], story: story),
+                       "{mira} \"One.\" {\(alias)|low} \"Two.\" {narrator}Rain.")
+        XCTAssertEqual(StoryText.stripTags("{\(alias)|low}Hm."), "Hm.", "still a speaker tag")
+        XCTAssertNotEqual(alias, SpeechMarks.alias("hidden_heir", story: UUID()))
+        let voice = VoiceProfile(engine: .apple, voice: "low")
+        var set = TableVoiceSet(locked: true, narrator: VoiceProfile(engine: .apple, voice: ""), characters: ["hidden_heir": voice], names: [:], clips: [])
+        set.addAliases(for: ["hidden_heir", "nobody"], story: story)
+        XCTAssertEqual(set.characters[alias], voice)
+        XCTAssertEqual(set.characters.count, 2)
     }
 
     func testAnOlderHostSendsNoSpeech() throws {
@@ -84,13 +129,16 @@ final class SpeechMarksTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(SpeechMark.self, from: JSONEncoder().encode(mark)), mark)
     }
 
+    @MainActor
     func testFriendsPhonesGetOnlyKnownSpeakers() {
         let text = "{mira} \"One.\"\n{hidden_heir} \"Two.\""
         let entry = GameSession.Entry(id: 1, role: .dm, text: text, parsed: TurnParser.parse(text), dmTurn: 0)
-        let sent = GameSession.tableEntries([entry], latest: nil, keys: [], speakers: ["mira": "Mira"])
+        let sent = GameSession.tableEntries([entry], latest: 1, keys: [], speakers: ["mira": "Mira"], story: UUID())
         XCTAssertEqual(sent[0].speech?.map(\.key), ["mira", "?1"])
+        XCTAssertTrue(sent[0].spoken?.contains("{mira}") ?? false)
+        XCTAssertFalse(sent[0].spoken?.contains("hidden_heir") ?? true)
         XCTAssertNil(GameSession.tableEntries([GameSession.Entry(id: 1, role: .dm, text: "Rain.", parsed: TurnParser.parse("Rain."))],
-                                              latest: nil, keys: [])[0].speech)
+                                              latest: nil, keys: [], speakers: [:], story: UUID())[0].speech)
     }
 
     /// The text still being written: no half tag, nothing after the first marker.

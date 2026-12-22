@@ -200,7 +200,7 @@ final class SharedScreenTests: XCTestCase {
             .init(id: 2, role: .player, text: "Mira: I hold the lantern."),
             .init(id: 3, role: .dm, text: dm, parsed: TurnParser.parse(dm), dmTurn: 1),
         ]
-        let shown = GameSession.tableEntries(entries, latest: 3, keys: [])
+        let shown = GameSession.tableEntries(entries, latest: 3, keys: [], speakers: [:], story: UUID())
         XCTAssertEqual(shown.map(\.fate), [nil, .disaster, nil, nil])
         XCTAssertEqual(shown[3].options.map(\.letter), ["A", "B", "C"], "options only on the latest turn")
         XCTAssertTrue(shown[0].options.isEmpty)
@@ -215,7 +215,7 @@ final class SharedScreenTests: XCTestCase {
     @MainActor
     func testOnlyTheLatestTurnsGo() {
         let entries = (0..<60).map { GameSession.Entry(id: $0, role: .player, text: "Move \($0)", fate: $0 == 59 ? .cleanSuccess : nil) }
-        let shown = GameSession.tableEntries(entries, latest: nil, keys: [])
+        let shown = GameSession.tableEntries(entries, latest: nil, keys: [], speakers: [:], story: UUID())
         XCTAssertEqual(shown.count, GameSession.tableEntryCount)
         XCTAssertEqual(shown.first?.id, 20)
         XCTAssertEqual(shown.last?.fate, .cleanSuccess)

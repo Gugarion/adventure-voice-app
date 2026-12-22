@@ -66,6 +66,13 @@ struct TableVoiceSet: Codable, Hashable {
     var characters: [String: VoiceProfile]     // by visual guide key
     var names: [String: String]                // those characters' names, for the voice settings
     var clips: [String]                        // the host's own voices these use (designed, cloned, locked Qwen3)
+
+    /// Lists these speakers' voices under the aliases that the text other phones read aloud uses for them.
+    mutating func addAliases(for speakers: [String], story: UUID) {
+        for key in speakers {
+            if let voice = characters[key] { characters[SpeechMarks.alias(key, story: story)] = voice }
+        }
+    }
 }
 
 /// One of the host's own voices for a joined phone: its details and a compressed copy of its clip,

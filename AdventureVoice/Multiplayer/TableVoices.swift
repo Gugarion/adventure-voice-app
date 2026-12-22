@@ -143,20 +143,25 @@ extension GameSession {
     }
 
     /// The voices one reader gets: none of a character their cards leave out (the voice list would name them), unless
-    /// the story has let that character speak. Then the voice goes, so their lines sound, without the name. Every
+    /// the story has let that character speak. Then the voice goes, so their lines sound, without the name, and under
+    /// an alias unless `speakers` (the ones the text names to every phone) has them. Every
     /// clip is listed from the start (an id says nothing), so it's on the phone before the first line that needs it;
     /// only one that says a hidden character's name waits until they speak.
-    func tableVoices(for cards: [WorldCard], told: [String], withheld: Set<String>) -> TableVoiceSet {
+    func tableVoices(for cards: [WorldCard], told: [String], withheld: Set<String>, speakers: [String: String]) -> TableVoiceSet {
         var set = tableVoices, naming = Set<String>()
         let looks = Set(self.looks(shown: Set(cards.map(\.id)), withheld: withheld).map(\.key))
         let hidden = Set(world.entries.filter { $0.kind != .design && !$0.isLookUp }.map(\.id)).subtracting(cards.map(\.id))
-        for key in Array(set.characters.keys) {
+        let listed = Array(set.characters.keys)
+        let heard = Set(listed.filter { Self.hasSpoken($0, in: told) })
+        set.addAliases(for: heard.filter { speakers[$0.lowercased()] == nil }, story: story.id)
+        for key in listed {
             let known = visualGuide.entry(key) != nil ? looks.contains(key)
                 : !hidden.contains(key) && !withheld.contains(WorldRules.fold(key.replacingOccurrences(of: "-", with: " ")))
             guard !known else { continue }
             let name = set.names[key] ?? key
             set.names[key] = nil
-            guard !Self.hasSpoken(key, in: told), let voice = set.characters.removeValue(forKey: key) else { continue }
+            if heard.contains(key), speakers[key.lowercased()] != nil { continue }      // the text has this key
+            guard let voice = set.characters.removeValue(forKey: key), !heard.contains(key) else { continue }
             if let clip = CustomVoices.voice(voice.voice),
                withheld.union([name]).contains(where: { WorldRules.says(clip.transcript, $0) }) {
                 naming.insert(voice.voice)

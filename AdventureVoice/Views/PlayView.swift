@@ -48,8 +48,8 @@ struct PlayView: View {
     struct LoreLink: Identifiable { let id: String }      // a world entry opened from a name in the story
     struct ArcTarget: Identifiable { let id: UUID }
 
-    private func entryView(_ entry: GameSession.Entry) -> some View {
-        EntryView(entry: entry, session: session,
+    private func entryView(_ entry: GameSession.Entry, names: [String: String], links: [NameLink]) -> some View {
+        EntryView(entry: entry, session: session, names: names, links: links,
                   isLatest: entry.id == session.latestDMTurn?.id,
                   ask: { asking = AskRequest(about: $0) },
                   pictures: pictureActions, retouch: { retouching = $0 }, skip: { windows.ask(SkipConfirmation.question { session.requestSkip(by: session.party.active?.id) }) })
@@ -148,6 +148,9 @@ struct PlayView: View {
     var body: some View {
         VStack(spacing: 0) {
             let sections = SceneStageRules.sections(stageRows)
+            // What this phone may know, worked out once for all the turns.
+            let cards = session.hostWorldCards
+            let names = session.speakerNames(for: cards), links = WorldWire.nameLinks(cards)
             StoryPage(sections: sections, resting: stageResting, typing: typing, atBottom: atBottom,
                       stage: { stageContent($0, in: sections, faulty: $1) }) {
                 ScrollViewReader { proxy in
@@ -162,14 +165,14 @@ struct PlayView: View {
                             let setup = GameSession.setupEntries(session.entries)
                             if !setup.isEmpty {
                                 SessionZeroFold(open: $setupOpen)
-                                if setupOpen { ForEach(setup) { entry in entryView(entry) } }
+                                if setupOpen { ForEach(setup) { entry in entryView(entry, names: names, links: links) } }
                                 Text("Chapter \(session.story.chapter)").font(.title2.bold()).accessibilityAddTraits(.isHeader)
                             } else if session.sessionZero.isRunning {
                                 Text("Session zero").font(.title2.bold()).accessibilityAddTraits(.isHeader)
                             }
-                            ForEach(GameSession.storyEntries(session.entries)) { entry in entryView(entry) }
+                            ForEach(GameSession.storyEntries(session.entries)) { entry in entryView(entry, names: names, links: links) }
                             if session.streaming {
-                                LiveTurnText(live: session.live, names: session.speakerNames(for: session.hostWorldCards), narrator: session.phoneNarrator).id("live")
+                                LiveTurnText(live: session.live, names: names, narrator: session.phoneNarrator).id("live")
                             } else if session.phase == .thinking {
                                 ProgressView("The DM is thinking...").id("live")
                             }
@@ -606,6 +609,8 @@ struct PlayView: View {
 private struct EntryView: View {
     let entry: GameSession.Entry
     @ObservedObject var session: GameSession
+    let names: [String: String]             // the speakers this phone may know, by key
+    let links: [NameLink]                   // world names the text may open
     let isLatest: Bool
     var ask: (String) -> Void = { _ in }
     var pictures: (GameSession.Entry) -> PictureActions = { _ in PictureActions() }
@@ -661,9 +666,9 @@ private struct EntryView: View {
         case .dm:
             VStack(alignment: .leading, spacing: 10) {
                 let passage = entry.parsed?.body ?? entry.text
-                let cards = session.hostWorldCards, speech = entry.parsed?.speech ?? []
-                TurnText(text: passage, speech: speech, names: speech.isEmpty ? [:] : session.speakerNames(for: cards),
-                         links: WorldWire.nameLinks(cards), narrator: session.phoneNarrator, active: isLatest && !session.streaming)
+                let speech = entry.parsed?.speech ?? []
+                TurnText(text: passage, speech: speech, names: speech.isEmpty ? [:] : names,
+                         links: links, narrator: session.phoneNarrator, active: isLatest && !session.streaming)
                     .equatable()
                     .tourSpot(.story, active: isLatest)
                     // Exempt from row actions (RowActionRulesTests): the visible TurnActionsMenu carries the same actions.

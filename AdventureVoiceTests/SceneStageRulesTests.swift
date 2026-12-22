@@ -102,7 +102,7 @@ final class SceneStageRulesTests: XCTestCase {
             .init(id: 4, role: .dm, text: "The far bank.", parsed: TurnParser.parse("The far bank."), dmTurn: 2),
         ]
         let host = R.sections(GameSession.stageRows(entries))
-        let joined = R.sections(R.rows(GameSession.tableEntries(entries, latest: 4, keys: [])))
+        let joined = R.sections(R.rows(GameSession.tableEntries(entries, latest: 4, keys: [], speakers: [:], story: UUID())))
         XCTAssertEqual(joined.map(\.rows), host.map(\.rows))
         XCTAssertEqual(joined.map(\.id), host.map(\.id))
         // Only turn 1 (entry 2) has a picture: before it there is none, from it on it stays.

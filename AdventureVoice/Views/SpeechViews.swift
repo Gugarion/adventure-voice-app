@@ -17,20 +17,22 @@ struct TurnText: View, Equatable {
     }
 
     var body: some View {
-        TurnBlocks(blocks: SpeechLines.blocks(text, marks: speech), names: names, links: links, narrator: narrator,
-                   active: active, identifier: identifier)
+        TurnBlocks(text: text, blocks: SpeechLines.blocks(text, marks: speech), names: names, links: links,
+                   narrator: narrator, active: active, identifier: identifier)
     }
 }
 
 /// Follows the voice through the turn. Only the block being read is drawn again as it goes.
 private struct TurnBlocks: View {
+    let text: String
     let blocks: [SpeechLines.Block]
     let names: [String: String]
     let links: [NameLink]
     @ObservedObject var narrator: Narrator
     let active: Bool
     let identifier: String
-    @State private var place: SpeechLines.Place?
+    @State private var place: NSRange?          // the line being read, in the turn's text
+    @State private var cursor = 0               // where the next line is looked for
     @AppStorage("highlightReading") private var highlight = true
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
 
@@ -40,17 +42,23 @@ private struct TurnBlocks: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             ForEach(blocks) { b in
-                let read = follows && place?.block == b.id ? narrator.reading : nil
-                SpeechBlock(block: b, name: b.speaker.flatMap { names[$0] }, links: links, reading: read,
-                            range: read == nil ? nil : place?.range, identifier: b.id == 0 ? identifier : "")
+                SpeechBlock(block: b, name: b.speaker.flatMap { names[$0] }, links: links, lit: lit(b),
+                            identifier: b.id == 0 ? identifier : "")
                     .equatable()
             }
         }
         .onChange(of: follows ? narrator.reading?.id : nil, initial: true) { _, id in
             // Between two lines nothing is read for a moment: the place is kept, to search on from.
             guard id != nil, let line = narrator.reading?.text else { return }
-            place = SpeechLines.place(of: line, in: blocks, after: place?.end ?? 0)
+            place = SpeechLines.place(of: line, in: text, after: cursor)
+            if let place { cursor = NSMaxRange(place) }
         }
+    }
+
+    private func lit(_ b: SpeechLines.Block) -> ReadingText.Lit? {
+        guard follows, let place, let reading = narrator.reading,
+              SpeechLines.part(of: place, start: b.start, length: b.text.utf16.count) != nil else { return nil }
+        return ReadingText.Lit(reading: reading, line: place, turn: text, start: b.start)
     }
 }
 
@@ -59,13 +67,12 @@ private struct SpeechBlock: View, Equatable {
     let block: SpeechLines.Block
     let name: String?
     let links: [NameLink]
-    let reading: Narrator.Reading?
-    let range: NSRange?
+    let lit: ReadingText.Lit?
     let identifier: String
     @Environment(\.dynamicTypeSize) private var textSize
 
     static func == (a: Self, b: Self) -> Bool {
-        a.block == b.block && a.name == b.name && a.links == b.links && a.reading == b.reading && a.range == b.range
+        a.block == b.block && a.name == b.name && a.links == b.links && a.lit == b.lit
             && a.identifier == b.identifier
     }
 
@@ -95,11 +102,22 @@ private struct SpeechBlock: View, Equatable {
     }
 
     @ViewBuilder private var nameLine: some View {
-        if let name { Text(name).font(.subheadline.weight(.semibold)).foregroundStyle(.theme(.accent)) }
+        if let name {
+            Text(name).font(.subheadline.weight(.semibold)).foregroundStyle(.theme(.accent))
+                .accessibilityHidden(true)          // each of their lines says it
+        }
     }
 
-    private var words: some View {
-        ReadingText(text: block.text, links: links, reading: reading, range: range)
+    @ViewBuilder private var words: some View {
+        if block.speaker == nil {
+            story
+        } else {
+            story.accessibilityLabel("\(name ?? "Someone"): \(block.text)")
+        }
+    }
+
+    private var story: some View {
+        ReadingText(text: block.text, links: links, lit: lit)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityIdentifier(identifier)
     }
