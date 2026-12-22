@@ -17,6 +17,7 @@ struct PlayView: View {
     @State private var showMyCharacter = false
     @State private var showTheme = false
     @State private var stageWanted: Bool?              // whether this chapter has a stage (SceneStageRules.restingMode)
+    @State private var cover: StageContent.Picture?    // the universe's own picture, for the lobby and session zero
     @AppStorage("smallPicture") private var smallPicture = false
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var tableTheme: TableTheme?         // the story's theme, read when the story opens and kept here
@@ -70,9 +71,9 @@ struct PlayView: View {
 
     private var chapterHasPicture: Bool { session.illustrations.contains { $0.chapter == session.story.chapter } }
 
-    /// Pictures come by themselves, or this chapter already has one.
+    /// Pictures come by themselves, or this chapter already has one or is getting one.
     private var picturesExpected: Bool {
-        (settings.autoIllustrate && settings.backendKind.isAutomatic) || chapterHasPicture
+        (settings.autoIllustrate && settings.backendKind.isAutomatic) || chapterHasPicture || !session.illustrating.isEmpty
     }
 
     private var stageResting: SceneStageRules.Mode {
@@ -81,20 +82,27 @@ struct PlayView: View {
                                     gathering: session.inLobby || session.sessionZero.isRunning)
     }
 
-    private func stageContent(_ section: SceneStageRules.Section?, in sections: [SceneStageRules.Section]) -> StageContent {
+    /// Read when the screen opens, not on every redraw: it comes from the universe's file.
+    private func readCover() {
+        cover = session.store.universe(session.story.universeID).map {
+            StageContent.Picture(url: session.store.seedDir($0).appendingPathComponent("cover.jpg"), caption: $0.name)
+        }
+    }
+
+    private func stageContent(_ section: SceneStageRules.Section?, in sections: [SceneStageRules.Section],
+                              faulty: Set<PictureFile>) -> StageContent {
         let chapter = session.story.chapter
         var content = StageContent(title: "Chapter \(chapter)")
         if session.inLobby || session.sessionZero.isRunning {
             content.title = session.story.title
-            if let u = session.store.universe(session.story.universeID) {
-                content.picture = StageContent.Picture(url: session.store.seedDir(u).appendingPathComponent("cover.jpg"), caption: u.name)
-            }
+            if let cover, readable(cover.url) { content.picture = cover }
         }
+        func readable(_ url: URL) -> Bool { PictureLoader.shared.file(at: url).map { !faulty.contains($0) } ?? false }
         func inUse(_ turn: Int) -> URL? {
             RepaintRules.current(session.pictures(chapter: chapter, turn: turn)).map { session.imageURL($0) }
         }
         let turn = SceneStageRules.pictureTurn(for: section, in: sections) { t in
-            inUse(t).map { PictureLoader.shared.file(at: $0) != nil } ?? false
+            inUse(t).map(readable) ?? false
         }
         if let turn, let url = inUse(turn), let shown = session.entries.first(where: { $0.role == .dm && $0.dmTurn == turn }) {
             content.picture = StageContent.Picture(url: url, caption: SceneStageRules.caption(shown.parsed?.body ?? shown.text))
@@ -145,7 +153,7 @@ struct PlayView: View {
         VStack(spacing: 0) {
             let sections = SceneStageRules.sections(stageRows)
             StoryPage(sections: sections, resting: stageResting, typing: typing, atBottom: atBottom,
-                      stage: { stageContent($0, in: sections) }) {
+                      stage: { stageContent($0, in: sections, faulty: $1) }) {
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 16) {
@@ -290,8 +298,9 @@ struct PlayView: View {
         // The stage is settled when the screen opens and when a chapter begins; after that only a picture that was
         // asked for brings it, never takes it away.
         .onAppear { if stageWanted == nil { stageWanted = picturesExpected } }
+        .onChange(of: session.story.universeID, initial: true) { _, _ in readCover() }
         .onChange(of: session.story.chapter) { _, _ in stageWanted = picturesExpected }
-        .onChange(of: chapterHasPicture || !session.illustrating.isEmpty) { _, now in if now { stageWanted = true } }
+        .onChange(of: picturesExpected) { _, now in if now { stageWanted = true } }
         // Each phone is asked once about anonymous stats, after its player's first chapter ends.
         .onChange(of: session.awaitingNextChapter) { _, done in if done { askAboutStats() } }
         .onAppear { if session.awaitingNextChapter { askAboutStats() } }

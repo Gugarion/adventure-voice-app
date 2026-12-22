@@ -40,12 +40,14 @@ struct SceneStageView: View {
     /// Pictures are decoded for the full stage, so typing never decodes one again.
     let fullHeight: CGFloat
     let bars: CGFloat
+    /// A picture file that can't be read, so the caller can choose another.
+    let failed: (PictureFile) -> Void
 
-    /// The layout check finds the stage by this.
-    static let identifier = "storyStage"
+    /// The layout check finds the stage by these, and tells whether a picture is really drawn.
+    static let pictureIdentifier = "storyStage.picture"
+    static let cardIdentifier = "storyStage.card"
 
     @State private var shown: Shown?
-    @State private var unreadable: PictureFile?
     @AppStorage("smallPicture") private var small = false
     @Environment(\.theme) private var theme
     @Environment(\.displayScale) private var displayScale
@@ -85,7 +87,7 @@ struct SceneStageView: View {
         .accessibilityLabel(content.picture?.caption ?? content.title)
         .accessibilityAddTraits(content.picture == nil ? [] : [.isButton, .isImage])
         .accessibilityHint(content.picture == nil ? "" : "Opens the picture full screen")
-        .accessibilityIdentifier(Self.identifier)
+        .accessibilityIdentifier(request != nil && picture != nil ? Self.pictureIdentifier : Self.cardIdentifier)
         .overlay(alignment: .bottom) { controls }
         .task(id: request) { await load(request) }
     }
@@ -93,7 +95,7 @@ struct SceneStageView: View {
     // MARK: The picture
 
     private var request: PictureRequest? {
-        guard let url = content.picture?.url, let file = PictureLoader.shared.file(at: url), file != unreadable,
+        guard let url = content.picture?.url, let file = PictureLoader.shared.file(at: url),
               let size = PictureSizeRules.decodeSize(file: file.size, width: width, height: fullHeight,
                                                      scale: displayScale, fill: true) else { return nil }
         return PictureRequest(file: file, decode: size)
@@ -104,9 +106,14 @@ struct SceneStageView: View {
         guard let request else { shown = nil; return }
         guard shown?.file != request.file else { return }
         let first = shown == nil
-        let image = await PictureLoader.shared.load(request)
+        var image = await PictureLoader.shared.load(request)
+        if image == nil {                              // one more try: memory may have been short for a moment
+            try? await Task.sleep(for: .seconds(0.5))
+            guard !Task.isCancelled else { return }
+            image = await PictureLoader.shared.load(request)
+        }
         guard !Task.isCancelled else { return }
-        guard let image else { unreadable = request.file; return }
+        guard let image else { failed(request.file); return }
         withAnimation(first || reduceMotion ? nil : .easeInOut(duration: SceneStageRules.crossFade)) {
             shown = Shown(file: request.file, image: image)
         }

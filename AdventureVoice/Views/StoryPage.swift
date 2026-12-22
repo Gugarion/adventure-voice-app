@@ -9,8 +9,9 @@ struct StoryPage<Page: View, Floating: View>: View {
     let resting: SceneStageRules.Mode
     let typing: Bool
     let atBottom: Bool
-    /// What the stage shows while a section is being read.
-    let stage: (SceneStageRules.Section?) -> StageContent
+    /// What the stage shows while a section is being read. The set holds the picture files that turned out not to
+    /// be readable: a turn with only one of those has no picture.
+    let stage: (SceneStageRules.Section?, Set<PictureFile>) -> StageContent
     @ViewBuilder let page: () -> Page
     /// Cards that must be seen at once, just under the stage: a phone asking to join, a redraw offer.
     @ViewBuilder let floating: () -> Floating
@@ -113,14 +114,16 @@ final class StageModel: ObservableObject {
 private struct StageHost: View {
     @ObservedObject var model: StageModel
     let sections: [SceneStageRules.Section]
-    let content: (SceneStageRules.Section?) -> StageContent
+    let content: (SceneStageRules.Section?, Set<PictureFile>) -> StageContent
     let mode: SceneStageRules.Mode
     let width, height, fullHeight, bars: CGFloat
+    @State private var faulty: Set<PictureFile> = []
 
     var body: some View {
         // An undone part is gone from `sections` before the model hears of it.
         let section = sections.first { $0.id == model.section?.id } ?? sections.last
-        SceneStageView(content: content(section), mode: mode, width: width, height: height, fullHeight: fullHeight, bars: bars)
+        SceneStageView(content: content(section, faulty), mode: mode, width: width, height: height, fullHeight: fullHeight, bars: bars,
+                       failed: { faulty.insert($0) })
     }
 }
 

@@ -94,7 +94,7 @@ final class LayoutGalleryUITests: XCTestCase {
     }
 
     /// The Play screen opens jumped to its second turn, which must start just below the stage: not under it, and
-    /// not far down with a gap.
+    /// not far down with a gap. The stage must follow: that turn's picture really drawn, or the title card.
     private func checkJump(_ app: XCUIApplication, where place: String) {
         let stage = self.stage(app), turn = app.staticTexts["storyTurn1"]
         guard stage.waitForExistence(timeout: 5), turn.waitForExistence(timeout: 5) else {
@@ -102,10 +102,15 @@ final class LayoutGalleryUITests: XCTestCase {
         }
         let gap = turn.frame.minY - stage.frame.maxY
         XCTAssertTrue(gap > -2 && gap < 60, "\(place): the turn starts \(Int(gap)) points below the stage")
+        let wanted = place.hasPrefix("playNoPicture")
+            ? NSPredicate(format: "identifier == 'storyStage.card' AND label == 'Chapter 4'")
+            : NSPredicate(format: "identifier == 'storyStage.picture' AND label BEGINSWITH 'Ser Aldous'")
+        XCTAssertTrue(app.descendants(matching: .any).matching(wanted).firstMatch.waitForExistence(timeout: 5),
+                      "\(place): the stage shows \"\(self.stage(app).label)\" (\(self.stage(app).identifier)), not the turn being read")
     }
 
     private func stage(_ app: XCUIApplication) -> XCUIElement {
-        app.descendants(matching: .any).matching(identifier: "storyStage").firstMatch
+        app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'storyStage'")).firstMatch
     }
 
     /// Every StoredImage, whatever kind of element it counts as (one that opens on a tap is a button too).
@@ -173,14 +178,21 @@ final class LayoutGalleryUITests: XCTestCase {
         let stageFrame = stage.exists ? stage.frame : .null
         let covered = stageFrame.isNull ? barBottom : max(barBottom, stageFrame.maxY)
         let onStage = Set(["Picture options", "New painting ready"])
+        // Likewise the row at the bottom of the Play screen, for the "..." of a turn that scrolled under it.
+        let invite = app.buttons["Invite"]
+        let floor = stage.exists && invite.exists ? invite.frame.minY : screen.maxY
         let barButtons = Set(barFrames.map { "\($0)" })
         let shown = app.buttons.allElementsBoundByIndex.compactMap { b -> (String, CGRect)? in
             guard b.exists else { return nil }
             var f = b.frame
-            if b.identifier == "storyStage" { return nil }      // the whole picture is a button, with others on it
+            if b.identifier.hasPrefix("storyStage") { return nil }      // the whole picture is a button, with others on it
             if !barButtons.contains("\(f)"), !onStage.contains(b.label), f.minY < covered {
                 guard f.maxY > covered else { return nil }
                 f = CGRect(x: f.minX, y: covered, width: f.width, height: f.maxY - covered)
+            }
+            if b.label == "More for this part of the story", f.maxY > floor {
+                guard f.minY < floor else { return nil }
+                f.size.height = floor - f.minY
             }
             guard f.height > 2, !f.isEmpty, f.maxY > screen.minY, f.minY < screen.maxY else { return nil }
             return (b.label, f)

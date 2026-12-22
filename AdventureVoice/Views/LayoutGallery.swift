@@ -81,7 +81,7 @@ struct LayoutGallery: View {
                 TableRulesPage(values: Self.tableRulesValues, host: nil, proposeStyle: { _ in },
                                sound: AnyView(GuestScreenSound(inRoom: .constant(true))))
             } else if screen == .play || screen == .playNoPicture || screen == .playGroup {
-                NavigationStack { PlayStageSample(screen: screen, picture: Self.sample(.scene)) }
+                NavigationStack { PlayStageSample(screen: screen, pictures: [Self.sample(.square), Self.sample(.scene)]) }
             } else if screen == .sharedScreen {
                 // The room's shared screen mid-vote: the scene's picture, the story, a move with its fate check,
                 // whose turn it is and the options with live votes.
@@ -613,13 +613,12 @@ struct LayoutGallery: View {
         return c
     }
 }
-#endif
 
 /// The Play screen's page with made-up turns: the real stage and page (StoryPage), and a bar like PlayView's. It
 /// opens jumped to a turn in the middle, the way the story does, so the jump's stop below the stage is checked.
 private struct PlayStageSample: View {
     let screen: LayoutGallery.Screen
-    let picture: URL
+    let pictures: [URL]                 // the first turn's and the second's; the third has none of its own
 
     private static let turns = [
         "Rain drums on the **harbour roofs** as the last lantern on the quay goes out. Somewhere behind you a door closes, softly, the way a careful person closes it.",
@@ -628,9 +627,10 @@ private struct PlayStageSample: View {
     ]
     private let sections = SceneStageRules.sections(PlayStageSample.turns.indices.map { SceneStageRules.Row(id: $0, isDM: true, turn: $0) })
 
-    private var content: StageContent {
+    private func content(_ section: SceneStageRules.Section?) -> StageContent {
         var c = StageContent(title: "Chapter 4")
-        if screen != .playNoPicture { c.picture = StageContent.Picture(url: picture, caption: SceneStageRules.caption(Self.turns[1])) }
+        let turn = SceneStageRules.pictureTurn(for: section, in: sections) { screen != .playNoPicture && pictures.indices.contains($0) }
+        if let turn { c.picture = StageContent.Picture(url: pictures[turn], caption: SceneStageRules.caption(Self.turns[turn])) }
         c.status = screen == .play ? nil : "Painting on your PC, about 40 seconds"
         c.actions.paint = (title: "Paint again", run: {})
         if screen == .play { c.actions.compare = {} }
@@ -639,15 +639,17 @@ private struct PlayStageSample: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            StoryPage(sections: sections, resting: resting, typing: false, atBottom: false, stage: { _ in content }) {
+            StoryPage(sections: sections, resting: resting, typing: false, atBottom: false, stage: { section, _ in content(section) }) {
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 16) {
                             ForEach(Self.turns.indices, id: \.self) { i in
                                 VStack(alignment: .leading, spacing: 10) {
                                     Text(.init(Self.turns[i])).accessibilityIdentifier("storyTurn\(i)")
-                                    TurnActionsMenu(ask: {}, copy: {}, pictures: content.actions)
+                                    TurnActionsMenu(ask: {}, copy: {}, pictures: content(nil).actions)
                                 }
+                                // Taller than the reading line is deep, so the turn jumped to is the one being read.
+                                .frame(minHeight: 320, alignment: .top)
                                 .id(i)
                                 .stageRow(i)
                             }
@@ -679,3 +681,4 @@ private struct PlayStageSample: View {
         SceneStageRules.restingMode(wanted: true, small: false, accessibilityText: textSize.isAccessibilitySize, gathering: false)
     }
 }
+#endif
