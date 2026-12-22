@@ -130,6 +130,16 @@ final class SpeechMarksTests: XCTestCase {
     }
 
     @MainActor
+    func testEachTurnKnowsTheMoveThatAnsweredIt() {
+        func entry(_ id: Int, _ role: GameSession.Entry.Role, vote: Bool = false) -> GameSession.Entry {
+            GameSession.Entry(id: id, role: role, text: "Text \(id)", result: vote ? ChoiceResult(rows: [], dmPick: [], outcome: "") : nil)
+        }
+        let replies = GameSession.replies([entry(0, .player), entry(1, .dm), entry(2, .player), entry(3, .player),
+                                           entry(4, .dm), entry(5, .player, vote: true), entry(6, .dm)])
+        XCTAssertEqual(replies, [1: "Text 2"])       // the first move after it; a vote and an open turn have none
+    }
+
+    @MainActor
     func testFriendsPhonesGetOnlyKnownSpeakers() {
         let text = "{mira} \"One.\"\n{hidden_heir} \"Two.\""
         let entry = GameSession.Entry(id: 1, role: .dm, text: text, parsed: TurnParser.parse(text), dmTurn: 0)

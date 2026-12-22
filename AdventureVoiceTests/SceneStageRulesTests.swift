@@ -65,6 +65,17 @@ final class SceneStageRulesTests: XCTestCase {
         XCTAssertEqual(ends(340, 2040), R.Ends(top: true, bottom: false))       // pulled down past its top
     }
 
+    func testOnlyMovingTheStoryLeavesItsEnd() {
+        func stays(_ was: Bool, _ reached: Bool, _ top: Double, _ rest: Double?) -> Bool {
+            R.staysAtBottom(was: was, reached: reached, storyTop: top, rest: rest)
+        }
+        XCTAssertTrue(stays(true, false, -900, -900))        // a new turn, or the keyboard: the reader didn't move
+        XCTAssertFalse(stays(true, false, -860, -900))       // scrolled back
+        XCTAssertTrue(stays(false, true, -900, nil))         // reached again
+        XCTAssertFalse(stays(false, false, -900, -900))      // reading back: a new turn changes nothing
+        XCTAssertFalse(stays(true, false, 300, nil))         // a long story just opened at its top
+    }
+
     func testARowOnTheLineKeepsWhatItSaid() {
         XCTAssertEqual(R.side(rowTop: 300, line: 300), .near)
         XCTAssertEqual(R.side(rowTop: 287, line: 300), .passed)

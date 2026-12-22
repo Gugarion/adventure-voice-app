@@ -181,17 +181,25 @@ private struct StoryEnds: ViewModifier {
     let left: () -> Void
     @Environment(\.stageReading) private var reading
     @Environment(\.storyWindow) private var window
+    @State private var rest = Rest()
+
+    /// Where the story's top was when its end was last in view. A class, so scrolling redraws nothing.
+    private final class Rest { var top: Double? }
+    private struct Place: Equatable { var ends: SceneStageRules.Ends, top: Double }
 
     func body(content: Content) -> some View {
         let window = window
-        content.onGeometryChange(for: SceneStageRules.Ends.self) { geo in
+        content.onGeometryChange(for: Place.self) { geo in
             let story = geo.frame(in: .named(StageReading.space))
-            return SceneStageRules.ends(storyTop: story.minY, storyBottom: story.maxY, top: window.top, bottom: window.bottom)
+            return Place(ends: SceneStageRules.ends(storyTop: story.minY, storyBottom: story.maxY, top: window.top, bottom: window.bottom),
+                         top: story.minY)
         } action: { now in
-            reading?.model.set(atTop: now.top)
-            guard now.bottom != atBottom else { return }
-            atBottom = now.bottom
-            if !now.bottom { left() }
+            reading?.model.set(atTop: now.ends.top)
+            if now.ends.bottom { rest.top = now.top }
+            let stays = SceneStageRules.staysAtBottom(was: atBottom, reached: now.ends.bottom, storyTop: now.top, rest: rest.top)
+            guard stays != atBottom else { return }
+            atBottom = stays
+            if !stays { left() }
         }
     }
 }

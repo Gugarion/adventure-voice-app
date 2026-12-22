@@ -127,8 +127,10 @@ struct TurnActionsMenu: View {
                 Button("Read it again", systemImage: "arrow.counterclockwise", action: readAgain)
             }
             if let skip { Button("Skip this moment...", systemImage: "forward", action: skip) }
-            if let report, let url = SupportMail.report(report) {
-                Button("Report a problem with this", systemImage: "exclamationmark.bubble") { openURL(url) }
+            if let report, SupportMail.address != nil {
+                Button("Report a problem with this", systemImage: "exclamationmark.bubble") {
+                    if let url = SupportMail.report(report) { openURL(url) }
+                }
             }
         } label: {
             Image(systemName: "ellipsis.circle").frame(width: 44, height: 44)

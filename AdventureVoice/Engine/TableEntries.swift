@@ -60,6 +60,16 @@ extension GameSession {
         }
     }
 
+    /// The move that answered each DM turn, by the turn's id. Not a vote's: its own card shows what went ahead.
+    static func replies(_ entries: [Entry]) -> [Int: String] {
+        var out: [Int: String] = [:]
+        var next: Entry?
+        for e in entries.reversed() {
+            if e.role == .player { next = e } else if let next, next.result == nil { out[e.id] = next.text }
+        }
+        return out
+    }
+
     /// The latest DM turn as one player gets it, when it has options written for each player: for their own sealed
     /// file in iCloud, since the table's file there is one for everyone.
     func ownLatestEntry(for p: PartyPlayer) -> TableEntry? {

@@ -32,6 +32,11 @@ struct PictureActions {
     /// A new painting waits next to the one in use.
     var compare: (() -> Void)?
 
+    /// What the menu shows, to tell whether it changed.
+    var offers: [String] {
+        [paint?.title, fromPC.map { _ in "pc" }, keepAsView.map { _ in "view" }, compare.map { _ in "compare" }].map { $0 ?? "" }
+    }
+
     @MainActor @ViewBuilder var buttons: some View {
         if let compare { Button("Compare the new painting", systemImage: "square.on.square", action: compare) }
         if let paint { Button(paint.title, systemImage: "paintbrush", action: paint.run) }

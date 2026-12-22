@@ -71,6 +71,15 @@ enum SceneStageRules {
         Ends(top: storyTop >= top - endBand, bottom: storyBottom <= bottom + endBand)
     }
 
+    /// Whether the reader is still at the story's end. Only moving the story leaves it: a new turn makes the story
+    /// longer and the keyboard makes the page shorter, and both leave its top where it was. `rest` is where the top
+    /// was when the end was last in view.
+    static func staysAtBottom(was: Bool, reached: Bool, storyTop: Double, rest: Double?) -> Bool {
+        if reached { return true }
+        guard was, let rest else { return false }
+        return abs(storyTop - rest) <= 1
+    }
+
     /// The section being read, from where its rows are (`reports`). The ends of the story count as their own section
     /// however short it is: a short last turn never reaches the line, and a short first one leaves the second past it.
     static func current(_ sections: [Section], reports: [Int: Side], atTop: Bool, atBottom: Bool) -> Section? {

@@ -18,28 +18,23 @@ struct TurnText: View, Equatable {
     }
 
     var body: some View {
-        TurnBlocks(text: text, blocks: SpeechLines.blocks(text, marks: speech), names: names, sheets: sheets, links: links,
-                   narrator: narrator, active: active, identifier: identifier)
+        let blocks = SpeechLines.blocks(text, marks: speech)
+        // Only the turn being read watches the voice: a long chapter has every turn on the page.
+        if active {
+            ReadBlocks(text: text, blocks: blocks, names: names, sheets: sheets, links: links, narrator: narrator, identifier: identifier)
+        } else {
+            TurnBlocks(blocks: blocks, names: names, sheets: sheets, links: links, identifier: identifier)
+        }
     }
 }
 
-/// Follows the voice through the turn. Only the block being read is drawn again as it goes.
 private struct TurnBlocks: View {
-    let text: String
     let blocks: [SpeechLines.Block]
     let names: [String: String]
     let sheets: [String: URL]
     let links: [NameLink]
-    @ObservedObject var narrator: Narrator
-    let active: Bool
     let identifier: String
-    @State private var place: NSRange?          // the line being read, in the turn's text
-    @State private var cursor = 0               // where the next line is looked for
-    @AppStorage("highlightReading") private var highlight = true
-    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
-
-    /// No highlighting under VoiceOver: redrawing the text many times a second makes its focus jump.
-    private var follows: Bool { active && highlight && !voiceOver }
+    var lit: (SpeechLines.Block) -> ReadingText.Lit? = { _ in nil }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -49,6 +44,28 @@ private struct TurnBlocks: View {
                     .equatable()
             }
         }
+    }
+}
+
+/// Follows the voice through the turn. Only the block being read is drawn again as it goes.
+private struct ReadBlocks: View {
+    let text: String
+    let blocks: [SpeechLines.Block]
+    let names: [String: String]
+    let sheets: [String: URL]
+    let links: [NameLink]
+    @ObservedObject var narrator: Narrator
+    let identifier: String
+    @State private var place: NSRange?          // the line being read, in the turn's text
+    @State private var cursor = 0               // where the next line is looked for
+    @AppStorage("highlightReading") private var highlight = true
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+
+    /// No highlighting under VoiceOver: redrawing the text many times a second makes its focus jump.
+    private var follows: Bool { highlight && !voiceOver }
+
+    var body: some View {
+        TurnBlocks(blocks: blocks, names: names, sheets: sheets, links: links, identifier: identifier, lit: lit)
         .onChange(of: follows ? narrator.reading?.id : nil, initial: true) { _, id in
             // Between two lines nothing is read for a moment: the place is kept, to search on from.
             guard id != nil, let line = narrator.reading?.text else { return }

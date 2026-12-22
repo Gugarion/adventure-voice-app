@@ -48,11 +48,41 @@ struct PlayView: View {
     struct LoreLink: Identifiable { let id: String }      // a world entry opened from a name in the story
     struct ArcTarget: Identifiable { let id: UUID }
 
-    private func entryView(_ entry: GameSession.Entry, names: [String: String], sheets: [String: URL], links: [NameLink]) -> some View {
-        EntryView(entry: entry, session: session, names: names, sheets: sheets, links: links,
-                  isLatest: entry.id == session.latestDMTurn?.id,
-                  ask: { asking = AskRequest(about: $0) },
-                  pictures: pictureActions, retouch: { retouching = $0 }, skip: { windows.ask(SkipConfirmation.question { session.requestSkip(by: session.party.active?.id) }) })
+    @ViewBuilder private func row(_ entry: GameSession.Entry, names: [String: String], sheets: [String: URL], links: [NameLink],
+                                  replies: [Int: String]) -> some View {
+        let isLatest = entry.id == session.latestDMTurn?.id
+        if entry.role == .player {
+            MoveView(entry: entry).equatable()
+        } else if isLatest || session.party.choice?.turn == entry.id {
+            EntryView(entry: entry, session: session, names: names, sheets: sheets, links: links, isLatest: isLatest,
+                      ask: { asking = AskRequest(about: $0) },
+                      pictures: pictureActions, retouch: { retouching = $0 }, skip: { windows.ask(SkipConfirmation.question { session.requestSkip(by: session.party.active?.id) }) })
+        } else {
+            pastTurn(entry, names: names, sheets: sheets, links: links, reply: replies[entry.id])
+        }
+    }
+
+    private func pastTurn(_ entry: GameSession.Entry, names: [String: String], sheets: [String: URL], links: [NameLink],
+                          reply: String?) -> some View {
+        let options = session.options(for: entry)
+        let reactions = options.isEmpty ? [:] : session.optionReactions.filter { $0.key.hasPrefix("\(entry.id):") }
+        let players = reactions.isEmpty ? [] : session.party.players
+        let speaks = entry.parsed?.speech.isEmpty == false
+        return PastTurnView(entry: entry, names: speaks ? names : [:], sheets: speaks ? sheets : [:], links: links,
+                            narrator: session.phoneNarrator, options: options, reply: reply, revised: session.isRetouched(entry),
+                            reviseTitle: session.reviseTitle, reactions: reactions,
+                            players: Dictionary(players.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }),
+                            faces: reactions.isEmpty ? [:] : session.faceRecipes,
+                            drawn: entry.dmTurn.map { session.pictures(chapter: session.story.chapter, turn: $0) } ?? [],
+                            pictures: pictureActions(entry),
+                            ask: { asking = AskRequest(about: $0) }, retouch: { retouching = entry }, readAgain: { session.speak(entry) })
+            .equatable()
+    }
+
+    private func entryView(_ entry: GameSession.Entry, names: [String: String], sheets: [String: URL], links: [NameLink],
+                           replies: [Int: String]) -> some View {
+        // Always one view, whichever of the three it holds, so a turn that's no longer the latest keeps its place.
+        VStack(alignment: .leading, spacing: 0) { row(entry, names: names, sheets: sheets, links: links, replies: replies) }
             .id(entry.id)
             .stageRow(entry.id)
             .accessibilityFocused($focusedTurn, equals: entry.id)
@@ -162,6 +192,7 @@ struct PlayView: View {
             let cards = session.hostWorldCards
             let speakers = session.speakers(for: cards), links = WorldWire.nameLinks(cards)
             let names = speakers.names, sheets = speakers.sheets.mapValues { session.imageURL(file: $0) }
+            let replies = GameSession.replies(session.entries)
             StoryPage(sections: sections, resting: stageResting, typing: typing, atBottom: atBottom,
                       stage: { stageContent($0, in: sections, faulty: $1, names: names, sheets: sheets, cards: cards) }) {
                 ScrollViewReader { proxy in
@@ -176,12 +207,14 @@ struct PlayView: View {
                             let setup = GameSession.setupEntries(session.entries)
                             if !setup.isEmpty {
                                 SessionZeroFold(open: $setupOpen)
-                                if setupOpen { ForEach(setup) { entry in entryView(entry, names: names, sheets: sheets, links: links) } }
+                                if setupOpen { ForEach(setup) { entry in entryView(entry, names: names, sheets: sheets, links: links, replies: replies) } }
                                 Text("Chapter \(session.story.chapter)").font(.title2.bold()).accessibilityAddTraits(.isHeader)
                             } else if session.sessionZero.isRunning {
                                 Text("Session zero").font(.title2.bold()).accessibilityAddTraits(.isHeader)
                             }
-                            ForEach(GameSession.storyEntries(session.entries)) { entry in entryView(entry, names: names, sheets: sheets, links: links) }
+                            ForEach(GameSession.storyEntries(session.entries)) { entry in
+                                entryView(entry, names: names, sheets: sheets, links: links, replies: replies)
+                            }
                             if session.streaming {
                                 LiveTurnText(live: session.live, names: names, sheets: sheets, narrator: session.phoneNarrator).id("live")
                             } else if session.phase == .thinking {
@@ -615,6 +648,109 @@ struct PlayView: View {
     }
 }
 
+/// A player's move, or how a vote ended.
+private struct MoveView: View, Equatable {
+    let entry: GameSession.Entry
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 4) {
+            if let result = entry.result {
+                ChoiceResultCard(result: result)
+            } else {
+                Text(entry.text)
+                    .padding(10)
+                    .background(.theme(.accent, 0.18), in: RoundedRectangle(cornerRadius: 12))
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+            // The fate check drawn for this move, before the DM wrote what happened.
+            if let fate = entry.fate {
+                Text(FateCheck.shown(fate))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+        }
+    }
+}
+
+/// An earlier DM turn. A long chapter has every turn on the page, so it holds only values and is drawn again only
+/// when one of them changes (use with `.equatable()`).
+private struct PastTurnView: View, Equatable {
+    let entry: GameSession.Entry
+    let names: [String: String]
+    let sheets: [String: URL]
+    let links: [NameLink]
+    let narrator: Narrator
+    let options: [TurnOption]
+    let reply: String?                      // the move that answered it
+    let revised: Bool
+    let reviseTitle: String?
+    let reactions: [String: [String]]       // the ones left on this turn's options
+    let players: [UUID: String]
+    let faces: [String: FaceRecipe]
+    let drawn: [Illustration]               // its pictures: what `pictures` works on
+    let pictures: PictureActions
+    let ask: (String) -> Void
+    let retouch: () -> Void
+    let readAgain: () -> Void
+
+    static func == (a: Self, b: Self) -> Bool {
+        a.entry == b.entry && a.names == b.names && a.sheets == b.sheets && a.links == b.links && a.narrator === b.narrator
+            && a.options == b.options && a.reply == b.reply && a.revised == b.revised && a.reviseTitle == b.reviseTitle
+            && a.reactions == b.reactions && a.players == b.players && a.faces == b.faces && a.drawn == b.drawn
+            && a.pictures.offers == b.pictures.offers
+    }
+
+    var body: some View {
+        let passage = entry.parsed?.body ?? entry.text
+        VStack(alignment: .leading, spacing: 10) {
+            TurnText(text: passage, speech: entry.parsed?.speech ?? [], names: names, sheets: sheets, links: links,
+                     narrator: narrator, active: false, identifier: entry.dmTurn.map { "storyTurn\($0)" } ?? "")
+                .equatable()
+                .passageMenu(passage, ask: ask, revise: revise)
+            DMNoteLines(notes: entry.notes)
+            TurnActionsMenu(ask: { ask(passage) }, copy: { UIPasteboard.general.string = passage }, revise: revise,
+                            pictures: pictures, readAgain: readAgain, report: passage)
+            if revised { RevisedLabel() }
+            if let picked = reply.flatMap({ TurnOption.picked(options, reply: $0) }) {
+                // Older turns keep only what was picked, as one line.
+                Label("\(picked.letter)) \(picked.text)", systemImage: "checkmark")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            PastOptionReactions(all: reactions, turn: entry.id, names: players, face: { faces[$0] })
+        }
+    }
+
+    private var revise: (title: String, run: () -> Void)? { reviseTitle.map { (title: $0, run: retouch) } }
+}
+
+private extension View {
+    /// What a long press on a passage offers.
+    func passageMenu(_ passage: String, ask: @escaping (String) -> Void, revise: (title: String, run: () -> Void)?) -> some View {
+        // Exempt from row actions (RowActionRulesTests): the visible TurnActionsMenu carries the same actions.
+        contextMenu {
+            Button("Ask about this", systemImage: "questionmark.bubble") { ask(passage) }
+            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = passage }
+            if let revise { Button(revise.title, systemImage: "pencil.line", action: revise.run) }
+        }
+    }
+}
+
+private struct RevisedLabel: View {
+    var body: some View {
+        Label("Revised", systemImage: "pencil.line").font(.caption2).foregroundStyle(.secondary)
+    }
+}
+
+private extension GameSession {
+    /// "That's not what Mara would do", when Your call is on and someone here plays.
+    var reviseTitle: String? {
+        guard party.yourCall, let who = retoucher else { return nil }
+        return "That's not what \(who.character.isEmpty ? who.name : who.character) would do"
+    }
+}
+
+/// The DM's latest turn, or the one a Party choice is open on, with everything the table can do there.
 private struct EntryView: View {
     let entry: GameSession.Entry
     @ObservedObject var session: GameSession
@@ -627,14 +763,6 @@ private struct EntryView: View {
     var retouch: (GameSession.Entry) -> Void = { _ in }
     var skip: () -> Void = {}
 
-    /// The option the next move picked, if it was one of these.
-    private func pickedOption(_ options: [TurnOption]) -> TurnOption? {
-        guard let i = session.entries.firstIndex(where: { $0.id == entry.id }),
-              let reply = session.entries[(i + 1)...].first(where: { $0.role == .player }),
-              reply.result == nil else { return nil }        // a vote's own card already shows what went ahead
-        return TurnOption.picked(options, reply: reply.text)
-    }
-
     private var stopReading: (() -> Void)? {
         guard isLatest && session.phase == .speaking else { return nil }
         let s = session
@@ -646,123 +774,84 @@ private struct EntryView: View {
         return skip
     }
 
-    /// "That's not what Mara would do", when Your call is on and someone here plays.
     private var revise: (title: String, run: () -> Void)? {
-        guard session.party.yourCall, let who = session.retoucher else { return nil }
         let e = entry
-        return (title: "That's not what \(who.character.isEmpty ? who.name : who.character) would do", run: { retouch(e) })
+        return session.reviseTitle.map { (title: $0, run: { retouch(e) }) }
     }
 
     var body: some View {
-        switch entry.role {
-        case .player:
-            VStack(alignment: .trailing, spacing: 4) {
-                if let result = entry.result {
-                    ChoiceResultCard(result: result)
-                } else {
-                    Text(entry.text)
-                        .padding(10)
-                        .background(.theme(.accent, 0.18), in: RoundedRectangle(cornerRadius: 12))
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                }
-                // The fate check drawn for this move, before the DM wrote what happened.
-                if let fate = entry.fate {
-                    Text(FateCheck.shown(fate))
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .trailing)
+        VStack(alignment: .leading, spacing: 10) {
+            let passage = entry.parsed?.body ?? entry.text
+            let speech = entry.parsed?.speech ?? []
+            TurnText(text: passage, speech: speech, names: speech.isEmpty ? [:] : names,
+                     sheets: speech.isEmpty ? [:] : sheets,
+                     links: links, narrator: session.phoneNarrator, active: isLatest && !session.streaming,
+                     identifier: entry.dmTurn.map { "storyTurn\($0)" } ?? "")
+                .equatable()
+                .tourSpot(.story, active: isLatest)
+                .passageMenu(passage, ask: ask, revise: revise)
+            DMNoteLines(notes: entry.notes)
+            if !(isLatest && session.streaming) {
+                TurnActionsMenu(ask: { ask(passage) }, copy: { UIPasteboard.general.string = passage }, revise: revise,
+                                pictures: pictures(entry),
+                                readAgain: { session.speak(entry) }, stopReading: stopReading, skip: skipAction,
+                                report: passage)
+            }
+            if session.isRetouched(entry) { RevisedLabel() }
+            if isLatest, session.party.isMultiplayer, session.party.tableMood, !session.streaming {
+                MoodRow(mood: session.party.mood, me: session.choiceVoter,
+                        names: Dictionary(session.party.players.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }),
+                        face: { session.faceRecipe(player: $0) }) { e in
+                    if let id = session.choiceVoter { session.moodReact(e, by: id) }
                 }
             }
-        case .dm:
-            VStack(alignment: .leading, spacing: 10) {
-                let passage = entry.parsed?.body ?? entry.text
-                let speech = entry.parsed?.speech ?? []
-                TurnText(text: passage, speech: speech, names: speech.isEmpty ? [:] : names,
-                         sheets: speech.isEmpty ? [:] : sheets,
-                         links: links, narrator: session.phoneNarrator, active: isLatest && !session.streaming,
-                         identifier: entry.dmTurn.map { "storyTurn\($0)" } ?? "")
-                    .equatable()
-                    .tourSpot(.story, active: isLatest)
-                    // Exempt from row actions (RowActionRulesTests): the visible TurnActionsMenu carries the same actions.
-                    .contextMenu {
-                        Button("Ask about this", systemImage: "questionmark.bubble") { ask(passage) }
-                        Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = passage }
-                        if let revise { Button(revise.title, systemImage: "pencil.line", action: revise.run) }
-                    }
-                DMNoteLines(notes: entry.notes)
-                if !(isLatest && session.streaming) {
-                    TurnActionsMenu(ask: { ask(passage) }, copy: { UIPasteboard.general.string = passage }, revise: revise,
-                                    pictures: pictures(entry),
-                                    readAgain: { session.speak(entry) }, stopReading: stopReading, skip: skipAction,
-                                    report: passage)
+            if isLatest, let clock = entry.parsed?.clock {
+                Label(clock, systemImage: "hourglass").font(.caption).foregroundStyle(.theme(.accent))
+            }
+            if isLatest, let rc = session.pendingReconcile {
+                Label("Settling a clash: " + rc.players.map(\.name).joined(separator: " and ") + " answer", systemImage: "arrow.triangle.merge")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if isLatest, let s = session.snapPlayer, let p = session.party.player(s) {
+                SnapBadge(name: p.name, mine: session.playsHere(s))
+            }
+            // Every table decision sits here, under the latest turn: the skip and style votes, the plan to
+            // react to, then Your call and the Party choice.
+            if isLatest, session.party.isMultiplayer { TableVotes(session: session) }
+            if isLatest, let call = session.pendingCall {
+                YourCallCard(character: call.player.character.isEmpty ? call.player.name : call.player.character,
+                             player: call.player.name, text: call.check.text, alternatives: call.check.alternatives,
+                             mine: !session.party.isMultiplayer || session.playsHere(call.player.id),
+                             busy: session.phase == .thinking, canGoOn: session.party.isMultiplayer,
+                             answer: { session.answerCall($0, by: call.player.id) }, goOn: { session.goOnWithCall() })
+            }
+            let options = session.options(for: entry)
+            if let c = session.party.choice, c.turn == entry.id {
+                PartyChoiceCard(choice: c, me: session.choiceVoter,
+                                names: Dictionary(session.party.players.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }),
+                                busy: session.phase == .thinking, canGoOn: true, face: { session.faceRecipe(player: $0) },
+                                send: { a in if let id = session.choiceVoter { session.choose(a, by: id) } },
+                                goOn: { session.goOnWithoutThem() })
+            } else if !options.isEmpty {
+                if isLatest, let owner = session.optionsOwner(for: entry) {
+                    Text("\(owner.character.isEmpty ? owner.name : owner.character)'s options").font(.caption).bold()
+                        .foregroundStyle(.secondary)
                 }
-                if session.isRetouched(entry) {
-                    Label("Revised", systemImage: "pencil.line").font(.caption2).foregroundStyle(.secondary)
-                }
-                if isLatest, session.party.isMultiplayer, session.party.tableMood, !session.streaming {
-                    MoodRow(mood: session.party.mood, me: session.choiceVoter,
-                            names: Dictionary(session.party.players.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }),
-                            face: { session.faceRecipe(player: $0) }) { e in
-                        if let id = session.choiceVoter { session.moodReact(e, by: id) }
-                    }
-                }
-                if isLatest, let clock = entry.parsed?.clock {
-                    Label(clock, systemImage: "hourglass").font(.caption).foregroundStyle(.theme(.accent))
-                }
-                if isLatest, let rc = session.pendingReconcile {
-                    Label("Settling a clash: " + rc.players.map(\.name).joined(separator: " and ") + " answer", systemImage: "arrow.triangle.merge")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                if isLatest, let s = session.snapPlayer, let p = session.party.player(s) {
-                    SnapBadge(name: p.name, mine: session.playsHere(s))
-                }
-                // Every table decision sits here, under the latest turn: the skip and style votes, the plan to
-                // react to, then Your call and the Party choice.
-                if isLatest, session.party.isMultiplayer { TableVotes(session: session) }
-                if isLatest, let call = session.pendingCall {
-                    YourCallCard(character: call.player.character.isEmpty ? call.player.name : call.player.character,
-                                 player: call.player.name, text: call.check.text, alternatives: call.check.alternatives,
-                                 mine: !session.party.isMultiplayer || session.playsHere(call.player.id),
-                                 busy: session.phase == .thinking, canGoOn: session.party.isMultiplayer,
-                                 answer: { session.answerCall($0, by: call.player.id) }, goOn: { session.goOnWithCall() })
-                }
-                let options = session.options(for: entry)
-                if let c = session.party.choice, c.turn == entry.id {
-                    PartyChoiceCard(choice: c, me: session.choiceVoter,
-                                    names: Dictionary(session.party.players.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }),
-                                    busy: session.phase == .thinking, canGoOn: true, face: { session.faceRecipe(player: $0) },
-                                    send: { a in if let id = session.choiceVoter { session.choose(a, by: id) } },
-                                    goOn: { session.goOnWithoutThem() })
-                } else if !options.isEmpty {
-                    if isLatest, let owner = session.optionsOwner(for: entry) {
-                        Text("\(owner.character.isEmpty ? owner.name : owner.character)'s options").font(.caption).bold()
-                            .foregroundStyle(.secondary)
-                    }
-                    // At a table with friends, the whole party's options can be reacted to, vote or no vote.
-                    let table = session.party.isMultiplayer
-                    let names = table ? Dictionary(session.party.players.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }) : [:]
-                    let reactions = table ? session.optionReactions : [:]
-                    if isLatest {
-                        let reactor = table && entry.parsed?.playerOptions.isEmpty == true ? session.choiceVoter : nil
-                        VStack(alignment: .leading, spacing: 10) {          // the turn's own spacing, outlined as one
-                            ForEach(options, id: \.letter) { o in
-                                ReactableOption(option: o, disabled: session.phase == .thinking,
-                                                reactions: OptionReactions.by(reactions, turn: entry.id, letter: o.letter),
-                                                names: names, face: { session.faceRecipe(player: $0) }, me: reactor,
-                                                pick: { session.choose(o) },
-                                                react: { e in if let reactor { session.reactToOption(turn: entry.id, letter: o.letter, emoji: e, by: reactor) } })
-                            }
-                        }
-                        .tourSpot(.options)
-                    } else {
-                        if let picked = pickedOption(options) {
-                            // Older turns keep only what was picked, as one line.
-                            Label("\(picked.letter)) \(picked.text)", systemImage: "checkmark")
-                                .font(.callout).foregroundStyle(.secondary)
-                        }
-                        PastOptionReactions(all: reactions, turn: entry.id, names: names, face: { session.faceRecipe(player: $0) })
+                // At a table with friends, the whole party's options can be reacted to, vote or no vote.
+                let table = session.party.isMultiplayer
+                let names = table ? Dictionary(session.party.players.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }) : [:]
+                let reactions = table ? session.optionReactions : [:]
+                let reactor = table && entry.parsed?.playerOptions.isEmpty == true ? session.choiceVoter : nil
+                VStack(alignment: .leading, spacing: 10) {          // the turn's own spacing, outlined as one
+                    ForEach(options, id: \.letter) { o in
+                        ReactableOption(option: o, disabled: session.phase == .thinking,
+                                        reactions: OptionReactions.by(reactions, turn: entry.id, letter: o.letter),
+                                        names: names, face: { session.faceRecipe(player: $0) }, me: reactor,
+                                        pick: { session.choose(o) },
+                                        react: { e in if let reactor { session.reactToOption(turn: entry.id, letter: o.letter, emoji: e, by: reactor) } })
                     }
                 }
+                .tourSpot(.options)
             }
         }
     }

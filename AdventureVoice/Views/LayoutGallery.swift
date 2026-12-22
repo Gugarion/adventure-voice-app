@@ -88,6 +88,13 @@ struct LayoutGallery: View {
                 NavigationStack { PlayStageSample(screen: screen, pictures: [Self.sample(.square), Self.sample(.scene)], sheet: Self.sample(.sheet)) }
             } else if screen == .longChapter {
                 NavigationStack { PlayView(session: Self.longChapter) }
+                    .overlay(alignment: .leading) {
+                        // For the test: a move arrives while the reader is at the end.
+                        Button("Add a move") {
+                            let session = Self.longChapter
+                            session.entries.append(.init(id: (session.entries.last?.id ?? 0) + 1, role: .player, text: PlayStageSample.newMove))
+                        }
+                    }
             } else if screen == .playJoined {
                 NavigationStack {
                     if let state = Self.joinedPlay.state {
@@ -352,7 +359,7 @@ struct LayoutGallery: View {
             // A guided tour's card: a first step (no Back), a step waiting for the player and the
             // longest step, with an outlined spot under them.
             ForEach(Self.tourCards, id: \.self) { run in TourCard(run: run) }
-        case .play, .playNoPicture, .playGroup, .playSpeakers, .playJoined, .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .namePage, .namePageGuest, .placeViews, .lookWindows, .rowWindows, .tableRules, .tableRulesGuest, .tableRulesWizard, .codex, .codexGuest, .storySoFar,
+        case .play, .playNoPicture, .playGroup, .playSpeakers, .playJoined, .longChapter, .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .namePage, .namePageGuest, .placeViews, .lookWindows, .rowWindows, .tableRules, .tableRulesGuest, .tableRulesWizard, .codex, .codexGuest, .storySoFar,
              .privacy, .statsQuestion, .sharedScreen, .themes, .themeEditor, .storyTheme, .home, .homeFirst, .homeAll, .welcome, .universe, .universeUpdate, .universeEraGone, .eraPicker, .rowActions:
             EmptyView()
         }
@@ -602,7 +609,10 @@ struct LayoutGallery: View {
     /// A story deep in a chapter of forty turns, saved and opened the way a played one is. The first two turns and the
     /// last have pictures.
     @MainActor private static let longChapter: GameSession = {
-        let story = StoryMeta(title: "The Lantern Road", chapter: 2), store = StoryStore.shared
+        // One id, so each run takes the last one's place.
+        let story = StoryMeta(id: UUID(uuidString: "00000000-0000-0000-0000-0000000000C2")!, title: "The Lantern Road", chapter: 2)
+        let store = StoryStore.shared
+        store.delete(story)
         let count = 40
         var messages: [DMMessage] = []
         for i in 0..<count {
@@ -619,7 +629,11 @@ struct LayoutGallery: View {
             try? FileManager.default.copyItem(at: sample(turn == 1 ? .scene : .square), to: store.imageURL(file, story: story))
             return Illustration(chapter: 2, turn: turn, scene: "A gate by the water", cast: [], place: nil, file: file, backend: "sample")
         }, for: story)
-        return GameSession(story: story, settings: AppSettings())
+        // Apple's voices: the others would start a download in the middle of the test.
+        let settings = AppSettings()
+        settings.narratorProfile = VoiceProfile(engine: .apple, voice: settings.voiceID)
+        settings.characterEngine = .apple
+        return GameSession(story: story, settings: settings)
     }()
 
     private static func viewPlate(_ id: String, _ label: String, draft: Bool? = nil) -> Plate {
@@ -758,6 +772,7 @@ private struct PlayStageSample: View {
 
     /// Eight speakers, one of them someone the players don't know, with narration in between.
     static let talk = TurnParser.parse(talkText)
+    static let newMove = "Wait for me at the gate, I call after them, and I run until the lamp goes out."
     static let talkText = """
         Ser Aldous lifts his lamp. The watch house is full, and everyone talks at once.
 
