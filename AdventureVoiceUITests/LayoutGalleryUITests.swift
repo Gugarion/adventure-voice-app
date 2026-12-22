@@ -7,7 +7,6 @@ import XCTest
 /// covers any text (a wide character sheet once spilled over the names in Looks); labels
 /// wrapping onto two lines is ruled out in the source (ButtonLabelRulesTests), and the pictures show the rest.
 final class LayoutGalleryUITests: XCTestCase {
-    static let screens = ["pictures", "play", "playNoPicture", "playGroup", "playSpeakers", "playJoined", "vote", "summary", "moments", "lobby", "settings", "faces", "faceEditor", "faceSection", "optionReactions", "tips", "looks", "sheetFix", "namePage", "namePageGuest", "placeViews", "tableRules", "tableRulesGuest", "tableRulesWizard", "codex", "codexGuest", "storySoFar", "privacy", "statsQuestion", "sharedScreen", "themes", "themeEditor", "storyTheme", "tours", "welcome", "universe", "universeUpdate", "eraPicker", "rowActions"]
     static let sizes = [
         "UICTContentSizeCategoryL",                     // the default
         "UICTContentSizeCategoryXXXL",                  // the largest before the accessibility sizes
@@ -85,7 +84,7 @@ final class LayoutGalleryUITests: XCTestCase {
             }
             if screen.hasPrefix("play") { checkJump(app, where: "\(screen) at \(short)") }
             var last: Data?, named = false
-            for page in 1...6 {
+            for page in 1...(screen.hasPrefix("home") ? 12 : 6) {     // Home runs down the page at the largest sizes
                 let shot = XCUIScreen.main.screenshot()
                 let png = shot.pngRepresentation
                 if png == last { break }                        // scrolled to the end

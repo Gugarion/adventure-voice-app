@@ -81,7 +81,8 @@ struct HomeShelf: Equatable {
             out.stories[i].friends = party.players.filter { $0.deviceID != nil }.count
             if out.stories[i].friends > 0 || party.cloudShareURL != nil { out.stories[i].waiting = party.ownTimeMoves.count }
             out.stories[i].universeNews = store.universeUpdateWaiting(for: s)
-            let all = store.illustrations(for: s)
+            // A picture whose file is gone stands for nothing.
+            let all = store.illustrations(for: s).filter { store.hasPicture($0.file, in: s) }
             if i == 0 { pictures = all }
             if let cover = CoverRules.story(all) {
                 let url = store.imageURL(cover.file, story: s)
@@ -124,11 +125,15 @@ struct HomeShelf: Equatable {
                                      bibleWasEmpty: store.bibleWasEmpty(atStartOf: s.chapter, in: s))
         let entries = GameSession.entries(of: messages, chapter: s.chapter, zero: zero, results: [:])
         guard let turn = entries.last(where: { $0.role == .dm && !$0.setup })?.parsed else { return nil }
-        return SpeechMarks.lastNarrated(turn.body, speech: turn.speech)
+        return SpeechLines.lastNarrated(turn.body, speech: turn.speech)
     }
 }
 
 extension StoryStore {
+    func hasPicture(_ file: String, in s: StoryMeta) -> Bool {
+        FileManager.default.fileExists(atPath: imageURL(file, story: s).path)
+    }
+
     /// Whether a chapter began without a bible, from the copy kept when it started.
     func bibleWasEmpty(atStartOf chapter: Int, in s: StoryMeta) -> Bool {
         let url = dir(s).appendingPathComponent("chapters/ch\(chapter)-bible-at-start.md")
@@ -144,7 +149,8 @@ extension StoryStore {
         // The world is read as it is: moving an older story's lore over waits until that story opens (world(for:)).
         guard let latest, let world = load(World.self, worldURL(for: latest)) else { return nil }
         let seen = Set(WorldRules.view(world, for: .host(character: nil, spoilers: [])).map(\.id))
-        return CoverRules.place(visualGuide(for: latest).entries) { CoverRules.isOpen($0, in: world, seen: seen) }
+        return CoverRules.place(visualGuide(for: latest).entries, openly: { CoverRules.isOpen($0, in: world, seen: seen) },
+                                has: { hasPicture($0, in: latest) })
             .map { imageURL($0, story: latest) }
     }
 }

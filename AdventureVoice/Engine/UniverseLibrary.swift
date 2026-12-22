@@ -235,7 +235,7 @@ enum UniverseLibrary {
             pictureCount += 1
         }
         // The cover is a picture that goes in the file anyway, so it never shows anything left out above.
-        if let c = o.cover ?? CoverRules.place(looks.guide.entries), let d = files[UniversePackage.artFolder + c] {
+        if let c = o.cover ?? CoverRules.place(looks.guide.entries, has: { files[UniversePackage.artFolder + $0] != nil }), let d = files[UniversePackage.artFolder + c] {
             files[UniversePackage.coverPath] = d
         }
 

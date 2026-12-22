@@ -7,18 +7,25 @@ import UniformTypeIdentifiers
     @Published private(set) var curated: [UniverseLibrary.Opened] = []
     @Published private(set) var bundled: [(title: String, text: String)] = []
     @Published var message: String?
-    private var loading: Task<Void, Never>?
+    private var loading = false, again = false
 
     func refresh() {
         shelf = HomeShelf.titles(store: .shared, before: shelf)
         curated = CuratedUniverses.offered()
         let have = Set(shelf.stories.map(\.story.title))
         bundled = StoryStore.bundledBibles().filter { !have.contains($0.title) }
-        loading?.cancel()
-        loading = Task {
+        load()
+    }
+
+    /// One read at a time: a change during one is read right after it.
+    private func load() {
+        guard !loading else { again = true; return }
+        loading = true
+        Task {
             let full = await Task.detached(priority: .userInitiated) { HomeShelf.full(store: .shared) }.value
-            guard !Task.isCancelled, full != shelf else { return }
-            withAnimation(.easeInOut(duration: 0.25)) { shelf = full }
+            loading = false
+            if again { again = false; load(); return }
+            if full != shelf { withAnimation(.easeInOut(duration: 0.25)) { shelf = full } }
         }
     }
 
@@ -94,12 +101,13 @@ struct HomeView: View {
 
     private var actions: HomeActions {
         HomeActions(
-            open: { path.append($0) },
+            open: { if path.isEmpty { path.append($0) } },         // a second tap while it opens does nothing
             story: storyActions,
-            all: { path.append(AllStories(universe: $0)) },
+            all: { if path.isEmpty { path.append(AllStories(universe: $0)) } },
             newStory: { newStoryIn = NewStoryTarget(universe: nil) },
             join: { invite = nil; joiningTable = true },
             addKey: { showSettings = true },
+            closeMessage: { model.message = nil },
             tutorial: { showTutorial = true },
             skipTutorial: { guide.skipTutorial() },
             curated: { id in
@@ -139,7 +147,7 @@ struct HomeView: View {
             Button("Rename") {
                 if var s = renamingStory, let name = LibraryRules.cleanName(renameText) {
                     s.title = name
-                    StoryStore.shared.save(s)
+                    StoryStore.shared.save(s, played: false)
                     refresh()
                 }
                 renamingStory = nil
@@ -274,7 +282,7 @@ struct HomeView: View {
     private func move(_ story: StoryMeta, to universe: UniverseMeta?) {
         var s = story
         s.universeID = universe?.id
-        StoryStore.shared.save(s)
+        StoryStore.shared.save(s, played: false)
         refresh()
     }
 

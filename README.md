@@ -39,7 +39,7 @@ Make the API key under App Store Connect > Users and Access > Integrations > Tea
 - the share record type `cloudkit.share`, which sharing a table creates. Production can't create it on the fly ("Cannot create new type cloudkit.share in production schema"), so it has to be in the Development schema before deploying. It needs no fields of its own;
 - a record type named `Nudge` with four String fields: `to`, `story`, `title` and `body`. Then under Schema > Indexes, add a **Queryable** index on `Nudge`'s `to` field. Nudges are the "Your turn" notifications: the host's phone leaves one in the public database for the player who is up, and each phone subscribes to the ones addressed to it, so the alert arrives even when the app was swiped away.
 
-Then choose Deploy Schema Changes to send all three to Production. That one index is the only one needed: everything else is read by record name and by zone changes. Shared tables (Table > Anywhere, over iCloud) and Sync stories with iCloud (in the Library) need nothing else.
+Then choose Deploy Schema Changes to send all three to Production. That one index is the only one needed: everything else is read by record name and by zone changes. Shared tables (Table > Anywhere, over iCloud) and Sync stories with iCloud (in Settings > Stories and backups) need nothing else.
 
 
 ## What it costs

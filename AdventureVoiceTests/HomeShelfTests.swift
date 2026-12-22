@@ -6,17 +6,17 @@ import XCTest
 
 /// What Home shows, read from stories on disk.
 final class HomeShelfTests: XCTestCase {
-    private var root: URL!
+    private var folder: URL!            // universes are kept beside the stories, so both go in here
     private var store: StoryStore!
 
     override func setUp() {
         super.setUp()
-        root = FileManager.default.temporaryDirectory.appendingPathComponent("stories-\(UUID().uuidString)")
-        store = StoryStore(root: root)
+        folder = FileManager.default.temporaryDirectory.appendingPathComponent("home-\(UUID().uuidString)")
+        store = StoryStore(root: folder.appendingPathComponent("Stories"))
     }
 
     override func tearDown() {
-        try? FileManager.default.removeItem(at: root)
+        try? FileManager.default.removeItem(at: folder)
         super.tearDown()
     }
 
@@ -46,11 +46,13 @@ final class HomeShelfTests: XCTestCase {
         XCTAssertTrue(HomeShelf.chapters(of: s, pictures: pictures, store: store).isEmpty)
     }
 
-    func testStoriesAndUniverses() {
+    func testStoriesAndUniverses() throws {
         let u = store.createUniverse(name: "Harbour")
         let tide = store.createStory(title: "Tide", bible: "# Bible", universe: u)
         store.createStory(title: "Alone", bible: "# Bible")
-        store.saveIllustrations([picture(1, "tide.jpg")], for: tide)
+        try Data([1]).write(to: store.artDir(tide).appendingPathComponent("tide.jpg"))
+        store.saveIllustrations([picture(1, "tide.jpg"), Illustration(chapter: 1, turn: 2, scene: "A quay", cast: [], place: nil,
+                                                                      file: "gone.jpg", backend: "test", chosen: true)], for: tide)
 
         let titles = HomeShelf.titles(store: store)
         XCTAssertEqual(Set(titles.stories.map(\.story.title)), ["Tide", "Alone"])
@@ -64,11 +66,23 @@ final class HomeShelfTests: XCTestCase {
                        "tide.jpg", "what was on screen stays while Home reads again")
     }
 
-    func testAPlaceTheTableDoesntKnowNeverStandsForAUniverse() {
+    func testANewNameDoesntMoveAStoryToTheFront() throws {
+        var old = store.createStory(title: "Tide", bible: "# Bible")
+        old = try XCTUnwrap(store.stories().first)
+        let new = store.createStory(title: "Alone", bible: "# Bible")
+        old.title = "High Tide"
+        store.save(old, played: false)
+        XCTAssertEqual(HomeShelf.titles(store: store).hero?.id, new.id)
+        store.save(old)
+        XCTAssertEqual(HomeShelf.titles(store: store).hero?.story.title, "High Tide")
+    }
+
+    func testAPlaceTheTableDoesntKnowNeverStandsForAUniverse() throws {
         let u = store.createUniverse(name: "Harbour")
         let s = store.createStory(title: "Tide", bible: "# Bible", universe: u)
         var vault = VisualEntry(key: "vault", kind: "place", name: "Sunken Vault", look: "Green water")
         vault.referenceImage = "vault.jpg"
+        try Data([1]).write(to: store.artDir(s).appendingPathComponent("vault.jpg"))
         store.saveVisualGuide(VisualGuide(entries: [vault]), for: s)
         var entry = WorldEntry(id: "vault", kind: .place, name: "Sunken Vault")
         store.saveWorld(World(entries: [entry]), for: s)

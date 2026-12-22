@@ -34,11 +34,11 @@ enum CoverRules {
     }
 
     /// The first picture of a place among these looks, for a universe. Reference sheets (several views side by side),
-    /// drafts and anything made from a photo don't make a cover.
-    static func place(_ looks: [VisualEntry], openly: (VisualEntry) -> Bool = { _ in true }) -> String? {
+    /// drafts and anything made from a photo don't make a cover, and neither does a picture that isn't there (`has`).
+    static func place(_ looks: [VisualEntry], openly: (VisualEntry) -> Bool = { _ in true }, has: (String) -> Bool = { _ in true }) -> String? {
         for look in looks where look.kind == "place" && look.photo == nil && openly(look) {
-            if let view = look.plates?.first(where: { $0.role == .view && $0.draft != true }) { return view.file }
-            if let picture = look.referenceImage, look.sheet != true { return picture }
+            if let view = look.plates?.first(where: { $0.role == .view && $0.draft != true && has($0.file) }) { return view.file }
+            if let picture = look.referenceImage, look.sheet != true, has(picture) { return picture }
         }
         return nil
     }

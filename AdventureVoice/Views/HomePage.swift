@@ -8,6 +8,7 @@ struct HomeActions {
     var newStory: () -> Void = {}
     var join: () -> Void = {}
     var addKey: () -> Void = {}
+    var closeMessage: () -> Void = {}
     var tutorial: () -> Void = {}
     var skipTutorial: () -> Void = {}
     var curated: (String) -> Void = { _ in }
@@ -95,7 +96,10 @@ struct HomePage: View {
                 }
             }
             if let message = notices.message {
-                Text(message).font(.footnote).foregroundStyle(.theme(.quietText))
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(message).font(.footnote).foregroundStyle(.theme(.quietText))
+                    Button("OK", action: actions.closeMessage).pill()
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -276,6 +280,7 @@ private struct HomeCard: View {
     let width: CGFloat?
     var menu: [RowAction] = []
     let open: () -> Void
+    @ScaledMetric(relativeTo: .body) private var dots: CGFloat = 26         // the "..." button grows with the text
 
     var body: some View {
         Button(action: open) {
@@ -287,7 +292,7 @@ private struct HomeCard: View {
                     Text(line).font(.caption).foregroundStyle(.theme(.quietText))
                 }
                 .multilineTextAlignment(.leading)
-                .padding(.trailing, menu.isEmpty ? 0 : 44)
+                .padding(.trailing, menu.isEmpty ? 0 : max(44, dots))
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .topLeading)
             }
             .contentShape(Rectangle())

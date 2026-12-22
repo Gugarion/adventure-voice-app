@@ -16,6 +16,7 @@ struct AllStoriesView: View {
     var message: String? = nil
     var story: (StoryMeta) -> [RowAction] = { _ in [] }
     var universe = UniverseActions()
+    @State private var atStart = false         // coming back from a story keeps its place in the list
 
     var body: some View {
         ScrollViewReader { scroll in
@@ -30,7 +31,8 @@ struct AllStoriesView: View {
                 }
             }
             .task {
-                guard let start else { return }
+                guard let start, !atStart else { return }
+                atStart = true
                 scroll.scrollTo(start, anchor: .top)
             }
         }

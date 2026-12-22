@@ -290,7 +290,7 @@ struct PlayView: View {
         .toolbar {
             if tableOpen {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("Home", systemImage: "chevron.left") { confirmLeave = true }
+                    Button("Back", systemImage: "chevron.left") { confirmLeave = true }
                 }
             }
         }

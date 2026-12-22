@@ -324,7 +324,12 @@ final class StoryStore {
     private(set) var problems: [String] = []
     private var lastProblem: (text: String, at: Date)?
 
+    /// Home reads stories off the main thread, so a problem can be found on either.
+    private let problemLock = NSLock()
+
     func report(_ text: String) {
+        problemLock.lock()
+        defer { problemLock.unlock() }
         if let last = lastProblem, last.text == text, Date().timeIntervalSince(last.at) < 30 { return }
         lastProblem = (text, Date())
         problems = Array((problems + [text]).suffix(20))
@@ -403,9 +408,10 @@ final class StoryStore {
         return s
     }
 
-    func save(_ s: StoryMeta) {
+    /// `played` moves the story to the front of Home. A new name or universe doesn't.
+    func save(_ s: StoryMeta, played: Bool = true) {
         var s = s
-        s.updated = Date()
+        if played { s.updated = Date() }
         write(s, dir(s).appendingPathComponent("meta.json"))
     }
 
@@ -446,7 +452,7 @@ final class StoryStore {
 
     /// Deletes the universe's shared bible. Its stories are kept and become standalone.
     func delete(_ u: UniverseMeta) {
-        for var s in stories(in: u) { s.universeID = nil; save(s) }
+        for var s in stories(in: u) { s.universeID = nil; save(s, played: false) }
         try? fm.removeItem(at: dir(u))
     }
 

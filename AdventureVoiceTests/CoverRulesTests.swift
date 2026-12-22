@@ -73,6 +73,8 @@ final class CoverRulesTests: XCTestCase {
         let body = "The bell rings. Come with me."
         let said = SpeechMark(key: "mira", start: 16, length: 13)
         XCTAssertEqual(SpeechLines.lastNarrated(body, speech: [said]), "The bell rings.", "nobody's speech stands for the story")
+        XCTAssertEqual(SpeechLines.lastNarrated("The bell rings. \"Stay here. The king is dead. Go.\"", speech: []), "The bell rings.",
+                       "a sentence in the middle of a quote is still speech")
         XCTAssertNil(SpeechLines.lastNarrated("What now?", speech: []))
         XCTAssertNil(SpeechLines.lastNarrated("", speech: []))
     }

@@ -202,7 +202,7 @@ enum SpeechLines {
         for p in paragraphs.reversed() {
             let line = ns.substring(with: p).trimmingCharacters(in: .whitespacesAndNewlines)
             if ["#", "- ", "* ", ">"].contains(where: line.hasPrefix) { continue }
-            for s in sentences(p, ns).reversed() where !speech.contains(where: { $0.start < NSMaxRange(s) && $0.end > s.location }) {
+            for s in sentences(p, ns).reversed() where !insideQuotes(s.location, from: p.location, ns) && !speech.contains(where: { $0.start < NSMaxRange(s) && $0.end > s.location }) {
                 let plain = ns.substring(with: s).filter { !"*_#".contains($0) }.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard plain.contains(where: \.isLetter), !plain.contains(where: { "\"\u{201C}\u{201D}".contains($0) }),
                       let end = plain.last(where: { !")\u{2019}'".contains($0) }), ".!\u{2026}".contains(end) else { continue }
@@ -210,6 +210,20 @@ enum SpeechLines {
             }
         }
         return nil
+    }
+
+    /// Whether a quote opened earlier in the paragraph is still open here.
+    private static func insideQuotes(_ at: Int, from start: Int, _ ns: NSString) -> Bool {
+        var open = false
+        for c in ns.substring(with: NSRange(location: start, length: at - start)) {
+            switch c {
+            case "\"": open.toggle()
+            case "\u{201C}": open = true
+            case "\u{201D}": open = false
+            default: break
+            }
+        }
+        return open
     }
 
     /// The sentences of a paragraph, each with the space after it. A small letter next means the sentence goes on
