@@ -10,6 +10,7 @@ struct LayoutGallery: View {
         case pictures, vote, summary, moments, lobby, settings, faces, faceEditor, faceSection, optionReactions, tips, looks, sheetFix
         case tableRules, tableRulesGuest, tableRulesWizard, codex, codexGuest, storySoFar, privacy, statsQuestion, sharedScreen
         case themes, themeEditor, storyTheme
+        case play, playNoPicture, playGroup   // the Play screen's stage with the story under it
         case tours, welcome
         case universe                     // a shared universe's page, before it's added
         case universeUpdate               // Update from universe, with something in every section
@@ -79,6 +80,8 @@ struct LayoutGallery: View {
                 // The same page on a joined phone: values only, with its own sound switch.
                 TableRulesPage(values: Self.tableRulesValues, host: nil, proposeStyle: { _ in },
                                sound: AnyView(GuestScreenSound(inRoom: .constant(true))))
+            } else if screen == .play || screen == .playNoPicture || screen == .playGroup {
+                NavigationStack { PlayStageSample(screen: screen, picture: Self.sample(.scene)) }
             } else if screen == .sharedScreen {
                 // The room's shared screen mid-vote: the scene's picture, the story, a move with its fate check,
                 // whose turn it is and the options with live votes.
@@ -273,11 +276,6 @@ struct LayoutGallery: View {
     @ViewBuilder private var content: some View {
         switch screen {
         case .pictures:
-            PictureButtons(painting: nil, painted: true, fromPC: true, paint: {}, pickFromPC: {})
-            PictureButtons(painting: nil, painted: false, fromPC: true, paint: {}, pickFromPC: {})
-            PictureButtons(painting: "Painting on your PC, about 40 seconds", painted: true, fromPC: true,
-                           paint: {}, pickFromPC: {})
-            PictureButtons(painting: PCReachRules.short, painted: true, fromPC: true, paint: {}, pickFromPC: {})
             RepaintCompare(now: URL(fileURLWithPath: "/missing-now.png"), new: URL(fileURLWithPath: "/missing-new.png"),
                            description: "A test scene", keepNew: {}, keepOld: {})
         case .vote:
@@ -327,7 +325,7 @@ struct LayoutGallery: View {
             // A guided tour's card: a first step (no Back), a step waiting for the player and the
             // longest step, with an outlined spot under them.
             ForEach(Self.tourCards, id: \.self) { run in TourCard(run: run) }
-        case .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .namePage, .namePageGuest, .placeViews, .lookWindows, .rowWindows, .tableRules, .tableRulesGuest, .tableRulesWizard, .codex, .codexGuest, .storySoFar,
+        case .play, .playNoPicture, .playGroup, .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .namePage, .namePageGuest, .placeViews, .lookWindows, .rowWindows, .tableRules, .tableRulesGuest, .tableRulesWizard, .codex, .codexGuest, .storySoFar,
              .privacy, .statsQuestion, .sharedScreen, .themes, .themeEditor, .storyTheme, .welcome, .universe, .universeUpdate, .universeEraGone, .eraPicker, .rowActions:
             EmptyView()
         }
@@ -473,7 +471,7 @@ struct LayoutGallery: View {
         threads: ["Who cut the portcullis chain?", "What does Lord Bram really want from the knight's family?"])
 
     /// A made-up story with a character, a shared design he shows and a place. Kept in memory only.
-    @MainActor private static let session: GameSession = {
+    @MainActor fileprivate static let session: GameSession = {
         let s = GameSession(story: StoryMeta(title: "Sample story"), settings: AppSettings())
         s.visualGuide = VisualGuide(style: "Painterly fantasy art", entries: [
             VisualEntry(key: "aldous", kind: "character", name: "Ser Aldous Brook", look: longLook,
@@ -503,7 +501,7 @@ struct LayoutGallery: View {
     }
 
     // Made-up reference pictures, painted here and saved as files the way a story keeps them.
-    private enum Sample: String { case sheet, tall, square, missing }
+    private enum Sample: String { case sheet, tall, square, scene, missing }
     private static let longLook = "Lean build, oval face with defined cheekbones, short brown hair swept back with a side part, grey eyes, middle-aged, light stubble, a black leather riding coat under a grey surcoat with a white tower on it, a longsword at his hip."
 
     /// A picture file of that shape: a character sheet is 1248 by 832 with three standing figures, as the painter
@@ -515,6 +513,7 @@ struct LayoutGallery: View {
         case .sheet: size = CGSize(width: 1248, height: 832)
         case .tall: size = CGSize(width: 832, height: 1248)
         case .square: size = CGSize(width: 1024, height: 1024)
+        case .scene: size = CGSize(width: 1344, height: 768)
         case .missing: return url
         }
         if !FileManager.default.fileExists(atPath: url.path) {
@@ -615,3 +614,68 @@ struct LayoutGallery: View {
     }
 }
 #endif
+
+/// The Play screen's page with made-up turns: the real stage and page (StoryPage), and a bar like PlayView's. It
+/// opens jumped to a turn in the middle, the way the story does, so the jump's stop below the stage is checked.
+private struct PlayStageSample: View {
+    let screen: LayoutGallery.Screen
+    let picture: URL
+
+    private static let turns = [
+        "Rain drums on the **harbour roofs** as the last lantern on the quay goes out. Somewhere behind you a door closes, softly, the way a careful person closes it.",
+        "Ser Aldous lifts his lamp. The gate stands open a hand's width, and the chain that held it lies cut on the stones. Nobody in the watch house has raised the alarm.",
+        "Inside, the passage slopes down towards the water. You can hear the tide breathing in the dark, and under it something slower: a bell, wrapped in cloth, rung once.",
+    ]
+    private let sections = SceneStageRules.sections(PlayStageSample.turns.indices.map { SceneStageRules.Row(id: $0, isDM: true, turn: $0) })
+
+    private var content: StageContent {
+        var c = StageContent(title: "Chapter 4")
+        if screen != .playNoPicture { c.picture = StageContent.Picture(url: picture, caption: SceneStageRules.caption(Self.turns[1])) }
+        c.status = screen == .play ? nil : "Painting on your PC, about 40 seconds"
+        c.actions.paint = (title: "Paint again", run: {})
+        if screen == .play { c.actions.compare = {} }
+        return c
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            StoryPage(sections: sections, resting: resting, typing: false, atBottom: false, stage: { _ in content }) {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 16) {
+                            ForEach(Self.turns.indices, id: \.self) { i in
+                                VStack(alignment: .leading, spacing: 10) {
+                                    Text(.init(Self.turns[i])).accessibilityIdentifier("storyTurn\(i)")
+                                    TurnActionsMenu(ask: {}, copy: {}, pictures: content.actions)
+                                }
+                                .id(i)
+                                .stageRow(i)
+                            }
+                            // Room to scroll the middle turn up to the stage.
+                            Color.clear.frame(height: 500)
+                        }
+                        .padding()
+                    }
+                    .task {
+                        try? await Task.sleep(for: .milliseconds(150))
+                        proxy.scrollTo(1, anchor: .top)
+                    }
+                }
+            } floating: {}
+            if screen == .playGroup {
+                PartyBar(session: LayoutGallery.session, invite: {}).padding()
+            }
+        }
+        .navigationTitle("The Lantern Road")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            Button("Codex", systemImage: "books.vertical") {}
+            Menu { Button("Undo last turn") {} } label: { Image(systemName: "ellipsis.circle").accessibilityLabel("Story menu") }
+        }
+    }
+
+    @Environment(\.dynamicTypeSize) private var textSize
+    private var resting: SceneStageRules.Mode {
+        SceneStageRules.restingMode(wanted: true, small: false, accessibilityText: textSize.isAccessibilitySize, gathering: false)
+    }
+}

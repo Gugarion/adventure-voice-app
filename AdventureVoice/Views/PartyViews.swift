@@ -243,15 +243,24 @@ struct TableVotes: View {
 /// and who is ready in a round of moves, with "Change my move".
 struct PartyBar: View {
     @ObservedObject var session: GameSession
+    let invite: () -> Void
 
     var body: some View {
         let party = session.party
         VStack(alignment: .leading, spacing: 6) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    Text("Playing now:").font(.caption).foregroundStyle(.secondary).oneLine()
-                    ForEach(party.players) { p in chip(p, active: p.id == party.active?.id) }
+            HStack(spacing: 6) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        Text("Playing now:").font(.caption).foregroundStyle(.secondary).oneLine()
+                        ForEach(party.players) { p in chip(p, active: p.id == party.active?.id) }
+                    }
                 }
+                // Always in sight at the end of the row, however many are playing.
+                Button(action: invite) {
+                    Image(systemName: "person.crop.circle.badge.plus").font(.system(size: 20)).frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Invite")
+                .tourSpot(.invite)
             }
             if party.mode.collectsMoves && !session.declarations.isEmpty {
                 // Moves stay hidden until they're revealed together; only who is ready shows.

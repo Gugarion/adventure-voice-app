@@ -141,7 +141,7 @@ enum KingdomTutorial {
         under steep blue roofs. Crimson banners hang from every gate.
 
         [The DM just saved the kingdom in the world record, with two designs everything in it can share: the royal \
-        arms, and the way its buildings look. Open the story menu, then Codex, to see them. The royal arms \
+        arms, and the way its buildings look. Open the Codex, the books button at the top, to see them. The royal arms \
         are written badly on purpose; you'll fix them later.]
         """, options: [
             TutorialOption(letter: "A", text: "Ride to the capital to meet the king", leadIn: "The road climbs to the capital.", next: "king"),
@@ -268,7 +268,7 @@ enum KingdomTutorial {
         TutorialScene(id: "review", text: """
         {narrator}Days pass at Ashford, and all is quiet.
 
-        [Now try the review: story menu, then Codex, then Looks, then Review everything. It reads every look \
+        [Now try the review: the Codex (the books button at the top), then Looks, then Review everything. It reads every look \
         together, the way the painter will, and tells you what would come out wrong. In the tutorial a scripted \
         reviewer answers, so it costs nothing. Three looks here were written badly on purpose. Tap Apply all to fix \
         them in one go; Undo puts them back.]

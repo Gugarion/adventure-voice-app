@@ -7,7 +7,7 @@ import XCTest
 /// covers any text (a wide character sheet once spilled over the names in Looks); labels
 /// wrapping onto two lines is ruled out in the source (ButtonLabelRulesTests), and the pictures show the rest.
 final class LayoutGalleryUITests: XCTestCase {
-    static let screens = ["pictures", "vote", "summary", "moments", "lobby", "settings", "faces", "faceEditor", "faceSection", "optionReactions", "tips", "looks", "sheetFix", "namePage", "namePageGuest", "placeViews", "tableRules", "tableRulesGuest", "tableRulesWizard", "codex", "codexGuest", "storySoFar", "privacy", "statsQuestion", "sharedScreen", "themes", "themeEditor", "storyTheme", "tours", "welcome", "universe", "universeUpdate", "eraPicker", "rowActions"]
+    static let screens = ["pictures", "play", "playNoPicture", "playGroup", "vote", "summary", "moments", "lobby", "settings", "faces", "faceEditor", "faceSection", "optionReactions", "tips", "looks", "sheetFix", "namePage", "namePageGuest", "placeViews", "tableRules", "tableRulesGuest", "tableRulesWizard", "codex", "codexGuest", "storySoFar", "privacy", "statsQuestion", "sharedScreen", "themes", "themeEditor", "storyTheme", "tours", "welcome", "universe", "universeUpdate", "eraPicker", "rowActions"]
     static let sizes = [
         "UICTContentSizeCategoryL",                     // the default
         "UICTContentSizeCategoryXXXL",                  // the largest before the accessibility sizes
@@ -54,6 +54,11 @@ final class LayoutGalleryUITests: XCTestCase {
     func testEraPicker() throws { try check("eraPicker") }
     func testRowActions() throws { try check("rowActions") }
     // The widest type families: Storybook (serif) and Terminal (monospaced).
+    func testPlay() throws { try check("play") }
+    func testPlayNoPicture() throws { try check("playNoPicture") }
+    func testPlayGroup() throws { try check("playGroup") }
+    func testPlayInParchment() throws { try check("play", theme: "parchment") }
+    func testPlayInStarlight() throws { try check("play", theme: "starlight") }
     func testVoteInParchment() throws { try check("vote", theme: "parchment") }
     func testSharedScreenInStarlight() throws { try check("sharedScreen", theme: "starlight") }
     func testThemesInStarlight() throws { try check("themes", theme: "starlight") }
@@ -72,6 +77,7 @@ final class LayoutGalleryUITests: XCTestCase {
             } else if screen == "placeViews" {
                 XCTFail("\(screen) at \(short): no pictures found, so the picture check would check nothing")
             }
+            if screen.hasPrefix("play") { checkJump(app, where: "\(screen) at \(short)") }
             var last: Data?
             for page in 1...6 {
                 let shot = XCUIScreen.main.screenshot()
@@ -85,6 +91,21 @@ final class LayoutGalleryUITests: XCTestCase {
             }
             app.terminate()
         }
+    }
+
+    /// The Play screen opens jumped to its second turn, which must start just below the stage: not under it, and
+    /// not far down with a gap.
+    private func checkJump(_ app: XCUIApplication, where place: String) {
+        let stage = self.stage(app), turn = app.staticTexts["storyTurn1"]
+        guard stage.waitForExistence(timeout: 5), turn.waitForExistence(timeout: 5) else {
+            return XCTFail("\(place): the stage or the turn it opens at is missing")
+        }
+        let gap = turn.frame.minY - stage.frame.maxY
+        XCTAssertTrue(gap > -2 && gap < 60, "\(place): the turn starts \(Int(gap)) points below the stage")
+    }
+
+    private func stage(_ app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: "storyStage").firstMatch
     }
 
     /// Every StoredImage, whatever kind of element it counts as (one that opens on a tap is a button too).
@@ -147,13 +168,19 @@ final class LayoutGalleryUITests: XCTestCase {
         let bar = app.navigationBars.firstMatch
         let barFrames = bar.exists ? bar.buttons.allElementsBoundByIndex.filter(\.exists).map(\.frame) : []
         let barBottom = ([bar.exists ? bar.frame.maxY : screen.minY] + barFrames.map(\.maxY)).max() ?? screen.minY
+        // The Play screen's stage hides what scrolls under it, like the bar. Its own buttons are checked whole.
+        let stage = self.stage(app)
+        let stageFrame = stage.exists ? stage.frame : .null
+        let covered = stageFrame.isNull ? barBottom : max(barBottom, stageFrame.maxY)
+        let onStage = Set(["Picture options", "New painting ready"])
         let barButtons = Set(barFrames.map { "\($0)" })
         let shown = app.buttons.allElementsBoundByIndex.compactMap { b -> (String, CGRect)? in
             guard b.exists else { return nil }
             var f = b.frame
-            if !barButtons.contains("\(f)"), f.minY < barBottom {
-                guard f.maxY > barBottom else { return nil }
-                f = CGRect(x: f.minX, y: barBottom, width: f.width, height: f.maxY - barBottom)
+            if b.identifier == "storyStage" { return nil }      // the whole picture is a button, with others on it
+            if !barButtons.contains("\(f)"), !onStage.contains(b.label), f.minY < covered {
+                guard f.maxY > covered else { return nil }
+                f = CGRect(x: f.minX, y: covered, width: f.width, height: f.maxY - covered)
             }
             guard f.height > 2, !f.isEmpty, f.maxY > screen.minY, f.minY < screen.maxY else { return nil }
             return (b.label, f)

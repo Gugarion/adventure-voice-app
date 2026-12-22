@@ -62,7 +62,7 @@ enum SceneShotRules {
         return (".!?".contains(head.last ?? ".") ? head : head + ".", then.joined(separator: " "))
     }
 
-    private static func sentences(_ text: String) -> [String] {
+    static func sentences(_ text: String) -> [String] {
         // A run of marks ("lands..." or "?!") ends one sentence; pieces without a letter are dropped.
         var out: [String] = [], current = "", ended = false
         func flush() {

@@ -37,6 +37,7 @@ enum TourSpot: String, Codable, CaseIterable, Hashable {
     case typeBox                 // the box for typing a move
     case mic                     // the mic button (tap to talk, hands-free)
     case storyMenu               // the story's menu
+    case codex                   // the Codex button at the top
     case invite                  // the host's Invite button
     case partyBar                // who's at the table and whose turn it is
 }
@@ -154,7 +155,7 @@ enum TourCatalog {
                  text: "Tap the mic to say your move. Touch and hold it to turn on hands-free: the mic then opens by itself after each turn, so you can play without touching the phone.",
                  spot: .mic),
         TourStep(id: "menu", title: "Everything else",
-                 text: "The story menu has undo, voices and settings, and the Codex: the story so far, names and pictures.", spot: .storyMenu),
+                 text: "The story menu has undo, voices and settings. The books button next to it opens the Codex: the story so far, names and pictures.", spot: .storyMenu),
         TourStep(id: "done", title: "That's the basics",
                  text: "Play on to the end of this little story, or leave any time. You can play the tutorial again from Settings > Guided tours."),
     ])
@@ -163,7 +164,7 @@ enum TourCatalog {
         TourStep(id: "welcome", title: "You're the host",
                  text: "Your phone runs the story for everyone at the table, with your DM. Friends join from their own phones and need no API key."),
         TourStep(id: "invite", title: "Invite friends",
-                 text: "Invite more players at any time, nearby or with a link.", spot: .invite),
+                 text: "Invite more players at any time, nearby or with a link. The button stays at the end of the players' row.", spot: .invite),
         TourStep(id: "table", title: "The table",
                  text: "This shows who's here and whose turn it is. Players can come and go; the story waits for big personal choices.",
                  spot: .partyBar),
@@ -195,8 +196,8 @@ enum TourCatalog {
                  text: "Notes in brackets say what the DM just saved, and why. Pick an option to build the next piece.",
                  spot: .options, waitsFor: .pickedOption),
         TourStep(id: "guide", title: "See it all",
-                 text: "The story menu's Codex shows everything saved: the story so far, the world, looks, peoples and changes over time.",
-                 spot: .storyMenu),
+                 text: "The Codex, the books button at the top, shows everything saved: the story so far, the world, looks, peoples and changes over time.",
+                 spot: .codex),
         TourStep(id: "done", title: "It's yours",
                  text: "Play to the end. When you leave, you can keep this kingdom, start a real story in it, and later share it with friends as a universe from the Library."),
     ])

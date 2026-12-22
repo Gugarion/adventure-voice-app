@@ -30,3 +30,26 @@ struct RepaintCompare: View {
         }
     }
 }
+
+/// The comparison in a window of its own, opened from the stage. It closes on the player's choice, or on Done with
+/// nothing chosen: the new painting keeps waiting.
+struct RepaintCompareWindow: View {
+    let now: URL
+    let new: URL
+    let description: String
+    let keep: (_ new: Bool) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                RepaintCompare(now: now, new: new, description: description,
+                               keepNew: { keep(true); dismiss() }, keepOld: { keep(false); dismiss() })
+                    .padding()
+            }
+            .navigationTitle("New painting")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+    }
+}

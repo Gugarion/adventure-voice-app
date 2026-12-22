@@ -1,0 +1,170 @@
+import SwiftUI
+
+/// The story's page: the scene stage on top (SceneStageView) and the story scrolling away under it. The caller brings
+/// the scroll view, with its rows marked by `stageRow`; this decides where its text starts and tells the stage which
+/// part is being read.
+struct StoryPage<Page: View, Floating: View>: View {
+    let sections: [SceneStageRules.Section]
+    /// The stage with nobody typing. It sets where the text starts, so the keyboard moves no line.
+    let resting: SceneStageRules.Mode
+    let typing: Bool
+    let atBottom: Bool
+    /// What the stage shows while a section is being read.
+    let stage: (SceneStageRules.Section?) -> StageContent
+    @ViewBuilder let page: () -> Page
+    /// Cards that must be seen at once, just under the stage: a phone asking to join, a redraw offer.
+    @ViewBuilder let floating: () -> Floating
+
+    /// Plain state on purpose: only the stage watches it, so reading on never redraws the story.
+    @State private var model = StageModel()
+    @State private var textArea: CGFloat = 0           // the page's height while nobody types
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        GeometryReader { geo in
+            let bars = geo.safeAreaInsets.top
+            let mode = SceneStageRules.mode(resting: resting, typing: typing)
+            let now = height(mode, geo)
+            let start = max(0, height(resting, geo) - bars)
+            let area = textArea > 0 ? textArea : geo.size.height
+            page()
+                // An inset, not padding: scrolling to a turn's top then stops below the stage.
+                .safeAreaInset(edge: .top, spacing: 0) { Color.clear.frame(height: start).allowsHitTesting(false) }
+                .environment(\.stageReading, StageReading(model: model, line: start + SceneStageRules.readingLine * max(0, area - start)))
+                .coordinateSpace(name: StageReading.space)
+                .overlay(alignment: .top) {
+                    if resting != .none {
+                        StageHost(model: model, sections: sections, content: stage, mode: mode,
+                                  width: geo.size.width, height: now, fullHeight: height(.full, geo), bars: bars)
+                            .offset(y: -bars)
+                            .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: now)
+                    }
+                }
+                .overlay(alignment: .top) {
+                    VStack(spacing: 8) { floating() }.padding(.top, max(0, now - bars))
+                }
+                .onChange(of: geo.size.height, initial: true) { _, h in if !typing || textArea == 0 { textArea = h } }
+                .toolbarBackground(resting == .none ? .automatic : .hidden, for: .navigationBar)
+        }
+        .onChange(of: sections, initial: true) { _, s in model.set(sections: s) }
+        .onChange(of: atBottom, initial: true) { _, b in model.set(atBottom: b) }
+    }
+
+    /// The app is portrait only, so the screen's own height is used: the page's shrinks for the keyboard.
+    private func height(_ mode: SceneStageRules.Mode, _ geo: GeometryProxy) -> CGFloat {
+        SceneStageRules.height(mode, width: geo.size.width, screen: UIScreen.main.bounds.height, bars: geo.safeAreaInsets.top)
+    }
+}
+
+/// Which part of the story is being read, settled for a moment so a fling doesn't flash through pictures.
+@MainActor
+final class StageModel: ObservableObject {
+    @Published private(set) var section: SceneStageRules.Section?
+    private var sections: [SceneStageRules.Section] = []
+    private var reports: [Int: SceneStageRules.Side] = [:]
+    private var atBottom = true
+    private var settling: Task<Void, Never>?
+
+    func set(sections new: [SceneStageRules.Section]) {
+        sections = new
+        let rows = Set(new.flatMap(\.rows))
+        reports = reports.filter { rows.contains($0.key) }
+        if let section, new.contains(where: { $0.id == section.id }) {
+            settle()
+        } else {
+            settling?.cancel()
+            choose()                                   // the part being read was undone, or nothing was chosen yet
+        }
+    }
+
+    func set(atBottom b: Bool) {
+        atBottom = b
+        settle()
+    }
+
+    func report(_ side: SceneStageRules.Side, row: Int) {
+        let next = SceneStageRules.report(side, row: row, in: reports)
+        guard next != reports else { return }
+        reports = next
+        settle()
+    }
+
+    func withdraw(row: Int) {
+        guard reports.removeValue(forKey: row) != nil else { return }
+        settle()
+    }
+
+    private func settle() {
+        settling?.cancel()
+        settling = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(SceneStageRules.settle))
+            guard !Task.isCancelled else { return }
+            self?.choose()
+        }
+    }
+
+    private func choose() {
+        let now = SceneStageRules.current(sections, reports: reports, atBottom: atBottom)
+        if now != section { section = now }
+    }
+}
+
+/// The only view that watches the model.
+private struct StageHost: View {
+    @ObservedObject var model: StageModel
+    let sections: [SceneStageRules.Section]
+    let content: (SceneStageRules.Section?) -> StageContent
+    let mode: SceneStageRules.Mode
+    let width, height, fullHeight, bars: CGFloat
+
+    var body: some View {
+        // An undone part is gone from `sections` before the model hears of it.
+        let section = sections.first { $0.id == model.section?.id } ?? sections.last
+        SceneStageView(content: content(section), mode: mode, width: width, height: height, fullHeight: fullHeight, bars: bars)
+    }
+}
+
+// MARK: Rows
+
+/// What a row needs to report where it is.
+struct StageReading: Equatable {
+    static let space = "storyPage"
+    let model: StageModel
+    let line: Double
+
+    static func == (a: StageReading, b: StageReading) -> Bool { a.model === b.model && a.line == b.line }
+}
+
+private struct StageReadingKey: EnvironmentKey { static let defaultValue: StageReading? = nil }
+
+extension EnvironmentValues {
+    var stageReading: StageReading? {
+        get { self[StageReadingKey.self] }
+        set { self[StageReadingKey.self] = newValue }
+    }
+}
+
+extension View {
+    /// Marks a row of the story, so the stage knows when it's being read.
+    func stageRow(_ id: Int) -> some View { modifier(StageRow(id: id)) }
+}
+
+private struct StageRow: ViewModifier {
+    let id: Int
+    @Environment(\.stageReading) private var reading
+    @State private var side: SceneStageRules.Side?
+
+    func body(content: Content) -> some View {
+        let line = reading?.line ?? 0
+        content
+            .onGeometryChange(for: SceneStageRules.Side.self) { geo in
+                SceneStageRules.side(rowTop: geo.frame(in: .named(StageReading.space)).minY, line: line)
+            } action: { now in
+                side = now
+                reading?.model.report(now, row: id)
+            }
+            // A lazy row that comes back at the same place reports no change, so it says it again.
+            .onAppear { if let side { reading?.model.report(side, row: id) } }
+            .onDisappear { reading?.model.withdraw(row: id) }
+    }
+}

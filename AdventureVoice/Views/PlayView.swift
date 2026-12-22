@@ -16,6 +16,9 @@ struct PlayView: View {
     @State private var universe = StoryMenu.Universe.none   // whether the story can update from its universe
     @State private var showMyCharacter = false
     @State private var showTheme = false
+    @State private var stageWanted: Bool?              // whether this chapter has a stage (SceneStageRules.restingMode)
+    @AppStorage("smallPicture") private var smallPicture = false
+    @Environment(\.dynamicTypeSize) private var textSize
     @State private var tableTheme: TableTheme?         // the story's theme, read when the story opens and kept here
     @State private var asking: AskRequest?
     @State private var showSettings = false
@@ -48,112 +51,203 @@ struct PlayView: View {
         EntryView(entry: entry, session: session,
                   isLatest: entry.id == session.latestDMTurn?.id,
                   ask: { asking = AskRequest(about: $0) },
-                  retouch: { retouching = $0 }, skip: { windows.ask(SkipConfirmation.question { session.requestSkip(by: session.party.active?.id) }) })
+                  pictures: pictureActions, retouch: { retouching = $0 }, skip: { windows.ask(SkipConfirmation.question { session.requestSkip(by: session.party.active?.id) }) })
             .id(entry.id)
+            .stageRow(entry.id)
             .accessibilityFocused($focusedTurn, equals: entry.id)
+    }
+
+    // MARK: The stage
+
+    /// The story as this phone shows it now, for the stage to tell which part is being read.
+    private var stageRows: [SceneStageRules.Row] {
+        let shown = (setupOpen ? GameSession.setupEntries(session.entries) : []) + GameSession.storyEntries(session.entries)
+        return shown.map { e in
+            SceneStageRules.Row(id: e.id, isDM: e.role == .dm, turn: e.dmTurn,
+                                hasWords: (e.parsed?.body ?? e.text).contains { !$0.isWhitespace })
+        }
+    }
+
+    private var chapterHasPicture: Bool { session.illustrations.contains { $0.chapter == session.story.chapter } }
+
+    /// Pictures come by themselves, or this chapter already has one.
+    private var picturesExpected: Bool {
+        (settings.autoIllustrate && settings.backendKind.isAutomatic) || chapterHasPicture
+    }
+
+    private var stageResting: SceneStageRules.Mode {
+        SceneStageRules.restingMode(wanted: stageWanted ?? picturesExpected, small: smallPicture,
+                                    accessibilityText: textSize.isAccessibilitySize,
+                                    gathering: session.inLobby || session.sessionZero.isRunning)
+    }
+
+    private func stageContent(_ section: SceneStageRules.Section?, in sections: [SceneStageRules.Section]) -> StageContent {
+        let chapter = session.story.chapter
+        var content = StageContent(title: "Chapter \(chapter)")
+        if session.inLobby || session.sessionZero.isRunning {
+            content.title = session.story.title
+            if let u = session.store.universe(session.story.universeID) {
+                content.picture = StageContent.Picture(url: session.store.seedDir(u).appendingPathComponent("cover.jpg"), caption: u.name)
+            }
+        }
+        func inUse(_ turn: Int) -> URL? {
+            RepaintRules.current(session.pictures(chapter: chapter, turn: turn)).map { session.imageURL($0) }
+        }
+        let turn = SceneStageRules.pictureTurn(for: section, in: sections) { t in
+            inUse(t).map { PictureLoader.shared.file(at: $0) != nil } ?? false
+        }
+        if let turn, let url = inUse(turn), let shown = session.entries.first(where: { $0.role == .dm && $0.dmTurn == turn }) {
+            content.picture = StageContent.Picture(url: url, caption: SceneStageRules.caption(shown.parsed?.body ?? shown.text))
+        }
+        if let section, let entry = session.entries.first(where: { $0.id == section.id }) {
+            if let own = entry.dmTurn, session.illustrating.contains(own) { content.status = session.paintStatus(chapter: chapter, turn: own) }
+            content.actions = pictureActions(entry)
+        }
+        return content
+    }
+
+    /// What can be done with a turn's picture: the stage's menu and the turn's own "..." menu.
+    private func pictureActions(_ entry: GameSession.Entry) -> PictureActions {
+        guard let turn = entry.dmTurn else { return PictureActions() }
+        let chapter = session.story.chapter
+        let pics = session.pictures(chapter: chapter, turn: turn)
+        let current = RepaintRules.current(pics)
+        var actions = PictureActions()
+        if let current, let draft = RepaintRules.draft(pics) {
+            let about = SceneStageRules.caption(entry.parsed?.body ?? entry.text)
+            actions.compare = {
+                windows.show {
+                    RepaintCompareWindow(now: session.imageURL(current), new: session.imageURL(draft), description: about) {
+                        session.keepRepaint(new: $0, chapter: chapter, turn: turn)
+                    }
+                }
+            }
+        }
+        guard entry.parsed?.scene != nil, !session.illustrating.contains(turn) else { return actions }
+        actions.paint = (title: current == nil ? "Paint" : "Paint again", run: {
+            if session.phoneHoldsPictures { return windows.explainHeld(.pictures) }
+            if current != nil { PhoneStats.used(.redoPicture) }
+            session.illustrate(entry)
+        })
+        if session.picturesFromPC { actions.fromPC = { windows.show { PCPicturesView(session: session, entry: entry) } } }
+        // A kept wide shot of a place that can take another view.
+        if let current, SceneShotRules.shot(current.shot) == .wide, let key = current.place, session.canAddView(key) {
+            actions.keepAsView = {
+                windows.show {
+                    ViewNameWindow(title: "Keep as a view", button: "Keep", start: "") { session.keepAsView(current, label: $0) }
+                }
+            }
+        }
+        return actions
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            JoinRequestBanner(table: session.phoneTable)
-            RedrawCard(session: session)
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 16) {
-                        if session.inLobby {
-                            LobbyCard(players: session.party.players.map { (name: $0.name, here: $0.present, ownPhone: !session.playsHere($0.id)) },
-                                      invite: { showInvite = true }, start: { session.startFromLobby() })
+            let sections = SceneStageRules.sections(stageRows)
+            StoryPage(sections: sections, resting: stageResting, typing: typing, atBottom: atBottom,
+                      stage: { stageContent($0, in: sections) }) {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 16) {
+                            if session.inLobby {
+                                LobbyCard(players: session.party.players.map { (name: $0.name, here: $0.present, ownPhone: !session.playsHere($0.id)) },
+                                          invite: { showInvite = true }, start: { session.startFromLobby() })
+                                    .tourSpot(.invite, active: !session.party.isMultiplayer)   // else it's in the players' row
+                            }
+                            // Session zero isn't part of Chapter 1: once the story begins it folds away under its own heading.
+                            let setup = GameSession.setupEntries(session.entries)
+                            if !setup.isEmpty {
+                                SessionZeroFold(open: $setupOpen)
+                                if setupOpen { ForEach(setup) { entry in entryView(entry) } }
+                                Text("Chapter \(session.story.chapter)").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                            } else if session.sessionZero.isRunning {
+                                Text("Session zero").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                            }
+                            ForEach(GameSession.storyEntries(session.entries)) { entry in entryView(entry) }
+                            if session.streaming {
+                                LiveTurnText(live: session.live, narrator: session.phoneNarrator).id("live")
+                            } else if session.phase == .thinking {
+                                ProgressView("The DM is thinking...").id("live")
+                            }
+                            if session.awaitingNextChapter && session.phase != .thinking && session.party.isMultiplayer {
+                                CrawlCard(chapter: session.story.chapter, awards: session.crawlAwards)
+                            }
+                            if session.awaitingNextChapter && session.phase == .idle {
+                                Button("Begin Chapter \(session.story.chapter + 1)") { session.beginNextChapter() }
+                                    .pill(prominent: true)
+                                    .frame(maxWidth: .infinity)
+                            }
+                            Color.clear.frame(height: 1).id("bottom")
+                                .onAppear { if !atBottom { atBottom = true } }
+                                .onDisappear { if atBottom { atBottom = false; countWhenLeft = session.entries.count } }
                         }
-                        // Session zero isn't part of Chapter 1: once the story begins it folds away under its own heading.
-                        let setup = GameSession.setupEntries(session.entries)
-                        if !setup.isEmpty {
-                            SessionZeroFold(open: $setupOpen)
-                            if setupOpen { ForEach(setup) { entry in entryView(entry) } }
-                            Text("Chapter \(session.story.chapter)").font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                        } else if session.sessionZero.isRunning {
-                            Text("Session zero").font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                        }
-                        ForEach(GameSession.storyEntries(session.entries)) { entry in entryView(entry) }
-                        if session.streaming {
-                            LiveTurnText(live: session.live, narrator: session.phoneNarrator).id("live")
-                        } else if session.phase == .thinking {
-                            ProgressView("The DM is thinking...").id("live")
-                        }
-                        if session.awaitingNextChapter && session.phase != .thinking && session.party.isMultiplayer {
-                            CrawlCard(chapter: session.story.chapter, awards: session.crawlAwards)
-                        }
-                        if session.awaitingNextChapter && session.phase == .idle {
-                            Button("Begin Chapter \(session.story.chapter + 1)") { session.beginNextChapter() }
-                                .pill(prominent: true)
-                                .frame(maxWidth: .infinity)
-                        }
-                        Color.clear.frame(height: 1).id("bottom")
-                            .onAppear { if !atBottom { atBottom = true } }
-                            .onDisappear { if atBottom { atBottom = false; countWhenLeft = session.entries.count } }
+                        .padding()
                     }
-                    .padding()
-                }
-                // Lore terms in the story are links that open their entry.
-                .environment(\.openURL, OpenURLAction { url in
-                    guard let id = GameSession.loreID(url) else { return .systemAction }
-                    loreShown = LoreLink(id: id)
-                    return .handled
-                })
-                .overlay(alignment: .bottomTrailing) {
-                    if !atBottom {
-                        JumpToLatestButton(newCount: max(0, session.entries.count - countWhenLeft)) {
-                            // The start of the DM's latest turn, so it reads from the top.
-                            withAnimation(reduceMotion ? nil : .default) {
-                                if let id = session.latestDMTurn?.id { proxy.scrollTo(id, anchor: .top) }
-                                else { proxy.scrollTo("bottom", anchor: .bottom) }
+                    // Lore terms in the story are links that open their entry.
+                    .environment(\.openURL, OpenURLAction { url in
+                        guard let id = GameSession.loreID(url) else { return .systemAction }
+                        loreShown = LoreLink(id: id)
+                        return .handled
+                    })
+                    .overlay(alignment: .bottomTrailing) {
+                        if !atBottom {
+                            JumpToLatestButton(newCount: max(0, session.entries.count - countWhenLeft)) {
+                                // The start of the DM's latest turn, so it reads from the top.
+                                withAnimation(reduceMotion ? nil : .default) {
+                                    if let id = session.latestDMTurn?.id { proxy.scrollTo(id, anchor: .top) }
+                                    else { proxy.scrollTo("bottom", anchor: .bottom) }
+                                }
                             }
                         }
                     }
-                }
-                .task {
-                    // Open at the latest part of the story.
-                    try? await Task.sleep(nanoseconds: 150_000_000)
-                    if let id = session.latestDMTurn?.id { proxy.scrollTo(id, anchor: .top) }
-                    else { proxy.scrollTo("bottom", anchor: .bottom) }
-                }
-                // Follow the story only while the player is at the bottom, so reading back isn't interrupted.
-                .onChange(of: session.entries.count) { before, now in
-                    // VoiceOver hears that a turn arrived and moves to it.
-                    if now > before, UIAccessibility.isVoiceOverRunning, let last = session.entries.last, last.role == .dm {
-                        UIAccessibility.post(notification: .announcement, argument: "New turn")
-                        focusedTurn = last.id
+                    .task {
+                        // Open at the latest part of the story.
+                        try? await Task.sleep(nanoseconds: 150_000_000)
+                        if let id = session.latestDMTurn?.id { proxy.scrollTo(id, anchor: .top) }
+                        else { proxy.scrollTo("bottom", anchor: .bottom) }
                     }
-                    if now < before {
-                        // The story stepped back. An animated jump while the lazy list is still re-measuring the
-                        // turns that went can leave it laying itself out forever, freezing the screen. Wait for
-                        // it to settle, then jump once without animation.
-                        followingTurn = false
-                        countWhenLeft = min(countWhenLeft, now)
-                        Task { @MainActor in
-                            try? await Task.sleep(nanoseconds: 300_000_000)
-                            var t = Transaction()
-                            t.disablesAnimations = true
-                            withTransaction(t) { proxy.scrollTo("bottom", anchor: .bottom) }
+                    // Follow the story only while the player is at the bottom, so reading back isn't interrupted.
+                    .onChange(of: session.entries.count) { before, now in
+                        // VoiceOver hears that a turn arrived and moves to it.
+                        if now > before, UIAccessibility.isVoiceOverRunning, let last = session.entries.last, last.role == .dm {
+                            UIAccessibility.post(notification: .announcement, argument: "New turn")
+                            focusedTurn = last.id
                         }
-                        return
+                        if now < before {
+                            // The story stepped back. An animated jump while the lazy list is still re-measuring the
+                            // turns that went can leave it laying itself out forever, freezing the screen. Wait for
+                            // it to settle, then jump once without animation.
+                            followingTurn = false
+                            countWhenLeft = min(countWhenLeft, now)
+                            Task { @MainActor in
+                                try? await Task.sleep(nanoseconds: 300_000_000)
+                                var t = Transaction()
+                                t.disablesAnimations = true
+                                withTransaction(t) { proxy.scrollTo("bottom", anchor: .bottom) }
+                            }
+                            return
+                        }
+                        guard atBottom || followingTurn, let last = session.entries.last else { return }
+                        if last.role == .dm { followingTurn = false }
+                        // A new DM turn opens at its start; a player's message just keeps the bottom in view.
+                        withAnimation(reduceMotion ? nil : .default) {
+                            if last.role == .dm { proxy.scrollTo(last.id, anchor: .top) } else { proxy.scrollTo("bottom", anchor: .bottom) }
+                        }
                     }
-                    guard atBottom || followingTurn, let last = session.entries.last else { return }
-                    if last.role == .dm { followingTurn = false }
-                    // A new DM turn opens at its start; a player's message just keeps the bottom in view.
-                    withAnimation(reduceMotion ? nil : .default) {
-                        if last.role == .dm { proxy.scrollTo(last.id, anchor: .top) } else { proxy.scrollTo("bottom", anchor: .bottom) }
+                    // A notice about a scene's picture takes the reader to its turn.
+                    .onChange(of: scrollTarget) { _, id in
+                        guard let id else { return }
+                        scrollTarget = nil
+                        withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo(id, anchor: .top) }
+                    }
+                    // A turn streaming in shows from its start; the reader scrolls on from there.
+                    .onChange(of: session.streaming) { _, streaming in
+                        if streaming && atBottom { followingTurn = true; withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo("live", anchor: .top) } }
                     }
                 }
-                // A notice about a scene's picture takes the reader to its turn.
-                .onChange(of: scrollTarget) { _, id in
-                    guard let id else { return }
-                    scrollTarget = nil
-                    withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo(id, anchor: .top) }
-                }
-                // A turn streaming in shows from its start; the reader scrolls on from there.
-                .onChange(of: session.streaming) { _, streaming in
-                    if streaming && atBottom { followingTurn = true; withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo("live", anchor: .top) } }
-                }
+            } floating: {
+                JoinRequestBanner(table: session.phoneTable)
+                RedrawCard(session: session)
             }
 
             interviewPanel
@@ -164,11 +258,13 @@ struct PlayView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             // Built only from the few values it shows, so narration moving on doesn't rebuild it while it's open.
+            Button("Codex", systemImage: "books.vertical") { PhoneStats.used(.codex); codexAt = .contents }
+                .tourSpot(.codex)
             StoryMenu(place: SessionZero.label(chapter: session.story.chapter, complete: false, setup: session.sessionZero.isRunning), unread: localUnread, handsFree: session.handsFreeActive, canStepBack: session.rewindList.last != nil, canUndo: session.canUndo,
                       me: session.party.isMultiplayer ? session.party.active?.id : nil, canAskFirst: session.party.mode != .plan,
                       multiplayer: session.party.isMultiplayer, universe: universe,
                       setHandsFree: { session.handsFreeActive = $0 },
-                      ask: { asking = AskRequest() }, codex: { PhoneStats.used(.codex); codexAt = .contents },
+                      ask: { asking = AskRequest() },
                       undoLast: { if let last = session.rewindList.last { confirmLast = (false, last) } },
                       redoLast: { if let last = session.rewindList.last { confirmLast = (true, last) } },
                       stepBack: { showRewind = true }, players: { if !noFriendsInTutorial() { showParty = true } },
@@ -190,14 +286,12 @@ struct PlayView: View {
                     Button("Library", systemImage: "chevron.left") { confirmLeave = true }
                 }
             }
-            // Asking friends in is one tap away while the table is gathering or playing together.
-            if session.inLobby || session.party.isMultiplayer {
-                ToolbarItem(placement: .primaryAction) {
-                    Button("Invite", systemImage: "person.crop.circle.badge.plus") { showInvite = true }
-                        .tourSpot(.invite)
-                }
-            }
         }
+        // The stage is settled when the screen opens and when a chapter begins; after that only a picture that was
+        // asked for brings it, never takes it away.
+        .onAppear { if stageWanted == nil { stageWanted = picturesExpected } }
+        .onChange(of: session.story.chapter) { _, _ in stageWanted = picturesExpected }
+        .onChange(of: chapterHasPicture || !session.illustrating.isEmpty) { _, now in if now { stageWanted = true } }
         // Each phone is asked once about anonymous stats, after its player's first chapter ends.
         .onChange(of: session.awaitingNextChapter) { _, done in if done { askAboutStats() } }
         .onAppear { if session.awaitingNextChapter { askAboutStats() } }
@@ -342,7 +436,7 @@ struct PlayView: View {
     private var controls: some View {
         VStack(spacing: 8) {
             HostStatusStrip(session: session, open: open, openArc: { editingArc = ArcTarget(id: $0) })
-            if session.party.isMultiplayer { PartyBar(session: session).tourSpot(.partyBar) }
+            if session.party.isMultiplayer { PartyBar(session: session, invite: { if !noFriendsInTutorial() { showInvite = true } }).tourSpot(.partyBar) }
             if session.phase == .listening {
                 HStack(alignment: .top) {
                     Text(session.phoneListener.transcript.isEmpty ? "Listening..." : session.phoneListener.transcript)
@@ -509,6 +603,7 @@ private struct EntryView: View {
     @ObservedObject var session: GameSession
     let isLatest: Bool
     var ask: (String) -> Void = { _ in }
+    var pictures: (GameSession.Entry) -> PictureActions = { _ in PictureActions() }
     var retouch: (GameSession.Entry) -> Void = { _ in }
     var skip: () -> Void = {}
 
@@ -560,7 +655,6 @@ private struct EntryView: View {
             }
         case .dm:
             VStack(alignment: .leading, spacing: 10) {
-                if let turn = entry.dmTurn { IllustrationStrip(session: session, entry: entry, turn: turn) }
                 let passage = entry.parsed?.body ?? entry.text
                 ReadingText(text: passage, links: session.worldLinks, narrator: session.phoneNarrator,
                             active: isLatest && !session.streaming)
@@ -574,6 +668,7 @@ private struct EntryView: View {
                 DMNoteLines(notes: entry.notes)
                 if !(isLatest && session.streaming) {
                     TurnActionsMenu(ask: { ask(passage) }, copy: { UIPasteboard.general.string = passage }, revise: revise,
+                                    pictures: pictures(entry),
                                     readAgain: { session.speak(entry) }, stopReading: stopReading, skip: skipAction,
                                     report: passage)
                 }
@@ -675,78 +770,6 @@ private struct AppleImageSheet: ViewModifier {
                 session.appleSheet = nil
                 session.error = "Image Playground isn't available on this iPhone right now. Check that Apple Intelligence is on (Settings > Apple Intelligence & Siri) and its language matches your iPhone's, open Apple's Image Playground app once so it finishes downloading, and check that Screen Time allows Image Creation. Or pick the free web generator in Settings."
             }
-    }
-}
-
-/// The picture for a DM turn, Paint again, and a new painting to compare with the one in use.
-private struct IllustrationStrip: View {
-    @ObservedObject var session: GameSession
-    let entry: GameSession.Entry
-    let turn: Int
-    @Environment(\.windows) private var windows
-
-    var body: some View {
-        let chapter = session.story.chapter
-        let pics = session.pictures(chapter: chapter, turn: turn)
-        let current = RepaintRules.current(pics)
-        VStack(alignment: .leading, spacing: 6) {
-            if let current, let draft = RepaintRules.draft(pics) {
-                RepaintCompare(now: session.imageURL(current), new: session.imageURL(draft),
-                               description: SceneShotRules.plain(current.scene),
-                               keepNew: { session.keepRepaint(new: true, chapter: chapter, turn: turn) },
-                               keepOld: { session.keepRepaint(new: false, chapter: chapter, turn: turn) })
-            } else if let p = current {
-                StoredImage(url: session.imageURL(p), fit: true, viewable: true, description: SceneShotRules.plain(p.scene)).frame(height: 280)
-            }
-            if entry.parsed?.scene != nil {
-                PictureButtons(painting: session.illustrating.contains(turn)
-                                   ? session.paintStatus(chapter: chapter, turn: turn) : nil,
-                               painted: current != nil, fromPC: session.picturesFromPC,
-                               paint: {
-                                   if session.phoneHoldsPictures { return windows.explainHeld(.pictures) }
-                                   if current != nil { PhoneStats.used(.redoPicture) }
-                                   session.illustrate(entry)
-                               },
-                               pickFromPC: { windows.show { PCPicturesView(session: session, entry: entry) } },
-                               keepAsView: viewable(current).map { p in {
-                                   windows.show {
-                                       ViewNameWindow(title: "Keep as a view", button: "Keep", start: "") { session.keepAsView(p, label: $0) }
-                                   }
-                               } })
-            }
-        }
-    }
-
-    /// A kept wide shot of a place that can take another view.
-    private func viewable(_ p: Illustration?) -> Illustration? {
-        guard let p, SceneShotRules.shot(p.shot) == .wide, let key = p.place, session.canAddView(key) else { return nil }
-        return p
-    }
-}
-
-/// Under a scene's picture: Paint (again) and From my PC. Plain values in, so the layout gallery can show it too.
-struct PictureButtons: View {
-    let painting: String?               // what's being painted right now, instead of the buttons
-    let painted: Bool
-    let fromPC: Bool
-    let paint: () -> Void
-    let pickFromPC: () -> Void
-    /// A wide picture of a place with room for another view: keep it as one, everyone taken out (PlaceViews).
-    var keepAsView: (() -> Void)? = nil
-
-    var body: some View {
-        if let painting {
-            HStack {
-                ProgressView().controlSize(.small)
-                Text(painting).font(.caption)
-            }
-        } else {
-            ButtonRow {
-                Button(painted ? "Paint again" : "Paint", systemImage: "paintbrush", action: paint).pill()
-                if fromPC { Button("From my PC", systemImage: "desktopcomputer", action: pickFromPC).pill() }
-                if let keepAsView { Button("Keep as a view", systemImage: "binoculars", action: keepAsView).pill() }
-            }
-        }
     }
 }
 
@@ -1050,7 +1073,7 @@ private struct JoinRequestBanner: View {
                 Button("Not now") { table.answer(r, allow: false) }.pill()
             }
             .padding(.horizontal).padding(.vertical, 8)
-            .background(.bar)
+            .floatingCard()
         }
     }
 }
@@ -1081,7 +1104,7 @@ private struct RedrawCard: View {
             }
             .padding(.horizontal).padding(.vertical, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.bar)
+            .floatingCard()
         } else if session.redrawsLeft > 0 {
             HStack {
                 ProgressView().controlSize(.small)
@@ -1091,7 +1114,7 @@ private struct RedrawCard: View {
                 Button("Stop") { session.cancelRedraws() }.pill()
             }
             .padding(.horizontal).padding(.vertical, 6)
-            .background(.bar)
+            .floatingCard()
         }
     }
 
@@ -1099,6 +1122,13 @@ private struct RedrawCard: View {
     private func redraw(_ offer: RedrawOffer, from chapter: Int?) {
         if session.phoneHoldsPictures { return windows.explainHeld(.pictures) }
         session.redraw(offer, from: chapter)
+    }
+}
+
+private extension View {
+    /// A card over the story, just under the stage.
+    func floatingCard() -> some View {
+        background(.theme(.card), in: RoundedRectangle(cornerRadius: 12)).padding(.horizontal, 12)
     }
 }
 
@@ -1116,7 +1146,7 @@ private struct StoryMenu: View, Equatable {
     let multiplayer: Bool
     let universe: Universe
     let setHandsFree: (Bool) -> Void
-    let ask, codex, undoLast, redoLast, stepBack, players, invite, tableRules: () -> Void
+    let ask, undoLast, redoLast, stepBack, players, invite, tableRules: () -> Void
     let privateMessages, secret: (UUID) -> Void
     let askFirst, confess, skip, commands, myCharacter, voices, settings: () -> Void
     let theme: () -> Void          // the story's theme and how the table shares it
@@ -1141,8 +1171,6 @@ private struct StoryMenu: View, Equatable {
                 Button("Voice commands", systemImage: "waveform.and.mic", action: commands)
             }
             Section("Story") {
-                // Story so far, the world's names, pictures, looks and pronunciations, in one place.
-                Button("Codex", systemImage: "books.vertical", action: codex)
                 // Always listed, greyed out until there's something to go back to, so the menu keeps its shape.
                 Button("Undo last turn", systemImage: "arrow.uturn.backward", action: undoLast).disabled(!canUndo || !canStepBack)
                 Button("New DM reply", systemImage: "arrow.clockwise", action: redoLast).disabled(!canUndo || !canStepBack)
