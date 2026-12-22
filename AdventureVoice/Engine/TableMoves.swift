@@ -51,7 +51,7 @@ extension GameSession {
             guard act(as: id, text) else { return false }            // the DM is busy: it comes back later
             repeats.note(key)
         case .secret(let id, let text):
-            guard !isBusy else { return false }
+            guard !isBusy, !inLobby else { return false }
             guard repeats.allow(RepeatGuard.key("secret", player: id, text)) else { return true }
             sendSecret(from: id, text)
         case .ownTimeMove(let id, let text):

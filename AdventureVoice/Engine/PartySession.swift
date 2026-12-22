@@ -22,7 +22,7 @@ extension GameSession {
     @discardableResult
     func act(as id: UUID, _ text: String) -> Bool {
         guard let p = party.player(id) else { return false }
-        if interviewsRunning { return false }                  // the story waits for everyone's character
+        if inLobby || interviewsRunning { return false }       // it waits for the host, or for everyone's character
         if let call = pendingCall {
             // A check-in waits on its own player; anyone else's move waits for it.
             guard call.player.id == id else { return false }
@@ -332,6 +332,7 @@ extension GameSession {
     /// Asks to move past a moment. Alone, or with only one person here live, it skips right away.
     /// Otherwise the players who are here vote, and who asked stays hidden.
     func requestSkip(by id: UUID?) {
+        guard !inLobby else { return }                         // nothing to skip yet
         let voters = party.present.map(\.id)
         guard party.isMultiplayer, voters.count > 1 else { skipNow(); return }
         if party.skipVote != nil {
@@ -399,6 +400,7 @@ extension GameSession {
     /// A move only the DM and that player know about.
     func sendSecret(from id: UUID, _ typed: String) {
         guard let p = party.player(id) else { return }
+        if inLobby { notice = "Start the story from the lobby first."; return }
         let text = TypedText.clean(typed)
         privateScreen = nil
         // During a Party choice a secret move is that player's Meanwhile move, so it doesn't end the vote.

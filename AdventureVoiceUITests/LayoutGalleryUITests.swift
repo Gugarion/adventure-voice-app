@@ -67,6 +67,11 @@ final class LayoutGalleryUITests: XCTestCase {
             XCTAssertTrue(app.descendants(matching: .any)["gallery.\(screen)"].firstMatch.waitForExistence(timeout: 20),
                           "\(screen) didn't open at \(size)")
             let short = size.replacingOccurrences(of: "UICTContentSizeCategory", with: "") + (theme.map { "-" + $0 } ?? "")
+            if pictures(app).firstMatch.exists {
+                Thread.sleep(forTimeInterval: 1)                // a picture's pixels arrive just after its place does
+            } else if screen == "placeViews" {
+                XCTFail("\(screen) at \(short): no pictures found, so the picture check would check nothing")
+            }
             var last: Data?
             for page in 1...6 {
                 let shot = XCUIScreen.main.screenshot()
@@ -80,6 +85,11 @@ final class LayoutGalleryUITests: XCTestCase {
             }
             app.terminate()
         }
+    }
+
+    /// Every StoredImage, whatever kind of element it counts as (one that opens on a tap is a button too).
+    private func pictures(_ app: XCUIApplication) -> XCUIElementQuery {
+        app.descendants(matching: .any).matching(identifier: "storedPicture")
     }
 
     private func save(_ shot: XCUIScreenshot, name: String) {
@@ -104,7 +114,7 @@ final class LayoutGalleryUITests: XCTestCase {
     /// No picture (StoredImage, found by its identifier) covers any text or runs off the side of the screen.
     private func checkPictures(_ app: XCUIApplication, where place: String) {
         let screen = app.windows.firstMatch.frame
-        let pictures = app.images.matching(identifier: "storedPicture").allElementsBoundByIndex
+        let pictures = self.pictures(app).allElementsBoundByIndex
             .filter(\.exists).map { ($0.label, $0.frame) }.filter { !$0.1.isEmpty && $0.1.intersects(screen) }
         guard !pictures.isEmpty else { return }
         let texts = app.staticTexts.allElementsBoundByIndex.filter(\.exists)

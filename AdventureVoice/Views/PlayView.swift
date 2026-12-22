@@ -768,9 +768,9 @@ struct StoredImage: View {
                 .clipShape(RoundedRectangle(cornerRadius: 12))
                 .accessibilityLabel(description ?? "Picture")
                 .accessibilityIdentifier(Self.identifier)
+                .contentShape(Rectangle())           // takes a tap before its pixels arrive, the caller's too
             if viewable {
                 picture
-                    .contentShape(Rectangle())
                     // A sheet rather than a full-screen cover: a cover can end the play screen's narration. It opens
                     // from the screen's root: a picture sits in rows and carousel pages, which come and go (WindowHost).
                     .onTapGesture {
@@ -848,7 +848,12 @@ private struct PictureContent: View {
             .frame(width: box.width, height: box.height)
             .task(id: request) {
                 guard let request else { return }
-                let loaded = await PictureLoader.shared.load(request)
+                var loaded = await PictureLoader.shared.load(request)
+                if loaded == nil {                   // one more try: memory may have been short for a moment
+                    try? await Task.sleep(nanoseconds: 500_000_000)
+                    guard !Task.isCancelled else { return }
+                    loaded = await PictureLoader.shared.load(request)
+                }
                 guard !Task.isCancelled else { return }
                 if let loaded { held = (file.url, loaded) } else { failed() }
             }

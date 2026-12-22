@@ -565,6 +565,7 @@ final class GameSession: ObservableObject {
             autoRetried = false
             retryOnReturn = false
             store.saveMessages(messages, for: story, chapter: story.chapter)
+            story.lobby = nil                         // the story is under way, whoever's words started it
             store.save(story)
             finishUniverseUpdate()                    // an update's Undo lasts until the next turn
             if party.isMultiplayer { party.roundStarted = Date(); saveParty() }

@@ -418,6 +418,47 @@ final class SessionPortsTests: XCTestCase {
         return (host, joined)
     }
 
+    /// A story made with friends, waiting in the lobby, with another player on their own phone.
+    private func lobbySession() -> (session: GameSession, joined: PartyPlayer) {
+        let session = makeSession()
+        session.story.lobby = true
+        store.save(session.story)
+        return (session, tableWithAJoinedPhone(session).joined)
+    }
+
+    func testAStartThatFailsStaysInTheLobbyAndAWorkingOneEndsIt() async {
+        let client = CannedClient([])                      // no reply: the start fails
+        settings.dm = client
+        settings.apiKey = "test-key"
+        let (session, _) = lobbySession()
+        session.startFromLobby()
+        await session.turnTask?.value
+        XCTAssertTrue(session.inLobby)
+        client.replies = [.text("The road is dark.\n\nA) Go\nB) Stay\nC) Talk")]
+        session.startFromLobby()
+        await session.turnTask?.value
+        XCTAssertFalse(session.inLobby)
+        XCTAssertNil(session.story.lobby, "a lobby left on would come back with the next chapter")
+    }
+
+    func testWithoutAKeyTheLobbyStays() {
+        let (session, _) = lobbySession()
+        session.startFromLobby()
+        XCTAssertTrue(session.inLobby)
+        XCTAssertNotNil(session.error)
+    }
+
+    func testAJoinedPhoneCantStartTheStoryFromTheLobby() {
+        settings.apiKey = "test-key"
+        let (session, joined) = lobbySession()
+        XCTAssertFalse(session.perform(.act(joined.id, "Hi!")), "it waits for the host")
+        XCTAssertFalse(session.perform(.secret(joined.id, "I hide the map.")))
+        session.perform(.requestSkip(joined.id))
+        XCTAssertNil(session.turnTask)
+        XCTAssertNil(session.party.skipVote)
+        XCTAssertTrue(session.inLobby)
+    }
+
     private let rulesCall = DMToolCall(id: "r1", name: TableRules.toolName, input: ["difficulty": "Brutal"])
 
     func testAJoinedPhoneCantChangeTheTableRules() async throws {

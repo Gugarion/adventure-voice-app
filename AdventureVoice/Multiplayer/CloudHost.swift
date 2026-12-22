@@ -321,7 +321,7 @@ extension GameSession {
     func runOwnTimeRoundIfReady() {
         let waiting = party.onOwnTime
         guard party.isMultiplayer, !waiting.isEmpty, phase == .idle, draft.isEmpty, privateScreen == nil,
-              !story.chapterComplete else { return }
+              !story.chapterComplete, !inLobby else { return }
         let moved = party.ownTimeMovers
         guard !moved.isEmpty else { return }
         let timeUp = party.deadline.map { $0 < Date() } ?? true

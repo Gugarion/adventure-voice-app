@@ -10,8 +10,7 @@ extension GameSession {
     /// The host starts the story: shared setup first (the table votes on it), characters after.
     func startFromLobby() {
         guard inLobby else { return }
-        story.lobby = nil
-        store.save(story)
+        // The lobby itself ends with the DM's first reply (runTurn), so a start that fails can be tried again.
         let names = party.present.map(\.name)
         let quick = story.openingNote ?? ""
         post(("Begin Chapter 1. " + quick).trimmingCharacters(in: .whitespaces)
