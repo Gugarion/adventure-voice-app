@@ -30,7 +30,7 @@ import UniformTypeIdentifiers
     }
 
     var ready: [ReadyToPlay] {
-        curated.map { ReadyToPlay(id: $0.manifest.id, title: $0.manifest.title, blurb: $0.manifest.blurb, kind: .universe) }
+        curated.map { ReadyToPlay(id: $0.manifest.id.uuidString, title: $0.manifest.title, blurb: $0.manifest.blurb, kind: .universe) }
             + bundled.map { ReadyToPlay(id: $0.title, title: $0.title, kind: .story) }
     }
 }
@@ -111,7 +111,7 @@ struct HomeView: View {
             tutorial: { showTutorial = true },
             skipTutorial: { guide.skipTutorial() },
             curated: { id in
-                if let o = model.curated.first(where: { $0.manifest.id == id }) { openedUniverse = OpenedUniverse(opened: o, curated: true) }
+                if let o = model.curated.first(where: { $0.manifest.id.uuidString == id }) { openedUniverse = OpenedUniverse(opened: o, curated: true) }
             },
             install: { title in
                 guard let b = model.bundled.first(where: { $0.title == title }) else { return }
