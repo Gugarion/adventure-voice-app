@@ -13,20 +13,28 @@ extension GameSession {
         }
         switch call.name {
         case "save_bible":
-            guard let bible = input["bible_markdown"]?.stringValue, !bible.isEmpty else {
-                return result("bible_markdown is missing. Nothing was saved.", error: true)
-            }
+            guard let list = input["sections"]?.arrayValue else { return result(NotesSections.missingList.text, error: true) }
+            let title = input["title"]?.stringValue?.trimmingCharacters(in: .whitespaces) ?? ""
+            let summary = input["universe_summary"]?.stringValue ?? ""
+            let complete = input["chapter_complete"]?.boolValue == true
             let old = store.bible(for: story)
-            if DMToolRules.looksPartial(old: old, new: bible) {
-                return result("This bible is much shorter than the saved one (\(bible.count) vs \(old.count) characters), so it looks partial. Nothing was saved. Send the complete bible, every section.", error: true)
+            var report = "Saved. The bible is unchanged."
+            if !list.isEmpty || NotesSections.isEmpty(old) {
+                switch NotesSections.save(list, into: old, firstNeedsVault: true) {
+                case .failure(let refusal): return result(refusal.text, error: true)
+                case .success(let saved):
+                    store.saveBible(saved.text, for: story)
+                    report = saved.report
+                }
+            } else if !complete, title.isEmpty, summary.isEmpty {
+                return result(NotesSections.nothingSent.text, error: true)
             }
-            store.saveBible(bible, for: story)
             updateStory { s in
-                if input["chapter_complete"]?.boolValue == true { s.chapterComplete = true }
-                if let summary = input["universe_summary"]?.stringValue, !summary.isEmpty { s.universeSummary = summary }
-                if let title = input["title"]?.stringValue?.trimmingCharacters(in: .whitespaces), !title.isEmpty, s.title == "New adventure" { s.title = title }
+                if complete { s.chapterComplete = true }
+                if !summary.isEmpty { s.universeSummary = summary }
+                if !title.isEmpty, s.title == "New adventure" { s.title = title }
             }
-            return result("Saved (\(bible.count) characters).")
+            return result(report)
 
         case LookTools.saveLooks:
             guard let raw = input["entries"]?.arrayValue else { return result("entries is missing. Nothing was saved.", error: true) }
@@ -59,15 +67,14 @@ extension GameSession {
             guard let u = store.universe(story.universeID) else {
                 return result("This story isn't part of a universe, so there's no universe bible to save.", error: true)
             }
-            guard let text = input["universe_markdown"]?.stringValue, !text.isEmpty else {
-                return result("universe_markdown is missing. Nothing was saved.", error: true)
+            guard let list = input["sections"]?.arrayValue else { return result(NotesSections.missingList.text, error: true) }
+            guard !list.isEmpty else { return result(NotesSections.nothingSent.text, error: true) }
+            switch NotesSections.save(list, into: store.universeBible(u), firstNeedsVault: false) {
+            case .failure(let refusal): return result(refusal.text, error: true)
+            case .success(let saved):
+                store.saveUniverseBible(saved.text, for: u)
+                return result(saved.report)
             }
-            let old = store.universeBible(u)
-            if DMToolRules.looksPartial(old: old, new: text) {
-                return result("This universe bible is much shorter than the saved one, so it looks partial. Nothing was saved. Send the complete document.", error: true)
-            }
-            store.saveUniverseBible(text, for: u)
-            return result("Saved (\(text.count) characters).")
 
         case "update_party":
             return result(updateParty(input), error: false)

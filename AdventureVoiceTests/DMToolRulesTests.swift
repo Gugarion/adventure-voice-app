@@ -6,13 +6,6 @@ import XCTest
 
 /// The rules behind the DM's tools. Players and names are made up.
 final class DMToolRulesTests: XCTestCase {
-    func testPartialDocumentsAreRefused() {
-        let old = String(repeating: "x", count: 5000)
-        XCTAssertTrue(DMToolRules.looksPartial(old: old, new: String(repeating: "y", count: 1000)))
-        XCTAssertFalse(DMToolRules.looksPartial(old: old, new: String(repeating: "y", count: 2500)))
-        XCTAssertFalse(DMToolRules.looksPartial(old: "short", new: "s"))      // small documents can shrink freely
-    }
-
     func testResultBlock() {
         let r = DMToolRules.result(id: "t1", "Saved.", error: false)
         XCTAssertEqual(r, DMToolResult(callID: "t1", text: "Saved.", isError: false))

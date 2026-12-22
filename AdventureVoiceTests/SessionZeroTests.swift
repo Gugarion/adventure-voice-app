@@ -8,7 +8,7 @@ import XCTest
 final class SessionZeroTests: XCTestCase {
     private let question = DMMessage(.dm, [.text("[What kind of story?\n\nA) Mystery\nB) War\nC) Romance]")])
     private let scene = "The bell tolls.\n\nA) Run\nB) Hide\nC) Pray\n[[scene: a bell tower | cast: | place: tower]]"
-    private func save(_ id: String = "s1") -> DMPart { .toolCall(DMToolCall(id: id, name: "save_bible", input: ["bible_markdown": "# B"])) }
+    private func save(_ id: String = "s1") -> DMPart { .toolCall(DMToolCall(id: id, name: "save_bible", input: ["sections": [["name": "DM Vault", "text": "B"]]])) }
 
     func testOnlyChapterOneOfANewStory() {
         XCTAssertEqual(SessionZero.state(chapter: 2, messages: [.table("Begin Chapter 2"), question], bibleWasEmpty: true), .none)

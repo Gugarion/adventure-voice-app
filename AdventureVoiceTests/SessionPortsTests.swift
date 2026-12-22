@@ -1533,7 +1533,9 @@ extension SessionPortsTests {
     private static let setupQuestion = "[Welcome! What kind of hero are you?\n\nA) A ferry pilot\nB) A lamplighter\nC) A runaway squire]"
     private static let setupSummary = "[Great: a lamplighter on the lantern road. Let's begin.]"
     private static let firstScene = "Kit lights the first lamp at dusk.\n\nA) Walk on\nB) Wait\nC) Call out\n[[scene: Kit lighting a lamp | shot: wide | focus: kit | cast: | place: road]]"
-    private static let saveCall = DMToolCall(id: "b1", name: "save_bible", input: ["bible_markdown": "# The Lantern Road\n\n## Session zero settings\nA lamplighter."])
+    private static let saveCall = DMToolCall(id: "b1", name: "save_bible", input: ["sections": [["name": "Session zero settings", "text": "A lamplighter."],
+                                                                                               ["name": "DM Vault", "text": "The fog is alive."]],
+                                                                                  "chapter_complete": false])
 
     private func newStory() -> GameSession {
         let story = store.createStory(title: "New adventure", bible: "")
@@ -1776,3 +1778,79 @@ extension SessionPortsTests {
     }
 }
 
+// MARK: The notes are saved one section at a time (NotesSections)
+
+extension SessionPortsTests {
+    private static let notes = "## Cast\nKit.\n\n## Current state\nDusk.\n\n## DM Vault\nThe bell.\n"
+
+    private func session(notes: String, universe: UniverseMeta? = nil) -> GameSession {
+        GameSession(story: store.createStory(title: "New adventure", bible: notes, universe: universe), settings: settings, narrator: narrator,
+                    listener: listener, table: table, cloud: cloud, platform: platform, pictures: pictures, store: store)
+    }
+
+    private func run(_ input: JSON, tool: String = "save_bible", in session: GameSession) -> DMToolResult {
+        session.runTool(DMToolCall(id: "s", name: tool, input: input), invalid: [], truncated: false)
+    }
+
+    func testTwoSectionSavesInOneTurnBothLandAndAFailedTurnTakesThemBack() {
+        let game = session(notes: Self.notes)
+        let before = game.takeSnapshot()
+        XCTAssertFalse(run(["sections": [["name": "Cast", "text": "Kit and Orla."]], "chapter_complete": false], in: game).isError)
+        let second = run(["sections": [["name": "Current state", "text": "Night."]], "chapter_complete": false], in: game)
+        XCTAssertEqual(second.text, "Saved: Current state (6 characters, was 5). Unchanged: Cast, DM Vault.")
+        XCTAssertEqual(store.bible(for: game.story), "## Cast\nKit and Orla.\n\n## Current state\nNight.\n\n## DM Vault\nThe bell.\n")
+        game.restore(before)
+        XCTAssertEqual(store.bible(for: game.story), Self.notes)
+    }
+
+    func testASaveWithNoSections() {
+        let game = session(notes: Self.notes)
+        XCTAssertTrue(run(["sections": [], "chapter_complete": false], in: game).isError)
+        // The old shape is told what to send, and ends no chapter.
+        let old = run(["bible_markdown": "# All of it", "chapter_complete": true], in: game)
+        XCTAssertTrue(old.isError && old.text.hasPrefix("sections is missing."), old.text)
+        XCTAssertFalse(game.story.chapterComplete)
+        let titled = run(["sections": [], "chapter_complete": false, "title": "The Lantern Road", "universe_summary": "Fog came."], in: game)
+        XCTAssertFalse(titled.isError)
+        XCTAssertEqual(game.story.title, "The Lantern Road")
+        XCTAssertEqual(game.story.universeSummary, "Fog came.")
+        XCTAssertFalse(run(["sections": [], "chapter_complete": true], in: game).isError)
+        XCTAssertTrue(game.story.chapterComplete)
+        XCTAssertEqual(store.bible(for: game.story), Self.notes)
+    }
+
+    func testARefusedSectionSavesNothingElseInTheCall() {
+        let game = session(notes: Self.notes)
+        let r = run(["sections": [["name": "Cast", "text": "Orla."], ["name": "Casst", "text": "x"]], "chapter_complete": true, "title": "The Lantern Road"], in: game)
+        XCTAssertTrue(r.isError)
+        XCTAssertEqual(store.bible(for: game.story), Self.notes)
+        XCTAssertFalse(game.story.chapterComplete)
+        XCTAssertEqual(game.story.title, "New adventure")
+    }
+
+    func testAFirstSaveWithoutTheVaultDoesNotEndSessionZero() async throws {
+        let early = DMToolCall(id: "b0", name: "save_bible", input: ["sections": [["name": "Session zero settings", "text": "A lamplighter."]], "chapter_complete": false])
+        settings.dm = CannedClient(canned: [.tools([early]), .text(Self.setupQuestion), .tools([Self.saveCall]), .text(Self.firstScene)])
+        settings.apiKey = "test-key"
+        let game = newStory()
+        game.post("Begin Chapter 1.")
+        await game.turnTask?.value
+        narrator.onFinished?()
+        XCTAssertEqual(game.sessionZero, .running)
+        XCTAssertTrue(NotesSections.isEmpty(store.bible(for: game.story)))
+        game.send("B) A lamplighter")
+        await game.turnTask?.value
+        guard case .ended = game.sessionZero else { return XCTFail("session zero should have ended") }
+        XCTAssertTrue(store.bible(for: game.story).contains("## DM Vault\nThe fog is alive."))
+    }
+
+    func testTheUniverseBibleIsSavedBySectionToo() {
+        let universe = store.createUniverse(name: "Made here")
+        store.saveUniverseBible("## Places\nA road.\n\n## Universe Vault\nOld gods.\n", for: universe)
+        let inside = session(notes: Self.notes, universe: universe)
+        XCTAssertFalse(run(["sections": [["name": "Places", "text": "A road and a ford."]]], tool: "save_universe_bible", in: inside).isError)
+        XCTAssertEqual(store.universeBible(universe), "## Places\nA road and a ford.\n\n## Universe Vault\nOld gods.\n")
+        XCTAssertTrue(run(["sections": []], tool: "save_universe_bible", in: inside).isError)
+        XCTAssertTrue(run(["sections": [["name": "Places", "text": "x"]]], tool: "save_universe_bible", in: session(notes: Self.notes)).isError)
+    }
+}

@@ -46,7 +46,7 @@ Claude ends a chapter when a major arc resolves, time jumps forward, the setting
 
 At a chapter break, Claude:
 1. Narrates a closing beat and teases the next chapter.
-2. Updates the story bible: state, relationships, inventory, threads, chapter log and DM Vault.
+2. Updates the sections of the story bible that changed: state, relationships, inventory, threads, chapter log and DM Vault.
 3. Says "Chapter N complete."
 
 At the start of every chapter, Claude:
@@ -54,10 +54,10 @@ At the start of every chapter, Claude:
 2. Gives a 3 to 4 sentence "Previously..." recap.
 3. Resumes with a scene and three options.
 
-Mid-chapter saves: every 10 to 15 turns, or after any major event, Claude quietly updates the bible's Current State so nothing is lost if a conversation ends early.
+Mid-chapter saves: every 10 to 15 turns, or after any major event, Claude quietly updates the bible's Current State, and any other section that changed, so nothing is lost if a conversation ends early.
 
 ## Story bible template
-Every story bible has these sections:
+Every story bible has these sections, each under its own ## heading and saved on its own:
 1. Premise and tone: a one-paragraph pitch, the genre mix and the content dials.
 2. Player character: name, background, skills, limits, injuries, gear.
 3. Cast: each NPC's role, wants, secrets known to the player, and relationship to the player.

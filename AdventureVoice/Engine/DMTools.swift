@@ -2,21 +2,39 @@ import Foundation
 
 /// Tools the DM can call. The app runs them locally; the player never sees the calls.
 enum DMTools {
+    /// The list both bible saves take (NotesSections.save reads it).
+    private static func sections(vault: String) -> JSON {
+        [
+            "type": "array",
+            "description": "The sections that changed. Empty when nothing in the bible changed.",
+            "items": [
+                "type": "object",
+                "properties": [
+                    "name": .object(["type": "string", "description": .string("The section's heading in the bible, without # or number, like Current state or \(vault).")]),
+                    "text": .object(["type": "string", "description": .string("The whole section in markdown, without its own heading. Keep every fact that still holds. Use ### for headings inside it and - for lists. Secrets go only in the \(vault).")]),
+                    "new": ["type": "boolean", "description": "True only to add a section the bible doesn't have yet."],
+                    "shorter": ["type": "boolean", "description": "True only when you mean to drop most of what the section held."],
+                ],
+                "required": ["name", "text"],
+                "additionalProperties": false,
+            ],
+        ]
+    }
+
     static let definitions: JSON = [
         [
             "name": "save_bible",
-            "description": "Save the complete, updated story bible. Send every section, including the DM Vault, never a partial bible. Call every 10 to 15 turns, after major events, and at chapter breaks.",
+            "description": "Save the story bible one section at a time. Send only the sections that changed, each one whole: its text replaces that section, and every section you don't send stays exactly as saved. A new story has no sections yet, so its first save holds all of them, including the DM Vault. Call every 10 to 15 turns, after major events, and at chapter breaks.",
             "eager_input_streaming": true,
             "input_schema": [
                 "type": "object",
                 "properties": [
-                    "bible_markdown": ["type": "string", "description": "The full bible as markdown, all 8 sections."],
+                    "sections": sections(vault: "DM Vault"),
                     "chapter_complete": ["type": "boolean", "description": "True only at a chapter break."],
-                    "reason": ["type": "string", "description": "A few words on why you are saving."],
                     "title": ["type": "string", "description": "The story's title, once it has one (set it at the end of session zero)."],
                     "universe_summary": ["type": "string", "description": "Only for stories in a universe: 3 to 6 sentences on what has happened in this story so far, who the player character is, and what other stories in the universe should know. Never include DM Vault secrets."],
                 ],
-                "required": ["bible_markdown", "chapter_complete"],
+                "required": ["sections", "chapter_complete"],
                 "additionalProperties": false,
             ],
         ],
@@ -25,15 +43,14 @@ enum DMTools {
         LookTools.setClockTool,
         [
             "name": "save_universe_bible",
-            "description": "Save the complete, updated universe bible (all sections, including the Universe Vault). Only for stories that belong to a universe. Call it when the universe is first built in session zero, and whenever this story changes the shared world.",
+            "description": "Save the universe bible one section at a time, the same way as save_bible: only the sections that changed, each one whole. Its secrets go only in the Universe Vault. Only for stories that belong to a universe. Call it when the universe is first built in session zero, with every section, and whenever this story changes the shared world.",
             "eager_input_streaming": true,
             "input_schema": [
                 "type": "object",
                 "properties": [
-                    "universe_markdown": ["type": "string", "description": "The full universe bible as markdown."],
-                    "reason": ["type": "string"],
+                    "sections": sections(vault: "Universe Vault"),
                 ],
-                "required": ["universe_markdown"],
+                "required": ["sections"],
                 "additionalProperties": false,
             ],
         ],

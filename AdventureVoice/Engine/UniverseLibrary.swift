@@ -80,20 +80,7 @@ enum UniverseLibrary {
 
     /// The text of the bible's player character section (template section 2), or "".
     static func playerSection(_ bible: String) -> String {
-        var out: [Substring] = []
-        var inside = false
-        var level = 0
-        for line in bible.split(separator: "\n", omittingEmptySubsequences: false) {
-            let t = line.trimmingCharacters(in: .whitespaces)
-            let hashes = t.prefix { $0 == "#" }.count
-            let heading = hashes > 0 || t.firstMatch(of: #/^\d+\.\s/#) != nil
-            if heading {
-                if inside && (hashes == 0 || hashes <= level) { break }
-                if t.lowercased().contains("player character") { inside = true; level = hashes; continue }
-            }
-            if inside { out.append(line) }
-        }
-        return out.joined(separator: "\n")
+        NotesSections.split(bible).filter { !$0.isVault && NotesSections.key($0.name).contains("player character") }.map(\.body).joined()
     }
 
     /// Which picture group an entry of the visual guide belongs to.

@@ -11,11 +11,6 @@ enum DMToolRules {
     /// What the DM is told when a save_table_rules call answers a message from a joined phone.
     static let onlyHostChangesRules = "Only the host can change the table rules, so nothing was saved. If a player asked for a change, carry on with the story and leave the rules to the host, who can change them in the app."
 
-    /// A long saved document replaced by one less than two fifths its size is almost always a partial copy.
-    static func looksPartial(old: String, new: String) -> Bool {
-        old.count > 2000 && new.count < old.count * 2 / 5
-    }
-
     /// A save_pronunciations call merged into the list: same term and scope updates, otherwise it's added.
     /// Invented names go to the universe when there is one. Returns nil when `entries` is missing.
     static func mergePronunciations(_ input: JSON, into list: [Pronunciation], inUniverse: Bool) -> (list: [Pronunciation], saved: Int)? {

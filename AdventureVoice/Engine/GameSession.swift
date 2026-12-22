@@ -884,9 +884,9 @@ extension GameSession {
         switch context.chapterState(conversationTokens: used) {
         case .ok: return []
         case .wrapUp:
-            return [.text("[[app]] This chapter's conversation is getting long. Steer toward a natural end of the chapter within the next two or three turns, then call save_bible with the complete bible and chapter_complete true.")]
+            return [.text("[[app]] This chapter's conversation is getting long. Steer toward a natural end of the chapter within the next two or three turns, then call save_bible with every section that changed and chapter_complete true.")]
         case .mustEnd, .full:
-            return [.text("[[app]] This chapter's conversation is full. End the chapter with this turn: bring the scene to a resting point, then call save_bible with the complete bible and chapter_complete true.")]
+            return [.text("[[app]] This chapter's conversation is full. End the chapter with this turn: bring the scene to a resting point, then call save_bible with every section that changed and chapter_complete true.")]
         }
     }
 

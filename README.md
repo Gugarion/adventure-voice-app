@@ -67,7 +67,7 @@ Story bibles never go in the repository: they're personal and full of spoilers. 
 - Streaming over HTTPS straight to the Anthropic API with your key (stored in the iPhone Keychain).
 - The framework, app rules and the bible as of the chapter's start form a cached system prompt (1-hour cache), and the conversation itself is cached too, so each turn only pays full price for the new part.
 - Server-side fallbacks are switched on for Opus and Sonnet: if a safety check ever declines a turn (dark themes can occasionally trip one), the API retries it on a suitable fallback model automatically.
-- The DM saves through three hidden tools: `save_bible`, `save_visual_guide` and `save_framework_note`. The app refuses a bible save that looks partial and asks the DM to resend it.
+- The DM saves through hidden tools. `save_bible` replaces only the sections it names; the app refuses a section that looks cut short and asks the DM to resend it.
 
 ## On-device voices: what to expect
 

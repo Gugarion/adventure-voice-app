@@ -44,7 +44,7 @@ enum StorySoFar {
     /// Which section a heading starts, or nil to hide what follows. Headings come as the DM writes them:
     /// "## 7. Chapter log", "Open threads:", "**Current state**".
     static func section(forHeading heading: String) -> Section? {
-        let h = plainHeading(heading)
+        let h = NotesSections.key(heading)
         guard !denied(h) else { return nil }
         if h.hasPrefix("premise") || h.hasPrefix("about this story") { return .about }
         if h.hasPrefix("chapter log") || h == "chapters" || h.hasPrefix("story so far") { return .chapterLog }
@@ -64,13 +64,6 @@ enum StorySoFar {
         return deniedWords.contains { t.contains($0) }
     }
 
-    /// The names of the bible's own sections (framework.md), so a numbered or bold line with one of them is
-    /// read as a heading even without "#". A numbered line with any other text is an ordinary line.
-    static let knownSections = ["premise", "premise and tone", "player character", "player characters", "cast",
-                                "world", "world rules", "current state", "open threads", "chapter log", "session zero",
-                                "session zero settings", "party", "characters", "places", "factions", "timeline",
-                                "rules of the table"]
-
     private struct Heading { var level: Int; var text: String }
 
     /// The line as a heading, or nil for an ordinary line.
@@ -78,22 +71,13 @@ enum StorySoFar {
         let t = line.trimmingCharacters(in: .whitespaces)
         let hashes = t.prefix { $0 == "#" }.count
         if hashes > 0 { return Heading(level: hashes, text: String(t.dropFirst(hashes))) }
-        let plain = plainHeading(t)
-        let known = knownSections.contains { plain == $0 || plain.hasPrefix($0 + " (") } || plain.contains("vault")
+        let plain = NotesSections.key(t)
+        let known = NotesSections.knownNames.contains { plain == $0 || plain.hasPrefix($0 + " (") } || plain.contains("vault")
         let bold = t.hasPrefix("**") && t.hasSuffix("**") || t.hasPrefix("__") && t.hasSuffix("__")
         let numbered = t.firstMatch(of: #/^\d+[.)]\s/#) != nil
         let shortLabel = t.hasSuffix(":") && t.count <= 40
         guard known, bold || numbered || shortLabel else { return nil }
         return Heading(level: 2, text: t)
-    }
-
-    /// A heading without its markdown, numbering and closing colon, lower-cased.
-    private static func plainHeading(_ s: String) -> String {
-        var t = s.trimmingCharacters(in: .whitespaces)
-        t = t.trimmingCharacters(in: CharacterSet(charactersIn: "#*_ "))
-        if let m = t.firstMatch(of: #/^\d+[.)]\s*/#) { t = String(t[m.range.upperBound...]) }
-        t = t.trimmingCharacters(in: CharacterSet(charactersIn: "*_: ")).lowercased()
-        return t
     }
 
     private static func readNotes(_ notes: String, into page: inout Page) {

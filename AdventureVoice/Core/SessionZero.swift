@@ -24,15 +24,20 @@ enum SessionZero {
     }
 
     /// Where session zero ends in Chapter 1's conversation. The story begins at the DM's first save_bible call
+    /// that wasn't refused
     /// (the end of session zero writes the bible, then the first scene), or at its first text with a scene line
     /// if it began without saving. `bibleWasEmpty` is whether the chapter started with an empty bible (its frozen
     /// copy): a story that came with a bible of its own (an imported one) has no session zero.
     static func state(chapter: Int, messages: [DMMessage], bibleWasEmpty: Bool) -> State {
         guard chapter == 1, bibleWasEmpty else { return .none }
+        var refused = Set<String>()
+        for m in messages {
+            for case .toolResult(let r) in m.parts where r.isError { refused.insert(r.callID) }
+        }
         for (i, m) in messages.enumerated() where m.role == .dm {
             for (j, part) in m.parts.enumerated() {
                 switch part {
-                case .toolCall(let call) where call.name == "save_bible":
+                case .toolCall(let call) where call.name == "save_bible" && !refused.contains(call.id):
                     return .ended(Start(message: i, part: j + 1))
                 case .text(let t) where TurnParser.parse(t).scene != nil:
                     return .ended(Start(message: i, part: j))
