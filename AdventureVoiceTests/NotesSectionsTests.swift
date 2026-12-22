@@ -154,6 +154,7 @@ final class NotesSectionsTests: XCTestCase {
         for name in ["DM Vault", "dm vault", "## 8. DM Vault", "**DM Vault**", "DM Vault (spoilers)", "DM Vault:"] {
             XCTAssertTrue(saved([Edit(name: name, text: "- New.")], into: modern).contains("## 8. DM Vault (spoilers)\n- New."), name)
         }
+        XCTAssertEqual(saved([Edit(name: "DM Vault (spoilers)", text: "New.")], into: "## Cast\nKit.\n## DM Vault\nOld.\n"), "## Cast\nKit.\n## DM Vault\nNew.\n")
         XCTAssertTrue(saved([Edit(name: "DM's Vault", text: "New.")], into: "## Cast\nKit.\n## DM\u{2019}s Vault\nOld.\n").contains("Vault\nNew."))
         // Its own heading, repeated in the text, isn't kept twice.
         XCTAssertEqual(saved([Edit(name: "Cast", text: "## Cast\n- Kit.")], into: "## Cast\nOld.\n"), "## Cast\n- Kit.\n")
@@ -192,6 +193,12 @@ final class NotesSectionsTests: XCTestCase {
         XCTAssertTrue(refusal([Edit(name: "Cast", text: "Kit.")], into: numbered).contains("Relationships"))
         let inline = "**Cast:** Kit.\n**Relationships:** Kit owes Orla.\n"
         XCTAssertTrue(refusal([Edit(name: "Cast", text: "Kit.")], into: inline).contains("Relationships"))
+        XCTAssertTrue(refusal([Edit(name: "Cast", text: "Kit.")], into: "**Cast**\nKit.\n**Relationships:** Kit owes Orla.\n").contains("Relationships"))
+        XCTAssertTrue(refusal([Edit(name: "The Lantern Road", text: "Foggy.")], into: "# The Lantern Road\n**Magic**\nCosts blood.\n## Universe Vault\nOld gods.\n")
+            .contains("also holds \"Magic\""))
+        // A list in numbered notes can change freely, and so can the words after a label.
+        _ = saved([Edit(name: "Open threads", text: "1. Pay the ferry")], into: "6. Open threads\n1. Find Orla\n2. Pay the ferry\n7. Chapter log\nDusk.\n")
+        _ = saved([Edit(name: "Cast", text: "- Kit: retired.")], into: "**Cast**\n**Kit:** pilot.\n")
         // With "#" headings the DM sees the same sections as the app, so a bold line is only text.
         _ = saved([Edit(name: "Cast", text: "Wren.")], into: "## Cast\n**Friends**\nKit.\n")
     }
@@ -200,6 +207,7 @@ final class NotesSectionsTests: XCTestCase {
         let notes = "# The Lantern Road\nMisty.\n\n## Universe Vault\nOld gods.\n"
         XCTAssertEqual(saved([Edit(name: "Lamp prices", text: "Two coins.", isNew: true)], into: notes),
                        "# The Lantern Road\nMisty.\n\n## Lamp prices\nTwo coins.\n\n## Universe Vault\nOld gods.\n")
+        XCTAssertTrue(refusal([Edit(name: "The Lantern Road", text: "Misty.\n### Timeline\nDusk.")], into: notes).contains("a section of its own"))
         // The whole notes pasted under the title would leave a second copy of the cast.
         XCTAssertTrue(refusal([Edit(name: "The Lantern Road", text: "Misty.\n## Cast\nWren.")], into: "# The Lantern Road\nMisty.\n## Cast\nKit.\n")
             .contains("a section of its own"))

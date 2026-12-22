@@ -373,11 +373,14 @@ final class StoryStore {
     }
 
     /// A story from a text file, named by its first heading or else by the file. Windows line endings are made plain
-    /// first: Swift reads "\r\n" as one character, so the whole file would count as its first line.
+    /// first: Swift reads "\r\n" as one character, so the whole file would count as its first line. A mark some
+    /// Windows apps put in front of the text goes too, and a Vault's headings are never the name.
     @discardableResult
     func importStory(_ raw: String, fileName: String) -> StoryMeta {
-        let text = raw.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
-        let heading = text.split(separator: "\n").first { $0.hasPrefix("#") }
+        let marked = raw.unicodeScalars.first?.value == 0xFEFF
+        let text = String(String.UnicodeScalarView(raw.unicodeScalars.dropFirst(marked ? 1 : 0)))
+            .replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+        let heading = NotesSections.withoutVaults(text).split(separator: "\n").first { $0.hasPrefix("#") }
         return createStory(title: heading.map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "# ")) } ?? fileName, bible: text)
     }
 

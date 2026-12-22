@@ -85,16 +85,23 @@ enum UniverseLibrary {
         var inside: NotesSections.Heading?
         for line in NotesSections.lines(NotesSections.withoutVaults(bible)) {
             if let h = NotesSections.heading(line) {
-                if NotesSections.key(h.name).contains("player character") {
+                if let start = inside, h.marked ? h.level <= start.level : !start.marked { inside = nil }
+                if inside == nil, let words = playerHeading(h.name) {
                     inside = h
-                    if let head = h.inlineHead { out += line.dropFirst(head.count) }
+                    out += words + (h.inlineHead.map { String(line.dropFirst($0.count)) } ?? "\n")
                     continue
                 }
-                if let start = inside, start.marked ? h.marked && h.level <= start.level : true { inside = nil }
             }
             if inside != nil { out += line }
         }
         return out
+    }
+
+    /// What a player character heading says after those words ("Player character: Mira" -> "Mira"), or nil for any
+    /// other heading.
+    private static func playerHeading(_ name: String) -> String? {
+        guard let m = name.firstMatch(of: #/(?i)(non[\s\-]?)?player characters?/#), m.1 == nil else { return nil }
+        return name[m.range.upperBound...].trimmingCharacters(in: CharacterSet(charactersIn: "*_:- "))
     }
 
     /// Which picture group an entry of the visual guide belongs to.

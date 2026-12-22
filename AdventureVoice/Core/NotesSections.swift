@@ -155,13 +155,14 @@ enum NotesSections {
 
     /// Headings without "#" count only when no "#" heading opens a section outside the Vault (a title aside), so
     /// "Party:" inside a "## Current state" stays plain text.
-    private static func layout(_ text: String) -> (sections: [Section], unmarked: Bool) {
+    /// `plain`: new sections are written without "#" too, as the notes' own are.
+    private static func layout(_ text: String) -> (sections: [Section], unmarked: Bool, plain: Bool) {
         let marked = split(text, unmarked: false)
-        if marked.contains(where: { $0.kind == .section && $0.heading?.marked == true && !$0.isVault }) { return (marked, false) }
+        if marked.contains(where: { $0.kind == .section && $0.heading?.marked == true && !$0.isVault }) { return (marked, false, false) }
         let all = split(text, unmarked: true)
         // Only a title and a Vault: nothing is written without "#", so new sections can have one.
         let written = all.compactMap(\.heading?.marked)
-        return (all, written.isEmpty || written.contains(false))
+        return (all, true, written.isEmpty || written.contains(false))
     }
 
     private static func split(_ text: String, unmarked: Bool) -> [Section] {
@@ -284,8 +285,8 @@ enum NotesSections {
     static func save(_ edits: [Edit], into notes: String, firstNeedsVault: Bool) -> Result<Saved, Refusal> {
         let first = isEmpty(notes)
         if first, firstNeedsVault, !edits.contains(where: { isVaultName($0.name) }) { return .failure(firstSave) }
-        var sections: [Section] = [], unmarked = false
-        if !first { (sections, unmarked) = layout(notes) }
+        var sections: [Section] = [], unmarked = false, plain = false
+        if !first { (sections, unmarked, plain) = layout(notes) }
         let called = names(sections)
 
         struct Added { var vault: Bool; var line: String; var text: String; var name: String }
@@ -318,17 +319,17 @@ enum NotesSections {
             }
             let old = index.map { sections[$0] }
             let vault = old?.isVault ?? isVaultName(e.name)
-            if old == nil, unmarked, !vault, !knownNames.contains(key(e.name)) {
+            if old == nil, plain, !vault, !knownNames.contains(key(e.name)) {
                 problems.append("These notes can only take these new sections: \(knownNames.joined(separator: ", ")). Put it in the section that fits best.")
                 continue
             }
             let level = old?.heading?.level ?? newLevel(sections, vault: vault)
             // A section without a "#" heading of its own can't hold "#" headings: they would start a new section.
-            let flat = old.map { $0.kind != .section || (unmarked && $0.heading?.marked != true) } ?? (unmarked && !vault)
+            let flat = old.map { $0.kind != .section || (unmarked && $0.heading?.marked != true) } ?? (plain && !vault)
             let others = Set(sections.indices.filter { $0 != index }.map { key(sections[$0].name, bracket: false) }
                              + edits.filter { $0 != e }.map { key($0.name, bracket: false) })
             let text: String
-            switch prepare(e.text, name: old?.name ?? e.name, shown: shown, vault: vault, level: level, flat: flat, unmarked: unmarked, others: others) {
+            switch prepare(e.text, name: old?.name ?? e.name, shown: shown, vault: vault, level: level, flat: flat, unmarked: unmarked && (old != nil || plain || vault), others: others) {
             case .success(let t): text = t
             case .failure(let r):
                 problems += r.problems
@@ -340,7 +341,7 @@ enum NotesSections {
                 continue
             }
             if unmarked, let old, !e.shorter {
-                let gone = lostLabels(old.body, new: text, sections: sections)
+                let gone = lostLabels(old, new: text)
                 if !gone.isEmpty {
                     problems.append("The saved text of \"\(shown)\" also holds \(gone.map { "\"\($0)\"" }.joined(separator: ", ")), which the new text leaves out. Send the section with that part in it, or add shorter: true if you mean to drop it.")
                     continue
@@ -350,7 +351,7 @@ enum NotesSections {
                 replaced[index] = rebuilt(old, text: text, isLast: index == sections.count - 1)
                 saidSaved.append("\(called[index]) (\(text.count) characters, was \(was))")
             } else {
-                let line = unmarked && !vault ? "**\(shown)**" : String(repeating: "#", count: level) + " " + shown
+                let line = plain && !vault ? "**\(shown)**" : String(repeating: "#", count: level) + " " + shown
                 added.append(Added(vault: vault, line: line, text: text, name: shown))
                 saidSaved.append("\(shown) (\(text.count) characters, new)")
             }
@@ -406,6 +407,7 @@ enum NotesSections {
 
     /// The section a name means: the full name first, then a heading that only adds a closing bracket ("DM Vault" finds
     /// "DM Vault (spoilers)"). A bracket in the name itself must fit: "Cast (villains)" never means "Cast (allies)".
+    /// Only a Vault is found whatever the brackets, so a second one isn't made by mistake.
     private static func find(_ name: String, sections: [Section], called: [String], exact: Bool) -> Found {
         let wanted = key(name)
         var ways = [called.map { key($0) }, sections.map { key($0.name) }]
@@ -415,33 +417,49 @@ enum NotesSections {
             if hits.count == 1 { return .one(hits[0]) }
             if hits.count > 1 { return .several(hits.map { called[$0] }) }
         }
-        return .none
+        let loose = key(name, bracket: false)
+        let vaults = sections.indices.filter { sections[$0].isVault && key(sections[$0].name, bracket: false) == loose }
+        if vaults.count == 1 { return .one(vaults[0]) }
+        return vaults.isEmpty ? .none : .several(vaults.map { called[$0] })
     }
 
-    /// Lines in a section's old text that look like headings the app doesn't know, and that the new text leaves out.
-    /// In notes without "#", what follows such a line may be a section of its own to the DM.
-    private static func lostLabels(_ old: String, new: String, sections: [Section]) -> [String] {
-        let numbered = sections.contains { $0.heading?.numbered == true }
-        let inline = sections.contains { $0.heading?.inlineHead != nil }
+    /// Labels in a section's old text that the new text leaves out. In notes without "#", what follows one may be a
+    /// section of its own to the DM. A label is a bold line, or its bold start up to a colon; a line that ends in a
+    /// colon; or a numbered line whose number follows the section's own ("7." in section 6, not its list).
+    private static func lostLabels(_ old: Section, new: String) -> [String] {
+        func trimmed(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
+        func isItem(_ t: String) -> Bool { t.hasPrefix("- ") || t.hasPrefix("* ") }
+        func number(_ s: String) -> Int? { s.firstMatch(of: #/^[\s*_#]*(\d+)[.)]\s/#).flatMap { Int($0.1) } }
+        func start(_ t: String) -> String { t.firstIndex(of: ":").map { String(t[...$0]) } ?? t }
+
         var kept = Set<String>()
         for line in lines(new) {
-            kept.insert(key(line))
-            if let l = label(line, numbered: true, inline: true) { kept.insert(key(l)) }
+            let t = trimmed(line)
+            let words = isItem(t) ? String(t.dropFirst(2)) : t
+            kept.insert(key(words))
+            kept.insert(key(start(words)))
         }
-        return lines(old).compactMap { label($0, numbered: numbered, inline: inline) }.filter { !kept.contains(key($0)) }
-    }
-
-    /// The part of a line that reads like a heading: a short line that is all bold or ends in a colon, or, where the
-    /// notes number their headings, a short numbered one. `inline`: the text may follow on the same line.
-    private static func label(_ line: String, numbered: Bool, inline: Bool) -> String? {
-        var t = line.trimmingCharacters(in: .whitespacesAndNewlines)
-        let number = t.prefixMatch(of: #/\d+[.)]\s/#) != nil
-        let bold = t.hasPrefix("**") || t.hasPrefix("__")
-        if inline, number || bold, let colon = t.firstIndex(of: ":") { t = String(t[...colon]) }
-        guard t.count <= 60, !t.hasPrefix("- "), !t.hasPrefix("* "), !key(t).isEmpty else { return nil }
-        let allBold = bold && (t.hasSuffix("**") || t.hasSuffix("__"))
-        guard allBold || t.hasSuffix(":") || (number && numbered) else { return nil }
-        return bare(t)
+        var next = number(old.head).map { $0 + 1 }
+        var gone: [String] = []
+        for line in lines(old.body) {
+            let t = trimmed(line)
+            var found: String?
+            if isItem(t) {
+                found = nil
+            } else if let n = number(t), n == next {
+                next = n + 1
+                found = start(t)
+            } else if t.hasPrefix("**") || t.hasPrefix("__") {
+                let s = start(t)
+                let inner = s.trimmingCharacters(in: CharacterSet(charactersIn: "*_: "))
+                if s.hasSuffix(":") || s.hasSuffix("**") || s.hasSuffix("__"), !inner.contains("**"), !inner.contains("__") { found = s }
+            } else if t.hasSuffix(":") {
+                found = t
+            }
+            guard let found, found.count <= 60, !key(found).isEmpty, !kept.contains(key(found)) else { continue }
+            gone.append(bare(found))
+        }
+        return gone
     }
 
     /// The level a new section gets: the one the notes' sections use.

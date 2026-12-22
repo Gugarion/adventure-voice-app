@@ -153,6 +153,10 @@ final class UniverseLibraryTests: XCTestCase {
             XCTAssertTrue(found.contains("Mira"), notes)
             XCTAssertFalse(found.contains("Grukk"), notes)
         }
+        let two = UniverseLibrary.playerSection("## Player characters\n### Player character: Mira\nA thief.\n### Wren\nA lamplighter.\n## Cast\nGrukk.\n")
+        XCTAssertTrue(two.contains("Mira") && two.contains("Wren") && !two.contains("Grukk"), two)
+        XCTAssertTrue(UniverseLibrary.playerSection("## Player character: Mira\nA thief.\n").contains("Mira"))
+        XCTAssertEqual(UniverseLibrary.playerSection("## Cast\n### Non-player characters\nGrukk.\n"), "")
         XCTAssertFalse(UniverseLibrary.playerSection("## Player character\nMira.\n### DM Vault\nTwist.\n").contains("Twist"))
     }
 
@@ -162,6 +166,8 @@ final class UniverseLibraryTests: XCTestCase {
         XCTAssertEqual(story.title, "The Vale")
         XCTAssertEqual(store.bible(for: story), file.replacingOccurrences(of: "\r\n", with: "\n"))
         XCTAssertEqual(store.importStory("No heading.", fileName: "vale").title, "vale")
+        XCTAssertEqual(store.importStory("\u{FEFF}# The Vale\nMisty.", fileName: "vale").title, "The Vale")
+        XCTAssertEqual(store.importStory("**Premise**\nFog.\n**DM Vault**\n### The duke did it\n", fileName: "vale").title, "vale")
         // One imported before this keeps its line endings, and is still read right.
         XCTAssertEqual(StoryStore.mainCharacter(in: file), "Mira")
         XCTAssertEqual(StorySoFar.page(notes: file).about, ["Tone: dark, grim."])

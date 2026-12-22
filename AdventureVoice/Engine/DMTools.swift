@@ -13,7 +13,7 @@ enum DMTools {
                     "name": .object(["type": "string", "description": .string("The section's heading in the bible, without # or number, like Current state or \(vault).")]),
                     "text": .object(["type": "string", "description": .string("The whole section in markdown, without its own heading. Keep every fact that still holds. Use ### for headings inside it and - for lists. Secrets go only in the \(vault).")]),
                     "new": ["type": "boolean", "description": "True only to add a section the bible doesn't have yet."],
-                    "shorter": ["type": "boolean", "description": "True only when you mean to drop most of what the section held."],
+                    "shorter": ["type": "boolean", "description": "True only when you mean to drop something the section held."],
                 ],
                 "required": ["name", "text"],
                 "additionalProperties": false,
