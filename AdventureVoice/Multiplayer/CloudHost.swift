@@ -30,12 +30,6 @@ struct SharedSeat: Codable {
     var corrections: [String]? = nil
     /// The latest turn with this player's own options, on screen and read aloud, in a round where each has their own.
     var latest: TableEntry? = nil
-
-    /// The table's turns with this player's own latest one in place of the table's (only when both are the same turn).
-    static func overlay(_ mine: TableEntry?, on entries: [TableEntry]) -> [TableEntry] {
-        guard let mine else { return entries }
-        return entries.map { $0.id == mine.id && $0.dm == mine.dm && $0.text == mine.text ? mine : $0 }
-    }
 }
 
 struct SharedMove: Codable {
@@ -524,7 +518,7 @@ extension TableGuest {
             if let c = seat.choice, c.turn == s.choice?.turn { s.choice = c }
             if let w = seat.world { s.world = w }
             s.corrections = seat.corrections
-            s.entries = SharedSeat.overlay(seat.latest, on: s.entries)
+            s.entries = TableEntry.overlay(seat.latest, on: s.entries)
             // This phone's own choice moves still on their way stay shown on top of the host's copy.
             if outbox.forget(hostUpdated: table.updated) { saveOutbox(story) }
             if let c = s.choice { s.choice = outbox.overlay(c, by: mine) }

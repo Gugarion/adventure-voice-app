@@ -205,17 +205,15 @@ final class LeakTests: XCTestCase {
         XCTAssertEqual(Codex.visibleLooks([badge], hidden: [w.entries[0]], withheld: []).count, 1)
     }
 
-    #if !canImport(AdventureCore)
     func testAPlayersOwnOptionsReplaceTheTablesOnlyOnTheSameTurn() {
         let table = [TableEntry(id: 1, dm: true, text: "Before."), TableEntry(id: 2, dm: true, text: "Now.")]
         var mine = table[1]
         mine.options = [TableOption(letter: "A", text: "Climb")]
-        XCTAssertEqual(SharedSeat.overlay(mine, on: table), [table[0], mine])
-        XCTAssertEqual(SharedSeat.overlay(nil, on: table), table)
+        XCTAssertEqual(TableEntry.overlay(mine, on: table), [table[0], mine])
+        XCTAssertEqual(TableEntry.overlay(nil, on: table), table)
         mine.id = 3
-        XCTAssertEqual(SharedSeat.overlay(mine, on: table), table, "a file ahead of the table changes nothing yet")
+        XCTAssertEqual(TableEntry.overlay(mine, on: table), table, "a file ahead of the table changes nothing yet")
     }
-    #endif
 
     func testASecretMoveHasNoLabel() {
         let l = RewindRules.label("[[secret from Sam]] Sam does this in secret: pockets the coin", speaker: "Sam (Mira)")

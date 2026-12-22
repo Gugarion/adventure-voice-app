@@ -44,6 +44,12 @@ struct TableEntry: Codable, Identifiable, Hashable {
     var result: ChoiceResult? = nil  // a closed Party choice, shown as its options rather than as text
     var fate: FateOutcome? = nil     // the fate check drawn for this turn, when there was one
     var notes: [String]? = nil       // the DM's short answers to Apply now, shown under the turn (nil: none)
+
+    /// The table's turns with a player's own latest one in place of the table's (only when both are the same turn).
+    static func overlay(_ mine: TableEntry?, on entries: [TableEntry]) -> [TableEntry] {
+        guard let mine else { return entries }
+        return entries.map { $0.id == mine.id && $0.dm == mine.dm && $0.text == mine.text ? mine : $0 }
+    }
 }
 
 /// A place at the table, as other phones see it.
