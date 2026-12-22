@@ -282,8 +282,9 @@ struct CodexSheetsView: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        let sheets = Codex.sheets(guide: session.visualGuide.entries, hidden: session.unseenByHost)
-        let plates = Codex.plates(guide: session.visualGuide.entries, hidden: session.unseenByHost)
+        let looks = session.hostLooks
+        let sheets = Codex.sheets(guide: looks, hidden: [])
+        let plates = Codex.plates(guide: looks, hidden: [])
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 16) {

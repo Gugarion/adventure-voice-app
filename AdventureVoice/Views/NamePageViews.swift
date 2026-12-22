@@ -49,7 +49,8 @@ struct NamePageView: View {
         let view = session.hostWorldView          // built once: it's the costly part
         let ids = Set(view.map(\.id))
         let unseen = session.world.entries.filter { $0.kind != .design && !ids.contains($0.id) }
-        let looks = Codex.visibleLooks(session.visualGuide.entries, hidden: unseen)
+        let looks = Codex.visibleLooks(session.visualGuide.entries, hidden: unseen,
+                                       withheld: WorldRules.withheldNames(session.world, shown: view.flatMap { [$0.name] + $0.aliases }))
         var page = Page()
         switch target {
         case .name(let id):

@@ -261,6 +261,8 @@ enum UniversePackage {
         var bible: String?
         /// Eras' secret changes; not there in a file without any.
         var eras: [UniverseEraSecrets]? = nil
+        /// Looks of what the story hadn't shown yet, as words; not there in a file without any.
+        var looks: [VisualEntry]? = nil
     }
 
     /// Seals or unseals the DM's part. This keeps secrets out of sight (a zip viewer shows noise, not spoilers),

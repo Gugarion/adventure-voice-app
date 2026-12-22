@@ -16,7 +16,7 @@ extension GameSession {
         let ids = Set(seen.map(\.id))
         let unseen = world.entries.filter { $0.kind != .design && !ids.contains($0.id) }
         return Codex.host(seen: seen, cards: hostWorldCards, world: world, hidden: unseen.filter { !$0.isRetired },
-                          unlocked: worldSpoilers, guide: visualGuide.entries, unseen: unseen)
+                          unlocked: worldSpoilers, guide: hostLooks, unseen: unseen)
     }
 
     /// A player's corrections still waiting for the DM, for their own phone.

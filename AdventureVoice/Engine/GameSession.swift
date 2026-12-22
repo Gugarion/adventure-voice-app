@@ -661,13 +661,16 @@ final class GameSession: ObservableObject {
 
     struct Speaker: Identifiable { var key: String; var name: String; var description: String?; var id: String { key } }
 
-    /// Everyone who has a voice or could speak: voiced speakers first, then other characters in the guide.
+    /// Everyone who has a voice or could speak, as far as the host may know: voiced speakers first, then other
+    /// characters in the guide.
     var speakers: [Speaker] {
-        var out: [Speaker] = voices.keys.sorted().map { k in
-            let e = visualGuide.entry(k)
+        let looks = hostLooks, hidden = Set(unseenByHost.map(\.id))
+        var out: [Speaker] = voices.keys.sorted().compactMap { k in
+            let e = looks.first { $0.key == k }
+            guard e != nil || (visualGuide.entry(k) == nil && !hidden.contains(k)) else { return nil }
             return Speaker(key: k, name: e?.name ?? k.capitalized, description: e?.voice)
         }
-        for e in visualGuide.entries where e.kind == "character" && voices[e.key] == nil {
+        for e in looks where e.kind == "character" && voices[e.key] == nil {
             out.append(Speaker(key: e.key, name: e.name, description: e.voice))
         }
         return out

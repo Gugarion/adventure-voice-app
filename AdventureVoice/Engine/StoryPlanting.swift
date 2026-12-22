@@ -176,12 +176,14 @@ extension GameSession {
         let host = WorldRules.Viewer.host(character: hostCharacterID, spoilers: worldSpoilers)
         // An entry the story has is shown only as this story shows it; the universe's view counts only for what's new.
         let ours = Set(world.entries.map(\.id))
-        let seenMine = Set(WorldRules.view(world, for: host, openWorld: openWorld).map(\.id))
+        let mineView = WorldRules.view(world, for: host, openWorld: openWorld)
+        let seenMine = Set(mineView.map(\.id))
         let seenNew = Set(WorldRules.view(theirs.world, for: host, openWorld: openWorld).map(\.id)).subtracting(ours)
         let unseen = (world.entries.filter { !seenMine.contains($0.id) }
                       + theirs.world.entries.filter { !ours.contains($0.id) && !seenNew.contains($0.id) })
             .filter { $0.kind != .design }
-        let shownLooks = Set(Codex.visibleLooks(visualGuide.entries + theirs.looks.entries, hidden: unseen).map(\.key))
+        let shownLooks = Set(Codex.visibleLooks(visualGuide.entries + theirs.looks.entries, hidden: unseen,
+                                                withheld: WorldRules.withheldNames(world, shown: mineView.flatMap { [$0.name] + $0.aliases })).map(\.key))
         let plan = CanonRules.plan(base: store.baseCanon(for: story), mine: canon, theirs: theirs,
                                    shownWorld: seenMine.union(seenNew), shownLooks: shownLooks)
         return UniverseUpdate(universe: u.name, from: planting.universeVersion, to: store.libraryInfo(for: u)?.manifest.version, plan: plan)

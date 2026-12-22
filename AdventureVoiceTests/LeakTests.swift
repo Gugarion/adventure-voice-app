@@ -11,7 +11,7 @@ final class LeakTests: XCTestCase {
         World(entries: [
             WorldEntry(id: "mask", kind: .person, name: "The Mask", aliases: ["Grey Face"], known: "A masked rider.",
                        secret: "SECRETWORD", revealed: true,
-                       knownBy: [WorldEntry.Knowing(character: "kit", version: "KITVERSION", names: ["TRUENAME"])],
+                       knownBy: [WorldEntry.Knowing(character: "kit", version: "KITVERSION", names: ["TRUENAME"], status: .dead)],
                        links: [WorldLink(rel: .serves, to: "crown", knownBy: ["kit"]), WorldLink(rel: .enemyOf, to: "bram")],
                        status: .dead, audience: .all, seenStatus: .active),
             WorldEntry(id: "crown", kind: .faction, name: "The Crown", known: "They rule.", common: true),
@@ -102,5 +102,81 @@ final class LeakTests: XCTestCase {
         }
         XCTAssertTrue(s.sealed.contains { $0.id == "mask" && $0.status == .dead })
         XCTAssertTrue(UniverseRules.changedInPlay(world(), base: nil).named.isEmpty, "a death the table hasn't heard of isn't named")
+    }
+
+    func testAWrongVersionDoesNotShowTheTrueStatus() {
+        var w = world()
+        w.entries[0].knownBy.append(.init(character: "mira", version: "They rode north."))
+        w.entries[0].knownBy.append(.init(character: "sam"))
+        func status(_ c: String) -> WorldEntry.Status? { WorldRules.view(w, for: .player(character: c)).first { $0.id == "mask" }?.status }
+        XCTAssertEqual(status("mira"), .active)
+        XCTAssertEqual(status("sam"), .dead, "on the list with no version: they know the truth")
+        XCTAssertEqual(status("kit"), .dead)
+        XCTAssertTrue(ContextBuilder.entryText(w.entries[0], in: w).contains("believes: They rode north.; thinks it is active"))
+    }
+
+    func testAPrivateLinkPassesNoLivery() {
+        var spy = WorldEntry(id: "spy", kind: .person, name: "Bram", known: "A smith.", revealed: true)
+        spy.links = [WorldLink(rel: .serves, to: "crown", knownBy: ["kit"])]
+        var crown = WorldEntry(id: "crown", kind: .faction, name: "The Crown", known: "They rule.", common: true)
+        crown.links = [WorldLink(rel: .flies, to: "badge")]
+        var badge = WorldEntry(id: "badge", kind: .design, name: "Badge")
+        badge.look = "a white tower"
+        var w = World(entries: [spy, crown, badge])
+        XCTAssertTrue(WorldRules.designs(for: "spy", in: w).isEmpty)
+        w.entries[0].links[0].knownBy = nil
+        XCTAssertEqual(WorldRules.designs(for: "spy", in: w).map(\.design), ["badge"])
+    }
+
+    func testALookUnderANameTheReaderLacksIsHidden() {
+        let guide = [VisualEntry(key: "mask", kind: "character", name: "The Mask", look: "grey cloak"),
+                     VisualEntry(key: "rider", kind: "character", name: "Truename", look: "a scarred face"),
+                     VisualEntry(key: "cellar", kind: "place", name: "Hiddenplace", look: "wet stone")]
+        func looks(_ c: String) -> [String] {
+            let seen = WorldRules.view(world(), for: .player(character: c)), ids = Set(seen.map(\.id))
+            return Codex.visibleLooks(guide, hidden: world().entries.filter { !ids.contains($0.id) },
+                                      withheld: WorldRules.withheldNames(world(), shown: seen.flatMap { [$0.name] + $0.aliases })).map(\.key)
+        }
+        XCTAssertEqual(looks("mira"), ["mask"])
+        XCTAssertEqual(looks("kit"), ["mask", "rider"])
+    }
+
+    func testAWordOfAHiddenNameGivesItAway() {
+        let withheld: Set<String> = [WorldRules.fold("Lord Vane")]
+        for t in ["Vane", "Lord Vane", "old lord vane"] { XCTAssertTrue(WorldRules.givesAway(t, withheld), t) }
+        for t in ["Van", "Bram", ""] { XCTAssertFalse(WorldRules.givesAway(t, withheld), t) }
+    }
+
+    func testASecretMoveHasNoLabel() {
+        let l = RewindRules.label("[[secret from Sam]] Sam does this in secret: pockets the coin", speaker: "Sam (Mira)")
+        XCTAssertEqual(l, RewindRules.neutralLabel)
+        XCTAssertEqual(RewindRules.shown("Sam (Mira): [[secret from Sam]] Sam does this"), RewindRules.neutralLabel)
+        XCTAssertEqual(RewindRules.shown("Sam (Mira): We wait"), "Sam (Mira): We wait")
+    }
+
+    func testAPhoneReadsOnlyItsOwnPlayersOptions() {
+        let turn = "{narrator} The door opens.\n{kit|low} Go.\n[[options: kit]]\nA) KITRUN\nB) KITHIDE\n[[options: mira]]\nA) Wait\nB) Climb\n[[scene: a hall | cast: WHOISTHERE\n| shot: wide]]"
+        let mira = TurnParser.spoken(turn, keys: ["Mira"])
+        for t in ["KITRUN", "KITHIDE", "WHOISTHERE", "shot"] { XCTAssertFalse(mira.contains(t), t) }
+        for t in ["{kit|low} Go.", "[[options: mira]]", "B) Climb"] { XCTAssertTrue(mira.contains(t), t) }
+        XCTAssertFalse(TurnParser.spoken(turn, keys: []).contains("Climb"))
+        XCTAssertEqual(TurnParser.spoken("Rain.\nA) Run\nB) Hide\nC) Wait", keys: []), "Rain.\nA) Run\nB) Hide\nC) Wait")
+    }
+
+    func testAUniversesOpenGuideHoldsNoHiddenLook() {
+        var cellar = VisualEntry(key: "cellar", kind: "place", name: "Hiddenplace", look: "wet stone")
+        cellar.referenceImage = "cellar.png"
+        let guide = VisualGuide(style: "", entries: [VisualEntry(key: "bram", kind: "character", name: "Bram", look: "a smith"), cellar,
+                                                     VisualEntry(key: "rider", kind: "character", name: "Truename", look: "a scar")])
+        let hidden = UniverseLibrary.Hidden(world())
+        let out = UniverseLibrary.exportGuide(guide, players: [], readyMade: [], pictures: Set(UniverseManifest.PictureGroup.allCases), hidden: hidden)
+        XCTAssertEqual(out.guide.entries.map(\.key), ["bram"])
+        XCTAssertEqual(out.secret.map(\.key), ["cellar", "rider"])
+        XCTAssertNil(out.secret[0].referenceImage)
+        XCTAssertFalse(out.files.contains("cellar.png"))
+        XCTAssertTrue(out.leftOut.isEmpty, "the host isn't told of it either")
+        // A player's character shared on purpose goes, whether or not the record calls it shown.
+        let own = UniverseLibrary.exportGuide(guide, players: ["cellar"], readyMade: ["cellar"], pictures: [], hidden: hidden)
+        XCTAssertTrue(own.guide.entries.contains { $0.key == "cellar" })
     }
 }

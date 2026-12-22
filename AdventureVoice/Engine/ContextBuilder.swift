@@ -208,7 +208,8 @@ struct ContextBuilder {
             s += e.tableKnows ? " The whole table knows it. Known by: " : " Known by: "
             s += e.knownBy.map { k in
                 let own = [k.version.map { "believes: \($0)" },
-                           (k.names ?? []).isEmpty ? nil : "alone knows the name \((k.names ?? []).joined(separator: ", "))"].compactMap { $0 }
+                           (k.names ?? []).isEmpty ? nil : "alone knows the name \((k.names ?? []).joined(separator: ", "))",
+                           k.version != nil && e.status(for: k) != e.status ? "thinks it is \(e.status(for: k).rawValue)" : nil].compactMap { $0 }
                 return k.character + (own.isEmpty ? "" : " (\(own.joined(separator: "; ")))")
             }.joined(separator: ", ") + "."
         } else if !e.revealed && !e.common {

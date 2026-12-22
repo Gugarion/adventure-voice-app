@@ -150,6 +150,31 @@ enum TurnParser {
         return String(out)
     }
 
+    /// A turn as another phone reads it aloud: speaker tags kept, without the options written for other players
+    /// (`keys`: this phone's player's) and without the scene line, which names who is in the picture.
+    static func spoken(_ text: String, keys: [String]) -> String {
+        let mine = Set(keys.map { $0.lowercased() })
+        var out: [String] = [], skipping = false, inScene = false
+        for tagged in text.components(separatedBy: "\n") {
+            let line = StoryText.stripTags(tagged).trimmingCharacters(in: .whitespaces)
+            if inScene {
+                if line.contains("]]") { inScene = false }
+                continue
+            }
+            if let key = optionsMarker(line) {
+                skipping = !mine.contains(key)
+            } else if line.lowercased().hasPrefix("[[scene") {
+                inScene = !line.contains("]]")
+                skipping = false
+                continue
+            } else if skipping, line.hasPrefix("[[") {
+                skipping = false
+            }
+            if !skipping { out.append(tagged) }
+        }
+        return out.joined(separator: "\n").trimmingCharacters(in: .newlines)
+    }
+
     /// `[[snap]]`: a split-second moment for the spotlight player alone.
     static func isSnapMarker(_ line: String) -> Bool {
         line.firstMatch(of: #/^\[\[\s*snap\s*\]\]$/#.ignoresCase()) != nil

@@ -75,7 +75,24 @@ extension GameSession {
     }
 
     /// The visual guide's looks the host may see (Codex.visibleLooks): the lists, pages and menus use only these.
-    var hostLooks: [VisualEntry] { Codex.visibleLooks(visualGuide.entries, hidden: unseenByHost) }
+    var hostLooks: [VisualEntry] {
+        let seen = hostWorldView                    // built once: it's the costly part
+        let ids = Set(seen.map(\.id))
+        return Codex.visibleLooks(visualGuide.entries, hidden: world.entries.filter { $0.kind != .design && !ids.contains($0.id) },
+                                  withheld: WorldRules.withheldNames(world, shown: seen.flatMap { [$0.name] + $0.aliases }))
+    }
+
+    /// The names a reader of these cards mustn't come across. The players' own characters sit at the table, so
+    /// everyone knows theirs.
+    func withheldNames(for cards: [WorldCard]) -> Set<String> {
+        WorldRules.withheldNames(world, shown: cards.flatMap { [$0.name] + ($0.aliases ?? []) }
+                                 + party.players.flatMap { [$0.name, $0.character] } + [mainCharacter?.name].compactMap { $0 })
+    }
+
+    /// Whether the story has let this character speak, in any of these texts as the DM wrote them ({key} or {key|mood}).
+    static func hasSpoken(_ key: String, in texts: [String]) -> Bool {
+        texts.contains { $0.range(of: "{\(key)}", options: .caseInsensitive) != nil || $0.range(of: "{\(key)|", options: .caseInsensitive) != nil }
+    }
 
     /// The looks a reader of these cards may know of: none of an entry the cards leave out, except the players' own
     /// characters, whom the whole table sees.
@@ -83,7 +100,7 @@ extension GameSession {
         let shown = Set(cards.map(\.id))
         let hidden = world.entries.filter { $0.kind != .design && !shown.contains($0.id) }
         let own = Set(party.players.compactMap { NamePages.look(of: $0, in: visualGuide.entries)?.key } + [mainCharacter?.key].compactMap { $0 })
-        let visible = Set(Codex.visibleLooks(visualGuide.entries, hidden: hidden).map(\.key))
+        let visible = Set(Codex.visibleLooks(visualGuide.entries, hidden: hidden, withheld: withheldNames(for: cards)).map(\.key))
         return visualGuide.entries.filter { visible.contains($0.key) || own.contains($0.key) }
     }
 
@@ -128,20 +145,32 @@ extension GameSession {
 
     /// A name a player looked up (Ask the DM's look-up), answered from what that player has seen: a new entry.
     /// With several players only the one who asked gets it, since the answer may rest on what they alone know. A name
-    /// the world already has is left as the DM wrote it.
+    /// the world already has is left as the DM wrote it (one only some characters know too), except that a name another
+    /// player looked up before gets this player's own answer.
     func keepLookedUp(term: String, text: String, asker: UUID?) {
-        guard world.find(term) == nil else { return }
+        let name = WorldRules.fold(term)
+        if let old = world.entries.first(where: { e in ([e.name] + e.allNames).contains { WorldRules.fold($0) == name } }) {
+            guard old.source == .keeper, old.known.isEmpty, party.isMultiplayer, let me = character(of: asker),
+                  !old.knownBy.contains(where: { $0.character == me }) else { return }
+            updateWorld([WorldRules.Patch(id: old.id, knownBy: [WorldEntry.Knowing(character: me, version: text)])], by: .keeper)
+            return
+        }
         var id = WorldRules.slug(term)
         var n = 2
         while world.entry(id) != nil { id = WorldRules.slug(term) + "-\(n)"; n += 1 }
-        var p = WorldRules.Patch(id: id, kind: .custom, name: term, known: text)
+        var p = WorldRules.Patch(id: id, kind: .custom, name: term)
         if party.isMultiplayer {
-            let seat = asker.flatMap { party.player($0) }
-            let character = asker == nil ? hostCharacterID : seat.flatMap { WorldWire.characterID(key: $0.characterKey, name: $0.character) }
-            guard let character else { return }
-            p.knownBy = [WorldEntry.Knowing(character: character)]
-        } else { p.revealed = true }
+            // The answer is their version, and nothing is known for everyone, so an open world doesn't show it either.
+            guard let me = character(of: asker) else { return }
+            p.knownBy = [WorldEntry.Knowing(character: me, version: text)]
+        } else { p.known = text; p.revealed = true }
         updateWorld([p], by: .keeper)
+    }
+
+    /// The id known-by lists use for whoever asks (nil: the host).
+    private func character(of asker: UUID?) -> String? {
+        guard let asker else { return hostCharacterID }
+        return party.player(asker).flatMap { WorldWire.characterID(key: $0.characterKey, name: $0.character) }
     }
 
     /// The picture of an entry on this phone: its own painted one, else its visual guide entry's reference picture.

@@ -638,6 +638,27 @@ extension SessionPortsTests {
         XCTAssertTrue(session.worldCards(for: sam).contains { $0.name == "The low door" })
         XCTAssertFalse(session.hostWorldCards.contains { $0.name == "The low door" })
         XCTAssertFalse(session.worldCards(for: nil).contains { $0.name == "The low door" })
+        // An open world shows what is known, and this answer is only Sam's.
+        session.setOpenWorld(true)
+        XCTAssertFalse(session.hostWorldCards.contains { $0.name == "The low door" })
+        XCTAssertFalse(session.worldCards(for: nil).contains { $0.name == "The low door" })
+        XCTAssertTrue(session.worldCards(for: sam).contains { $0.text == "It opens at dusk." })
+        // The host looks it up too and reads their own answer, not Sam's.
+        session.keepLookedUp(term: "low door", text: "A door in the wall.", asker: nil)
+        XCTAssertEqual(session.hostWorldCards.first { $0.name == "The low door" }?.text, "A door in the wall.")
+        XCTAssertEqual(session.world.entries.count, 1)
+    }
+
+    func testTheHostsVoiceListNamesNobodyHidden() {
+        let session = makeSession()
+        session.world = World(entries: [WorldEntry(id: "warden", kind: .person, name: "The Warden", known: "They wait below.")])
+        session.visualGuide = VisualGuide(style: "", entries: [VisualEntry(key: "warden", kind: "character", name: "The Warden", look: "a horned helm"),
+                                                               VisualEntry(key: "bram", kind: "character", name: "Bram", look: "a smith")])
+        XCTAssertEqual(session.speakers.map(\.key), ["bram"])
+        session.updateWorld([WorldRules.Patch(id: "warden", revealed: true)], by: .dm)
+        XCTAssertEqual(Set(session.speakers.map(\.key)), ["bram", "warden"])
+        XCTAssertTrue(GameSession.hasSpoken("warden", in: ["{warden|low} Halt."]))
+        XCTAssertFalse(GameSession.hasSpoken("warden", in: ["The warden waits."]))
     }
 
     func testASecretMoveLeavesNoLineButItsAnswerIsATurnOfItsOwn() {

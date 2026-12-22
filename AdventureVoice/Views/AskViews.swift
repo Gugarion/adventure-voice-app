@@ -216,7 +216,7 @@ struct GuestVoicesView: View {
     var body: some View {
         let set = guest.state?.voices
         let locked = set?.locked ?? true
-        let keys = (set?.characters.keys).map { Array($0) } ?? []
+        let keys = (set?.characters.keys).map { $0.filter { set?.names[$0] != nil } } ?? []     // one with no name isn't this player's to know yet
         let sorted = keys.sorted { (set?.names[$0] ?? $0) < (set?.names[$1] ?? $1) }
         NavigationStack {
             Form {

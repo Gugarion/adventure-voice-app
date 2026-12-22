@@ -75,6 +75,15 @@ struct WorldEntry: Codable, Identifiable, Hashable {
         var version: String? = nil
         /// Names of it only this character knows (a true name behind a mask).
         var names: [String]? = nil
+        /// What a character with their own version takes its status to be, when that isn't what everyone else
+        /// believes (`seenStatus`). A character without a version knows the true one.
+        var status: Status? = nil
+    }
+
+    /// The status as one character takes it to be (nil: someone who isn't on the known-by list).
+    func status(for knower: Knowing?) -> Status {
+        guard let knower else { return seenStatus ?? status }
+        return knower.version == nil ? status : knower.status ?? seenStatus ?? status
     }
 
     /// True when the whole table knows it: shown to everyone, whatever single characters believe on top.

@@ -263,8 +263,9 @@ final class TableHost: NSObject, ObservableObject {
             phones[i].display = true
             updateSound()
         case .wantPictures(let ids):
-            // Pictures go only to a phone at the table, and only ones this table shows.
-            for id in ids.prefix(6) {
+            // Pictures go only to a phone at the table, and only ones that phone may see.
+            let theirs = Set(s.tablePictures(for: Array(s.entries.suffix(GameSession.tableEntryCount)), cards: s.worldCards(for: pid)).map(\.id))
+            for id in ids.prefix(6) where theirs.contains(id) {
                 if let data = s.tablePictureData(id) { send(.picture(id: id, jpeg: data), to: peer) }
             }
             return
@@ -803,9 +804,12 @@ extension GameSession {
         state.theme = tableTheme
         let waiting = waitingCorrections(by: playerID)
         state.corrections = waiting.isEmpty ? nil : waiting
-        state.voices = tableVoices
+        // What the story has told so far, as the DM wrote it (speaker tags included), with the turn being written.
+        // Never one player's own options or the scene line, which may name someone nobody has met.
+        let told = (Self.storyEntries(entries).suffix(Self.tableEntryCount).map(\.text) + [liveText]).map { TurnParser.spoken($0, keys: []) }
+        state.voices = tableVoices(for: cards, told: told)
         state.screenPlaysSound = SharedScreen.soundFlag(hostWants: party.screenSound, screenAtTable: phoneTable.hasScreen)
-        state.pronunciations = pronunciations.isEmpty ? nil : Pronunciation.effective(pronunciations)
+        state.pronunciations = tablePronunciations(for: cards, told: told)
         state.version = TableWire.version
         state.planSpan = party.planSpan
         state.planEnds = planEnds

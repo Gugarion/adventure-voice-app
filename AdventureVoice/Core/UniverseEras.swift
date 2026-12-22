@@ -133,7 +133,7 @@ enum UniverseEras {
         p.retire = p.retire.map { UniversePackage.capped($0, 1_000) }
         p.knownBy = p.knownBy.map { $0.prefix(50).map { k in
             WorldEntry.Knowing(character: UniversePackage.capped(k.character, maxID), version: k.version.map { UniversePackage.capped($0) },
-                               names: k.names.map { $0.prefix(20).map { UniversePackage.capped($0, 200) } })
+                               names: k.names.map { $0.prefix(20).map { UniversePackage.capped($0, 200) } }, status: k.status)
         } }
         p.addLinks = p.addLinks.map(cleaned)
         p.removeLinks = p.removeLinks.map(cleaned)

@@ -75,8 +75,17 @@ enum RewindRules {
         return (Array(list.suffix(keep)), Array(list.prefix(list.count - keep)))
     }
 
-    /// What a restore point is called in the list: who moved and the first line of what they did.
+    /// What a restore point is called when its move isn't everyone's to read.
+    static let neutralLabel = "the last turn"
+
+    /// A saved label as the list and the other phones show it: stories played before secret moves were kept out of
+    /// the labels may still hold one.
+    static func shown(_ label: String) -> String { label.contains("[[") ? neutralLabel : label }
+
+    /// What a restore point is called in the list: who moved and the first line of what they did. A secret move
+    /// ("[[secret from Name]] ...") names neither: the players asked to agree read the label.
     static func label(_ text: String, speaker: String?) -> String {
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("[[") else { return neutralLabel }
         let first = text.split(separator: "\n").first.map(String.init)?.trimmingCharacters(in: .whitespaces) ?? ""
         let short = first.count > 80 ? String(first.prefix(77)) + "..." : first
         return speaker.map { "\($0): \(short)" } ?? short

@@ -28,7 +28,8 @@ enum WorldRules {
     /// serves, belongs to or is part of, up to `hops` steps away. The nearest design of each form wins, so a
     /// guard wears their house's uniform rather than the realm's everyday clothing, and only one emblem shows.
     /// `wornBy` gives, for a design, the links it's worn through ("serves": guards and household, not every
-    /// member); nil or empty means any link that passes designs. The entry's own design links always count.
+    /// member); nil or empty means any link that passes designs. The entry's own design links always count. A link
+    /// only some characters know of passes nothing on: a spy's picture never wears their real master's livery.
     static func designs(for id: String, in world: World, hops: Int = 3,
                         wornBy: (String) -> [String]? = { _ in nil }) -> [DesignUse] {
         var out: [DesignUse] = []
@@ -41,7 +42,7 @@ enum WorldRules {
             for eid in frontier {
                 guard let e = world.entry(eid), !e.isRetired else { continue }
                 let path = via[eid] ?? []
-                for link in e.links where link.rel.isDesign {
+                for link in e.links where link.rel.isDesign && !link.isPrivate {
                     guard let d = world.entry(link.to), d.kind == .design, !d.isRetired else { continue }
                     if depth > 0, let allowed = wornBy(d.id), !allowed.isEmpty, path.isDisjoint(with: allowed) { continue }
                     let form = SharedDesignRules.Form(d.form).rawValue
@@ -50,7 +51,7 @@ enum WorldRules {
                     // A placement belongs to the entry that wrote it; inherited designs go in their usual place.
                     out.append(DesignUse(design: d.id, on: depth == 0 ? link.on : nil))
                 }
-                for link in e.links where link.rel.passesDesigns && !seen.contains(link.to) {
+                for link in e.links where link.rel.passesDesigns && !link.isPrivate && !seen.contains(link.to) {
                     seen.insert(link.to)
                     next.append(link.to)
                     // In worn_by's words: "member of" is "member", "part of" is "part" (it used to keep the whole
@@ -109,7 +110,7 @@ enum WorldRules {
                 ids.contains(l.to) && (all || !l.isPrivate || character.map { (l.knownBy ?? []).contains($0) } == true)
             }
             return Seen(id: e.id, kind: e.kind, name: e.name, text: text, secret: all ? e.secret : nil,
-                        claim: e.tier == .claim, status: all || knower != nil ? e.status : e.seenStatus ?? e.status,
+                        claim: e.tier == .claim, status: all ? e.status : e.status(for: knower),
                         links: links, aliases: e.aliases + privateNames.filter { !e.aliases.contains($0) })
         }
         for e in world.entries where !e.isRetired {
@@ -123,7 +124,7 @@ enum WorldRules {
                     visible.append(seen(e, text: e.known, all: true))
                 } else if let c, let t = text(of: e, for: c, openWorld: openWorld) {
                     visible.append(seen(e, text: t, character: c))
-                } else if c == nil, openWorld || e.common || e.tableKnows {
+                } else if c == nil, isOpen(e, openWorld) || e.common || e.tableKnows {
                     visible.append(seen(e, text: e.known))
                 }
             }
@@ -133,10 +134,28 @@ enum WorldRules {
         return visible.map { s in var s = s; s.links = s.links.filter { shown.contains($0.to) }; return s }
     }
 
+    /// Shown by the Open world setting. An entry with nothing known for everyone is somebody's alone (a name one
+    /// player looked up), so that setting doesn't open it.
+    private static func isOpen(_ e: WorldEntry, _ openWorld: Bool) -> Bool { openWorld && !(e.known.isEmpty && !e.knownBy.isEmpty) }
+
+    /// Every name (folded) that a reader who sees `shown` (each name they're given) mustn't come across: those of the
+    /// entries they can't see and those only other characters know.
+    static func withheldNames(_ world: World, shown: [String]) -> Set<String> {
+        let entries = world.entries.filter { $0.kind != .design }
+        return Set(entries.flatMap { [$0.name] + $0.allNames }.map(fold)).subtracting(shown.map(fold)).subtracting([""])
+    }
+
+    /// Whether a word or phrase gives one of these names away: it is the name, holds it, or is a word of it.
+    static func givesAway(_ term: String, _ withheld: Set<String>) -> Bool {
+        let t = " " + fold(term) + " "
+        guard t.count > 2 else { return false }
+        return withheld.contains { t.contains(" \($0) ") || " \($0) ".contains(t) }
+    }
+
     /// The entry's text for one character: their own version if they have one, else the known text.
     static func text(of e: WorldEntry, for character: String, openWorld: Bool) -> String? {
         if let mine = e.knownBy.first(where: { $0.character == character }) { return mine.version ?? e.known }
-        return openWorld || knows(character, e) ? e.known : nil
+        return knows(character, e) || isOpen(e, openWorld) ? e.known : nil
     }
 
     // MARK: Patches
@@ -233,9 +252,10 @@ enum WorldRules {
             if let kb = p.knownBy {
                 for k in kb {
                     if let j = e.knownBy.firstIndex(where: { $0.character == k.character }) {
-                        let names = k.names ?? e.knownBy[j].names
+                        let names = k.names ?? e.knownBy[j].names, status = k.status ?? e.knownBy[j].status
                         e.knownBy[j] = k
                         e.knownBy[j].names = names
+                        e.knownBy[j].status = status
                     } else { e.knownBy.append(k) }
                 }
             }

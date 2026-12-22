@@ -9,7 +9,9 @@ extension GameSession {
             .contains { text.hasPrefix($0) }
     }
 
-    func refreshRewind() { rewindList = store.rewindEntries(for: story) }
+    func refreshRewind() {
+        rewindList = store.rewindEntries(for: story).map { var e = $0; e.label = RewindRules.shown(e.label); return e }
+    }
 
     var canUndo: Bool { !rewindList.isEmpty && phase != .thinking && !turnRunning && undoProposal == nil }
 

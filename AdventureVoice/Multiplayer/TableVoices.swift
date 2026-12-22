@@ -142,6 +142,33 @@ extension GameSession {
         return TableVoiceSet(locked: party.voicesLocked, narrator: narrator, characters: chars, names: names, clips: clips.sorted())
     }
 
+    /// The voices one reader gets: none of a character their cards leave out (the voice list would name them), unless
+    /// the story has let that character speak. Then the voice goes, so their lines sound, without the name.
+    func tableVoices(for cards: [WorldCard], told: [String]) -> TableVoiceSet {
+        var set = tableVoices
+        let looks = Set(self.looks(for: cards).map(\.key)), withheld = withheldNames(for: cards)
+        let hidden = Set(world.entries.filter { $0.kind != .design }.map(\.id)).subtracting(cards.map(\.id))
+        for key in Array(set.characters.keys) {
+            let known = visualGuide.entry(key) != nil ? looks.contains(key)
+                : !hidden.contains(key) && !withheld.contains(WorldRules.fold(key.replacingOccurrences(of: "-", with: " ")))
+            guard !known else { continue }
+            set.names[key] = nil
+            if !Self.hasSpoken(key, in: told) { set.characters[key] = nil }
+        }
+        let used = Set(([set.narrator] + Array(set.characters.values)).map(\.voice))
+        set.clips = set.clips.filter(used.contains)
+        return set
+    }
+
+    /// How to say names, for one reader: none of a name their cards leave out, unless the story has used it.
+    func tablePronunciations(for cards: [WorldCard], told: [String]) -> [Pronunciation]? {
+        let withheld = withheldNames(for: cards)
+        let list = Pronunciation.effective(pronunciations).filter { p in
+            !WorldRules.givesAway(p.term, withheld) || told.contains { $0.range(of: p.term, options: .caseInsensitive) != nil }
+        }
+        return list.isEmpty ? nil : list
+    }
+
     /// A voice clip for a joined phone, only when this table's voices use it.
     func tableVoiceClip(_ id: String) -> TableVoiceClip? {
         guard tableVoices.clips.contains(id), let v = CustomVoices.voice(id), v.shareable, let c = TableVoices.clip(id) else { return nil }

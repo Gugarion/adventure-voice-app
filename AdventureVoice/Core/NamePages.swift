@@ -47,10 +47,11 @@ enum NamePages {
 }
 
 extension Codex {
-    /// The looks the host may see: none for an entry hidden from them, by its id or by any of its names.
-    static func visibleLooks(_ guide: [VisualEntry], hidden: [WorldEntry]) -> [VisualEntry] {
+    /// The looks a reader may see: none for an entry hidden from them, by its id or by any of its names, and none
+    /// under a name they don't know (`withheld`, from WorldRules.withheldNames).
+    static func visibleLooks(_ guide: [VisualEntry], hidden: [WorldEntry], withheld: Set<String> = []) -> [VisualEntry] {
         let ids = Set(hidden.map(\.id))
-        let names = Set(hidden.flatMap { [$0.name] + $0.aliases }.map(WorldRules.fold))
+        let names = Set(hidden.flatMap { [$0.name] + $0.aliases + $0.allNames }.map(WorldRules.fold)).union(withheld)
         return guide.filter { !ids.contains($0.key) && !names.contains(WorldRules.fold($0.name)) }
     }
 }

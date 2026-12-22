@@ -119,10 +119,12 @@ enum UniverseLibrary {
 
     /// The visual guide as it goes into a universe, the art files it points at, and what was left out.
     static func exportGuide(_ g: VisualGuide, players: Set<String>, readyMade: Set<String>,
-                            pictures: Set<UniverseManifest.PictureGroup>, sealed: [WorldEntry] = []) -> (guide: VisualGuide, files: Set<String>, leftOut: [LeftOut]) {
+                            pictures: Set<UniverseManifest.PictureGroup>, sealed: [WorldEntry] = [],
+                            hidden: Hidden = Hidden()) -> (guide: VisualGuide, files: Set<String>, leftOut: [LeftOut], secret: [VisualEntry]) {
         var out = VisualGuide(style: UniversePackage.capped(g.style), entries: [], clock: g.clock)
         var files = Set<String>()
         var leftOut: [LeftOut] = []
+        var secret: [VisualEntry] = []
         for var e in g.entries {
             if e.photo != nil {
                 leftOut.append(LeftOut(name: e.name, reason: .photo))
@@ -145,6 +147,15 @@ enum UniverseLibrary {
             e.plates = e.plates?.filter { $0.lookHash == PlateRules.lookHash(e.look) && $0.draft != true }
             if NamePages.entry(for: e, in: World(entries: sealed)) != nil { e.plates = nil }
             if e.plates?.isEmpty == true { e.plates = nil }
+            // A look the story hasn't shown goes with the secrets, as words: a picture would lie open in the file.
+            if !players.contains(e.key), hidden.holds(key: e.key, name: e.name) {
+                e.referenceImage = nil
+                e.sheet = nil
+                e.plates = nil
+                e.layers = e.layers?.map { var l = $0; l.sheet = nil; return l }
+                secret.append(e)
+                continue
+            }
             if pictures.contains(group(of: e)) {
                 if let r = e.referenceImage { files.insert(r) }
                 for l in e.layers ?? [] { if let s = l.sheet { files.insert(s) } }
@@ -157,7 +168,22 @@ enum UniverseLibrary {
             }
             out.entries.append(e)
         }
-        return (out, files, leftOut)
+        return (out, files, leftOut, secret)
+    }
+
+    /// What the story hasn't shown the whole table: none of it goes in a universe file's open part.
+    struct Hidden {
+        var ids: Set<String> = []
+        var names: Set<String> = []
+
+        init() {}
+        init(_ world: World) {
+            let shown = world.entries.filter { $0.common || $0.tableKnows }
+            ids = Set(world.entries.filter { $0.kind != .design && !($0.common || $0.tableKnows) }.map(\.id))
+            names = WorldRules.withheldNames(world, shown: shown.flatMap { [$0.name] + $0.names })
+        }
+
+        func holds(key: String, name: String) -> Bool { ids.contains(key) || names.contains(WorldRules.fold(name)) }
     }
 
     /// Packs a story's universe, as it stands in the story. A story that started in an era already holds that era's
@@ -167,7 +193,9 @@ enum UniverseLibrary {
         let players = playerKeys(story: s, store: store)
         let world = store.world(for: s)
         let split = UniverseRules.split(world, base: store.baseCanon(for: s)?.world, mode: o.secrets, changed: o.changed, leaveOut: o.leaveOutEntries)
-        let looks = exportGuide(store.visualGuide(for: s), players: players, readyMade: o.readyMade, pictures: o.pictures, sealed: split.sealed)
+        let hidden = Hidden(world)
+        let looks = exportGuide(store.visualGuide(for: s), players: players, readyMade: o.readyMade, pictures: o.pictures,
+                                sealed: split.sealed, hidden: hidden)
         guard !split.world.entries.isEmpty || !split.sealed.isEmpty || !looks.guide.entries.isEmpty else {
             throw DMError(message: "This story has no world to share yet. Play a little first, or describe the world in session zero.")
         }
@@ -195,7 +223,8 @@ enum UniverseLibrary {
         let keptKeys = Set(looks.guide.entries.map(\.key))
         var cast: [String: VoiceProfile] = [:]
         let names = Dictionary(store.visualGuide(for: s).entries.map { ($0.key, $0.name) }, uniquingKeysWith: { a, _ in a })
-        for (key, p) in store.voices(for: s) where keptKeys.contains(key) || !names.keys.contains(key) {
+        for (key, p) in store.voices(for: s) where keptKeys.contains(key)
+            || (!names.keys.contains(key) && !hidden.holds(key: key, name: key.replacingOccurrences(of: "-", with: " "))) {
             if p.engine == .custom && access.isRecorded(p.voice) {
                 leftOut.append(LeftOut(name: names[key] ?? key, reason: .recordedVoice))
                 continue
@@ -222,7 +251,8 @@ enum UniverseLibrary {
             if !open.isEmpty { files[UniversePackage.biblePath] = Data(open.utf8) }
             if o.secrets == .sealed, bible != open { sealedBible = bible }
         }
-        let terms = store.pronunciations(for: s).filter { $0.scope != .everywhere }.map { p -> Pronunciation in var p = p; p.scope = .universe; return p }
+        let terms = store.pronunciations(for: s).filter { $0.scope != .everywhere && !WorldRules.givesAway($0.term, hidden.names) }
+            .map { p -> Pronunciation in var p = p; p.scope = .universe; return p }
         if !terms.isEmpty { files[UniversePackage.pronunciationsPath] = try encoder.encode(terms) }
 
         // Identity: a universe that came from a file keeps its id and moves up a version; a new one gets an id here.
@@ -247,8 +277,9 @@ enum UniverseLibrary {
         m.pictureGroups = UniverseManifest.PictureGroup.allCases.filter { o.pictures.contains($0) }
         m.madeWith = o.appVersion
 
-        if o.secrets == .sealed && (!split.sealed.isEmpty || sealedBible != nil) {
-            let plain = try encoder.encode(UniversePackage.Sealed(entries: split.sealed, bible: sealedBible))
+        if o.secrets == .sealed && (!split.sealed.isEmpty || sealedBible != nil || !looks.secret.isEmpty) {
+            let plain = try encoder.encode(UniversePackage.Sealed(entries: split.sealed, bible: sealedBible,
+                                                                  looks: looks.secret.isEmpty ? nil : looks.secret))
             files[UniversePackage.sealedPath] = UniversePackage.seal(plain, id: m.id)
         }
 
@@ -420,6 +451,9 @@ enum UniverseLibrary {
                 throw DMError(message: "The sealed part of this universe file can't be read. Ask for the file again.")
             }
             world = UniverseRules.joined(world, sealed: sealed.entries.prefix(UniversePackage.maxEntries).map(UniverseRules.fresh))
+            // Looks the story they came from hadn't shown: hidden here too, since their entries are.
+            let have = Set(guide.entries.map(\.key))
+            guide.entries += (sealed.looks ?? []).prefix(UniversePackage.maxEntries).filter { !have.contains($0.key) }.map(cleaned)
             sealedBible = sealed.bible
             timeline = UniverseEras.joined(timeline, secrets: sealed.eras ?? [])
         }

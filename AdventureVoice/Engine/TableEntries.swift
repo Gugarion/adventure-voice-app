@@ -16,7 +16,7 @@ extension GameSession {
         storyEntries(entries).suffix(tableEntryCount).map { e in
             TableEntry(id: e.id, dm: e.role == .dm, text: e.role == .dm ? (e.parsed?.body ?? e.text) : e.text,
                        options: e.id == latest ? (e.parsed?.options(for: keys) ?? []).map { TableOption(letter: $0.letter, text: $0.text) } : [],
-                       spoken: e.id == latest ? e.text : nil, result: e.result, fate: e.fate,
+                       spoken: e.id == latest ? (e.role == .dm ? TurnParser.spoken(e.text, keys: keys) : e.text) : nil, result: e.result, fate: e.fate,
                        notes: e.notes.isEmpty ? nil : e.notes)
         }
     }
