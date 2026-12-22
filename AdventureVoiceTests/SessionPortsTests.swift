@@ -1603,7 +1603,7 @@ extension SessionPortsTests {
 
         // The DM saved the bible and began the story.
         guard case .ended = session.sessionZero else { return XCTFail("session zero should have ended") }
-        XCTAssertNil(session.story.inSessionZero, "the Library says Chapter 1 now")
+        XCTAssertNil(session.story.inSessionZero, "Home says Chapter 1 now")
         XCTAssertNil(store.stories().first { $0.id == session.story.id }?.inSessionZero, "and it's saved")
         let story = GameSession.storyEntries(session.entries)
         XCTAssertEqual(story.map(\.role), [.dm])

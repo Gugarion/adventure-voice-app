@@ -46,6 +46,10 @@ final class LayoutGalleryUITests: XCTestCase {
     func testThemes() throws { try check("themes") }
     func testThemeEditor() throws { try check("themeEditor") }
     func testStoryTheme() throws { try check("storyTheme") }
+    func testHome() throws { try check("home") }
+    func testHomeFirst() throws { try check("homeFirst") }
+    func testHomeAll() throws { try check("homeAll") }
+    func testHomeInParchment() throws { try check("home", theme: "parchment") }
     func testTours() throws { try check("tours") }
     func testWelcome() throws { try check("welcome") }
     func testUniverse() throws { try check("universe") }
@@ -76,7 +80,7 @@ final class LayoutGalleryUITests: XCTestCase {
             let short = size.replacingOccurrences(of: "UICTContentSizeCategory", with: "") + (theme.map { "-" + $0 } ?? "")
             if pictures(app).firstMatch.exists {
                 Thread.sleep(forTimeInterval: 1)                // a picture's pixels arrive just after its place does
-            } else if screen == "placeViews" {
+            } else if screen == "placeViews" || screen == "home" {
                 XCTFail("\(screen) at \(short): no pictures found, so the picture check would check nothing")
             }
             if screen.hasPrefix("play") { checkJump(app, where: "\(screen) at \(short)") }
@@ -159,7 +163,8 @@ final class LayoutGalleryUITests: XCTestCase {
         // A picture scrolled up under the navigation bar isn't covering the bar's title: only what's below it counts.
         let bar = app.navigationBars.firstMatch
         let top = bar.exists ? bar.frame.maxY : screen.minY
-        let below = CGRect(x: screen.minX - 2000, y: top, width: screen.width + 4000, height: max(0, screen.maxY - top))
+        let below = CGRect(x: screen.minX - 2000, y: top, width: screen.width + 4000, height: max(0, homeFloor(app, screen) - top))
+        let rows = sidewaysRows(app)
         let pictures = self.pictures(app).allElementsBoundByIndex
             .filter(\.exists).map { ($0.label, $0.frame.intersection(below)) }
             .filter { !$0.1.isNull && !$0.1.isEmpty && $0.1.intersects(screen) }
@@ -167,7 +172,7 @@ final class LayoutGalleryUITests: XCTestCase {
         let texts = app.staticTexts.allElementsBoundByIndex.filter(\.exists)
             .map { ($0.label, $0.frame) }.filter { !$0.1.isEmpty && $0.1.intersects(screen) }
         for (picture, p) in pictures {
-            if p.minX < screen.minX - 1 || p.maxX > screen.maxX + 1 {
+            if p.minX < screen.minX - 1 || (p.maxX > screen.maxX + 1 && !goesOn(p, in: rows)) {
                 XCTFail("\(place): picture \"\(picture)\" \(box(p)) runs off the screen")
             }
             for (text, t) in texts {
@@ -177,6 +182,23 @@ final class LayoutGalleryUITests: XCTestCase {
                 }
             }
         }
+    }
+
+    /// Home's rows of cards that scroll sideways: their cards go on past the right edge on purpose. They're checked at
+    /// rest, so nothing in them may start left of the screen, and the first card has to fit whole.
+    private func sidewaysRows(_ app: XCUIApplication) -> [CGRect] {
+        app.scrollViews.matching(identifier: "sidewaysRow").allElementsBoundByIndex.filter(\.exists).map(\.frame)
+    }
+
+    /// In a sideways row and past its first card.
+    private func goesOn(_ f: CGRect, in rows: [CGRect]) -> Bool {
+        rows.contains { $0.minY - 1 <= f.minY && f.maxY <= $0.maxY + 1 && f.minX > $0.minX + 100 }
+    }
+
+    /// Where Home's New story and Join friends begin: what scrolled under them is out of sight.
+    private func homeFloor(_ app: XCUIApplication, _ screen: CGRect) -> CGFloat {
+        let bar = app.descendants(matching: .any)["homeBar"].firstMatch
+        return bar.exists ? bar.frame.minY : screen.maxY
     }
 
     /// Every button on screen fits across it, and no two overlap.
@@ -200,6 +222,9 @@ final class LayoutGalleryUITests: XCTestCase {
         let typeBox = app.descendants(matching: .any)["typeBox"].firstMatch
         let floor = stage.exists && invite.exists ? invite.frame.minY
             : stage.exists && typeBox.exists ? typeBox.frame.minY - 16 : screen.maxY
+        let rows = sidewaysRows(app)
+        let homeFloor = self.homeFloor(app, screen)
+        let atBottom = Set(["New story", "Join friends"])
         let barButtons = Set(barFrames.map { "\($0)" })
         let shown = app.buttons.allElementsBoundByIndex.compactMap { b -> (String, CGRect)? in
             guard b.exists else { return nil }
@@ -214,10 +239,14 @@ final class LayoutGalleryUITests: XCTestCase {
                 guard f.minY < floor else { return nil }
                 f.size.height = floor - f.minY
             }
+            if !atBottom.contains(b.label), f.maxY > homeFloor {
+                guard f.minY < homeFloor else { return nil }
+                f.size.height = homeFloor - f.minY
+            }
             guard f.height > 2, !f.isEmpty, f.maxY > screen.minY, f.minY < screen.maxY else { return nil }
             return (b.label, f)
         }
-        for (label, f) in shown where f.minX < screen.minX - 1 || f.maxX > screen.maxX + 1 {
+        for (label, f) in shown where f.minX < screen.minX - 1 || (f.maxX > screen.maxX + 1 && !goesOn(f, in: rows)) {
             XCTFail("\(place): \"\(label)\" runs off the screen (\(Int(f.minX))...\(Int(f.maxX)) of \(Int(screen.width)))")
         }
         for i in shown.indices {

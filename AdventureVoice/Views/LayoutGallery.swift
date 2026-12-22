@@ -13,6 +13,7 @@ struct LayoutGallery: View {
         case play, playNoPicture, playGroup   // the Play screen's stage with the story under it
         case playSpeakers                     // eight people talking in one turn
         case playJoined                       // the same on a joined phone, with its own controls
+        case home, homeFirst, homeAll     // Home with stories, Home on a new phone, and All stories
         case tours, welcome
         case universe                     // a shared universe's page, before it's added
         case universeUpdate               // Update from universe, with something in every section
@@ -54,7 +55,7 @@ struct LayoutGallery: View {
         TurnOption(letter: "B", text: "Bluff your way past the guards with the stolen badge."),
         TurnOption(letter: "C", text: "Wait in the dark and listen."),
     ]
-    /// A story row's actions, as the Library gives them.
+    /// A story row's actions, as Home gives them.
     private static let storyRowActions = [
         RowAction(title: "Rename", systemImage: "pencil"),
         RowAction(title: "Move to universe", systemImage: "globe", inSwipe: false,
@@ -187,8 +188,21 @@ struct LayoutGallery: View {
                         }
                     }
                 }
+            } else if screen == .home || screen == .homeFirst {
+                NavigationStack {
+                    HomePage(shelf: screen == .home ? Self.shelf : HomeShelf(),
+                             notices: screen == .home ? HomeNotices() : HomeNotices(needsKey: true, offersTutorial: true),
+                             ready: Self.ready, actions: HomeActions(story: { _ in Self.storyRowActions }))
+                        .navigationTitle("Home")
+                        .navigationBarTitleDisplayMode(.inline)
+                }
+            } else if screen == .homeAll {
+                NavigationStack {
+                    AllStoriesView(shelf: Self.shelf, message: "Backup saved.", story: { _ in Self.storyRowActions })
+                        .navigationDestination(for: StoryMeta.self) { Text($0.title) }
+                }
             } else if screen == .universe {
-                // The curated kingdom's page, as a friend's file or the Library's shelf opens it.
+                // The curated kingdom's page, as a friend's file or Home opens it.
                 if let kingdom = CuratedUniverses.bundled().first {
                     UniversePreviewView(item: OpenedUniverse(opened: kingdom, curated: true))
                 }
@@ -336,10 +350,42 @@ struct LayoutGallery: View {
             // longest step, with an outlined spot under them.
             ForEach(Self.tourCards, id: \.self) { run in TourCard(run: run) }
         case .play, .playNoPicture, .playGroup, .playSpeakers, .playJoined, .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .namePage, .namePageGuest, .placeViews, .lookWindows, .rowWindows, .tableRules, .tableRulesGuest, .tableRulesWizard, .codex, .codexGuest, .storySoFar,
-             .privacy, .statsQuestion, .sharedScreen, .themes, .themeEditor, .storyTheme, .welcome, .universe, .universeUpdate, .universeEraGone, .eraPicker, .rowActions:
+             .privacy, .statsQuestion, .sharedScreen, .themes, .themeEditor, .storyTheme, .home, .homeFirst, .homeAll, .welcome, .universe, .universeUpdate, .universeEraGone, .eraPicker, .rowActions:
             EmptyView()
         }
     }
+
+    /// Home with a picture of every shape, a story without one, a table with friends and an unfinished chapter.
+    private static let shelf: HomeShelf = {
+        let road = UniverseMeta(name: "The Lantern Road Country"), harbour = UniverseMeta(name: "Harbour")
+        func story(_ title: String, _ chapter: Int, _ universe: UniverseMeta? = nil) -> StoryMeta {
+            var s = StoryMeta(title: title)
+            s.chapter = chapter
+            s.universeID = universe?.id
+            return s
+        }
+        var shelf = HomeShelf()
+        shelf.stories = [
+            HomeShelf.Story(story: story("The Long Winter Beneath the Salt Gate", 4, road), cover: sample(.square), friends: 2,
+                            waiting: 1, universeNews: true),
+            HomeShelf.Story(story: story("After the Thaw", 2, road), cover: sample(.scene), friends: 1, universeNews: true),
+            HomeShelf.Story(story: story("The Clockmaker's Unfortunate Apprentice", 1), cover: sample(.tall), friends: 3, waiting: 2),
+            HomeShelf.Story(story: story("Tide", 1, harbour)),
+        ]
+        shelf.universes = [HomeShelf.Universe(universe: road, cover: sample(.scene), stories: 2),
+                           HomeShelf.Universe(universe: harbour, stories: 1, shared: true)]
+        shelf.chapters = [HomeShelf.Chapter(number: 1, cover: sample(.scene), finished: true),
+                          HomeShelf.Chapter(number: 2, cover: sample(.tall), finished: true),
+                          HomeShelf.Chapter(number: 3, finished: true), HomeShelf.Chapter(number: 4, finished: false)]
+        shelf.now = "The last lantern on the quay goes out, and somewhere behind the Salt Gate a second bell begins to answer the first."
+        return shelf
+    }()
+
+    private static let ready = [
+        ReadyToPlay(id: "kingdom", title: "The Kingdom Under the Hill", kind: .universe),
+        ReadyToPlay(id: "road", title: "Night Train to Varrow", blurb: "Eleven passengers, ten tickets, and a conductor who won't say which stop is next.",
+                    kind: .story),
+    ]
 
     /// A made-up universe's eras: a long name, a long summary, and one without any.
     private static let sampleEras = [

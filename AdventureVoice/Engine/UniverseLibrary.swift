@@ -27,7 +27,7 @@ enum UniverseLibrary {
         /// Player characters to include as ready-made characters (their looks and dossier, nothing of the player).
         var readyMade: Set<String> = []
         var whatsNew: String? = nil
-        /// An art file of the story to use as the cover.
+        /// The picture to use as the cover, one of those that go in the file. Nil takes the first place's (CoverRules).
         var cover: String? = nil
         var appVersion = ""
     }
@@ -234,7 +234,10 @@ enum UniverseLibrary {
             files[UniversePackage.artFolder + safe] = d
             pictureCount += 1
         }
-        if let c = o.cover, let d = try? Data(contentsOf: artDir.appendingPathComponent(c)) { files[UniversePackage.coverPath] = d }
+        // The cover is a picture that goes in the file anyway, so it never shows anything left out above.
+        if let c = o.cover ?? CoverRules.place(looks.guide.entries), let d = files[UniversePackage.artFolder + c] {
+            files[UniversePackage.coverPath] = d
+        }
 
         // Voices: the cast of the characters that go, the narrator, and designed voices' clips. Never recorded ones.
         let keptKeys = Set(looks.guide.entries.map(\.key))

@@ -55,7 +55,7 @@ Building is free (a public repository gets free build minutes); installing throu
 
 ## Moving stories to another copy of the app
 
-In the Library, "Back up all stories" saves one file (stories, chapters, pictures, looks, voices, universes and framework notes) to Files; "Import a story backup" restores it in another copy, for example on a new phone or in an install with a different bundle ID. Press and hold a story to export just that one. Stories already present are left untouched.
+In Settings > Stories and backups, "Back up all stories" saves one file (stories, chapters, pictures, looks, voices, universes and framework notes) to Files; "Import a story backup" restores it in another copy, for example on a new phone or in an install with a different bundle ID. Press and hold a story to export just that one. Stories already present are left untouched.
 
 ## Adding a story bible
 

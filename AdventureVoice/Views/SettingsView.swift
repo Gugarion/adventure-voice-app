@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 
 /// App settings, everyday choices first: The DM, Narrator voice, Reading aloud, Hands-free, Pictures, Playing
 /// with friends, Stories and backups, then On this phone, Storage, Privacy, About and, in test copies only
-/// (TestBuild), a closed Developer section. Each control lives in exactly one place. Reachable from the Library and, as "App settings", from
+/// (TestBuild), a closed Developer section. Each control lives in exactly one place. Reachable from Home and, as "App settings", from
 /// inside a story.
 struct SettingsView: View {
     var inStory = false
@@ -323,7 +323,7 @@ struct StoryFileImport: View {
                     return
                 }
                 let story = StoryStore.shared.importStory(text, fileName: url.deletingPathExtension().lastPathComponent)
-                message = "Added \u{201C}\(story.title)\u{201D} to your Library."
+                message = "Added \u{201C}\(story.title)\u{201D} to your stories."
                 NotificationCenter.default.post(name: StorySync.changed, object: nil)
             }
         }

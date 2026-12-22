@@ -292,9 +292,7 @@ final class GameSession: ObservableObject {
     /// The end of an earlier chapter, without the setup talk at the start of Chapter 1.
     private func lastScene(ofChapter chapter: Int) -> ChapterHandover.Scene {
         let told = store.messages(for: story, chapter: chapter)
-        let url = store.dir(story).appendingPathComponent("chapters/ch\(chapter)-bible-at-start.md")
-        let bible = try? String(contentsOf: url, encoding: .utf8)
-        let empty = bible.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? false
+        let empty = store.bibleWasEmpty(atStartOf: chapter, in: story)
         return ChapterHandover.lastScene(of: told, setup: SessionZero.state(chapter: chapter, messages: told, bibleWasEmpty: empty))
     }
 
@@ -727,10 +725,17 @@ final class GameSession: ObservableObject {
     func rebuildEntries() {
         let zero = SessionZero.state(chapter: story.chapter, messages: messages, bibleWasEmpty: bibleWasEmpty)
         if zero != sessionZero { sessionZero = zero }
-        if (story.inSessionZero == true) != zero.isRunning {        // the Library's line
+        if (story.inSessionZero == true) != zero.isRunning {        // Home's line
             story.inSessionZero = zero.isRunning ? true : nil
             store.save(story)
         }
+        entries = Self.entries(of: messages, chapter: story.chapter, zero: zero, results: party.choiceResults)
+    }
+
+    /// A chapter's conversation as the story shows it, without the notes players never see. Home reads a story that
+    /// isn't open by the same rules (Engine/HomeShelf.swift).
+    nonisolated static func entries(of messages: [DMMessage], chapter: Int, zero: SessionZero.State,
+                                    results: [String: ChoiceResult]) -> [Entry] {
         var out: [Entry] = []
         var dmTurn = 0
         // An Apply now exchange changes the turn it answers instead of making one (Core/ApplyNow.swift): `applying`
@@ -754,7 +759,7 @@ final class GameSession: ObservableObject {
             }
             for piece in pieces { addEntry(piece.m, index: index, setup: piece.setup) }
         }
-        entries = out
+        return out
 
         func addEntry(_ m: DMMessage, index: Int, setup: Bool) {
             var text = m.texts
@@ -777,10 +782,10 @@ final class GameSession: ObservableObject {
             }
             if m.role == .table {
                 let result = text.hasPrefix("[[party choice]]")
-                    ? party.choiceResults[Party.resultKey(chapter: story.chapter, message: index)] : nil
+                    ? results[Party.resultKey(chapter: chapter, message: index)] : nil
                 let fate = m.texts.lazy.compactMap(FateCheck.outcome(inNote:)).first
                 if text.hasPrefix("[[secret from ") { afterSecretMove = true }
-                text = Self.publicView(of: text)
+                text = publicView(of: text)
                 if !text.isEmpty { out.append(Entry(id: out.count, role: .player, text: text, result: result, fate: fate, setup: setup)) }
             } else if !text.isEmpty {
                 let newTurn = afterSecretMove

@@ -189,6 +189,29 @@ enum SpeechLines {
     ]
     private static let shortForms: Set<String> = ["mr", "mrs", "ms", "dr", "st", "sr", "jr", "lt", "sgt", "capt", "prof"]
 
+    /// The last sentence of a turn that the narrator tells: nobody's speech, not a question, and not from a heading or
+    /// a list. Without the text's marks; nil when there's none.
+    static func lastNarrated(_ body: String, speech: [SpeechMark]) -> String? {
+        let ns = body as NSString
+        var paragraphs: [NSRange] = [], at = 0
+        while at < ns.length {
+            let whole = ns.lineRange(for: NSRange(location: at, length: 0))
+            paragraphs.append(whole)
+            at = NSMaxRange(whole)
+        }
+        for p in paragraphs.reversed() {
+            let line = ns.substring(with: p).trimmingCharacters(in: .whitespacesAndNewlines)
+            if ["#", "- ", "* ", ">"].contains(where: line.hasPrefix) { continue }
+            for s in sentences(p, ns).reversed() where !speech.contains(where: { $0.start < NSMaxRange(s) && $0.end > s.location }) {
+                let plain = ns.substring(with: s).filter { !"*_#".contains($0) }.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard plain.contains(where: \.isLetter), !plain.contains(where: { "\"\u{201C}\u{201D}".contains($0) }),
+                      let end = plain.last(where: { !")\u{2019}'".contains($0) }), ".!\u{2026}".contains(end) else { continue }
+                return plain
+            }
+        }
+        return nil
+    }
+
     /// The sentences of a paragraph, each with the space after it. A small letter next means the sentence goes on
     /// (`"Run!" she says`), and so does a title or an initial ("Mr. Vale"). Words cut off by a dash at the end of a
     /// quote end one too (`"Wait—" The roof caves in.`).

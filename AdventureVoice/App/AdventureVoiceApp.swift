@@ -35,7 +35,7 @@ struct AdventureVoiceApp: App {
     }
 
     private var mainView: some View {
-        LibraryView()
+        HomeView()
             .environmentObject(settings)
             .preferredColorScheme((AppAppearance(rawValue: appearance) ?? .dark).scheme)
             .onAppear {

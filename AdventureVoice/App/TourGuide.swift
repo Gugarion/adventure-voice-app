@@ -48,7 +48,7 @@ final class TourGuide: ObservableObject {
         if run?.tour.id == id { run = nil }
     }
 
-    /// The Library's "Not now" on the tutorial offer.
+    /// Home's "Not now" on the tutorial offer.
     func skipTutorial() {
         store.ended(.basics, .skipped)
         progress = store.progress

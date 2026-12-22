@@ -290,7 +290,7 @@ struct PlayView: View {
         .toolbar {
             if tableOpen {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("Library", systemImage: "chevron.left") { confirmLeave = true }
+                    Button("Home", systemImage: "chevron.left") { confirmLeave = true }
                 }
             }
         }
@@ -793,6 +793,7 @@ struct StoredImage: View {
     var viewable = false
     /// What it shows, for VoiceOver (a scene's description, or a character's name).
     var description: String? = nil
+    var corner: CGFloat = 12
     @Environment(\.windows) private var windows
     /// A file whose header reads but whose picture doesn't.
     @State private var unreadable: PictureFile?
@@ -800,7 +801,7 @@ struct StoredImage: View {
     var body: some View {
         if let file = PictureLoader.shared.file(at: url), file != unreadable {
             let picture = framed(file)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .clipShape(RoundedRectangle(cornerRadius: corner))
                 .accessibilityLabel(description ?? "Picture")
                 .accessibilityIdentifier(Self.identifier)
                 .contentShape(Rectangle())           // takes a tap before its pixels arrive, the caller's too
@@ -824,7 +825,7 @@ struct StoredImage: View {
                 Rectangle().fill(.theme(.quietText, 0.2))
                 Image(systemName: "photo.badge.exclamationmark").font(.title3).foregroundStyle(.secondary)
             }
-            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .clipShape(RoundedRectangle(cornerRadius: corner))
             .accessibilityLabel("Picture missing")
         }
     }

@@ -13,7 +13,7 @@ struct WelcomeView: View {
                 switch step {
                 case .ownStory: OwnStorySetup(done: { done(.ownStory) })
                 case .join: JoinSetup(done: { done(.join) })
-                case .tutorial, nil: choices      // the tutorial opens from the Library, not in here
+                case .tutorial, nil: choices      // the tutorial opens from Home, not in here
                 }
             }
             .toolbar {

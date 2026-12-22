@@ -145,7 +145,7 @@ extension StoryStore {
 
     /// True when the story's universe has a version the story hasn't been updated to: the badge on its row.
     func universeUpdateWaiting(for s: StoryMeta) -> Bool {
-        // Checked for every story row on each Library refresh: the seed's file is looked for, not read.
+        // Checked for every story row on each refresh of Home: the seed's file is looked for, not read.
         guard let u = universe(s.universeID),
               FileManager.default.fileExists(atPath: seedDir(u).appendingPathComponent("looks.json").path),
               let have = libraryInfo(for: u)?.manifest.version else { return false }

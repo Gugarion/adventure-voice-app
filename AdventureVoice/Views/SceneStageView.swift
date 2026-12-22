@@ -76,8 +76,7 @@ struct SceneStageView: View {
             } else {
                 Rectangle().fill(.theme(.card))
             }
-            barShade
-            pageFade
+            StageShade(bars: bars, edge: edge, height: height, soft: softEdge, fades: mode != .compact)
         }
         .frame(width: width, height: height)
         .modifier(StageEdge(edge: edge, bars: bars, soft: softEdge))
@@ -131,19 +130,10 @@ struct SceneStageView: View {
         ZStack {
             Rectangle().fill(.theme(.card))
             VStack(spacing: 8) {
-                Image(systemName: emblem).font(.system(size: mode == .full ? 44 : 24)).foregroundStyle(.theme(.accent))
+                ThemeEmblem(size: mode == .full ? 44 : 24)
                 if mode == .full { Text(content.title).font(.title2.bold()).foregroundStyle(.theme(.text)) }
             }
             .padding(.top, bars)
-        }
-    }
-
-    private var emblem: String {
-        switch theme.type {
-        case .standard: return "book.closed"
-        case .storybook: return "book"
-        case .rounded: return "sparkles"
-        case .terminal: return "terminal"
         }
     }
 
@@ -153,29 +143,6 @@ struct SceneStageView: View {
 
     /// The last points of a soft edge let the text show through as it scrolls under.
     private var softEdge: CGFloat { mode == .full ? 24 : 10 }
-
-    /// Keeps the title and the bar's buttons readable on any picture.
-    private var barShade: some View {
-        Rectangle().fill(.theme(.background)).mask {
-            VStack(spacing: 0) {
-                LinearGradient(stops: [.init(color: ink(0.9), location: 0), .init(color: ink(0.7), location: 0.75),
-                                       .init(color: ink(0), location: 1)], startPoint: .top, endPoint: .bottom)
-                    .frame(height: bars + 20)
-                Spacer(minLength: 0)
-            }
-        }
-    }
-
-    /// The picture turning into the page.
-    private var pageFade: some View {
-        let from: CGFloat = edge == .longFade ? 0.55 : 0.78
-        let solid = min(1, max(from, (height - softEdge) / max(height, 1)))
-        return Rectangle().fill(.theme(.background)).mask {
-            LinearGradient(stops: [.init(color: ink(0), location: from), .init(color: ink(1), location: solid),
-                                   .init(color: ink(1), location: 1)], startPoint: .top, endPoint: .bottom)
-        }
-        .opacity(edge == .hardLine || mode == .compact ? 0 : 1)
-    }
 
     // MARK: Its buttons
 
@@ -227,8 +194,66 @@ private extension View {
     }
 }
 
-/// How the stage's lower edge ends, by the theme's type.
-private struct StageEdge: ViewModifier {
+/// The theme's emblem, where there's no picture yet.
+struct ThemeEmblem: View {
+    let size: CGFloat
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        Image(systemName: name).font(.system(size: size)).foregroundStyle(.theme(.accent)).accessibilityHidden(true)
+    }
+
+    private var name: String {
+        switch theme.type {
+        case .standard: return "book.closed"
+        case .storybook: return "book"
+        case .rounded: return "sparkles"
+        case .terminal: return "terminal"
+        }
+    }
+}
+
+/// What lies over a large picture, on the play screen and on Home: a shade that keeps the bar's title and buttons
+/// readable, and the picture turning into the page.
+struct StageShade: View {
+    let bars: CGFloat
+    let edge: SceneStageRules.Edge
+    let height: CGFloat
+    let soft: CGFloat
+    var fades = true
+
+    var body: some View {
+        ZStack {
+            if bars > 0 { barShade }
+            if fades, edge != .hardLine { pageFade }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private var barShade: some View {
+        Rectangle().fill(.theme(.background)).mask {
+            VStack(spacing: 0) {
+                LinearGradient(stops: [.init(color: ink(0.9), location: 0), .init(color: ink(0.7), location: 0.75),
+                                       .init(color: ink(0), location: 1)], startPoint: .top, endPoint: .bottom)
+                    .frame(height: bars + 20)
+                Spacer(minLength: 0)
+            }
+        }
+    }
+
+    private var pageFade: some View {
+        let from: CGFloat = edge == .longFade ? 0.55 : 0.78
+        let solid = min(1, max(from, (height - soft) / max(height, 1)))
+        return Rectangle().fill(.theme(.background)).mask {
+            LinearGradient(stops: [.init(color: ink(0), location: from), .init(color: ink(1), location: solid),
+                                   .init(color: ink(1), location: 1)], startPoint: .top, endPoint: .bottom)
+        }
+    }
+}
+
+/// How a large picture's lower edge ends, by the theme's type.
+struct StageEdge: ViewModifier {
     let edge: SceneStageRules.Edge
     let bars: CGFloat
     let soft: CGFloat

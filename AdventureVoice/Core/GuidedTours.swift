@@ -114,7 +114,7 @@ enum TourRules {
         TurnOption.picked(offered, reply: move) != nil ? .pickedOption : .sentOwnWords
     }
 
-    /// The Library offers the tutorial until the basics have been finished or skipped on this device.
+    /// Home offers the tutorial until the basics have been finished or skipped on this device.
     static func offersTutorial(_ progress: TourProgress) -> Bool { !progress.hasEnded(.basics) }
 
     static func ended(_ id: TourID, _ end: TourEnd, in progress: TourProgress) -> TourProgress {
@@ -199,7 +199,7 @@ enum TourCatalog {
                  text: "The Codex, the books button at the top, shows everything saved: the story so far, the world, looks, peoples and changes over time.",
                  spot: .codex),
         TourStep(id: "done", title: "It's yours",
-                 text: "Play to the end. When you leave, you can keep this kingdom, start a real story in it, and later share it with friends as a universe from the Library."),
+                 text: "Play to the end. When you leave, you can keep this kingdom, start a real story in it, and later share it with friends as a universe from All stories."),
     ])
 
     static let universes = Tour(id: .universes, title: "Shared universes", trigger: .openedUniverse, steps: [
@@ -210,6 +210,6 @@ enum TourCatalog {
         TourStep(id: "pictures", title: "Ready to play",
                  text: "Pictures that come with it are painted already, so characters look the same in every story and nobody waits."),
         TourStep(id: "share", title: "Share your own",
-                 text: "To share a world you made, open the Library and choose Share universe from its menu. You pick what goes in."),
+                 text: "To share a world you made, open All stories from Home and choose Share universe from its menu. You pick what goes in."),
     ])
 }

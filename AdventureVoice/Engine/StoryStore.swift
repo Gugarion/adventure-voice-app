@@ -14,7 +14,7 @@ struct StoryMeta: Codable, Identifiable, Hashable {
     var contextTokens: Int?           // how big this chapter's conversation was at the last turn, in tokens
     var narratorVoice: VoiceProfile?  // this story's own narrator; nil uses the default from Settings
     var lobby: Bool?                  // started with friends: waits in the lobby until the host starts it
-    var inSessionZero: Bool?          // the setup talk is still going (SessionZero), for the Library's line; nil once the story begins
+    var inSessionZero: Bool?          // the setup talk is still going (SessionZero), for Home's line; nil once the story begins
 }
 
 /// A shared world that several stories (and series) can live in.

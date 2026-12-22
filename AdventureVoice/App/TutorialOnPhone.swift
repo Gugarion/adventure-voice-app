@@ -3,7 +3,7 @@ import Foundation
 /// The tutorial story on an iPhone: the normal play screen and session, with the scripted DM
 /// (Engine/TutorialDM.swift) and the phone's own voices and mic, kept apart from the player's stories. The story
 /// lives in a folder of its own in the app's temporary files, made fresh each time and deleted when the tutorial
-/// closes, so it never shows in the Library, never syncs and leaves nothing behind.
+/// closes, so it never shows on Home, never syncs and leaves nothing behind.
 @MainActor
 enum TutorialOnPhone {
     /// The tutorials there are: the basics (the Clockwork Orchard) and building a kingdom.
@@ -31,7 +31,7 @@ enum TutorialOnPhone {
                            store: store)
     }
 
-    /// "Keep this kingdom": the kingdom the player built becomes a story in their Library (Engine/TutorialKeep.swift).
+    /// "Keep this kingdom": the kingdom the player built becomes a story of theirs (Engine/TutorialKeep.swift).
     @discardableResult
     static func keepKingdom(_ session: GameSession) -> StoryMeta {
         StoryStore.shared.keepKingdom(from: session.story, of: session.store)

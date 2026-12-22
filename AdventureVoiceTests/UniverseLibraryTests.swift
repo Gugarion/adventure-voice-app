@@ -222,6 +222,29 @@ final class UniverseLibraryTests: XCTestCase {
         XCTAssertEqual(other.voices(for: fresh)["grukk"]?.voice, "deep")
     }
 
+    /// The file's cover is a place whose picture goes in the file anyway, never one that stays behind.
+    func testTheCoverIsAPlaceThatGoesInTheFile() throws {
+        let s = playedStory()
+        XCTAssertNil(try ZipStore.read(UniverseLibrary.export(story: s, store: store, options: .init(title: "Ashen Vale")).data)[UniversePackage.coverPath],
+                     "a person's sheet is no cover")
+        var w = store.world(for: s)
+        var quay = WorldEntry(id: "lantern-quay", kind: .place, name: "Lantern Quay")
+        quay.known = "Where the boats come in."
+        quay.revealed = true
+        w.entries.append(quay)
+        store.saveWorld(w, for: s)
+        var guide = store.visualGuide(for: s)
+        var look = VisualEntry(key: "lantern-quay", kind: "place", name: "Lantern Quay", look: "Lamps over black water")
+        look.referenceImage = "quay.png"
+        guide.entries.append(look)
+        store.saveVisualGuide(guide, for: s)
+        let picture = Data([137, 80, 78, 71, 7])
+        try picture.write(to: store.artDir(s).appendingPathComponent("quay.png"))
+        let files = try ZipStore.read(UniverseLibrary.export(story: s, store: store, options: .init(title: "Ashen Vale")).data)
+        XCTAssertEqual(files["art/quay.png"], picture)
+        XCTAssertEqual(files[UniversePackage.coverPath], picture)
+    }
+
     func testRecordedVoicesNeverGo() throws {
         let s = playedStory()
         var o = UniverseLibrary.ExportOptions(title: "Ashen Vale")

@@ -5,7 +5,7 @@ import Foundation
 /// It runs at the start of Chapter 1's conversation and stays there, so the DM keeps everything that was said
 /// for the rest of the chapter (its frozen bible is still the empty one it started with). Only what the players
 /// see changes: the play screen folds the setup away under its own heading once the story begins, other phones
-/// and Ask the DM see Chapter 1 only, the chapter's highlights skip the setup votes, and the Library and the
+/// and Ask the DM see Chapter 1 only, the chapter's highlights skip the setup votes, and Home and the
 /// story menu say "Session zero" while it runs. Nothing is stored for it: the line between the two is found in
 /// the conversation each time, so stories from before this rule, undo and Go back further all just work.
 enum SessionZero {
@@ -66,7 +66,7 @@ enum SessionZero {
         }
     }
 
-    /// What the Library and the story menu call where the story is: "Session zero" while it runs.
+    /// What Home and the story menu call where the story is: "Session zero" while it runs.
     static func label(chapter: Int, complete: Bool, setup: Bool) -> String {
         setup && chapter == 1 ? "Session zero" : "Chapter \(chapter)" + (complete ? " complete" : "")
     }

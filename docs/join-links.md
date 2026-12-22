@@ -61,7 +61,7 @@ No https join link is shown or sent, and the app doesn't accept one.
    Use `"/join"` when the address has no path. On GitHub Pages, add an empty `.nojekyll` file so the
    `.well-known` folder is published.
 
-The app already handles universal links (`SceneDelegate` and `onContinueUserActivity` in `LibraryView`). Once
+The app already handles universal links (`SceneDelegate` and `onContinueUserActivity` in `HomeView`). Once
 the address is set, the QR code and the Share button use the https link.
 
 Optional: a page at `<address>/join` for people who don't have the app yet, saying where to get it. Keep it

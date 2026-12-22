@@ -105,7 +105,7 @@ private struct TourSpotMark: ViewModifier {
 }
 
 /// A tutorial: the made-up story on the normal play screen, with its tour over it. The basics open from the welcome
-/// screen, the Library's offer and Settings > Guided tours; the kingdom tutorial from Settings > Guided tours. Leaving
+/// screen, Home's offer and Settings > Guided tours; the kingdom tutorial from Settings > Guided tours. Leaving
 /// the kingdom tutorial asks whether to keep the kingdom as a story of the player's own.
 struct TutorialView: View {
     let kind: TutorialOnPhone.Kind
@@ -138,7 +138,7 @@ struct TutorialView: View {
             Button("Leave without keeping", role: .destructive) { dismiss() }
             Button("Stay", role: .cancel) {}
         } message: {
-            Text("Everything the tutorial saved goes into a new story in your Library, played with your own DM. The tutorial's turns stay behind.")
+            Text("Everything the tutorial saved goes into a new story of yours, played with your own DM. The tutorial's turns stay behind.")
         }
         .onAppear { TourGuide.shared.start(kind.tour) }
         .onDisappear {
@@ -169,7 +169,7 @@ struct GuidedToursSettingsView: View {
             } footer: {
                 Text(canPlayTutorial
                      ? "Two short made-up stories. The first shows the basics; the second builds a kingdom with you and shows how the DM keeps its world, looks and changes. They run on your phone: no API key, no cost and no pictures."
-                     : "Open Settings from the Library to play the tutorials.")
+                     : "Open Settings from Home to play the tutorials.")
             }
             Section {
                 ForEach([TourID.host, .player, .universes], id: \.self) { id in
