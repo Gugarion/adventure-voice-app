@@ -271,15 +271,31 @@ final class GameSession: ObservableObject {
         let universe: String? = story.universeID == nil ? nil
             : frozen("universe") { store.universeContext(for: story) ?? "" }
         let rules = StoryStore.resource("app-instructions", "md") ?? ""
-        // The world as the DM sees it, planned within budget and frozen with the bible (a chapter frozen by an
-        // older build keeps its copy); nothing for a story with no world entries.
-        let worldText = frozen("world") { context.frozenWorld(world, party: partyEntries, chapter: story.chapter) }
+        // The world as the DM sees it and the last chapter's last scene, planned within budget and frozen with the
+        // bible (a chapter frozen by an older build keeps its copy).
+        let worldText = frozen("world") {
+            let before = story.chapter > 1
+                ? lastScene(ofChapter: story.chapter - 1) : .init()
+            return context.frozenWorld(world, party: partyEntries, place: before.place.flatMap(worldPlace),
+                                       chapter: story.chapter, lastScene: before.texts)
+        }
         frozenWorld = worldText
+        // An empty bible means session zero, except after Chapter 1: a chapter that ended before the DM saved one
+        // still hands over its last scene.
+        let bibleOnly = worldText.isEmpty || (bibleWasEmpty && story.chapter == 1)
         instructions = DMInstructions.story(appRules: rules, framework: store.framework(),
                                             universe: (universe?.isEmpty ?? true) ? nil : universe,
-                                            bible: worldText.isEmpty || bible.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                                ? bible : bible + "\n\n" + worldText)
+                                            bible: bibleOnly ? bible : bible + "\n\n" + worldText)
         rebuildEntries()
+    }
+
+    /// The end of an earlier chapter, without the setup talk at the start of Chapter 1.
+    private func lastScene(ofChapter chapter: Int) -> ChapterHandover.Scene {
+        let told = store.messages(for: story, chapter: chapter)
+        let url = store.dir(story).appendingPathComponent("chapters/ch\(chapter)-bible-at-start.md")
+        let bible = try? String(contentsOf: url, encoding: .utf8)
+        let empty = bible.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? false
+        return ChapterHandover.lastScene(of: told, setup: SessionZero.state(chapter: chapter, messages: told, bibleWasEmpty: empty))
     }
 
     /// Called when the play screen opens.
@@ -908,6 +924,12 @@ extension GameSession {
     /// The player characters' world entries, which the frozen world always holds in full.
     var partyEntries: [String] {
         party.players.compactMap { WorldWire.characterID(key: $0.characterKey, name: $0.character) }
+    }
+
+    /// The world entry a scene line's place means: by its visual guide key, else by the look's name or the word itself.
+    private func worldPlace(_ place: String) -> String? {
+        if let same = world.entry(place) { return same.id }
+        return (visualGuide.entry(place).flatMap { NamePages.entry(for: $0, in: world) } ?? world.find(place))?.id
     }
 
     /// Full entries for what this move and the latest narration name and the DM doesn't have in full yet

@@ -873,6 +873,84 @@ extension SessionPortsTests {
         }
     }
 
+    /// A new chapter starts from the last scene and the entries around it, frozen once.
+    func testANewChapterStartsFromTheLastScene() async throws {
+        let end = "Kit bars the mill door as the bells stop.\n[[scene: a mill at dusk | cast: kit | place: old-mill]]"
+        let client = playing([.text(Self.turnReply), .text(end), .text(Self.turnReply), .text(Self.turnReply)])
+        var w = World()
+        w.entries = [WorldEntry(id: "old-mill", kind: .place, name: "The old mill", known: "By the river."),
+                     WorldEntry(id: "miller", kind: .person, name: "Tam", known: "Grinds the grain.",
+                                links: [WorldLink(rel: .locatedIn, to: "old-mill")])]
+        for i in 0..<300 {      // more, and more recent, than the world digest holds
+            w.entries.append(WorldEntry(id: "stall-\(i)", kind: .place, name: "Stall \(i)",
+                                        known: String(repeating: "A market stall with a long story. ", count: 6), lastChapter: 2))
+        }
+        let session = makeSession(world: w)
+        XCTAssertFalse(session.frozenWorld.contains(ContextBuilder.lastSceneHead), "a first chapter has nothing before it")
+        for move in ["I walk.", "I bar the door."] {
+            session.send(move)
+            await session.turnTask?.value
+        }
+        session.beginNextChapter()
+        await session.turnTask?.value
+        XCTAssertNil(session.error)
+        let frozen = session.frozenWorld
+        XCTAssertTrue(frozen.contains("The road bends."))
+        XCTAssertTrue(frozen.hasSuffix("Kit bars the mill door as the bells stop."), "the last words come last, without the scene line")
+        XCTAssertFalse(frozen.contains("A) Walk on"))
+        XCTAssertTrue(ContextBuilder.fullEntries(in: frozen, world: session.world).isSuperset(of: ["old-mill", "miller"]),
+                      "where the chapter stopped, and who is there, come in full")
+        XCTAssertTrue(client.requests[2].instructions.sections.last?.text.contains(frozen) ?? false)
+        session.send("I listen.")
+        await session.turnTask?.value
+        XCTAssertEqual(client.requests[3].instructions, client.requests[2].instructions, "the same for the whole chapter")
+        let reopened = GameSession(story: session.story, settings: settings, narrator: narrator, listener: listener, table: table,
+                                   cloud: cloud, platform: platform, pictures: pictures, store: store)
+        XCTAssertEqual(reopened.frozenWorld, frozen, "and after the story is opened again")
+        XCTAssertEqual(reopened.instructions, session.instructions)
+    }
+
+    /// Stepping back into the chapter before and playing on: the next chapter starts from the new last scene.
+    func testANewLastSceneReplacesTheOldOneAfterSteppingBack() async throws {
+        let client = playing([.text(Self.turnReply), .text("Kit bars the mill door."), .text(Self.turnReply),
+                              .text("Kit leaves the mill by the river."), .text(Self.turnReply)])
+        let session = makeSession(world: World())
+        for move in ["I walk.", "I bar the door."] {
+            session.send(move)
+            await session.turnTask?.value
+        }
+        session.beginNextChapter()
+        await session.turnTask?.value
+        XCTAssertTrue(session.frozenWorld.contains("Kit bars the mill door."))
+        let point = try XCTUnwrap(session.rewindList.first { $0.label.contains("I bar the door") })
+        session.performUndo(point.id, redo: false)
+        XCTAssertEqual(session.story.chapter, 1)
+        session.send("I leave.")
+        await session.turnTask?.value
+        session.beginNextChapter()
+        await session.turnTask?.value
+        XCTAssertNil(session.error)
+        XCTAssertEqual(client.requests.count, 5)
+        XCTAssertTrue(session.frozenWorld.contains("Kit leaves the mill by the river."))
+        XCTAssertFalse(session.frozenWorld.contains("Kit bars the mill door."))
+    }
+
+    /// Chapter 1 can end before the DM saved a bible: the last scene is then all the next chapter has.
+    func testTheLastSceneGoesOverWithoutABible() async throws {
+        let client = playing([.text("The road bends.\n[[scene: a road at dusk | cast: kit | place: road]]"), .text(Self.turnReply)])
+        let story = store.createStory(title: "The Lantern Road", bible: "")
+        let session = GameSession(story: story, settings: settings, narrator: narrator, listener: listener, table: table,
+                                  cloud: cloud, platform: platform, pictures: pictures, store: store)
+        session.send("I walk.")
+        await session.turnTask?.value
+        session.beginNextChapter()
+        await session.turnTask?.value
+        XCTAssertNil(session.error)
+        let sent = client.requests[1].instructions.sections.last?.text ?? ""
+        XCTAssertTrue(sent.contains(ContextBuilder.lastSceneHead))
+        XCTAssertTrue(sent.contains("The road bends."))
+    }
+
     func testRecallSendsAnEntryThePlayerNamesOnceAndHidesIt() async throws {
         let client = playing([.text(Self.turnReply), .text(Self.turnReply)])
         var w = World()
