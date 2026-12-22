@@ -677,7 +677,7 @@ final class GameSession: ObservableObject {
             if visualGuide.entry(k) == nil, !hidden.contains(k), !withheld.contains(WorldRules.fold(name)) {
                 return Speaker(key: k, name: name, description: nil)
             }
-            let named = told.contains { StoryText.stripTags($0).range(of: name, options: .caseInsensitive) != nil }
+            let named = told.contains { WorldRules.says(StoryText.stripTags($0), name) }
             return Speaker(key: k, name: named ? name : "Someone not named yet", description: nil)
         }
         for e in looks where e.kind == "character" && voices[e.key] == nil {

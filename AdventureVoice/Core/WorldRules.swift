@@ -242,9 +242,11 @@ enum WorldRules {
                 if t.isEmpty { emptied.append(field) } else { apply(t) }
             }
             text(p.name, "name") { e.name = $0 }
-            if e.source == .keeper, e.known.isEmpty, source != .keeper, !(p.known ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                // The DM's own words take the place of the answers players got to their look-ups. Having asked isn't
-                // knowing: who knows it now is what this patch says.
+            let writes = !(p.known ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            let open = e.tableKnows || e.common, opens = p.revealed == true || p.common == true
+            if e.source == .keeper, source != .keeper, (writes && e.known.isEmpty && (open || opens)) || (opens && !open && (writes || !e.known.isEmpty)) {
+                // Once the whole table reads the DM's own words, they take the place of the answers players got to their
+                // look-ups. Until then each asker keeps the answer they were given, which says nothing new.
                 e.knownBy.removeAll { $0.version != nil && ($0.names ?? []).isEmpty }
             }
             text(p.known, "known") { e.known = $0 }
@@ -343,6 +345,9 @@ enum WorldRules {
         let t = " " + fold(text) + " "
         return world.entries.filter { e in !e.isRetired && e.allNames.contains { mentions(t, fold($0)) } }
     }
+
+    /// Whether a text says a name, as whole words ("Ash" isn't in "ashes").
+    static func says(_ text: String, _ name: String) -> Bool { mentions(" " + fold(text), fold(name)) }
 
     private static func mentions(_ padded: String, _ name: String) -> Bool {
         guard !name.isEmpty else { return false }

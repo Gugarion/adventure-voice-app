@@ -157,7 +157,8 @@ extension GameSession {
             let name = set.names[key] ?? key
             set.names[key] = nil
             guard !Self.hasSpoken(key, in: told), let voice = set.characters.removeValue(forKey: key) else { continue }
-            if let clip = CustomVoices.voice(voice.voice), clip.transcript.range(of: name, options: .caseInsensitive) != nil {
+            if let clip = CustomVoices.voice(voice.voice),
+               withheld.union([name]).contains(where: { WorldRules.says(clip.transcript, $0) }) {
                 naming.insert(voice.voice)
             }
         }

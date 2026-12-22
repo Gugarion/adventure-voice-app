@@ -175,11 +175,16 @@ final class LeakTests: XCTestCase {
     func testHavingAskedIsntKnowing() {
         var e = WorldEntry(id: "bram", kind: .custom, name: "Bram", knownBy: [.init(character: "kit", version: "The smith you met.")])
         e.source = .keeper
-        // Only Mira learns the truth: Kit, who once looked the name up, doesn't read it.
+        // Only Mira learns the truth: Kit, who once looked the name up, keeps the answer they got and nothing more.
         let w = WorldRules.apply([.init(id: "bram", known: "The king's brother.", knownBy: [.init(character: "mira")])],
                                  to: World(entries: [e]), by: .dm, chapter: 1).world
         XCTAssertEqual(WorldRules.text(of: w.entries[0], for: "mira", openWorld: false), "The king's brother.")
-        XCTAssertNil(WorldRules.text(of: w.entries[0], for: "kit", openWorld: false))
+        XCTAssertEqual(WorldRules.text(of: w.entries[0], for: "kit", openWorld: false), "The smith you met.")
+        // Told to the whole table later, it reads the same for everyone.
+        let told = WorldRules.apply([.init(id: "bram", revealed: true)], to: w, by: .dm, chapter: 1).world
+        XCTAssertEqual(WorldRules.text(of: told.entries[0], for: "kit", openWorld: false), "The king's brother.")
+        XCTAssertTrue(WorldRules.says("I am Ash.", "Ash"))
+        XCTAssertFalse(WorldRules.says("Only ashes are left.", "Ash"))
         // With a secret or a private name on it, it's hidden like anything else.
         XCTAssertTrue(e.isLookUp)
         e.secret = "He is the king's brother."
