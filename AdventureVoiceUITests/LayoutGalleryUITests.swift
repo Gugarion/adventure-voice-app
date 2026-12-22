@@ -92,7 +92,7 @@ final class LayoutGalleryUITests: XCTestCase {
             XCTAssertTrue(latest.waitForExistence(timeout: 5), "\(place): no way back to the latest turn")
             if latest.exists { latest.tap() }
             XCTAssertTrue(shows("Ser Aldous").waitForExistence(timeout: 10), "\(place): the jump didn't reach the latest turn")
-            // At the end of the story, a new move is followed.
+            // At the end of the story, a new move is followed, down to the thinking row under it.
             swipes = 0
             while latest.exists, swipes < 20 { app.swipeUp(velocity: 3000); swipes += 1 }
             XCTAssertFalse(latest.exists, "\(place): \(swipes) swipes never reached the end")

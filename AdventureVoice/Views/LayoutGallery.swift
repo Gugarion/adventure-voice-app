@@ -93,7 +93,9 @@ struct LayoutGallery: View {
                         Button("Add a move") {
                             let session = Self.longChapter
                             session.entries.append(.init(id: (session.entries.last?.id ?? 0) + 1, role: .player, text: PlayStageSample.newMove))
+                            session.phase = .thinking       // as after a real move: the thinking row comes in too
                         }
+                        .font(.system(size: 11))            // small at every text size, clear of the swipes
                     }
             } else if screen == .playJoined {
                 NavigationStack {

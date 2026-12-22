@@ -14,7 +14,7 @@ final class RowActionRulesTests: XCTestCase {
     static let piece = "RowActions.swift"
     /// Long-press menus allowed elsewhere, each with a visible way to the same actions or too small for a button:
     /// the turn text (TurnActionsMenu) on the host and joined phones, and the PartyBar chips.
-    static let contextMenuExempt: [String: Int] = ["PlayView.swift": 1, "JoinTableView.swift": 1, "PartyViews.swift": 1]
+    static let contextMenuExempt: [String: Int] = ["PastTurnView.swift": 1, "PartyViews.swift": 1]
 
     func appLines() throws -> [[Line]] {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()

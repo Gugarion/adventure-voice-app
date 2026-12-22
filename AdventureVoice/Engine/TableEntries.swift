@@ -62,10 +62,18 @@ extension GameSession {
 
     /// The move that answered each DM turn, by the turn's id. Not a vote's: its own card shows what went ahead.
     static func replies(_ entries: [Entry]) -> [Int: String] {
+        replies(entries.map { (id: $0.id, dm: $0.role == .dm, text: $0.text, vote: $0.result != nil) })
+    }
+
+    static func replies(_ entries: [TableEntry]) -> [Int: String] {
+        replies(entries.map { (id: $0.id, dm: $0.dm, text: $0.text, vote: $0.result != nil) })
+    }
+
+    private static func replies(_ rows: [(id: Int, dm: Bool, text: String, vote: Bool)]) -> [Int: String] {
         var out: [Int: String] = [:]
-        var next: Entry?
-        for e in entries.reversed() {
-            if e.role == .player { next = e } else if let next, next.result == nil { out[e.id] = next.text }
+        var next: (text: String, vote: Bool)?
+        for r in rows.reversed() {
+            if !r.dm { next = (text: r.text, vote: r.vote) } else if let next, !next.vote { out[r.id] = next.text }
         }
         return out
     }

@@ -167,17 +167,19 @@ extension View {
     func stageRow(_ id: Int) -> some View { modifier(StageRow(id: id)) }
 
     /// For the whole story inside its scroll view: keeps `atBottom`, and tells the stage when the story is at its top.
-    /// `left` runs when the reader leaves the bottom.
+    /// `keepsUp` is whether the reader was at the end and hasn't moved: then what comes next is followed.
+    /// `left` runs when the end goes out of view.
     ///
     /// The rows go in a plain VStack. A LazyVStack guesses the height of rows off screen, and scrolling back up to a
     /// long turn made it correct its guesses forever, which froze the screen.
-    func storyEnds(atBottom: Binding<Bool>, left: @escaping () -> Void = {}) -> some View {
-        modifier(StoryEnds(atBottom: atBottom, left: left))
+    func storyEnds(atBottom: Binding<Bool>, keepsUp: Binding<Bool> = .constant(true), left: @escaping () -> Void = {}) -> some View {
+        modifier(StoryEnds(atBottom: atBottom, keepsUp: keepsUp, left: left))
     }
 }
 
 private struct StoryEnds: ViewModifier {
     @Binding var atBottom: Bool
+    @Binding var keepsUp: Bool
     let left: () -> Void
     @Environment(\.stageReading) private var reading
     @Environment(\.storyWindow) private var window
@@ -196,10 +198,11 @@ private struct StoryEnds: ViewModifier {
         } action: { now in
             reading?.model.set(atTop: now.ends.top)
             if now.ends.bottom { rest.top = now.top }
-            let stays = SceneStageRules.staysAtBottom(was: atBottom, reached: now.ends.bottom, storyTop: now.top, rest: rest.top)
-            guard stays != atBottom else { return }
-            atBottom = stays
-            if !stays { left() }
+            let stays = SceneStageRules.staysAtBottom(was: keepsUp, reached: now.ends.bottom, storyTop: now.top, rest: rest.top)
+            if stays != keepsUp { keepsUp = stays }
+            guard now.ends.bottom != atBottom else { return }
+            atBottom = now.ends.bottom
+            if !now.ends.bottom { left() }
         }
     }
 }

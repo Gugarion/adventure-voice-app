@@ -3,8 +3,9 @@ import ImagePlayground
 
 struct PlayView: View {
     @StateObject var session: GameSession
-    @State private var atBottom = true
-    @State private var followingTurn = false       // a turn started streaming while the reader was at the latest
+    @State private var atBottom = true             // the story's end is in view
+    @State private var keepsUp = true              // the reader hasn't moved away from it
+    @State private var followingTurn = false       // a move or a streaming turn is being followed
     @State private var codexAt: CodexStart?             // the Codex, and where it opens
     @State private var countWhenLeft = 0
     @State private var setupOpen = false           // session zero's turns shown above Chapter 1
@@ -52,7 +53,7 @@ struct PlayView: View {
                                   replies: [Int: String]) -> some View {
         let isLatest = entry.id == session.latestDMTurn?.id
         if entry.role == .player {
-            MoveView(entry: entry).equatable()
+            MoveView(text: entry.text, result: entry.result, fate: entry.fate).equatable()
         } else if isLatest || session.party.choice?.turn == entry.id {
             EntryView(entry: entry, session: session, names: names, sheets: sheets, links: links, isLatest: isLatest,
                       ask: { asking = AskRequest(about: $0) },
@@ -67,15 +68,17 @@ struct PlayView: View {
         let options = session.options(for: entry)
         let reactions = options.isEmpty ? [:] : session.optionReactions.filter { $0.key.hasPrefix("\(entry.id):") }
         let players = reactions.isEmpty ? [] : session.party.players
-        let speaks = entry.parsed?.speech.isEmpty == false
-        return PastTurnView(entry: entry, names: speaks ? names : [:], sheets: speaks ? sheets : [:], links: links,
+        let passage = entry.parsed?.body ?? entry.text, speech = entry.parsed?.speech ?? []
+        return PastTurnView(id: entry.id, text: passage, speech: speech, notes: entry.notes,
+                            identifier: entry.dmTurn.map { "storyTurn\($0)" } ?? "",
+                            names: speech.isEmpty ? [:] : names, sheets: speech.isEmpty ? [:] : sheets, links: links,
                             narrator: session.phoneNarrator, options: options, reply: reply, revised: session.isRetouched(entry),
                             reviseTitle: session.reviseTitle, reactions: reactions,
                             players: Dictionary(players.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }),
                             faces: reactions.isEmpty ? [:] : session.faceRecipes,
-                            drawn: entry.dmTurn.map { session.pictures(chapter: session.story.chapter, turn: $0) } ?? [],
+                            drawn: AnyHashable(entry.dmTurn.map { session.pictures(chapter: session.story.chapter, turn: $0) } ?? []),
                             pictures: pictureActions(entry),
-                            ask: { asking = AskRequest(about: $0) }, retouch: { retouching = entry }, readAgain: { session.speak(entry) })
+                            ask: { asking = AskRequest(about: passage) }, retouch: { retouching = entry }, readAgain: { session.speak(entry) })
             .equatable()
     }
 
@@ -231,7 +234,11 @@ struct PlayView: View {
                             Color.clear.frame(height: 1).id("bottom")
                         }
                         .padding()
-                        .storyEnds(atBottom: $atBottom) { countWhenLeft = session.entries.count }
+                        .storyEnds(atBottom: $atBottom, keepsUp: $keepsUp) { countWhenLeft = session.entries.count }
+                    }
+                    // The reader moving the story themselves ends following a move; a turn streaming in still opens at its start.
+                    .onScrollPhaseChange { _, phase in
+                        if phase == .interacting && !session.streaming { followingTurn = false }
                     }
                     // Lore terms in the story are links that open their entry.
                     .environment(\.openURL, OpenURLAction { url in
@@ -276,12 +283,17 @@ struct PlayView: View {
                             }
                             return
                         }
-                        guard atBottom || followingTurn, let last = session.entries.last else { return }
-                        if last.role == .dm { followingTurn = false }
+                        guard keepsUp || followingTurn, let last = session.entries.last else { return }
+                        // After a move the reply is followed too, wherever the scroll to the move has got to.
+                        followingTurn = last.role != .dm
                         // A new DM turn opens at its start; a player's message just keeps the bottom in view.
                         withAnimation(reduceMotion ? nil : .default) {
                             if last.role == .dm { proxy.scrollTo(last.id, anchor: .top) } else { proxy.scrollTo("bottom", anchor: .bottom) }
                         }
+                    }
+                    // The thinking row arrives just after the move, while the page may still be scrolling to it.
+                    .onChange(of: session.phase == .thinking) { _, thinking in
+                        if thinking && (keepsUp || followingTurn) { withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo("bottom", anchor: .bottom) } }
                     }
                     // A notice about a scene's picture takes the reader to its turn.
                     .onChange(of: scrollTarget) { _, id in
@@ -291,7 +303,7 @@ struct PlayView: View {
                     }
                     // A turn streaming in shows from its start; the reader scrolls on from there.
                     .onChange(of: session.streaming) { _, streaming in
-                        if streaming && atBottom { followingTurn = true; withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo("live", anchor: .top) } }
+                        if streaming && (keepsUp || followingTurn) { followingTurn = true; withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo("live", anchor: .top) } }
                     }
                 }
             } floating: {
@@ -648,100 +660,6 @@ struct PlayView: View {
     }
 }
 
-/// A player's move, or how a vote ended.
-private struct MoveView: View, Equatable {
-    let entry: GameSession.Entry
-
-    var body: some View {
-        VStack(alignment: .trailing, spacing: 4) {
-            if let result = entry.result {
-                ChoiceResultCard(result: result)
-            } else {
-                Text(entry.text)
-                    .padding(10)
-                    .background(.theme(.accent, 0.18), in: RoundedRectangle(cornerRadius: 12))
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-            }
-            // The fate check drawn for this move, before the DM wrote what happened.
-            if let fate = entry.fate {
-                Text(FateCheck.shown(fate))
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-            }
-        }
-    }
-}
-
-/// An earlier DM turn. A long chapter has every turn on the page, so it holds only values and is drawn again only
-/// when one of them changes (use with `.equatable()`).
-private struct PastTurnView: View, Equatable {
-    let entry: GameSession.Entry
-    let names: [String: String]
-    let sheets: [String: URL]
-    let links: [NameLink]
-    let narrator: Narrator
-    let options: [TurnOption]
-    let reply: String?                      // the move that answered it
-    let revised: Bool
-    let reviseTitle: String?
-    let reactions: [String: [String]]       // the ones left on this turn's options
-    let players: [UUID: String]
-    let faces: [String: FaceRecipe]
-    let drawn: [Illustration]               // its pictures: what `pictures` works on
-    let pictures: PictureActions
-    let ask: (String) -> Void
-    let retouch: () -> Void
-    let readAgain: () -> Void
-
-    static func == (a: Self, b: Self) -> Bool {
-        a.entry == b.entry && a.names == b.names && a.sheets == b.sheets && a.links == b.links && a.narrator === b.narrator
-            && a.options == b.options && a.reply == b.reply && a.revised == b.revised && a.reviseTitle == b.reviseTitle
-            && a.reactions == b.reactions && a.players == b.players && a.faces == b.faces && a.drawn == b.drawn
-            && a.pictures.offers == b.pictures.offers
-    }
-
-    var body: some View {
-        let passage = entry.parsed?.body ?? entry.text
-        VStack(alignment: .leading, spacing: 10) {
-            TurnText(text: passage, speech: entry.parsed?.speech ?? [], names: names, sheets: sheets, links: links,
-                     narrator: narrator, active: false, identifier: entry.dmTurn.map { "storyTurn\($0)" } ?? "")
-                .equatable()
-                .passageMenu(passage, ask: ask, revise: revise)
-            DMNoteLines(notes: entry.notes)
-            TurnActionsMenu(ask: { ask(passage) }, copy: { UIPasteboard.general.string = passage }, revise: revise,
-                            pictures: pictures, readAgain: readAgain, report: passage)
-            if revised { RevisedLabel() }
-            if let picked = reply.flatMap({ TurnOption.picked(options, reply: $0) }) {
-                // Older turns keep only what was picked, as one line.
-                Label("\(picked.letter)) \(picked.text)", systemImage: "checkmark")
-                    .font(.callout).foregroundStyle(.secondary)
-            }
-            PastOptionReactions(all: reactions, turn: entry.id, names: players, face: { faces[$0] })
-        }
-    }
-
-    private var revise: (title: String, run: () -> Void)? { reviseTitle.map { (title: $0, run: retouch) } }
-}
-
-private extension View {
-    /// What a long press on a passage offers.
-    func passageMenu(_ passage: String, ask: @escaping (String) -> Void, revise: (title: String, run: () -> Void)?) -> some View {
-        // Exempt from row actions (RowActionRulesTests): the visible TurnActionsMenu carries the same actions.
-        contextMenu {
-            Button("Ask about this", systemImage: "questionmark.bubble") { ask(passage) }
-            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = passage }
-            if let revise { Button(revise.title, systemImage: "pencil.line", action: revise.run) }
-        }
-    }
-}
-
-private struct RevisedLabel: View {
-    var body: some View {
-        Label("Revised", systemImage: "pencil.line").font(.caption2).foregroundStyle(.secondary)
-    }
-}
-
 private extension GameSession {
     /// "That's not what Mara would do", when Your call is on and someone here plays.
     var reviseTitle: String? {
@@ -789,7 +707,7 @@ private struct EntryView: View {
                      identifier: entry.dmTurn.map { "storyTurn\($0)" } ?? "")
                 .equatable()
                 .tourSpot(.story, active: isLatest)
-                .passageMenu(passage, ask: ask, revise: revise)
+                .passageMenu(passage, ask: { ask(passage) }, revise: revise, pictures: pictures(entry))
             DMNoteLines(notes: entry.notes)
             if !(isLatest && session.streaming) {
                 TurnActionsMenu(ask: { ask(passage) }, copy: { UIPasteboard.general.string = passage }, revise: revise,
