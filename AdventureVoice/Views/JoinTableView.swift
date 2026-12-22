@@ -323,7 +323,8 @@ struct GuestPlayView: View {
     @State private var statsAsked = false
     @State private var loreShown: PlayView.LoreLink?
     @State private var atBottom = true
-    @State private var openChapter: Int?               // the chapter on screen, to tell a new one from a step back
+    /// Where the story ends: turns count from 0 again in a new chapter, so both tell a new turn from a step back.
+    private struct StoryEnd: Equatable { var chapter: Int; var last: Int? }
     @State private var stageWanted: Bool?              // whether this chapter has a stage (SceneStageRules.restingMode)
     @AppStorage("smallPicture") private var smallPicture = false
     @Environment(\.dynamicTypeSize) private var textSize
@@ -403,19 +404,21 @@ struct GuestPlayView: View {
                         if let id = state.entries.last(where: \.dm)?.id { proxy.scrollTo(id, anchor: .top) }
                         else { proxy.scrollTo("bottom", anchor: .bottom) }
                     }
-                    .onChange(of: state.entries.last?.id) { before, now in
+                    .onChange(of: StoryEnd(chapter: state.chapter, last: state.entries.last?.id)) { old, end in
+                        let before = old.last, now = end.last, newChapter = old.chapter != end.chapter
                         // VoiceOver hears that a turn arrived and moves to it.
-                        if (now ?? -1) > (before ?? -1), UIAccessibility.isVoiceOverRunning, let last = state.entries.last, last.dm {
+                        if newChapter || (now ?? -1) > (before ?? -1), UIAccessibility.isVoiceOverRunning, let last = state.entries.last, last.dm {
                             UIAccessibility.post(notification: .announcement, argument: "New turn")
                             focusedTurn = last.id
                         }
-                        let newChapter = openChapter != state.chapter
-                        openChapter = state.chapter
-                        if let before, (now ?? -1) < before {
+                        if newChapter || (now ?? -1) < (before ?? -1) {
                             // The story stepped back, or a new chapter began. As on the host's phone, an animated jump
                             // while the lazy list re-measures can freeze the screen: let it settle, then jump once.
+                            // Someone rereading an earlier turn keeps their place when the story only steps back.
+                            let reading = !newChapter && !atBottom && !followingTurn
                             followingTurn = false
-                            lastWhenLeft = min(lastWhenLeft, now ?? 0)
+                            lastWhenLeft = newChapter ? -1 : min(lastWhenLeft, now ?? -1)
+                            if reading { return }
                             let opening = newChapter ? state.entries.last(where: \.dm)?.id : nil
                             Task { @MainActor in
                                 try? await Task.sleep(nanoseconds: 300_000_000)
@@ -470,13 +473,11 @@ struct GuestPlayView: View {
                 .equatable()
                 .tourSpot(.storyMenu)
         }
-        // Settled when the screen opens and when a chapter begins; after that a picture only ever brings the stage.
-        .onAppear {
-            if stageWanted == nil { stageWanted = picturesExpected }
-            if openChapter == nil { openChapter = state.chapter }
-        }
+        // Settled when the screen opens and when a chapter begins; after that only the host turning pictures on, or
+        // asking for one here, brings the stage: never one that just arrived.
+        .onAppear { if stageWanted == nil { stageWanted = picturesExpected } }
         .onChange(of: state.chapter) { _, _ in stageWanted = picturesExpected }
-        .onChange(of: picturesExpected) { _, now in if now { stageWanted = true } }
+        .onChange(of: state.picturesOn) { _, on in if on == true { stageWanted = true } }
         .window(isPresented: $showInbox) { GuestInbox(guest: guest, player: me) }
         .window(isPresented: $showSecret) { SecretMove(guest: guest) }
         .window(item: $asking) { GuestAskView(guest: guest, request: $0) }
@@ -658,7 +659,7 @@ struct GuestPlayView: View {
     private var stageResting: SceneStageRules.Mode {
         SceneStageRules.restingMode(wanted: stageWanted ?? picturesExpected, small: smallPicture,
                                     accessibilityText: textSize.isAccessibilitySize,
-                                    gathering: state.lobby == true || state.interview != nil)
+                                    gathering: state.lobby == true || state.settingUp == true || state.interview != nil)
     }
 
     /// Pictures go by the entry they belong to here, where the host's phone uses the turn's number.
@@ -671,18 +672,23 @@ struct GuestPlayView: View {
             content.picture = StageContent.Picture(url: url, caption: SceneStageRules.caption(entry.text))
         }
         if let section {
-            if guest.missingPictures.contains(where: { $0.entry == section.id && !guest.pictureTries.gaveUp($0.id) }) {
-                content.status = "Picture on its way"
-            }
+            if pictureComing(section.id) { content.status = "Picture on its way" }
             content.actions = pictureActions(section.id)
         }
         return content
     }
 
-    /// What this phone can do about a turn's picture: ask the host's phone for one, when it paints and there is none.
+    /// The host has a picture for this turn and this phone is still fetching it.
+    private func pictureComing(_ entry: Int) -> Bool {
+        guard let p = state.pictures.first(where: { $0.entry == entry }) else { return false }
+        return !guest.pictureTries.gaveUp(p.id) && pictureURL(for: entry) == nil
+    }
+
+    /// What this phone can do about a turn's picture: ask the host's phone for one, when it paints and there is none
+    /// here or on its way.
     private func pictureActions(_ entry: Int) -> PictureActions {
-        guard state.canPaint == true, !state.pictures.contains(where: { $0.entry == entry }) else { return PictureActions() }
-        return PictureActions(paint: (title: "Ask for a picture", run: { guest.send(.wantPicture(entry)) }))
+        guard state.canPaint == true, pictureURL(for: entry) == nil, !pictureComing(entry) else { return PictureActions() }
+        return PictureActions(paint: (title: "Ask for a picture", run: { stageWanted = true; guest.send(.wantPicture(entry)) }))
     }
 
     private var controls: some View {

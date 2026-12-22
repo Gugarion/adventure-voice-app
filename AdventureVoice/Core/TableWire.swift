@@ -119,6 +119,7 @@ struct TableState: Codable {
     var hiddenVotes: Bool? = nil                 // votes stay hidden until everyone has voted
     var ceiling: [String: Int]? = nil            // the host's content limits for the whole table
     var canPaint: Bool? = nil                    // the host's phone paints pictures by itself, so a player can ask for one
+    var settingUp: Bool? = nil                   // session zero is running, on whichever phone (nil: no)
     var picturesOn: Bool? = nil                  // the story gets pictures by itself (nil: an older host, which doesn't say)
     var takeBack: Bool? = nil                    // this player has a move they can take back now
     var tableRules: TableRules? = nil            // the story's table rules, Open world included (read-only here)
