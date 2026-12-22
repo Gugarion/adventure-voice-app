@@ -91,6 +91,7 @@ final class LayoutGalleryUITests: XCTestCase {
                 checkPictures(app, where: "\(screen) at \(short), page \(page)")
                 app.swipeUp()
             }
+            if screen == "playJoined" { checkStageFollows(app, where: "\(screen) at \(short)") }
             app.terminate()
         }
     }
@@ -109,6 +110,14 @@ final class LayoutGalleryUITests: XCTestCase {
             : NSPredicate(format: "identifier == 'storyStage.picture' AND label BEGINSWITH 'Ser Aldous'")
         XCTAssertTrue(app.descendants(matching: .any).matching(wanted).firstMatch.waitForExistence(timeout: 5),
                       "\(place): the stage shows \"\(self.stage(app).label)\" (\(self.stage(app).identifier)), not the turn being read")
+    }
+
+    /// Scrolled back up to the first turn, the stage shows that turn's picture again.
+    private func checkStageFollows(_ app: XCUIApplication, where place: String) {
+        let first = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier == 'storyStage.picture' AND label BEGINSWITH 'Rain drums'")).firstMatch
+        for _ in 1...8 where !first.waitForExistence(timeout: 1.5) { app.swipeDown() }
+        XCTAssertTrue(first.exists, "\(place): scrolled back to the first turn, the stage shows \"\(self.stage(app).label)\"")
     }
 
     private func stage(_ app: XCUIApplication) -> XCUIElement {

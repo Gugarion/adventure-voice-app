@@ -122,6 +122,7 @@ struct TableState: Codable {
     var canPaint: Bool? = nil                    // the host's phone paints pictures by itself, so a player can ask for one
     var speakers: [String: String]? = nil        // the names of the speakers in `entries` and `live`, by key
     var liveSpeech: [SpeechMark]? = nil          // who says which words of `live`
+    var settingUp: Bool? = nil                   // session zero is running, on whichever phone (nil: no)
     var picturesOn: Bool? = nil                  // the story gets pictures by itself (nil: an older host, which doesn't say)
     var takeBack: Bool? = nil                    // this player has a move they can take back now
     var tableRules: TableRules? = nil            // the story's table rules, Open world included (read-only here)
