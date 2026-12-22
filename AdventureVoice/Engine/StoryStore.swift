@@ -735,7 +735,7 @@ struct Lossy<T: Decodable>: Decodable {
 extension StoryMeta {
     enum CodingKeys: String, CodingKey {
         case id, title, chapter, chapterComplete, created, updated, universeID, universeSummary, openingNote, contextTokens
-        case narratorVoice, inSessionZero
+        case narratorVoice, lobby, inSessionZero
     }
 
     init(from decoder: Decoder) throws {
@@ -751,12 +751,13 @@ extension StoryMeta {
         openingNote = try c.decodeIfPresent(String.self, forKey: .openingNote)
         contextTokens = try c.decodeIfPresent(Int.self, forKey: .contextTokens)
         narratorVoice = try? c.decodeIfPresent(VoiceProfile.self, forKey: .narratorVoice)
+        lobby = try? c.decodeIfPresent(Bool.self, forKey: .lobby)
         inSessionZero = try? c.decodeIfPresent(Bool.self, forKey: .inSessionZero)
     }
 }
 
 extension Illustration {
-    enum CodingKeys: String, CodingKey { case id, chapter, turn, scene, cast, place, shot, focus, file, backend, created, chosen, draft }
+    enum CodingKeys: String, CodingKey { case id, chapter, turn, scene, cast, place, shot, focus, view, file, backend, created, chosen, draft }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -768,6 +769,7 @@ extension Illustration {
         place = try c.decodeIfPresent(String.self, forKey: .place)
         shot = try c.decodeIfPresent(String.self, forKey: .shot)
         focus = try c.decodeIfPresent([String].self, forKey: .focus) ?? []
+        view = try c.decodeIfPresent(String.self, forKey: .view)
         file = try c.decode(String.self, forKey: .file)
         backend = try c.decodeIfPresent(String.self, forKey: .backend) ?? ""
         created = try c.decodeIfPresent(Date.self, forKey: .created) ?? Date()

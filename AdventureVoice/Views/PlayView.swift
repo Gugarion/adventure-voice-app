@@ -759,10 +759,12 @@ struct StoredImage: View {
     /// What it shows, for VoiceOver (a scene's description, or a character's name).
     var description: String? = nil
     @Environment(\.windows) private var windows
+    /// A file whose header reads but whose picture doesn't.
+    @State private var unreadable: PictureFile?
 
     var body: some View {
-        if let ui = UIImage(contentsOfFile: url.path) {
-            let picture = framed(Image(uiImage: ui).resizable())
+        if let file = PictureLoader.shared.file(at: url), file != unreadable {
+            let picture = framed(file)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
                 .accessibilityLabel(description ?? "Picture")
                 .accessibilityIdentifier(Self.identifier)
@@ -771,7 +773,11 @@ struct StoredImage: View {
                     .contentShape(Rectangle())
                     // A sheet rather than a full-screen cover: a cover can end the play screen's narration. It opens
                     // from the screen's root: a picture sits in rows and carousel pages, which come and go (WindowHost).
-                    .onTapGesture { windows.show { PictureViewer(image: ui) } }
+                    .onTapGesture {
+                        // The viewer zooms, so it gets the whole file, not the copy decoded for this frame.
+                        guard let full = UIImage(contentsOfFile: url.path) else { return }
+                        windows.show { PictureViewer(image: full) }
+                    }
                     .accessibilityAddTraits(.isButton)
                     .accessibilityHint("Opens the picture full screen")
             } else {
@@ -794,17 +800,59 @@ struct StoredImage: View {
     /// Fit shows the whole picture inside the space it's given. Fill covers exactly that space and crops the rest:
     /// the picture sits in an overlay of a clear box the size of the frame, so a picture of another shape (such as
     /// a wide three-pose character sheet in a square slot) never spills out over what's beside it.
-    @ViewBuilder private func framed(_ image: Image) -> some View {
+    /// The box has its size before the picture is decoded, so nothing moves when it arrives.
+    @ViewBuilder private func framed(_ file: PictureFile) -> some View {
+        let content = GeometryReader { box in
+            PictureContent(file: file, fill: !fit, box: box.size, failed: { unreadable = file })
+        }
         if fit {
-            image.aspectRatio(contentMode: .fit).frame(maxWidth: .infinity)
+            Color.clear
+                .aspectRatio(CGFloat(file.size.width) / CGFloat(file.size.height), contentMode: .fit)
+                .overlay { content }
+                .accessibilityElement(children: .ignore)
+                .accessibilityAddTraits(.isImage)
+                .frame(maxWidth: .infinity)
         } else {
             Color.clear
-                .overlay { image.aspectRatio(contentMode: .fill) }
+                .overlay { content }
                 .clipped()
                 // One picture element the size of the box, not the uncropped picture inside it.
                 .accessibilityElement(children: .ignore)
                 .accessibilityAddTraits(.isImage)
         }
+    }
+}
+
+/// The pixels of a StoredImage, decoded for the box it was given.
+private struct PictureContent: View {
+    let file: PictureFile
+    let fill: Bool
+    let box: CGSize
+    let failed: () -> Void
+    @Environment(\.displayScale) private var scale
+    /// Held only while on screen, so the shared cache's limit is what bounds memory.
+    @State private var held: (url: URL, image: UIImage)?
+
+    var body: some View {
+        let request = PictureSizeRules.decodeSize(file: file.size, width: Double(box.width), height: Double(box.height),
+                                                  scale: Double(scale), fill: fill)
+            .map { PictureRequest(file: file, decode: $0) }
+        // The cache answers during this pass (no flash); what's held stays up while a new size or painting decodes.
+        let image = request.flatMap { PictureLoader.shared.cached($0) } ?? (held?.url == file.url ? held?.image : nil)
+        Color.clear
+            .overlay {
+                if let image {
+                    Image(uiImage: image).resizable().aspectRatio(contentMode: fill ? .fill : .fit)
+                }
+            }
+            .frame(width: box.width, height: box.height)
+            .task(id: request) {
+                guard let request else { return }
+                let loaded = await PictureLoader.shared.load(request)
+                guard !Task.isCancelled else { return }
+                if let loaded { held = (file.url, loaded) } else { failed() }
+            }
+            .onDisappear { held = nil }
     }
 }
 

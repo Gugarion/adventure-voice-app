@@ -71,11 +71,17 @@ jobs:
           if-no-files-found: ignore
 
   # Layout check: the sample screens on an iPhone simulator at large text sizes. Pictures of every screen are
-  # uploaded as the "layout-shots" artifact, pass or fail. Free on a public repository.
+  # uploaded as the "layout-shots-1" and "layout-shots-2" artifacts, pass or fail. Free on a public repository.
+  # Two halves side by side: one job for everything neared its time limit.
   layout:
+    name: layout (${{ matrix.half }})
     runs-on: macos-latest
-    # Took 54 min on 2026-12-14 with every screen at three sizes; each new screen adds a few minutes.
+    # One job took up to 72 min; each new screen adds a few minutes.
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        half: [1, 2]
     steps:
       - uses: actions/checkout@v4
       - name: Use the newest Xcode on the runner
@@ -89,7 +95,17 @@ jobs:
           TEAM_ID: ""
         run: xcodegen generate
       - name: Open the sample screens at large text sizes
+        env:
+          HALF: ${{ matrix.half }}
         run: |
+          # Half 1 runs only these; half 2 skips only these, so it gets every other test, a newly added one too.
+          FIRST_HALF="testPictures testSummary testLobby testFaces testFaceSection testTips testSheetFix
+            testNamePageGuest testTableRules testTableRulesWizard testCodexGuest testPrivacy testSharedScreen
+            testThemeEditor testTours testUniverse testUniverseEraGone testRowActions testSharedScreenInStarlight"
+          PICK=-skip-testing
+          if [ "$HALF" = 1 ]; then PICK=-only-testing; fi
+          SELECT=()
+          for t in $FIRST_HALF; do SELECT+=("$PICK:AdventureVoiceUITests/LayoutGalleryUITests/$t"); done
           # The newest iPhone Pro Max simulator on the runner (the biggest phone, like the one it's played on).
           DEVICE=$(xcrun simctl list devices available | grep -E "iPhone [0-9]+ Pro Max" | tail -1 \
                    | sed -E 's/^ *(iPhone [^(]*[^ (]) *\(.*/\1/')
@@ -99,6 +115,7 @@ jobs:
           TEST_RUNNER_LAYOUT_SHOTS_DIR="$RUNNER_TEMP/layout-shots" \
           xcodebuild -project AdventureVoice.xcodeproj -scheme AdventureVoiceLayout \
             -destination "platform=iOS Simulator,name=$DEVICE" \
+            "${SELECT[@]}" \
             CODE_SIGNING_ALLOWED=NO test 2>&1 | tee "$RUNNER_TEMP/layout.log" | tail -n 60
           status=${PIPESTATUS[0]}
           echo "---- layout problems ----"
@@ -114,6 +131,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: layout-shots
+          name: layout-shots-${{ matrix.half }}
           path: ${{ runner.temp }}/layout-shots
           if-no-files-found: warn
