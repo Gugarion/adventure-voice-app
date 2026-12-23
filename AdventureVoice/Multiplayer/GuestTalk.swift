@@ -37,6 +37,11 @@ extension TableGuest {
         }
         // Still making their character: the words answer the DM's interview.
         if let s = state, let me = s.you, s.interview != nil, (s.creating ?? []).contains(me.id) {
+            if s.interviewThinking == true {
+                notice = "The DM is still writing the next question. Send it when it arrives."
+                draft = text
+                return false
+            }
             send(.interview(text))
             return true
         }
@@ -57,6 +62,7 @@ extension TableGuest {
 
     /// What the mic heard: a command this phone handles, or a move for the story.
     func heard(_ heard: String) {
+        if TypedText.isOverLimit(heard) { say(heard); return }      // it waits in the text box, whole
         let options = state?.entries.last(where: \.dm)?.options ?? []
         let me = state?.you?.id
         let command = VoiceCommand.parse(heard, options: options.map(\.letter), inVote: state?.skipVote != nil,

@@ -14,12 +14,49 @@ extension View {
         let styled = Group {
             if prominent { self.buttonStyle(.borderedProminent) } else { self.buttonStyle(.bordered) }
         }
-        if wraps { styled } else { styled.oneLine() }
+        if wraps { styled.labelStyle(.snug) } else { styled.labelStyle(.snug).oneLine() }
     }
 
     /// A short label (a button, chip or badge) on one line, taking its room before the text beside it.
     func oneLine() -> some View {
         lineLimit(1).minimumScaleFactor(0.8).layoutPriority(1)
+    }
+}
+
+/// An icon right beside its words. A list spreads a plain `Label` over its wide icon column, which is right for a
+/// row that is one label, and wrong for a small label under a row's title or inside a button: those are `snug`.
+struct SnugLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
+            configuration.icon
+            configuration.title
+        }
+    }
+}
+
+extension LabelStyle where Self == SnugLabelStyle {
+    static var snug: SnugLabelStyle { SnugLabelStyle() }
+}
+
+extension View {
+    /// The line under a list row starts where the row does, not at the first words after an icon inside it.
+    func fullSeparator() -> some View {
+        alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
+    }
+}
+
+/// A list row that opens a page, with how many things are on it: icon, title, count, and the arrow last.
+struct CountedLabel: View {
+    let title: String
+    let systemImage: String
+    let count: Int
+
+    var body: some View {
+        HStack {
+            Label(title, systemImage: systemImage).oneLine()
+            Spacer(minLength: 8)
+            if count > 0 { Text(count, format: .number).foregroundStyle(.secondary).monospacedDigit() }
+        }
     }
 }
 

@@ -76,7 +76,10 @@ extension DMToolRules {
                 wrong.append("notes are for the pages " + TableRules.notePages.map(\.rawValue).joined(separator: ", "))
                 continue
             }
-            rules.setNote(text, for: page, now: now)
+            guard rules.setNote(text, for: page, now: now) else {
+                wrong.append("the words for \(key) are at most \(TableRules.maxNoteLength) characters; shorten them with the players")
+                continue
+            }
             done.append(rules.note(page).isEmpty ? "\(page.title) words cleared" : "\(page.title) words")
         }
         let problems = wrong.isEmpty ? "" : " Not saved: " + wrong.joined(separator: "; ") + "."

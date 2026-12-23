@@ -14,6 +14,7 @@ struct ConfessionalSheet: View {
                 Section {
                     TextField("What \(character) is really thinking or feeling", text: $text, axis: .vertical)
                         .lineLimit(3...8)
+                    TurnLimitCounter(text: text)
                 } footer: {
                     Text("Only the DM sees this. It colours \(character)'s scenes and arc without being said out loud.")
                 }
@@ -29,7 +30,7 @@ struct ConfessionalSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Tell the DM") { send(text); dismiss() }
-                        .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty || TypedText.isOverLimit(text))
                 }
             }
         }

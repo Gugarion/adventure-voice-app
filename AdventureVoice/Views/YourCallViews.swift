@@ -39,9 +39,10 @@ struct YourCallCard: View {
                     TextField("Or what \(character) does instead", text: $instead, axis: .vertical)
                         .textFieldStyle(.roundedBorder)
                     Button("Send") { answer(instead); instead = "" }
-                        .disabled(busy || instead.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .disabled(busy || instead.trimmingCharacters(in: .whitespaces).isEmpty || TypedText.isOverLimit(instead))
                 }
                 .font(.callout)
+                TurnLimitCounter(text: instead)
             } else {
                 Text("The story waits for \(player) to decide.").font(.caption).foregroundStyle(.secondary)
                 if canGoOn {
@@ -72,6 +73,7 @@ struct RetouchSheet: View {
                 Section {
                     TextField("e.g. Mara would never beg; she'd stay cold and polite", text: $fix, axis: .vertical)
                         .lineLimit(2...6)
+                    TurnLimitCounter(text: fix)
                 } header: {
                     Text("What would \(character) do or be like?")
                 }
@@ -95,7 +97,7 @@ struct RetouchSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Send") { send(fix, outcome && canChangeOutcome); dismiss() }
-                        .disabled(fix.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .disabled(fix.trimmingCharacters(in: .whitespaces).isEmpty || TypedText.isOverLimit(fix))
                 }
             }
         }
@@ -121,6 +123,9 @@ struct ArcCardEditor: View {
                     TextField("What \(character) wants most", text: $draft.want, axis: .vertical)
                     TextField("A flaw or a fear", text: $draft.flaw, axis: .vertical)
                     TextField("A line they won't cross, e.g. never kills", text: $draft.line, axis: .vertical)
+                    if TableMove.arc(draft).isOverLimit {
+                        Text(TypedText.tooLong).font(.footnote).foregroundStyle(.theme(.alert))
+                    }
                 } footer: {
                     Text("About once a chapter the DM puts one of these to the test, with options to hold, bend or sidestep. If \(character) acts against the card, the DM asks once whether they're changing or it was a slip. Only you change the card.")
                 }
@@ -145,6 +150,7 @@ struct ArcCardEditor: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { save(draft); dismiss() }
+                        .disabled(TableMove.arc(draft).isOverLimit)
                 }
             }
             .onAppear { draft = card ?? suggested ?? ArcCard() }

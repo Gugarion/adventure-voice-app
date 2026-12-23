@@ -505,43 +505,19 @@ struct PlayView: View {
             HostStatusStrip(session: session, open: open, openArc: { editingArc = ArcTarget(id: $0) })
             if session.party.isMultiplayer { PartyBar(session: session, invite: { if !noFriendsInTutorial() { showInvite = true } }).tourSpot(.partyBar) }
             if session.phase == .listening {
-                HStack(alignment: .top) {
-                    Text(session.phoneListener.transcript.isEmpty ? "Listening..." : session.phoneListener.transcript)
-                        .font(.callout).foregroundStyle(.secondary).lineLimit(3)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Button("Cancel", role: .cancel) { PhoneStats.used(.listenCancelled); session.stopListening() }
-                        .pill()
-                    if !session.phoneListener.transcript.isEmpty {
-                        Button("Send") { session.phoneListener.finish() }
-                            .pill(prominent: true)
-                    }
-                }
-                .font(.footnote)
+                TalkPanel(showing: .listening(session.phoneListener.state, heard: session.phoneListener.transcript),
+                          meter: session.phoneListener.meter,
+                          cancel: { PhoneStats.used(.listenCancelled); session.stopListening() },
+                          send: { session.phoneListener.finish() })
             } else if let heard = session.pendingSend {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Sending in \(session.pendingSecondsLeft)...").font(.caption).foregroundStyle(.secondary)
-                    Text(heard).font(.callout).lineLimit(3)
-                    HStack {
-                        Button("Cancel", role: .destructive) { session.cancelPendingSend() }
-                        Button("Edit") { session.editPendingSend(); typing = true }
-                        Spacer()
-                        Button("Send now") { session.sendPendingNow() }.pill(prominent: true)
-                    }
-                    .pill()
-                    .font(.footnote)
-                }
-                .padding(10)
-                .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 10))
+                TalkPanel(showing: .sending(heard, seconds: session.pendingSecondsLeft),
+                          cancel: { session.cancelPendingSend() }, send: { session.sendPendingNow() },
+                          edit: { session.editPendingSend(); typing = true })
             } else if session.listenSoon {
-                HStack {
-                    Text("Listening in a moment...").font(.callout).foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Not now") { session.cancelAutoListen() }.pill()
-                }
-                .font(.footnote)
+                TalkPanel(showing: .soon, cancel: { session.cancelAutoListen() })
             }
             HStack(spacing: 10) {
-                TextField(placeholder, text: $session.draft.turnLimited, axis: .vertical)
+                TextField(placeholder, text: $session.draft, axis: .vertical)
                     .textFieldStyle(.roundedBorder)
                     .lineLimit(1...4)
                     .focused($typing)

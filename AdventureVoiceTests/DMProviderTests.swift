@@ -263,17 +263,11 @@ final class DMProviderTests: XCTestCase {
         XCTAssertFalse(TypedText.isOverLimit(full))
         XCTAssertTrue(TypedText.isOverLimit(full + "b"))
         XCTAssertNil(TypedText.counter("short"))
-        XCTAssertNil(TypedText.counter(String(repeating: "a", count: TypedText.counterFrom - 1)))
-        XCTAssertEqual(TypedText.counter(String(repeating: "a", count: 1234)), "1,234 / 1,500")
-        XCTAssertEqual(TypedText.counter(full + "bb"), "1,502 / 1,500: shorten it to send")
-        // Typing stops at the limit; nothing is cut.
-        XCTAssertEqual(TypedText.accept(full + "b", was: full), full)
-        XCTAssertEqual(TypedText.accept("abc", was: "ab"), "abc")
-        // A long dictation put in the box stays; it can only get shorter, never longer.
-        let dictated = String(repeating: "d", count: 1800)
-        XCTAssertEqual(TypedText.accept(String(dictated.dropLast(100)), was: dictated).count, 1700)
-        XCTAssertEqual(TypedText.accept(dictated + "e", was: dictated), dictated)
-        XCTAssertEqual(TypedText.tooLong, "That's over 1,500 characters. Shorten it in the box, then send it.")
+        XCTAssertNil(TypedText.counter(String(repeating: "a", count: 3199)))
+        XCTAssertEqual(TypedText.counter(String(repeating: "a", count: 3200)), "3,200 / 4,000")
+        XCTAssertEqual(TypedText.counter(full + "bb"), "4,002 / 4,000: shorten it to send")
+        XCTAssertEqual(TypedText.counter(String(repeating: "a", count: 61), limit: 60), "61 / 60: shorten it to send")
+        XCTAssertEqual(TypedText.tooLong, "That's over 4,000 characters. Shorten it in the box, then send it.")
     }
 
     func testMovesFromOtherPhonesAreCleanedAndNeverCut() {

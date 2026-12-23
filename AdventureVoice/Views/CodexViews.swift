@@ -74,15 +74,13 @@ struct CodexList: View {
             }
             ForEach(contents.shelves) { s in
                 NavigationLink(value: CodexPage.shelf(s.shelf)) {
-                    Label(s.shelf.title, systemImage: s.shelf.symbol).oneLine()
+                    CountedLabel(title: s.shelf.title, systemImage: s.shelf.symbol, count: s.items.count)
                 }
-                .badge(s.items.count)
             }
             if !contents.hidden.isEmpty {
                 NavigationLink(value: CodexPage.hidden) {
-                    Label("Hidden from you", systemImage: "eye.slash").oneLine()
+                    CountedLabel(title: "Hidden from you", systemImage: "eye.slash", count: contents.hidden.count)
                 }
-                .badge(contents.hidden.count)
             }
         }
         more
@@ -132,7 +130,7 @@ struct CodexHiddenRows: View {
             Button { reveal(h) } label: {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(h.name).foregroundStyle(.primary)
-                    Label("Reveal to me (spoiler)", systemImage: "eye").font(.caption).oneLine()
+                    Label("Reveal to me (spoiler)", systemImage: "eye").labelStyle(.snug).font(.caption).oneLine()
                 }
             }
         }

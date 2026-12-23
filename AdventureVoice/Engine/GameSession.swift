@@ -95,6 +95,7 @@ final class GameSession: ObservableObject {
     var skipTimer: Task<Void, Never>?
     var planTimer: Task<Void, Never>?
     @Published var interviewThinking: Set<UUID> = []     // private character interviews waiting on the DM
+    var interviewWaiting: [UUID: String] = [:]          // answers from other phones that came while the DM was writing
     var summarizing: Set<String> = []                   // long added options being summed up (option id + text)
     var choiceTimer: Task<Void, Never>?                  // a Party choice round's time limit, when the host set one
     @Published var planEnds: Date?                       // a live planning round resolves itself at this time
@@ -386,7 +387,7 @@ final class GameSession: ObservableObject {
 
     // MARK: Player input
 
-    func choose(_ option: TurnOption) { send("\(option.letter)) \(option.text)") }
+    func choose(_ option: TurnOption) { send("\(option.letter)) \(option.text)", typed: false) }
 
     /// The error banner's "Try again": sends the words a failed turn gave back.
     func retryTurn() {
@@ -413,52 +414,62 @@ final class GameSession: ObservableObject {
     func sendDraft() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
-        if TypedText.isOverLimit(text) { tooLong(text); return }
-        // A solo story takes one move at a time: sent while the DM is still on the last one, the words stay in the
-        // box instead of being dropped (the keyboard's return key works even while the Send button is greyed out).
-        if phase == .thinking && !party.isMultiplayer { notice = "The DM is still writing. Send it when the turn arrives."; return }
         draft = ""
         send(text)
     }
 
-    /// A turn over the limit is never cut: it waits in the text box for the player to shorten it.
-    private func tooLong(_ text: String) {
-        draft = text
-        notice = TypedText.tooLong
+    /// Words that can't go right now wait in the text box, whole, with the reason. Nothing a player typed or said
+    /// is ever dropped or cut.
+    func hold(_ text: String, _ why: String) {
+        if draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { draft = text }
+        else if !draft.contains(text) { draft += "\n" + text }
+        notice = why
     }
 
     /// Something the player (or, in multiplayer, the player whose turn it is) says or does, typed or said.
-    func send(_ said: String) {
-        if inLobby { notice = "Start the story from the lobby first."; return }
-        if TypedText.isOverLimit(said) { tooLong(said); return }
+    /// Anything that can't go yet stays in the text box; a tapped option (`typed` false) only shows why.
+    func send(_ said: String, typed: Bool = true) {
+        func refuse(_ why: String) { if typed { hold(said, why) } else { notice = why } }
+        func postNow(_ text: String, speaker: PartyPlayer? = nil, actors: [UUID] = []) {
+            if phase == .thinking { refuse("The DM is still writing. Send it when the turn arrives."); return }
+            if settings.apiKey.isEmpty && typed { hold(said, "Your words are in the text box.") }
+            post(text, speaker: speaker, actors: actors)                 // without a key it only says so
+        }
+        if inLobby { refuse("Start the story from the lobby first."); return }
+        if TypedText.isOverLimit(said) { refuse(TypedText.tooLong); return }
         let text = TypedText.clean(said)                                 // never one of the app's own [[notes]]
         // A player still making their character answers their interview from the same text box.
         if let p = party.active, party.interviews[p.id.uuidString]?.done == false, playsHere(p.id) {
-            interviewAnswer(text, by: p.id)
+            if !interviewAnswer(text, by: p.id) { refuse("The DM is still writing the next question. Send it when it arrives.") }
             return
         }
-        if interviewsRunning { notice = "The story waits while everyone makes their character."; return }
+        if interviewsRunning { refuse("The story waits while everyone makes their character."); return }
         if let call = pendingCall {                                      // a check-in waits on its player's answer
-            if !party.isMultiplayer || playsHere(call.player.id) { answerCall(text, by: call.player.id) }
-            else { notice = "The story is waiting on \(call.player.name)'s call." }
+            if party.isMultiplayer && !playsHere(call.player.id) {
+                refuse("The story is waiting on \(call.player.name)'s call.")
+            } else if phase == .thinking || settings.apiKey.isEmpty {
+                postNow(text)
+            } else {
+                answerCall(text, by: call.player.id)
+            }
             return
         }
         if let rc = pendingReconcile {                                   // only the players in the clash answer
             if let p = party.active, rc.players.contains(where: { $0.id == p.id }), playsHere(p.id) { reconcileMove(text, by: p.id) }
-            else { notice = "Waiting for " + rc.players.map(\.name).joined(separator: " and ") + " to settle the clash." }
+            else { refuse("Waiting for " + rc.players.map(\.name).joined(separator: " and ") + " to settle the clash.") }
             return
         }
         if let s = snapPlayer, let p = party.player(s) {                 // a Snap: only its player answers
-            if playsHere(s) { post(text, speaker: p, actors: [s]) } else { notice = "This moment is \(p.name)'s alone." }
+            if playsHere(s) { postNow(text, speaker: p, actors: [s]) } else { refuse("This moment is \(p.name)'s alone.") }
             return
         }
-        guard party.isMultiplayer, let p = party.active else { post(text); return }
+        guard party.isMultiplayer, let p = party.active else { postNow(text); return }
         if party.mode.collectsMoves && party.reaction == nil { declare(p.id, text); return }
         if party.choice != nil {                                        // a vote, an added option or a Meanwhile move
-            if let v = choiceVoter { act(as: v, text) }
+            guard let v = choiceVoter, act(as: v, text) else { refuse("That can't go to the table yet."); return }
             return
         }
-        post(text, speaker: p, actors: [p.id])
+        postNow(text, speaker: p, actors: [p.id])
     }
 
     /// Sends a message to the DM. In multiplayer it goes with a hidden note on who is at the table,

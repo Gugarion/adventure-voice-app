@@ -105,8 +105,6 @@ struct ChoiceOption: Codable, Hashable, Identifiable {
 struct PartyChoice: Codable, Hashable {
     static let dmPicks = "dm"
     static let quickReactions = FaceExpression.allCases.map(\.emoji)     // each shows as the player's own drawn face at a table
-    static let maxOptionLength = 4000           // long ones show as a summary, with the whole text a tap away
-    static let maxMeanwhileLength = 300
 
     var turn: Int                           // the DM turn it answers (its entry id)
     var options: [ChoiceOption]
@@ -121,7 +119,6 @@ struct PartyChoice: Codable, Hashable {
     var hidden = false                      // who voted shows, not what, until it closes
     var decider: UUID? = nil                // Spotlight: the player whose call it is
     var assists: [String: Assist] = [:]     // Spotlight: player id -> their Help or Hinder line
-    static let maxAssistLength = 200
 
     static func start(turn: Int, options: [TurnOption], voters: [UUID], limitMinutes: Int?, hidden: Bool,
                       decider: UUID? = nil, now: Date = Date()) -> PartyChoice {
@@ -179,6 +176,7 @@ struct PartyChoice: Codable, Hashable {
     /// Applies a player's action. Returns false when nothing changed (a repeat, or something not allowed).
     @discardableResult
     mutating func apply(_ action: ChoiceAction, by player: UUID) -> Bool {
+        guard !action.isOverLimit else { return false }     // taken whole or not at all, never cut
         let key = player.uuidString
         switch action {
         case .vote(let id):
@@ -188,7 +186,7 @@ struct PartyChoice: Codable, Hashable {
             guard votes[key] != nil else { return false }
             votes[key] = nil
         case .add(let raw):
-            let text = String(raw.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxOptionLength))
+            let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             writing.removeAll { $0 == player }
             guard !text.isEmpty else { return false }
             if let i = options.firstIndex(where: { $0.author == player }) {
@@ -217,7 +215,7 @@ struct PartyChoice: Codable, Hashable {
             guard stances[key] != s else { return false }
             stances[key] = s
         case .meanwhile(let raw):
-            let text = String(raw.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxMeanwhileLength))
+            let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             guard meanwhile[key] != (text.isEmpty ? nil : text) else { return false }
             meanwhile[key] = text.isEmpty ? nil : text
         case .writing(let on):
@@ -225,7 +223,7 @@ struct PartyChoice: Codable, Hashable {
             if on { writing.append(player) } else { writing.removeAll { $0 == player } }
         case .assist(let help, let raw):
             guard let d = decider, d != player else { return false }
-            let text = String(raw.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxAssistLength))
+            let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             let new = text.isEmpty ? nil : Assist(help: help, text: text)
             guard assists[key] != new else { return false }
             assists[key] = new

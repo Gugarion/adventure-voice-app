@@ -150,15 +150,12 @@ enum StorySoFar {
 
     // MARK: "That's not right"
 
-    static let maxCorrectionLength = 300
-
-    /// A correction's text as it's kept: trimmed, on one line, short, and unable to pass itself off as one of the
+    /// A correction's text as it's kept: trimmed, on one line, whole, and unable to pass itself off as one of the
     /// app's own [[notes]]. Nil when nothing is left.
     static func cleanCorrection(_ raw: String) -> String? {
         var t = raw.replacingOccurrences(of: "[[", with: "(").replacingOccurrences(of: "]]", with: ")")
         t = t.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }.joined(separator: " ")
-        t = String(t.prefix(maxCorrectionLength)).trimmingCharacters(in: .whitespaces)
         return t.isEmpty ? nil : t
     }
 

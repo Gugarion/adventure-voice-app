@@ -200,6 +200,9 @@ final class TableRulesFlowTests: XCTestCase {
         let long = DMToolRules.applyTableRules(["house_rules": .string(String(repeating: "x", count: 1600)), "tone": "Grim"], to: nil)
         XCTAssertEqual(long.rules?.houseRulesText, "", "too long is never cut to fit")
         XCTAssertTrue(long.summary.contains("house_rules are at most 1500 characters"))
+        let longNote = DMToolRules.applyTableRules(["notes": ["story": .string(String(repeating: "x", count: 1600))], "tone": "Grim"], to: nil)
+        XCTAssertEqual(longNote.rules?.note(.story), "", "nor are a page's words")
+        XCTAssertTrue(longNote.summary.contains("the words for story are at most 1500 characters"))
         XCTAssertTrue(DMToolRules.applyTableRules(["rules": "Dice"], to: nil).summary.contains("rules is one of Story only, Fate checks, House rules"))
         XCTAssertNil(DMToolRules.applyTableRules(["notes": ["rules": "x"]], to: nil).rules, "no words box on the Rules page")
     }

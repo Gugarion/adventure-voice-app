@@ -59,6 +59,6 @@ struct TipBadge: View {
 
     var body: some View {
         Label(count == 1 ? "1 tip" : "\(count) tips", systemImage: "lightbulb")
-            .font(.caption2.bold()).foregroundStyle(.theme(.accent)).oneLine()
+            .labelStyle(.snug).font(.caption2.bold()).foregroundStyle(.theme(.accent)).oneLine()
     }
 }

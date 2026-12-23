@@ -404,6 +404,9 @@ extension GameSession {
     func sendSecret(from id: UUID, _ typed: String) {
         guard let p = party.player(id) else { return }
         if inLobby { notice = "Start the story from the lobby first."; return }
+        // Whatever can't go now stays on the private screen, which closes only once the move is on its way.
+        if TypedText.isOverLimit(typed) { notice = TypedText.tooLong; return }
+        if party.choice == nil && phase == .thinking { notice = "The DM is still writing. Send it when the turn arrives."; return }
         let text = TypedText.clean(typed)
         privateScreen = nil
         // During a Party choice a secret move is that player's Meanwhile move, so it doesn't end the vote.

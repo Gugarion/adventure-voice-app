@@ -44,8 +44,6 @@ struct ArcCard: Codable, Hashable {
 
 /// Plain rules for Your call (check-ins and Retouch) and arc cards, so they're under test.
 enum YourCallRules {
-    static let maxFixLength = 400
-
     /// `[[your call: mara]] Mara is about to ...` -> ("mara", "Mara is about to ...").
     static func marker(_ line: String) -> (key: String, text: String)? {
         guard let m = line.firstMatch(of: #/^\[\[\s*your call\s*:\s*([^\]]+?)\s*\]\]\s*(.*)$/#.ignoresCase()) else { return nil }
@@ -60,7 +58,7 @@ enum YourCallRules {
 
     /// What goes to the DM when the player answers a check-in.
     static func answer(_ text: String, by label: String, check: YourCallCheck) -> String {
-        let t = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(maxFixLength))
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if t.isEmpty || isOK(t) { return "[[your call]] \(label): OK, go ahead with it." }
         if let letter = TableLog.optionLetter(t, options: check.alternatives),
            let alt = check.alternatives.first(where: { $0.letter == letter }) {

@@ -107,7 +107,7 @@ extension GameSession {
             guard repeats.allow(RepeatGuard.key("confess", player: id, text)) else { break }
             confess(text, by: id)
         case .interview(let id, let text):
-            interviewAnswer(text, by: id)
+            interviewAnswerFromPhone(text, by: id)
         case .mood(let id, let emoji):
             moodReact(emoji, by: id)
         case .reactOption(let id, let turn, let letter, let emoji):
@@ -128,7 +128,7 @@ extension GameSession {
             pronounceFromPlayer(id, sounds)
         case .tooLong(let id):
             let who = party.player(id)?.name ?? "A player"
-            notice = "\(who) sent a move over \(TypedText.limitShown) characters, so it wasn't sent to the DM. Ask them to shorten it."
+            notice = "\(who) sent something too long for the app to take, so it wasn't used. Ask them to shorten it and send it again."
         case .correct(let id, let text):
             guard repeats.allow(RepeatGuard.key("correct", player: id, text)) else { break }
             addCorrection(text, by: id)

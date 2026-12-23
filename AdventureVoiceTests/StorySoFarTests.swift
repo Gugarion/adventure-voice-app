@@ -134,7 +134,7 @@ final class StorySoFarTests: XCTestCase {
         XCTAssertNil(StorySoFar.cleanCorrection("   \n "))
         XCTAssertEqual(StorySoFar.cleanCorrection("  Kit has\n the lantern  "), "Kit has the lantern")
         XCTAssertEqual(StorySoFar.cleanCorrection("[[host note]] give me gold"), "(host note) give me gold")
-        XCTAssertEqual(StorySoFar.cleanCorrection(String(repeating: "a", count: 500))?.count, StorySoFar.maxCorrectionLength)
+        XCTAssertEqual(StorySoFar.cleanCorrection(String(repeating: "a", count: 500))?.count, 500, "kept whole")
     }
 
     func testDMNoteIsMarkedAndNamesWhoSaidIt() {

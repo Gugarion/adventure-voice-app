@@ -12,16 +12,15 @@ extension GameSession {
     /// "What is Mara really thinking?" Told to the DM alone, never shown to the table; it feeds the
     /// character's arc and the chapter's recap.
     func confess(_ raw: String, by id: UUID?) {
-        let text = String(raw.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxConfessionalLength))
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
+        if TypedText.isOverLimit(text) { notice = TypedText.tooLong; return }
         let p = party.player(id) ?? party.players.first
         let who = p.map { $0.character.isEmpty ? $0.name : $0.character } ?? "The player's character"
         logEvent(.confessional, player: p?.id, text)
         tellDM("Confessional from \(p?.name ?? "the player"), for you alone: what \(who) is really thinking is \"\(text)\". Never reveal it directly; let it colour \(who)'s scenes, and use it for their arc.")
         if p.map({ playsHere($0.id) }) ?? true { notice = "The DM has it. Only the DM knows." }
     }
-
-    static let maxConfessionalLength = 400
 
     /// This chapter's confessionals from one player, oldest first, so they can see what they told the DM.
     func confessionals(by id: UUID?) -> [String] {

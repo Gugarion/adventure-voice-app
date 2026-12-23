@@ -121,19 +121,19 @@ enum TableMoveRules {
         case .agreeUndo: return .agreeUndo(id)
         case .characterPhoto(let data): return CharacterPhotoRules.acceptable(byteCount: data.count) ? .characterPhoto(id, data) : .none
         case .characterLook(let text, let changed):
-            let t = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(300))
+            let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
             return t.isEmpty ? .none : .characterLook(id, t, changed: changed)
         case .choice(let a):
             // Party choice is for the players here live; on their own time, moves ride along with the round.
             return live && party.choice != nil ? .choice(id, a) : .none
         case .retouch(let entry, let fix, let outcome):
-            let t = String(fix.trimmingCharacters(in: .whitespacesAndNewlines).prefix(YourCallRules.maxFixLength))
+            let t = fix.trimmingCharacters(in: .whitespacesAndNewlines)
             return party.yourCall && !t.isEmpty ? .retouch(id, entry: entry, fix: t, outcome: outcome) : .none
         case .arc(let card):
             return .arc(id, card)
         case .confess(let text):
             let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            return t.isEmpty ? .none : .confess(id, String(t.prefix(400)))
+            return t.isEmpty ? .none : .confess(id, t)
         case .proposeStyle(let name):
             return TableStyle.named(name).map { .proposeStyle(id, $0) } ?? .none
         case .styleVote(let yes):
@@ -141,7 +141,7 @@ enum TableMoveRules {
         case .takeBack: return .takeBack(id)
         case .wantPicture(let entry): return .wantPicture(id, entry)
         case .pronounce(let raw):
-            let t = String(raw.trimmingCharacters(in: .whitespacesAndNewlines).prefix(TableMoveRules.maxPronunciationLength))
+            let t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             return t.isEmpty ? .none : .pronounce(id, t)
         case .face(let recipe):
             return .face(id, recipe?.normalized())
@@ -157,7 +157,7 @@ enum TableMoveRules {
             return party.tableMood && !e.isEmpty && e.count <= 2 ? .mood(id, e) : .none
         case .interview(let text):
             let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            return t.isEmpty || party.interviews[id.uuidString] == nil ? .none : .interview(id, String(t.prefix(LobbyRules.maxAnswerLength)))
+            return t.isEmpty || party.interviews[id.uuidString] == nil ? .none : .interview(id, t)
         }
     }
 
@@ -269,18 +269,34 @@ extension TableMove {
         }
     }
 
-    /// A move or question longer than a player turn may be. The text box on every phone stops at the limit, so
-    /// only an older app sends one; it is refused whole rather than cut.
+    /// Words longer than the app takes. The text box on every phone holds them back, so only an older app sends
+    /// them; they are refused whole rather than cut.
     var isOverLimit: Bool {
+        let over = { (t: String) in TypedText.isOverLimit(t) }
         switch self {
-        case .say(let t), .secret(let t): return TypedText.isOverLimit(t)
-        case .ask(let q, _): return TypedText.isOverLimit(q)
+        case .say(let t), .secret(let t), .correct(let t), .confess(let t), .interview(let t): return over(t)
+        case .characterLook(let t, _): return over(t)
+        case .retouch(_, let fix, _): return over(fix)
+        case .limits(_, let hardLines, let autopilot): return over(hardLines) || over(autopilot)
+        case .choice(let a): return a.isOverLimit
+        case .arc(let card?): return [card.want, card.flaw, card.line].contains(where: over) || card.bonds.values.contains(where: over)
+        case .ask(let q, _): return TypedText.isOverLimit(q, limit: TypedText.limit + AskRequest.passageRoom)
+        case .pronounce(let t): return TypedText.isOverLimit(t, limit: TableMoveRules.maxPronunciationLength)
+        case .faceSource(_, let about): return TypedText.isOverLimit(about, limit: ReactionFaceRules.maxAboutMe)
         default: return false
         }
     }
 }
 
 extension ChoiceAction {
+    /// An added option, a Meanwhile move or a Help or Hinder line longer than the app takes.
+    var isOverLimit: Bool {
+        switch self {
+        case .add(let t), .meanwhile(let t), .assist(_, let t): return TypedText.isOverLimit(t)
+        default: return false
+        }
+    }
+
     /// The action with a player's own words cleaned (TypedText.clean): an added option, a Meanwhile move, a
     /// Help or Hinder line.
     var cleaned: ChoiceAction {

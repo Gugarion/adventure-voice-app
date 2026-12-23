@@ -4,12 +4,10 @@ import Foundation
 /// option they add. Players can say anything, so their words go to the DM marked as one character's words and
 /// can't pass themselves off as the app's own hidden notes. Every entry point runs its text through `clean`.
 enum TypedText {
-    /// The most a player turn may hold. The text box shows a counter near it and takes no more; a longer
-    /// dictation stays in the box for the player to trim. Text is never cut short without the player seeing it.
-    static let limit = 1500
-
-    /// How close to the limit the counter starts to show.
-    static let counterFrom = 1200
+    /// The most any words a player types or says may hold: a turn, an answer, a question, an option, a note.
+    /// The text box takes whatever is typed, shows a counter near the limit and won't send past it. Everything
+    /// behind the box takes the words whole or refuses them whole: they are never cut.
+    static let limit = 4000
 
     /// The app's hidden notes start with tags like `[[app]]` or `[[table rules]]`. In a person's words the
     /// brackets become plain ones, so the DM never takes typed text for a note. (StorySoFar.cleanCorrection does
@@ -22,26 +20,20 @@ enum TypedText {
         return t
     }
 
-    static func isOverLimit(_ text: String) -> Bool { text.count > limit }
+    static func isOverLimit(_ text: String, limit: Int = TypedText.limit) -> Bool { text.count > limit }
 
     /// What the player is told when a turn over the limit can't go yet.
     static var tooLong: String { "That's over \(limitShown) characters. Shorten it in the box, then send it." }
 
-    /// The limit as players read it ("1,500").
+    /// The limit as players read it ("4,000").
     static var limitShown: String { grouped(limit) }
 
-    /// What the text box shows under the typing, or nil while there's plenty of room.
-    static func counter(_ text: String) -> String? {
+    /// What the text box shows under the typing, or nil while there's plenty of room (under four fifths used).
+    static func counter(_ text: String, limit: Int = TypedText.limit) -> String? {
         let n = text.count
-        guard n >= counterFrom else { return nil }
+        guard n >= limit - limit / 5 else { return nil }
         let used = grouped(n), most = grouped(limit)
         return n > limit ? "\(used) / \(most): shorten it to send" : "\(used) / \(most)"
-    }
-
-    /// What a text box keeps when typing changes it: anything up to the limit, and no growth past it. A change
-    /// that shortens an over-long text (a dictation being trimmed) is always kept.
-    static func accept(_ new: String, was old: String) -> String {
-        new.count <= limit || new.count <= old.count ? new : old
     }
 
     private static func grouped(_ n: Int) -> String {

@@ -53,6 +53,26 @@ final class LobbyTests: XCTestCase {
         party.interviews[ana.uuidString] = Interview()
         XCTAssertEqual(TableMoveRules.action(for: .interview(" A smuggler "), player: ana, live: true, party: party), .interview(ana, "A smuggler"))
         XCTAssertFalse(party.interviews[ana.uuidString]!.done)
+        let long = String(repeating: "a", count: TypedText.limit)
+        XCTAssertEqual(TableMoveRules.action(for: .interview(long), player: ana, live: true, party: party), .interview(ana, long), "whole")
+        XCTAssertTrue(TableMove.interview(long + "a").isOverLimit)
+        XCTAssertFalse(TableMove.interview(long).isOverLimit)
+        for move: TableMove in [.confess(long + "a"), .choice(.add(long + "a")), .choice(.meanwhile(long + "a")),
+                                .choice(.assist(help: true, text: long + "a")), .pronounce(String(repeating: "a", count: 61))] {
+            XCTAssertTrue(move.isOverLimit)
+        }
+        let passage = AskRequest.full(long, about: String(repeating: "p", count: 5000))
+        XCTAssertFalse(TableMove.ask(question: passage, term: nil).isOverLimit, "a full question about a passage still goes")
+    }
+
+    func testTableRuleIdeasFitTheirBoxes() {
+        for page in TableRules.notePages {
+            let ideas = TableRuleHints.ideas(page)
+            XCTAssertGreaterThanOrEqual(ideas.count, 3)
+            let all = ideas.reduce("") { TableRuleHints.adding($1, to: $0) }
+            XCTAssertLessThan(all.count, TableRules.maxNoteLength)
+        }
+        XCTAssertEqual(TableRuleHints.adding("No spiders.", to: " Be kind. "), "Be kind.\nNo spiders.")
     }
 
     func testInterviewsSurviveAStepBack() {

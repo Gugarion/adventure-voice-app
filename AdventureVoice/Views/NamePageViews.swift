@@ -521,6 +521,7 @@ struct GuestNamePage: View {
         Section {
             TextField("e.g. cut her hair short, lost his left arm, five years older", text: $change, axis: .vertical)
                 .lineLimit(2...4)
+            TurnLimitCounter(text: change)
             QuickTipRows(text: change, field: .lookChange)
             Picker("This is", selection: $inStory) {
                 Text("A change in the story").tag(true)
@@ -531,7 +532,7 @@ struct GuestNamePage: View {
                 change = ""
                 sentChange = true
             }
-            .disabled(change.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .disabled(change.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || TypedText.isOverLimit(change))
             if sentChange { Label("The DM adds it with the next turn", systemImage: "checkmark.circle").foregroundStyle(.theme(.success)) }
         } header: {
             Text("Look")
@@ -573,12 +574,14 @@ struct GuestNamePage: View {
         if !me.character.isEmpty {
             Section {
                 TextField("e.g. mah-RAH", text: $sounds)
+                TurnLimitCounter(text: sounds, limit: TableMoveRules.maxPronunciationLength)
                 Button("Send to the host", systemImage: "paperplane") {
                     guest.send(.pronounce(sounds))
                     sounds = ""
                     sentSounds = true
                 }
-                .disabled(sounds.trimmingCharacters(in: .whitespaces).isEmpty)
+                .disabled(sounds.trimmingCharacters(in: .whitespaces).isEmpty
+                          || TypedText.isOverLimit(sounds, limit: TableMoveRules.maxPronunciationLength))
                 if sentSounds { Label("Every voice says it this way from now on", systemImage: "checkmark.circle").foregroundStyle(.theme(.success)) }
             } header: {
                 Text("How the name is said")

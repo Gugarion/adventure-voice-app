@@ -135,8 +135,10 @@ struct FaceEditorSection: View {
                     TextField("e.g. short brown hair, glasses, a beard", text: $text, axis: .vertical)
                         .lineLimit(1...3)
                         .accessibilityLabel("How the player looks")
+                    TurnLimitCounter(text: text, limit: ReactionFaceRules.maxAboutMe)
                     if ReactionFaceRules.cleanAboutMe(text) != about {
                         Button("Draw from this description", systemImage: "wand.and.stars") { choose(true, text) }
+                            .disabled(TypedText.isOverLimit(text, limit: ReactionFaceRules.maxAboutMe))
                     }
                 }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: size + 6))], spacing: 10) {

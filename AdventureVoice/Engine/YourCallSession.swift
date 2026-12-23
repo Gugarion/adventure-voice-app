@@ -61,7 +61,8 @@ extension GameSession {
     /// "That's not what Mara would do." A fix to how they were written is applied to the passage at once;
     /// a fix to what happened makes the DM write its latest turn again, asking anyone whose turn it touches.
     func retouch(_ entryID: Int, fix raw: String, outcome: Bool, by id: UUID?) {
-        let fix = String(raw.trimmingCharacters(in: .whitespacesAndNewlines).prefix(YourCallRules.maxFixLength))
+        let fix = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if TypedText.isOverLimit(fix) { notice = TypedText.tooLong; return }
         guard party.yourCall, !fix.isEmpty, let entry = entries.first(where: { $0.id == entryID }), entry.role == .dm else { return }
         let p = party.player(id) ?? party.players.first
         let player = p?.name ?? "The player"

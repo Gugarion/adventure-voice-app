@@ -1,18 +1,5 @@
 import SwiftUI
 
-/// What "Ask the DM" opens with: nothing, a passage the player long-pressed, or a question already typed.
-struct AskRequest: Identifiable {
-    let id = UUID()
-    var about: String? = nil
-    var question = ""
-
-    /// The question as it goes to the DM, with the passage it's about.
-    static func full(_ question: String, about: String?) -> String {
-        guard let about, !about.isEmpty else { return question }
-        return "About this part of the story: \"\(about.prefix(600))\"\n\n\(question)"
-    }
-}
-
 /// A side conversation with the DM on the host's phone. It reads the story but can't change it: nothing here
 /// goes into the story, and the turn doesn't move. The host can also leave the DM a change to work in.
 struct AskDMView: View {
@@ -43,11 +30,13 @@ struct AskDMView: View {
                     TextField(suggesting ? "What should change? (e.g. less combat, bring Mira back)" : "Ask about the story, a character, a rule...",
                               text: $question, axis: .vertical)
                         .lineLimit(2...6)
+                    TurnLimitCounter(text: question)
                     if isHost { Toggle("Suggest a change to the story", isOn: $suggesting) }
                     Button(suggesting ? "Give it to the DM" : "Ask", systemImage: suggesting ? "wand.and.stars" : "questionmark.bubble") {
                         submit()
                     }
-                    .disabled(asking || question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(asking || question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                              || TypedText.isOverLimit(question))
                 } footer: {
                     Text(suggesting
                          ? "The DM works it in from the next move, quietly, or tap Apply now below. Nobody else sees it."
@@ -169,6 +158,7 @@ struct GuestAskView: View {
                 Section {
                     TextField("Ask about the story, a character, a rule...", text: $question, axis: .vertical)
                         .lineLimit(2...6)
+                    TurnLimitCounter(text: question)
                     Button("Ask", systemImage: "questionmark.bubble") {
                         let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
                         guard !q.isEmpty else { return }
@@ -176,7 +166,7 @@ struct GuestAskView: View {
                         lastBeforeAsking = newest
                         question = ""
                     }
-                    .disabled(question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || TypedText.isOverLimit(question))
                 } footer: {
                     Text("Only you see the answer. It comes only from what you've seen, and asking doesn't change the story. To change the story itself, ask the host.")
                 }

@@ -29,6 +29,7 @@ extension GameSession {
     /// to the DM with the next turn, or sooner with the host's Apply now (ApplyNowSession.swift). At a table the host
     /// sees it come in, and on the Story so far page until it's sent.
     func addCorrection(_ raw: String, by id: UUID?) {
+        if TypedText.isOverLimit(raw) { notice = TypedText.tooLong; return }
         guard let text = StorySoFar.cleanCorrection(raw) else { return }
         let p = party.isMultiplayer ? party.player(id) : nil
         updateParty {

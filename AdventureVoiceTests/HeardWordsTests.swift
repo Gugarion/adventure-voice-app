@@ -1,0 +1,88 @@
+import Foundation
+import XCTest
+#if canImport(AdventureCore)
+@testable import AdventureCore
+#endif
+
+final class HeardWordsTests: XCTestCase {
+    func testABetterGuessReplacesTheOldOne() {
+        var h = HeardWords()
+        for t in ["I", "I open", "I opened the", "I open the red door."] { h.hear(t) }
+        XCTAssertEqual(h.text, "I open the red door.")
+    }
+
+    func testWordsBeforeAPauseAreKept() {
+        var h = HeardWords()
+        h.hear("I open the red door")
+        h.pause()
+        for t in ["then", "then I call", "then I call out for Mira"] { h.hear(t) }
+        XCTAssertEqual(h.text, "I open the red door then I call out for Mira")
+    }
+
+    func testAShortStartBeforeAPauseIsKept() {
+        var h = HeardWords()
+        h.hear("Wait here")
+        h.hear("the lantern is still burning", afterPause: true)
+        XCTAssertEqual(h.text, "Wait here the lantern is still burning")
+        h.hear("the", afterPause: true)
+        h.hear("the lantern goes out")
+        XCTAssertEqual(h.text, "Wait here the lantern is still burning the lantern goes out", "the same opening again after a pause")
+    }
+
+    func testAGuessThatCarriesOnAfterAPauseIsNotDoubled() {
+        var h = HeardWords()
+        h.hear("I open the red door")
+        h.pause()
+        h.hear("I open the red door. Then I run")
+        XCTAssertEqual(h.text, "I open the red door. Then I run")
+    }
+
+    func testARecogniserThatEndsLosesNothing() {
+        var h = HeardWords()
+        h.hear("I open the red door")
+        h.keep()
+        h.hear("")
+        XCTAssertEqual(h.text, "I open the red door")
+        h.hear("and I open")
+        h.hear("and I open the box")
+        XCTAssertEqual(h.text, "I open the red door and I open the box")
+    }
+
+    /// Talks from half a second to `until` at -20 dB, with only the room's noise after; words stop at `words`.
+    private func talk(until: TimeInterval, to end: TimeInterval, words: TimeInterval, noise: Double = -55) -> TalkPause {
+        var p = TalkPause(now: 0)
+        for i in 0...Int(end * 10) {
+            let t = Double(i) / 10
+            p.heardSound(t > 0.5 && t <= until ? -20 : noise, at: t)
+            if t > 0.5 && t <= words { p.heardWords(at: t) }
+        }
+        return p
+    }
+
+    func testLateWordsDontEndTheReplyWhileSomeoneTalks() {
+        let p = talk(until: 8, to: 8, words: 4)
+        XCTAssertFalse(p.isOver(at: 8, silence: 2.5, nothing: 45), "4 seconds without new words, still talking")
+        XCTAssertFalse(p.isOver(at: 10, silence: 2.5, nothing: 45))
+        XCTAssertTrue(p.isOver(at: 10.6, silence: 2.5, nothing: 45), "2.5 seconds after the talking stopped")
+    }
+
+    func testANoisyRoomDoesntHoldItOpenForever() {
+        let p = talk(until: 60, to: 60, words: 4)
+        XCTAssertTrue(p.isOver(at: 60, silence: 2.5, nothing: 45), "sound without words for a minute")
+        let steady = talk(until: 4, to: 7, words: 4, noise: -35)
+        XCTAssertTrue(steady.isOver(at: 7, silence: 2.5, nothing: 45), "a steady hum isn't a voice")
+    }
+
+    func testNothingSaidWaitsLonger() {
+        let p = TalkPause(now: 0)
+        XCTAssertFalse(p.isOver(at: 44, silence: 2.5, nothing: 45))
+        XCTAssertTrue(p.isOver(at: 45, silence: 2.5, nothing: 45))
+        XCTAssertEqual(p.quiet(at: 44), 0)
+    }
+
+    func testTheScreenSaysWhetherItStillListens() {
+        XCTAssertEqual(ListenState.of(heardAnything: false, quiet: 0, silence: 2.5), .waiting)
+        XCTAssertEqual(ListenState.of(heardAnything: true, quiet: 0.5, silence: 2.5), .hearing)
+        XCTAssertEqual(ListenState.of(heardAnything: true, quiet: 1.5, silence: 2.5), .pausing)
+    }
+}

@@ -74,7 +74,7 @@ extension GameSession {
 
     /// A question from a player on their own phone. The answer goes to them alone, in their private messages.
     func answerQuestion(from id: UUID, _ question: String, term: String?) {
-        let q = String(question.trimmingCharacters(in: .whitespacesAndNewlines).prefix(500))
+        let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
         let t = term.map { String($0.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80)) }
         guard !q.isEmpty || !(t ?? "").isEmpty, party.player(id) != nil, !answering.contains(id) else { return }
         answering.insert(id)

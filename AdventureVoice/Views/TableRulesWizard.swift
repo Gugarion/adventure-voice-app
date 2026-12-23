@@ -39,7 +39,7 @@ struct TableRulesWizard: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Save", action: finish).disabled(houseRulesTooLong) }
+                ToolbarItem(placement: .confirmationAction) { Button("Save", action: finish).disabled(cantSave) }
             }
             .safeAreaInset(edge: .bottom) { pager }
         }
@@ -96,19 +96,62 @@ struct TableRulesWizard: View {
             }
         }
         Section {
-            TextField("Anything else, in your own words", text: Binding(
-                get: { words[current] ?? "" },
-                set: { words[current] = String($0.prefix(TableRules.maxNoteLength)) }), axis: .vertical)
+            TextField("Type here, or tap an idea below", text: Binding(
+                get: { words[current] ?? "" }, set: { words[current] = $0 }), axis: .vertical)
                 .lineLimit(3...8)
+            TurnLimitCounter(text: words[current] ?? "", limit: TableRules.maxNoteLength)
         } header: {
-            Text("In your words")
+            Text(TableRuleHints.question(current))
         } footer: {
             if dials.isEmpty { Text(Self.about(current)) }
         }
+        let ideas = TableRuleHints.ideas(current).filter { !(words[current] ?? "").contains($0) }
+        if !ideas.isEmpty {
+            Section {
+                ForEach(ideas, id: \.self) { idea in
+                    Button { words[current] = TableRuleHints.adding(idea, to: words[current] ?? "") } label: {
+                        Label(idea, systemImage: "plus.circle").multilineTextAlignment(.leading)
+                    }
+                }
+            } header: {
+                Text("Ideas")
+            } footer: {
+                Text("Tap one to add it to your words, then change it however you like. Leave the box empty to let the DM decide.")
+            }
+        }
+    }
+
+    /// The pages whose words are too long to save.
+    private var tooLongPages: [TableRules.Page] {
+        TableRules.notePages.filter {
+            TypedText.isOverLimit((words[$0] ?? "").trimmingCharacters(in: .whitespacesAndNewlines), limit: TableRules.maxNoteLength)
+        }
+    }
+
+    private var cantSave: Bool { houseRulesTooLong || !tooLongPages.isEmpty }
+
+    /// Which other page keeps Save off; the open page's own counter says so for itself.
+    private var tooLongElsewhere: String? {
+        let first: [TableRules.Page] = houseRulesTooLong ? [.rules] : []
+        let titles = (first + tooLongPages).filter { $0 != current }.map(\.title)
+        return titles.isEmpty ? nil : "Too long to save: \(titles.joined(separator: ", ")). Shorten the words there first."
     }
 
     /// Back and Next between the pages; the last page saves.
     private var pager: some View {
+        VStack(spacing: 6) {
+            if let tooLongElsewhere {
+                Text(tooLongElsewhere).font(.footnote).foregroundStyle(.theme(.alert))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            pagerButtons
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 8)
+        .background(.bar)
+    }
+
+    private var pagerButtons: some View {
         HStack {
             Button("Back") { page -= 1 }
                 .pill()
@@ -120,12 +163,9 @@ struct TableRulesWizard: View {
             if page < pages.count - 1 {
                 Button("Next") { page += 1 }.pill(prominent: true)
             } else {
-                Button("Save", action: finish).pill(prominent: true).disabled(houseRulesTooLong)
+                Button("Save", action: finish).pill(prominent: true).disabled(cantSave)
             }
         }
-        .padding(.horizontal)
-        .padding(.vertical, 8)
-        .background(.bar)
     }
 
     private func finish() {

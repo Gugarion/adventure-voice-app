@@ -74,8 +74,10 @@ final class PartyChoiceTests: XCTestCase {
         XCTAssertNil(c.reactions[mine!.id])
         XCTAssertFalse(c.apply(.withdraw, by: sam))
         XCTAssertFalse(c.apply(.add("   "), by: kit))
-        c.apply(.add(String(repeating: "x", count: PartyChoice.maxOptionLength + 100)), by: kit)
-        XCTAssertEqual(c.added(by: kit)?.text.count, PartyChoice.maxOptionLength)
+        XCTAssertFalse(c.apply(.add(String(repeating: "x", count: TypedText.limit + 1)), by: kit), "too long is refused, never cut")
+        XCTAssertNil(c.added(by: kit))
+        XCTAssertTrue(c.apply(.add(String(repeating: "x", count: TypedText.limit)), by: kit))
+        XCTAssertEqual(c.added(by: kit)?.text.count, TypedText.limit)
     }
 
     func testTieGoesToTheQuietestBacker() {

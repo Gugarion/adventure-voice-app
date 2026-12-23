@@ -46,13 +46,22 @@ extension GameSession {
         }
     }
 
-    /// A player's answer in their interview.
-    func interviewAnswer(_ raw: String, by id: UUID) {
-        let text = String(raw.trimmingCharacters(in: .whitespacesAndNewlines).prefix(LobbyRules.maxAnswerLength))
-        guard !text.isEmpty, var i = party.interviews[id.uuidString], !i.done, !interviewThinking.contains(id) else { return }
+    /// A player's answer in their interview. False when it can't be taken now: the caller keeps the words.
+    @discardableResult
+    func interviewAnswer(_ raw: String, by id: UUID) -> Bool {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !TypedText.isOverLimit(text), var i = party.interviews[id.uuidString], !i.done,
+              !interviewThinking.contains(id) else { return false }
         i.lines.append(InterviewLine(dm: false, text: text))
         updateParty { $0.interviews[id.uuidString] = i }
         interviewTurn(id)
+        return true
+    }
+
+    /// An answer from another phone. One that arrives while the DM is still writing waits for it.
+    func interviewAnswerFromPhone(_ text: String, by id: UUID) {
+        guard interviewThinking.contains(id) else { interviewAnswer(text, by: id); return }
+        interviewWaiting[id] = [interviewWaiting[id], text].compactMap { $0 }.joined(separator: "\n")
     }
 
     /// Asks the DM for the next interview question (or the finished character).
@@ -73,7 +82,10 @@ extension GameSession {
         for line in i.lines { messages.append(line.dm ? DMMessage(.dm, [.text(line.text)]) : .table(line.text)) }
         let dm = settings.dm
         Task { [weak self] in
-            defer { self?.interviewThinking.remove(id) }
+            defer {
+                self?.interviewThinking.remove(id)
+                if let waiting = self?.interviewWaiting.removeValue(forKey: id) { self?.interviewAnswer(waiting, by: id) }
+            }
             do {
                 let text = try await dm.answer(instructions, messages).trimmingCharacters(in: .whitespacesAndNewlines)
                 guard let self, !text.isEmpty, var now = self.party.interviews[id.uuidString] else { return }

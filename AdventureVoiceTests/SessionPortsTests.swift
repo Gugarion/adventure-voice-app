@@ -401,7 +401,7 @@ final class SessionPortsTests: XCTestCase {
         settings.dm = client
         settings.apiKey = "test-key"
         let session = makeSession()
-        let dictated = String(repeating: "I keep talking. ", count: 100)      // 1,600 characters
+        let dictated = String(repeating: "I keep talking. ", count: 300)      // 4,800 characters
         session.send(dictated)                                             // as a long dictation arrives
         XCTAssertNil(session.turnTask)
         XCTAssertTrue(client.asked.isEmpty)
@@ -410,6 +410,58 @@ final class SessionPortsTests: XCTestCase {
         session.sendDraft()
         XCTAssertNil(session.turnTask)
         XCTAssertEqual(session.draft, dictated.trimmingCharacters(in: .whitespaces), "still whole")
+    }
+
+    func testWordsThatCantGoYetWaitInTheBox() {
+        let client = CannedClient([])
+        settings.dm = client
+        settings.apiKey = "test-key"
+        let session = makeSession()
+        session.phase = .thinking
+        session.send("I open the red door")
+        XCTAssertTrue(client.asked.isEmpty)
+        XCTAssertEqual(session.draft, "I open the red door")
+        session.send("and I call out")
+        XCTAssertEqual(session.draft, "I open the red door\nand I call out", "nothing already in the box is lost")
+        session.draft = ""
+        session.choose(TurnOption(letter: "A", text: "Wait"))
+        XCTAssertEqual(session.draft, "", "a tapped option isn't typed text")
+        XCTAssertNotNil(session.notice)
+    }
+
+    func testASecretMoveThatCantGoYetStaysOnItsScreen() {
+        let client = CannedClient([])
+        settings.dm = client
+        settings.apiKey = "test-key"
+        let session = makeSession()
+        let me = PartyPlayer(name: "Mira")
+        session.updateParty { $0.players = [me, PartyPlayer(name: "Kit")]; $0.activeID = me.id }
+        session.openSecret(for: me.id)
+        session.phase = .thinking
+        session.sendSecret(from: me.id, "I pocket the key")
+        XCTAssertNotNil(session.privateScreen, "the DM is writing: the words stay on the screen")
+        XCTAssertNotNil(session.notice)
+        session.phase = .idle
+        session.sendSecret(from: me.id, String(repeating: "a", count: TypedText.limit + 1))
+        XCTAssertNotNil(session.privateScreen, "too long: nothing is cut or lost")
+        XCTAssertEqual(session.notice, TypedText.tooLong)
+        XCTAssertTrue(client.asked.isEmpty)
+    }
+
+    func testALongInterviewAnswerArrivesWhole() throws {
+        settings.dm = CannedClient([])
+        settings.apiKey = "test-key"
+        let session = makeSession()
+        let me = PartyPlayer(name: "Mira"), other = PartyPlayer(name: "Kit")
+        session.updateParty { $0.players = [me, other]; $0.activeID = me.id; $0.interviews[me.id.uuidString] = Interview() }
+        let answer = String(repeating: "She grew up at sea. ", count: 120).trimmingCharacters(in: .whitespaces)   // 2,399 characters
+        session.interviewThinking = [me.id]
+        XCTAssertFalse(session.interviewAnswer(answer, by: me.id), "the DM is writing: the caller keeps the words")
+        session.interviewAnswerFromPhone("From another phone", by: me.id)
+        XCTAssertEqual(session.interviewWaiting[me.id], "From another phone", "it waits for the DM")
+        session.interviewThinking = []
+        XCTAssertTrue(session.interviewAnswer(answer, by: me.id))
+        XCTAssertEqual(session.party.interviews[me.id.uuidString]?.lines.last?.text, answer)
     }
 
     // MARK: Only the host changes the table rules
@@ -579,7 +631,8 @@ final class SessionPortsTests: XCTestCase {
 
         // It's saved with the turn: a fresh session shows it again.
         let reopened = GameSession(story: session.story, settings: settings, narrator: narrator, listener: listener, table: table,
-                                   cloud: cloud, platform: platform, pictures: pictures, store: store)
+                                   cloud: cloud, platform: platform, pictures: pictures,
+                           records: SessionRecords(usage: usage, telemetry: stats, once: flags), store: store)
         XCTAssertEqual(reopened.entries.map(\.fate), [nil, nil, drawn, nil])
 
         // Stepping back and sending the move again gets the same draw, not a new roll.
@@ -775,7 +828,8 @@ extension SessionPortsTests {
         w.entries = [WorldEntry(id: "gate", kind: .place, name: "The Salt Gate", known: "A sea wall.", secret: "The chain is cut.")]
         store.saveWorld(w, for: story)
         let session = GameSession(story: story, settings: settings, narrator: narrator, listener: listener, table: table,
-                                  cloud: cloud, platform: platform, pictures: pictures, store: store)
+                                  cloud: cloud, platform: platform, pictures: pictures,
+                           records: SessionRecords(usage: usage, telemetry: stats, once: flags), store: store)
         XCTAssertTrue(try session.instructions(table: false).sections.map(\.text).joined().contains("The chain is cut."))
     }
 
@@ -811,7 +865,8 @@ extension SessionPortsTests {
         store.saveWorld(w, for: story)
         if let rules { store.saveTableRules(rules, for: story) }
         return GameSession(story: story, settings: settings, narrator: narrator, listener: listener, table: table,
-                           cloud: cloud, platform: platform, pictures: pictures, store: store)
+                           cloud: cloud, platform: platform, pictures: pictures,
+                           records: SessionRecords(usage: usage, telemetry: stats, once: flags), store: store)
     }
 
     private func grimRules() -> TableRules {
@@ -880,7 +935,8 @@ extension SessionPortsTests {
                             DMMessage(.table, oldNote + [.said("B) Rest", by: nil)]),
                             DMMessage(.dm, [thought, .text(Self.turnReply)])], for: story, chapter: 1)
         let session = GameSession(story: story, settings: settings, narrator: narrator, listener: listener, table: table,
-                                  cloud: cloud, platform: platform, pictures: pictures, store: store)
+                                  cloud: cloud, platform: platform, pictures: pictures,
+                           records: SessionRecords(usage: usage, telemetry: stats, once: flags), store: store)
         XCTAssertFalse(session.entries.contains { $0.text.contains("[[") }, "the old notes stay hidden")
         session.send("I walk.")
         await session.turnTask?.value
@@ -950,7 +1006,8 @@ extension SessionPortsTests {
         await session.turnTask?.value
         XCTAssertEqual(client.requests[3].instructions, client.requests[2].instructions, "the same for the whole chapter")
         let reopened = GameSession(story: session.story, settings: settings, narrator: narrator, listener: listener, table: table,
-                                   cloud: cloud, platform: platform, pictures: pictures, store: store)
+                                   cloud: cloud, platform: platform, pictures: pictures,
+                           records: SessionRecords(usage: usage, telemetry: stats, once: flags), store: store)
         XCTAssertEqual(reopened.frozenWorld, frozen, "and after the story is opened again")
         XCTAssertEqual(try reopened.instructions(table: false), try session.instructions(table: false))
     }
@@ -985,7 +1042,8 @@ extension SessionPortsTests {
         let client = playing([.text("The road bends.\n[[scene: a road at dusk | cast: kit | place: road]]"), .text(Self.turnReply)])
         let story = store.createStory(title: "The Lantern Road", bible: "")
         let session = GameSession(story: story, settings: settings, narrator: narrator, listener: listener, table: table,
-                                  cloud: cloud, platform: platform, pictures: pictures, store: store)
+                                  cloud: cloud, platform: platform, pictures: pictures,
+                           records: SessionRecords(usage: usage, telemetry: stats, once: flags), store: store)
         session.send("I walk.")
         await session.turnTask?.value
         session.beginNextChapter()
@@ -1077,7 +1135,8 @@ extension SessionPortsTests {
         let u = try UniverseLibrary.install(try UniverseLibrary.open(first), store: store).universe
         let story = store.createStory(title: "New run", bible: "", universe: u)
         let session = GameSession(story: story, settings: settings, narrator: narrator, listener: listener, table: table,
-                                  cloud: cloud, platform: platform, pictures: pictures, store: store)
+                                  cloud: cloud, platform: platform, pictures: pictures,
+                           records: SessionRecords(usage: usage, telemetry: stats, once: flags), store: store)
         XCTAssertTrue(session.universeUpdate()?.plan.isEmpty ?? false, "nothing new yet")
 
         // Version 2 changes Orla's picture and adds a place.
@@ -1120,7 +1179,8 @@ extension SessionPortsTests {
         let u = try UniverseLibrary.install(try UniverseLibrary.open(UniverseErasTests.universeFile(id: id)), store: store).universe
         let story = store.createStory(title: "New run", bible: "", universe: u, era: "rebuilding")
         let session = GameSession(story: story, settings: settings, narrator: narrator, listener: listener, table: table,
-                                  cloud: cloud, platform: platform, pictures: pictures, store: store)
+                                  cloud: cloud, platform: platform, pictures: pictures,
+                           records: SessionRecords(usage: usage, telemetry: stats, once: flags), store: store)
         XCTAssertTrue(session.universeUpdate()?.plan.isEmpty ?? false, "the era's own changes are nothing new")
 
         // Version 2 changes a look no era touches.
@@ -1146,7 +1206,8 @@ extension SessionPortsTests {
         let u = try UniverseLibrary.install(try UniverseLibrary.open(first), store: store).universe
         let story = store.createStory(title: "New run", bible: "", universe: u)
         let session = GameSession(story: story, settings: settings, narrator: narrator, listener: listener, table: table,
-                                  cloud: cloud, platform: platform, pictures: pictures, store: store)
+                                  cloud: cloud, platform: platform, pictures: pictures,
+                           records: SessionRecords(usage: usage, telemetry: stats, once: flags), store: store)
         let same = try StoryPlantingTests.universeFile(id: id, version: 2, mill: "A mill.", orla: "red coat", picture: "orla-1.png")
         _ = try UniverseLibrary.install(try UniverseLibrary.open(same), store: store)
         XCTAssertTrue(store.universeUpdateWaiting(for: story))
@@ -1163,7 +1224,8 @@ extension SessionPortsTests {
         let u = try UniverseLibrary.install(try UniverseLibrary.open(first), store: store).universe
         let story = store.createStory(title: "New run", bible: "", universe: u)
         let session = GameSession(story: story, settings: settings, narrator: narrator, listener: listener, table: table,
-                                  cloud: cloud, platform: platform, pictures: pictures, store: store)
+                                  cloud: cloud, platform: platform, pictures: pictures,
+                           records: SessionRecords(usage: usage, telemetry: stats, once: flags), store: store)
         let second = try StoryPlantingTests.universeFile(id: id, version: 2, mill: "A mill.", orla: "blue coat", picture: "orla-2.png")
         _ = try UniverseLibrary.install(try UniverseLibrary.open(second), store: store)
 
@@ -1249,7 +1311,8 @@ extension SessionPortsTests {
 
         // Opened again from disk, it shows the same.
         let reopened = GameSession(story: session.story, settings: settings, narrator: narrator, listener: listener, table: table,
-                                   cloud: cloud, platform: platform, pictures: pictures, store: store)
+                                   cloud: cloud, platform: platform, pictures: pictures,
+                           records: SessionRecords(usage: usage, telemetry: stats, once: flags), store: store)
         XCTAssertEqual(optionTexts(reopened), optionTexts(session))
         XCTAssertEqual(reopened.latestDMTurn?.notes, session.latestDMTurn?.notes)
         XCTAssertEqual(reopened.entries.count, 2)
@@ -1582,7 +1645,8 @@ extension SessionPortsTests {
     private func newStory() -> GameSession {
         let story = store.createStory(title: "New adventure", bible: "")
         return GameSession(story: story, settings: settings, narrator: narrator, listener: listener, table: table,
-                           cloud: cloud, platform: platform, pictures: pictures, store: store)
+                           cloud: cloud, platform: platform, pictures: pictures,
+                           records: SessionRecords(usage: usage, telemetry: stats, once: flags), store: store)
     }
 
     func testSessionZeroIsNotPartOfChapterOne() async throws {
@@ -1619,7 +1683,8 @@ extension SessionPortsTests {
 
         // A reopened story finds the same line from what was saved.
         let reopened = GameSession(story: session.story, settings: settings, narrator: narrator, listener: listener, table: table,
-                                   cloud: cloud, platform: platform, pictures: pictures, store: store)
+                                   cloud: cloud, platform: platform, pictures: pictures,
+                           records: SessionRecords(usage: usage, telemetry: stats, once: flags), store: store)
         XCTAssertEqual(reopened.sessionZero, session.sessionZero)
         XCTAssertEqual(reopened.entries, session.entries)
     }
@@ -1827,7 +1892,8 @@ extension SessionPortsTests {
 
     private func session(notes: String, universe: UniverseMeta? = nil) -> GameSession {
         GameSession(story: store.createStory(title: "New adventure", bible: notes, universe: universe), settings: settings, narrator: narrator,
-                    listener: listener, table: table, cloud: cloud, platform: platform, pictures: pictures, store: store)
+                    listener: listener, table: table, cloud: cloud, platform: platform, pictures: pictures,
+                           records: SessionRecords(usage: usage, telemetry: stats, once: flags), store: store)
     }
 
     private func run(_ input: JSON, tool: String = "save_bible", in session: GameSession) -> DMToolResult {
@@ -2032,7 +2098,8 @@ extension SessionPortsTests {
         let client = playing(Array(repeating: .text(Self.turnReply), count: 3))
         let story = store.createStory(title: "The Lantern Road", bible: "")
         let session = GameSession(story: story, settings: settings, narrator: narrator, listener: listener, table: table,
-                                  cloud: cloud, platform: platform, pictures: pictures, store: store)
+                                  cloud: cloud, platform: platform, pictures: pictures,
+                           records: SessionRecords(usage: usage, telemetry: stats, once: flags), store: store)
         await play("A road at dusk.", session)
         store.saveBible("# The Lantern Road\n\nKit walks the lantern road at dusk.", for: session.story)
         await play("I walk.", session)

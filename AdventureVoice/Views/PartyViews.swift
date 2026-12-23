@@ -439,7 +439,7 @@ struct PrivateScreenView: View {
                             }
                         }
                         Section {
-                            TextField(screen.composing ? "What do you do, in secret?" : "Reply in secret (optional)", text: $reply.turnLimited, axis: .vertical)
+                            TextField(screen.composing ? "What do you do, in secret?" : "Reply in secret (optional)", text: $reply, axis: .vertical)
                                 .lineLimit(2...5)
                             TurnLimitCounter(text: reply)
                             Button("Send secret move", systemImage: "eye.slash") {

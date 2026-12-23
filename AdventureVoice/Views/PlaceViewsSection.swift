@@ -49,12 +49,14 @@ struct PlaceViewsList: View {
                         Button("Drop", systemImage: "xmark") { remove(d.plate.id) }.pill()
                     }
                 }
+                .fullSeparator()
             }
             ForEach(views, id: \.plate.id) { v in
                 VStack(alignment: .leading, spacing: 6) {
                     picture(v.url, v.plate)
                     Text(v.plate.label ?? "").font(.headline).oneLine()
                 }
+                .fullSeparator()
                 .rowActions(v.plate.label ?? "this view", [
                     RowAction(title: "Rename", systemImage: "pencil") {
                         windows.show {
@@ -65,7 +67,7 @@ struct PlaceViewsList: View {
                 ])
             }
             if painting {
-                HStack { ProgressView().controlSize(.small); Text("Painting a view...").font(.caption) }
+                Label { Text("Painting a view...") } icon: { ProgressView().controlSize(.small) }
             }
             if canPaint {
                 Button("Paint a view...", systemImage: "binoculars") {

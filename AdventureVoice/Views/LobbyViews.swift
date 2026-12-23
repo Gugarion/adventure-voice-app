@@ -21,6 +21,7 @@ struct LobbyCard: View {
                     Circle().fill(p.here ? .theme(.success) : .theme(.quietText, 0.4)).frame(width: 10, height: 10)
                         .accessibilityLabel(p.here ? "Ready" : "Not here")
                     Text(p.name)
+                    Spacer(minLength: 8)
                     if p.ownPhone { Image(systemName: "iphone").foregroundStyle(.secondary).accessibilityLabel("On their own phone") }
                 }
             }

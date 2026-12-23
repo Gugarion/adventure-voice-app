@@ -719,7 +719,7 @@ struct GuestPlayView: View {
             GuestStatus(narrator: guest.narrator, lines: statusLines)
             TalkStatus(talk: talk, edit: { guest.draft = $0; typing = true })
             HStack(spacing: 10) {
-                TextField(placeholder, text: $guest.draft.turnLimited, axis: .vertical)
+                TextField(placeholder, text: $guest.draft, axis: .vertical)
                     .textFieldStyle(.roundedBorder)
                     .lineLimit(1...4)
                     .focused($typing)
@@ -951,40 +951,14 @@ struct TalkStatus: View {
 
     var body: some View {
         if talk.listening {
-            HStack(alignment: .top) {
-                Text(talk.transcript.isEmpty ? "Listening..." : talk.transcript)
-                    .font(.callout).foregroundStyle(.secondary).lineLimit(3)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Button("Cancel", role: .cancel) { PhoneStats.used(.listenCancelled); talk.stop() }
-                    .pill()
-                if !talk.transcript.isEmpty {
-                    Button("Send") { talk.finish() }
-                        .pill(prominent: true)
-                }
-            }
-            .font(.footnote)
+            TalkPanel(showing: .listening(talk.listener.state, heard: talk.transcript), meter: talk.listener.meter,
+                      cancel: { PhoneStats.used(.listenCancelled); talk.stop() }, send: { talk.finish() })
         } else if let heard = talk.pendingSend {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Sending in \(talk.pendingSecondsLeft)...").font(.caption).foregroundStyle(.secondary)
-                Text(heard).font(.callout).lineLimit(3)
-                HStack {
-                    Button("Cancel", role: .destructive) { talk.cancelPendingSend() }
-                    Button("Edit") { if let t = talk.editPendingSend() { edit(t) } }
-                    Spacer()
-                    Button("Send now") { talk.sendPendingNow() }.pill(prominent: true)
-                }
-                .pill()
-                .font(.footnote)
-            }
-            .padding(10)
-            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 10))
+            TalkPanel(showing: .sending(heard, seconds: talk.pendingSecondsLeft),
+                      cancel: { talk.cancelPendingSend() }, send: { talk.sendPendingNow() },
+                      edit: { if let t = talk.editPendingSend() { edit(t) } })
         } else if talk.listenSoon {
-            HStack {
-                Text("Listening in a moment...").font(.callout).foregroundStyle(.secondary)
-                Spacer()
-                Button("Not now") { talk.cancelAutoListen() }.pill()
-            }
-            .font(.footnote)
+            TalkPanel(showing: .soon, cancel: { talk.cancelAutoListen() })
         }
     }
 }
@@ -1012,11 +986,12 @@ private struct GuestInbox: View {
                 }
                 Section {
                     TextField("Reply in secret (optional)", text: $reply, axis: .vertical).lineLimit(2...5)
+                    TurnLimitCounter(text: reply)
                     Button("Send secret move", systemImage: "eye.slash") {
                         guest.send(.secret(reply.trimmingCharacters(in: .whitespacesAndNewlines)))
                         dismiss()
                     }
-                    .disabled(reply.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .disabled(reply.trimmingCharacters(in: .whitespaces).isEmpty || TypedText.isOverLimit(reply))
                 }
             }
             .navigationTitle("Private messages")
@@ -1035,7 +1010,7 @@ private struct SecretMove: View {
     var body: some View {
         NavigationStack {
             Form {
-                TextField("What do you do, in secret?", text: $text.turnLimited, axis: .vertical).lineLimit(2...6)
+                TextField("What do you do, in secret?", text: $text, axis: .vertical).lineLimit(2...6)
                 TurnLimitCounter(text: text)
                 Text("The others see nothing of it, unless their characters could notice.")
                     .font(.caption).foregroundStyle(.secondary)

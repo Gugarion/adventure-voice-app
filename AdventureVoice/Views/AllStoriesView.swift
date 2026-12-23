@@ -79,6 +79,7 @@ struct AllStoriesView: View {
                 RowActionsButton(name: s.story.title, actions: actions)
             }
         }
+        .fullSeparator()
         .rowActions(s.story.title, actions, button: false)
     }
 }

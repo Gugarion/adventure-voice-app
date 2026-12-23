@@ -212,9 +212,10 @@ struct PartyChoiceCard: View {
                 // Styled one by one: a one-line limit on the row would squash the text field too.
                 Button("Commit") { send(.assist(help: help, text: assistText)); assistHelp = nil }
                     .pill()
-                    .disabled(assistText.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .disabled(assistText.trimmingCharacters(in: .whitespaces).isEmpty || TypedText.isOverLimit(assistText))
                 Button("Cancel", role: .cancel) { assistHelp = nil }.pill()
             }
+            TurnLimitCounter(text: assistText)
         } else if let a = choice.assists[me.uuidString] {
             HStack {
                 Label((a.help ? "You help: " : "You hinder: ") + a.text, systemImage: a.help ? "hand.raised" : "hand.thumbsdown")
@@ -252,13 +253,14 @@ struct PartyChoiceCard: View {
                     writing = false
                 }
                 .pill()
-                .disabled(optionText.trimmingCharacters(in: .whitespaces).isEmpty)
+                .disabled(optionText.trimmingCharacters(in: .whitespaces).isEmpty || TypedText.isOverLimit(optionText))
                 Button("Cancel", role: .cancel) {
                     writing = false
                     send(.writing(false))
                 }
                 .pill()
             }
+            TurnLimitCounter(text: optionText)
         } else {
             ButtonRow {
                 Button(mine == nil ? "Add an option" : "Edit my option", systemImage: "plus.bubble") {
@@ -281,7 +283,9 @@ struct PartyChoiceCard: View {
                         editingMeanwhile = false
                     }
                     .pill()
+                    .disabled(TypedText.isOverLimit(meanwhileText))
                 }
+                TurnLimitCounter(text: meanwhileText)
                 Text("Only the DM sees it, and works it into the same scene.").font(.caption).foregroundStyle(.secondary)
             }
         } else if let m = choice.meanwhile[me.uuidString] {

@@ -60,8 +60,9 @@ struct TableRules: Codable, Hashable {
     }
 
     static let maxStops = 5
-    static let maxNoteLength = 600
-    /// House rules can be longer than a page's words, and are never cut: longer ones aren't taken.
+    /// The most a page's words, or the house rules, may hold. They go to the DM every turn, so they're shorter
+    /// than a turn. They are never cut: longer ones aren't taken.
+    static let maxNoteLength = 1500
     static let maxHouseRulesLength = 1500
 
     static let dials: [Dial] = [
@@ -203,11 +204,15 @@ struct TableRules: Codable, Hashable {
 
     func note(_ page: Page) -> String { notes[page.rawValue] ?? "" }
 
-    mutating func setNote(_ text: String, for page: Page, now: Date = Date()) {
-        guard page != .rules else { return }          // its words are the house rules
-        let t = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxNoteLength))
+    /// Sets a page's words. False, changing nothing, when they're too long.
+    @discardableResult
+    mutating func setNote(_ text: String, for page: Page, now: Date = Date()) -> Bool {
+        guard page != .rules else { return false }    // its words are the house rules
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard t.count <= Self.maxNoteLength else { return false }
         notes[page.rawValue] = t.isEmpty ? nil : t
         updated = now
+        return true
     }
 
     /// The rules as the DM reads them, sent with every turn.

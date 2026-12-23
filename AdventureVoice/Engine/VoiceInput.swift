@@ -163,6 +163,7 @@ extension GameSession {
     func handleHeard(_ heard: String, named: Bool = false) {
         phase = .idle
         relistened = false
+        if TypedText.isOverLimit(heard) { hold(heard, TypedText.tooLong); return }
         let options = currentOptions          // the speaker's own options in an encounter or planning round
         let call = pendingCall.flatMap { c in !party.isMultiplayer || playsHere(c.player.id) ? c : nil }
         let command = VoiceCommand.parse(heard, options: options.map(\.letter), inVote: party.skipVote != nil,

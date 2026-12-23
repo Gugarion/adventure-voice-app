@@ -9,9 +9,9 @@ struct VoiceEditor: View {
 
     var body: some View {
         let _ = voicesChanged
-        Picker("Engine", selection: $profile.engine) {
+        Picker(selection: $profile.engine) {
             ForEach(TTSEngine.speaking) { Text($0.label).tag($0) }
-        }
+        } label: { Text("Engine") } currentValueLabel: { Text(profile.engine.displayName) }
         .onChange(of: profile.engine) { _, engine in
             if !VoiceCatalog.options(for: engine).contains(where: { $0.id == profile.voice }) {
                 profile.voice = VoiceCatalog.defaultVoice(for: engine)

@@ -117,7 +117,7 @@ struct SettingsView: View {
             }
             .disabled(s.apiKey.isEmpty || checkingKey)
             if let keyCheck { Text(keyCheck).font(.caption).foregroundStyle(.secondary) }
-            Picker("Story quality", selection: Binding(get: { QualityPreset.current(s) }, set: { $0.apply(to: s) })) {
+            Picker(selection: Binding(get: { QualityPreset.current(s) }, set: { $0.apply(to: s) })) {
                 ForEach(QualityPreset.allCases) { q in
                     VStack(alignment: .leading) {
                         Text(q.label)
@@ -125,7 +125,7 @@ struct SettingsView: View {
                     }
                     .tag(q)
                 }
-            }
+            } label: { Text("Story quality") } currentValueLabel: { Text(QualityPreset.current(s).label) }
             .pickerStyle(.navigationLink)
             NavigationLink("More storyteller options") { StorytellerAdvanced() }
         } header: { Text("The DM") } footer: {
@@ -153,9 +153,9 @@ struct SettingsView: View {
             }
             VoiceDownloadBars()
             if let note = previewNote { Text(note).font(.caption).foregroundStyle(.secondary) }
-            Picker("New characters use", selection: $s.characterEngine) {
+            Picker(selection: $s.characterEngine) {
                 ForEach(TTSEngine.speaking) { Text($0.label).tag($0) }
-            }
+            } label: { Text("New characters use") } currentValueLabel: { Text(s.characterEngine.displayName) }
             NavigationLink("Voice library: design or clone") { MyVoicesView() }
             NavigationLink("More voice options") { VoicesAdvanced() }
         } header: { Text("Narrator voice") } footer: {

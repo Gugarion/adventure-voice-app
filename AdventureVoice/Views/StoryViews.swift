@@ -204,8 +204,10 @@ struct LookRow: View {
                         .font(.caption2.bold()).foregroundStyle(.theme(.accent))
                 }
             }
+            .labelStyle(.snug)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .fullSeparator()
     }
 }
 

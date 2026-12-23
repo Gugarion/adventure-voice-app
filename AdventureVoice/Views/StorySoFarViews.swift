@@ -117,9 +117,7 @@ struct StoryCorrectionSheet: View {
                 Section {
                     TextField("What's wrong or missing?", text: $text, axis: .vertical)
                         .lineLimit(3...8)
-                        .onChange(of: text) { _, new in
-                            if new.count > StorySoFar.maxCorrectionLength { text = String(new.prefix(StorySoFar.maxCorrectionLength)) }
-                        }
+                    TurnLimitCounter(text: text)
                 } footer: {
                     Text("For example: \u{201C}Kit still has the lantern. She never gave it away.\u{201D} "
                          + (table ? "The DM gets it with the next move, and the host can see it." : "The DM gets it with the next move."))
@@ -131,7 +129,7 @@ struct StoryCorrectionSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Send") { send(text); dismiss() }
-                        .disabled(StorySoFar.cleanCorrection(text) == nil)
+                        .disabled(StorySoFar.cleanCorrection(text) == nil || TypedText.isOverLimit(text))
                 }
             }
         }

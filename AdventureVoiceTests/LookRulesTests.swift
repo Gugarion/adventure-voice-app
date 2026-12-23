@@ -44,7 +44,7 @@ final class LookRulesTests: XCTestCase {
                        .characterLook(ana, "lost an arm", changed: true))
         XCTAssertEqual(TableMoveRules.action(for: .characterLook(" ", changed: false), player: ana, live: true, party: party), .none)
         XCTAssertEqual(TableMoveRules.action(for: .characterLook(String(repeating: "a", count: 900), changed: false), player: ana,
-                                             live: true, party: party), .characterLook(ana, String(repeating: "a", count: 300), changed: false))
+                                             live: true, party: party), .characterLook(ana, String(repeating: "a", count: 900), changed: false))
     }
 
     func testPlaceSheetsAreEmptyOfPeople() {

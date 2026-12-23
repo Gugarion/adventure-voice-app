@@ -7,6 +7,7 @@ import UIKit
 /// Opened with the launch argument `-layoutGallery <screen>`; release builds don't have it.
 struct LayoutGallery: View {
     enum Screen: String, CaseIterable {
+        case talk                             // the mic: listening, about to send, about to listen
         case pictures, vote, summary, moments, lobby, settings, faces, faceEditor, faceSection, optionReactions, tips, looks, sheetFix
         case tableRules, tableRulesGuest, tableRulesWizard, codex, codexGuest, storySoFar, privacy, statsQuestion, sharedScreen
         case themes, themeEditor, storyTheme
@@ -314,6 +315,12 @@ struct LayoutGallery: View {
         case .pictures:
             RepaintCompare(now: URL(fileURLWithPath: "/missing-now.png"), new: URL(fileURLWithPath: "/missing-new.png"),
                            description: "A test scene", keepNew: {}, keepOld: {})
+        case .talk:
+            let said = "I hold the lantern up and ask the ferryman, quietly, who else crossed tonight."
+            TalkPanel(showing: .listening(.hearing, heard: said), meter: MicMeter(), cancel: {})
+            TalkPanel(showing: .listening(.finishing, heard: said), cancel: {})
+            TalkPanel(showing: .sending(Array(repeating: said, count: 6).joined(separator: " "), seconds: 3), cancel: {})
+            TalkPanel(showing: .soon, cancel: {})
         case .vote:
             PartyChoiceCard(choice: Self.openChoice, me: Self.ana, names: Self.names, canGoOn: true, send: { _ in })
             PartyChoiceCard(choice: Self.spotlight, me: Self.ben, names: Self.names, send: { _ in })

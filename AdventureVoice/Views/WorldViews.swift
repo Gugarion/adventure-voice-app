@@ -15,7 +15,7 @@ struct WorldRow: View {
             Text(name).font(.headline)
             if !text.isEmpty { Text(text).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
             if claim { ClaimMark() }
-            if unlocked { Label("Spoiler: you chose to see this", systemImage: "eye").font(.caption2).foregroundStyle(.theme(.accent)) }
+            if unlocked { Label("Spoiler: you chose to see this", systemImage: "eye").labelStyle(.snug).font(.caption2).foregroundStyle(.theme(.accent)) }
         }
     }
 }
@@ -23,6 +23,6 @@ struct WorldRow: View {
 /// Said by a player, not confirmed by the story yet.
 struct ClaimMark: View {
     var body: some View {
-        Label("Not confirmed by the story yet", systemImage: "questionmark.circle").font(.caption2).foregroundStyle(.secondary)
+        Label("Not confirmed by the story yet", systemImage: "questionmark.circle").labelStyle(.snug).font(.caption2).foregroundStyle(.secondary)
     }
 }
