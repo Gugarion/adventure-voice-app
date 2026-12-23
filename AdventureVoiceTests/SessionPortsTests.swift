@@ -1448,6 +1448,53 @@ final class SessionPortsTests: XCTestCase {
         XCTAssertFalse(session.draft.contains("I try the door"))
     }
 
+    func testAnUndoneMoveReturnsToAPhoneThatHasLeft() async {
+        let (session, _, _, joined) = busyTable(1)
+        session.updateParty { p in p.update(joined.id) { $0.deviceID = nil } }     // plays nearby
+        table.phones = [joined.id]
+        session.post("I try the door", speaker: joined, actors: [joined.id])
+        await session.turnTask?.value
+        narrator.onFinished?()
+        table.phones = []
+        guard let point = session.rewindList.last else { return XCTFail("nothing to undo") }
+        session.performUndo(point.id, redo: false)
+        XCTAssertEqual(timesBack("I try the door", to: joined.id, in: session), 1)
+        XCTAssertFalse(session.draft.contains("I try the door"))
+    }
+
+    func testAnUndoKeepsTheChangesPeopleWrote() async {
+        let (session, client, _, _) = busyTable(3)
+        session.post("I look around")
+        await session.turnTask?.value
+        narrator.onFinished?()
+        guard let first = session.rewindList.last else { return XCTFail("nothing to undo") }
+        session.addHostNote("Make the river louder.", typed: true)
+        session.post("I wait")                                          // takes that change along
+        await session.turnTask?.value
+        narrator.onFinished?()
+        XCTAssertTrue(session.hostNotes.isEmpty)
+        session.addHostNote("Bring back the ferry.", typed: true)
+        session.addHostNote("Kit's look was painted again.")            // the app's own
+        let again = reopened(session)
+        again.refreshRewind()                                           // as `start` does when the story opens
+        again.performUndo(first.id, redo: false)
+        XCTAssertEqual(again.hostNotes, ["Make the river louder.", "Bring back the ferry."])
+        XCTAssertEqual(store.hostNotes(for: again.story), again.hostNotes)
+        // A new reply takes them along.
+        again.post("I look around")
+        await again.turnTask?.value
+        narrator.onFinished?()
+        again.addHostNote("Let it rain.", typed: true)
+        client.replies = [.text(Self.threeWays)]
+        guard let point = again.rewindList.last else { return XCTFail("nothing to undo") }
+        again.performUndo(point.id, redo: true)
+        await again.turnTask?.value
+        XCTAssertNil(again.error)
+        let sent = String(describing: client.requests.last)
+        for note in ["Make the river louder.", "Bring back the ferry.", "Let it rain."] { XCTAssertTrue(sent.contains(note), note) }
+        XCTAssertTrue(again.hostNotes.isEmpty)
+    }
+
     func testAnUndoKeepsWordsGivenBackSinceTheTurn() async {
         let (session, _, _, joined) = busyTable(1)
         session.post("I look around")

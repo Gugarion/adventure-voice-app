@@ -18,7 +18,7 @@ extension GameSession {
         let p = party.player(id) ?? party.players.first
         let who = p.map { $0.character.isEmpty ? $0.name : $0.character } ?? "The player's character"
         logEvent(.confessional, player: p?.id, text)
-        tellDM("Confessional from \(p?.name ?? "the player"), for you alone: what \(who) is really thinking is \"\(text)\". Never reveal it directly; let it colour \(who)'s scenes, and use it for their arc.")
+        tellDM("Confessional from \(p?.name ?? "the player"), for you alone: what \(who) is really thinking is \"\(text)\". Never reveal it directly; let it colour \(who)'s scenes, and use it for their arc.", typed: true)
         if p.map({ playsHere($0.id) }) ?? true { notice = "The DM has it. Only the DM knows." }
     }
 

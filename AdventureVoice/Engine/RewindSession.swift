@@ -43,7 +43,8 @@ extension GameSession {
                                  sent: text, story: meta, messageCount: count, lastMessage: last,
                                  bible: RewindRules.digest(bible), universeBible: universe.map { RewindRules.digest($0) },
                                  party: party, guide: visualGuide, world: world, pronunciations: pronunciations,
-                                 illustrations: illustrations, hostNotes: notes, words: words)
+                                 illustrations: illustrations, hostNotes: notes,
+                                 typedNotes: typedNotes.filter(notes.contains), words: words)
         return (point, bible, universe)
     }
 
@@ -58,6 +59,12 @@ extension GameSession {
     /// Players playing from their own phones (nearby or over iCloud), who are asked before their turns are undone.
     var onOwnPhones: Set<UUID> {
         Set(party.players.filter { $0.id != party.hostID && (table.hasPhone($0.id) || $0.deviceID != nil) }.map(\.id))
+    }
+
+    /// A turn that carried one player's move from a phone of their own, also if that phone has gone since.
+    private func cameFromAway(_ p: RestorePoint) -> Bool {
+        guard let id = p.speakerID ?? p.actors.first, id != party.hostID else { return false }
+        return p.away == true || onOwnPhones.contains(id)
     }
 
     /// Steps back to before a move. Players whose turns it takes back, on their own phones, are asked first,
@@ -168,11 +175,19 @@ extension GameSession {
             FileManager.default.fileExists(atPath: store.imageURL(file, story: story).path)
         }
         store.saveIllustrations(illustrations, for: story)
+        let undone = rewindList.drop { $0.id != id }.dropFirst().compactMap { store.restorePoint($0.id, for: story)?.point }
+        // Changes that people wrote wait again, those that went with an undone turn too. The app's own notes since
+        // then are about what's undone.
+        let typedSince = undone.flatMap { $0.typedNotes ?? [] } + typedNotes.filter(hostNotes.contains)
         hostNotes = point.hostNotes
+        typedNotes = point.typedNotes ?? []
+        for note in typedSince where !typedNotes.contains(note) {
+            typedNotes.append(note)
+            if !hostNotes.contains(note) { hostNotes.append(note) }
+        }
         store.saveHostNotes(hostNotes, for: story)
         let moves = declarations                    // for a turn that's undone: back to their players, below
         let partyNow = party
-        let undone = rewindList.drop { $0.id != id }.dropFirst().compactMap { store.restorePoint($0.id, for: story)?.point }
         declarations = [:]
         repeats = RepeatGuard()                     // a move given back may be sent again straight away
         stopPlanTimer()
@@ -209,7 +224,7 @@ extension GameSession {
             for (id, move) in gone.round ?? [:] { give(move, to: id) }
             // A move typed on this phone goes back in the text box instead (below), for the turn stepped back to.
             guard gone.round == nil, let own = gone.words ?? gone.move, let id = gone.speakerID ?? gone.actors.first,
-                  gone.move == nil || onOwnPhones.contains(id),
+                  gone.move == nil || cameFromAway(gone),
                   !(gone.sent.hasPrefix("[[your call]]") && YourCallRules.isOK(own)) else { continue }
             give(own, to: id)
         }
@@ -275,7 +290,7 @@ extension GameSession {
         startPartyChoice()                          // the table votes again on the turn it's back at
         notice = "Stepped back to before \(point.label)."
         if let move = point.move {
-            if let who, who.id != party.hostID, table.hasPhone(who.id) || who.deviceID != nil {
+            if let who, cameFromAway(point) {
                 notice = "Stepped back. \(who.name)'s move was taken back; they can send it again."
             } else {
                 if let who { party.activeID = who.id; saveParty() }

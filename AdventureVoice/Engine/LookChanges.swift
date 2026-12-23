@@ -217,9 +217,9 @@ extension GameSession {
         let who = p.character.isEmpty ? "\(p.name)'s character" : p.character
         let key = p.characterKey.isEmpty ? "" : " (visual guide key \(p.characterKey))"
         if changed {
-            addHostNote("\(p.name) says \(who)\(key) has changed in the story: \(text). Show it in the story where it fits, and record it with change_look in that turn (on_top, swap or replace, and how long it lasts).")
+            addHostNote("\(p.name) says \(who)\(key) has changed in the story: \(text). Show it in the story where it fits, and record it with change_look in that turn (on_top, swap or replace, and how long it lasts).", typed: true)
         } else {
-            addHostNote("\(p.name) wants \(who)\(key) to look like this for the whole story: \(text). Correct their look with save_looks (traits when you can).")
+            addHostNote("\(p.name) wants \(who)\(key) to look like this for the whole story: \(text). Correct their look with save_looks (traits when you can).", typed: true)
             if !p.characterKey.isEmpty { reimagining.insert(p.characterKey) }
         }
         notice = "\(p.name) changed how \(who) looks. The DM adds it with the next turn."

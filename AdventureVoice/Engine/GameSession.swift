@@ -107,6 +107,8 @@ final class GameSession: ObservableObject {
     @Published var world: World                  // every person, place and thing of the story (WorldSession.swift)
     @Published var worldSpoilers: Set<String>    // world entries the host unlocked for themself (never sent to a table)
     @Published var hostNotes: [String]           // the host's changes, going to the DM with the next turn
+    /// Those of them that a person wrote. An undo keeps them; the app's own notes are about the turns it takes back.
+    var typedNotes: [String] = [] { didSet { if typedNotes != oldValue { saveUnsent() } } }
     /// The host changed the table rules since the DM last heard from the table (it plays by them from the next
     /// message either way; this is what Apply now offers to send at once).
     @Published var rulesWaiting = false
@@ -267,6 +269,7 @@ final class GameSession: ObservableObject {
         roundOf = unsentWords.roundOf
         held = unsentWords.isHeld
         ownTimeHeld = unsentWords.ownTimeIsHeld
+        typedNotes = unsentWords.notesTyped
         saveUnsent()
     }
 
@@ -600,6 +603,7 @@ final class GameSession: ObservableObject {
         rulesWaiting = false                         // the rules go with every turn as its standing block
         pendingPoint = makeRestorePoint(text: text, speaker: speaker, actors: actors, hostNotes: notesBefore, words: typed)
         pendingPoint?.point.round = round
+        pendingPoint?.point.away = away ? true : nil
         // The host's out-of-game changes ride along, hidden, with whatever goes to the DM next.
         let hostBlocks: [DMPart] = hostNotes.isEmpty ? [] : [.text(
             "[[host note]] The host of this game, speaking out of game, asks for these changes. Work them into the story from here on where they fit, without mentioning this note: "

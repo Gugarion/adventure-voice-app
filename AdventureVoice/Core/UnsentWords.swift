@@ -26,6 +26,8 @@ struct UnsentWords: Codable, Equatable {
     private var held: Bool?
     /// The same for the moves of players on their own time.
     private var ownTimeHeld: Bool?
+    /// The changes waiting for the DM that a person wrote, not the app.
+    private var typedNotes: [String]?
     private var secrets: [String: String] = [:]
     private var confessionals: [String: String] = [:]      // "" is the solo player
 
@@ -33,12 +35,14 @@ struct UnsentWords: Codable, Equatable {
 
     init(draft: String, secrets: [UUID: String], confessions: [UUID?: String], moves: [UnsentMove] = [],
          turnStart: Int? = nil, round: [UUID: String] = [:], roundPlayers: Set<UUID> = [],
-         held: Bool = false, ownTimeHeld: Bool = false) {
+         held: Bool = false, ownTimeHeld: Bool = false,
+         typedNotes: [String] = []) {
         self.draft = draft
         self.moves = moves
         self.turnStart = turnStart
         self.held = held ? true : nil
         self.ownTimeHeld = ownTimeHeld ? true : nil
+        self.typedNotes = typedNotes.isEmpty ? nil : typedNotes
         if !round.isEmpty {
             self.round = Dictionary(uniqueKeysWithValues: round.map { ($0.key.uuidString, $0.value) })
             self.roundPlayers = roundPlayers.map(\.uuidString).sorted()
@@ -49,11 +53,12 @@ struct UnsentWords: Codable, Equatable {
 
     var isEmpty: Bool {
         draft.isEmpty && moves.isEmpty && secrets.isEmpty && confessionals.isEmpty && (round ?? [:]).isEmpty
-            && !isHeld && !ownTimeIsHeld
+            && !isHeld && !ownTimeIsHeld && notesTyped.isEmpty
     }
 
     var isHeld: Bool { held ?? false }
     var ownTimeIsHeld: Bool { ownTimeHeld ?? false }
+    var notesTyped: [String] { typedNotes ?? [] }
 
     var roundMoves: [UUID: String] {
         var out: [UUID: String] = [:]

@@ -109,8 +109,8 @@ extension GameSession {
     }
 
     /// A note for the DM with the next message: a table note at a table, a hidden note in a solo story.
-    func tellDM(_ note: String) {
-        if party.isMultiplayer { keepParty { $0.notes.append(note) } } else { addHostNote(note) }
+    func tellDM(_ note: String, typed: Bool = false) {
+        if party.isMultiplayer { keepParty { $0.notes.append(note) } } else { addHostNote(note, typed: typed) }
     }
 
     private func rewrite(_ passage: String, character: String, fix: String) async throws -> String {

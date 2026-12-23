@@ -27,8 +27,10 @@ struct RestorePoint: Codable, Identifiable {
     var pronunciations: [Pronunciation]
     var illustrations: [Illustration]
     var hostNotes: [String]
+    var typedNotes: [String]? = nil    // those of them that a person wrote: an undo doesn't lose them
     var words: String? = nil        // what the player wrote, when `sent` says it in the app's own form
     var round: [UUID: String]? = nil   // the moves `sent` was made of, for a round or a clash
+    var away: Bool? = nil           // the move came from a phone of the player's own, connected or not since
     var rulesWaiting: Bool? = nil   // an Apply now's point: changed table rules were waiting for the DM too
 }
 

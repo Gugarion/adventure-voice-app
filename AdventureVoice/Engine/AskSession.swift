@@ -108,10 +108,16 @@ extension GameSession {
     // MARK: The host's changes
 
     /// The host, out of game, asks for a change to the story. It goes to the DM with the next turn.
-    func addHostNote(_ text: String) {
+    /// `typed`: a person's own words, which an undo doesn't lose.
+    func addHostNote(_ text: String, typed: Bool = false) {
         let t = TypedText.clean(text).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
         hostNotes.append(t)
+        if typed {
+            // Those on their way to the DM stay known too: they wait again if the turn fails.
+            let going = pendingPoint?.point.typedNotes ?? []
+            typedNotes = typedNotes.filter { hostNotes.contains($0) || going.contains($0) } + [t]
+        }
         store.saveHostNotes(hostNotes, for: story)
     }
 

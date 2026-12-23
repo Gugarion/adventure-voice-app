@@ -95,7 +95,7 @@ struct AskDMView: View {
     private func giveToDM(_ text: String) {
         let q = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return }
-        session.addHostNote(AskRequest.full(q, about: request.about))
+        session.addHostNote(AskRequest.full(q, about: request.about), typed: true)
         question = ""
         review = nil
         reviewed = nil

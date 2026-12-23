@@ -636,7 +636,8 @@ extension GameSession {
         unsentSave = nil
         let now = UnsentWords(draft: draft, secrets: secretDrafts, confessions: confessDrafts,
                               moves: [unsent, sending].compactMap { $0 }, turnStart: sending == nil ? nil : sendingFrom,
-                              round: declarations, roundPlayers: roundOf, held: held, ownTimeHeld: ownTimeHeld)
+                              round: declarations, roundPlayers: roundOf, held: held, ownTimeHeld: ownTimeHeld,
+                              typedNotes: typedNotes)
         guard now != savedUnsent else { return }
         savedUnsent = now
         store.saveUnsentWords(now, for: story)
