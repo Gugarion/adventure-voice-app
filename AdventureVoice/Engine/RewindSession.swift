@@ -142,7 +142,6 @@ extension GameSession {
         }
         stopAll()
         skipAfterTurn = false                       // it was for a turn that's undone
-        heldByCancel = false
         awaited = []
         var meta = point.story
         meta.title = story.title                    // the player's own settings for the story stay
@@ -167,6 +166,7 @@ extension GameSession {
         hostNotes = point.hostNotes
         store.saveHostNotes(hostNotes, for: story)
         let moves = declarations                    // for a turn that's undone: back to their players, below
+        let voteWords = party.choice.map { words(in: $0) } ?? [:]
         declarations = [:]
         repeats = RepeatGuard()                     // a move given back may be sent again straight away
         stopPlanTimer()
@@ -174,6 +174,10 @@ extension GameSession {
         choiceTimer?.cancel()
         choiceTimer = nil
         party = RewindRules.mergeParty(current: party, saved: point.party)
+        if !redo {
+            party.reaction?.answers = [:]           // everyone reacts again, or it would go straight back to the DM
+            held = true                             // so would a round of players on their own time
+        }
         if point.messageCount == 0, point.story.chapter == 1 { party.notes.removeAll(where: Party.isGoodbye) }   // the DM has met nobody yet
         for p in carried {
             party.corrections += p.party.corrections.filter { c in !party.corrections.contains { $0.id == c.id } }
@@ -182,7 +186,9 @@ extension GameSession {
         if !carried.isEmpty { store.saveHostNotes(hostNotes, for: story) }
         rulesWaiting = rulesWaiting || ([point] + carried).contains { $0.rulesWaiting == true }
         saveParty()
-        handBack(moves, "The story stepped back before this move went. Send it again if it still fits:")
+        for back in [moves, voteWords] {
+            handBack(back, "The story stepped back before this move went. Send it again if it still fits:")
+        }
         store.dropRestorePoints(from: id, for: story)
         logUndo(to: point.story.chapter, turn: point.messageCount, label: point.label, reason: reason)
         refreshRewind()
@@ -197,7 +203,8 @@ extension GameSession {
             } else if point.sent.hasPrefix("Begin Chapter") && story.chapterComplete {
                 beginNextChapter()
             } else {
-                post(point.sent, speaker: who, actors: point.actors, words: point.words)
+                post(point.sent, speaker: who, actors: point.actors, words: point.words,
+                     carriesWaiting: Self.isHiddenMove(point.sent))
             }
             return
         }

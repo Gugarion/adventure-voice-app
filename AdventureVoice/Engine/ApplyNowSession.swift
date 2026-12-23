@@ -125,6 +125,7 @@ extension GameSession {
                 choiceTimer?.cancel()
                 choiceTimer = nil
                 updateParty { $0.choice = nil }
+                handBack(words(in: c), "The vote closed before this went. Send it again if it still fits:")
             }
         } else {
             startPartyChoice()

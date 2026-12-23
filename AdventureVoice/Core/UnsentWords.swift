@@ -21,16 +21,21 @@ struct UnsentWords: Codable, Equatable {
     /// This round's moves that wait for the others, by player, and who was at the table for them.
     private var round: [String: String]?
     private var roundPlayers: [String]?
+    /// A turn that carried what waits (this round, a vote, reactions) failed or was cancelled: opening the story
+    /// again doesn't send it.
+    private var held: Bool?
     private var secrets: [String: String] = [:]
     private var confessionals: [String: String] = [:]      // "" is the solo player
 
     init() {}
 
     init(draft: String, secrets: [UUID: String], confessions: [UUID?: String], moves: [UnsentMove] = [],
-         turnStart: Int? = nil, round: [UUID: String] = [:], roundPlayers: Set<UUID> = []) {
+         turnStart: Int? = nil, round: [UUID: String] = [:], roundPlayers: Set<UUID> = [],
+         held: Bool = false) {
         self.draft = draft
         self.moves = moves
         self.turnStart = turnStart
+        self.held = held ? true : nil
         if !round.isEmpty {
             self.round = Dictionary(uniqueKeysWithValues: round.map { ($0.key.uuidString, $0.value) })
             self.roundPlayers = roundPlayers.map(\.uuidString).sorted()
@@ -40,8 +45,10 @@ struct UnsentWords: Codable, Equatable {
     }
 
     var isEmpty: Bool {
-        draft.isEmpty && moves.isEmpty && secrets.isEmpty && confessionals.isEmpty && (round ?? [:]).isEmpty
+        draft.isEmpty && moves.isEmpty && secrets.isEmpty && confessionals.isEmpty && (round ?? [:]).isEmpty && !isHeld
     }
+
+    var isHeld: Bool { held ?? false }
 
     var roundMoves: [UUID: String] {
         var out: [UUID: String] = [:]

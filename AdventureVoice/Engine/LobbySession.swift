@@ -28,7 +28,6 @@ extension GameSession {
         guard !list.isEmpty else { return }
         updateParty { $0.interviews = list; $0.interviewsStart = true }
         for id in list.keys.compactMap(UUID.init(uuidString:)) { interviewTurn(id) }
-        finishInterviews()                             // everyone might already have a character
     }
 
     /// A player who joins a story under way makes their character in an interview of their own.
@@ -131,7 +130,7 @@ extension GameSession {
             return
         }
         saveParty()
-        heldByCancel = false
+        held = false
         settleWaiting()
     }
 

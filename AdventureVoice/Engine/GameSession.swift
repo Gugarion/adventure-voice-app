@@ -137,7 +137,10 @@ final class GameSession: ObservableObject {
     var pendingPoint: (point: RestorePoint, bible: String, universeBible: String?)?   // kept once the turn works
     var skipAfterTurn = false          // the table voted to skip while the DM was busy
     var carriesWaiting = false         // the turn on its way carries a round, a vote or the like (`settleWaiting`)
-    var heldByCancel = false           // such a turn was cancelled: what it carried goes again only when someone acts
+    /// Such a turn failed or was cancelled: what it carried goes again only when someone acts, never by itself (it
+    /// would be sent over and over). Saved with the story's unsent words.
+    var held = false { didSet { if held != oldValue { saveUnsent() } } }
+    var closedVoteWords: [UUID: String] = [:]   // written into a vote that the turn on its way closed without sending it
     /// Its screen is gone: nothing goes to the DM by itself any more.
     var closed = false {
         didSet {
@@ -259,6 +262,7 @@ final class GameSession: ObservableObject {
         for move in waiting { giveBack(move) }
         declarations = unsentWords.roundMoves.filter { party.player($0.key) != nil }
         roundOf = unsentWords.roundOf
+        held = unsentWords.isHeld
         saveUnsent()
     }
 
@@ -566,8 +570,9 @@ final class GameSession: ObservableObject {
         cancelPendingSend()
         cancelAutoListen()
         guard hasKey() else { return }
-        heldByCancel = false
+        held = false
         self.carriesWaiting = carriesWaiting
+        closedVoteWords = text.hasPrefix("[[party choice]]") ? [:] : party.choice.map { words(in: $0) } ?? [:]
         if !autoRetried { skipAfterTurn = false }    // the moment it was for ends with this message
         listener.stop()
         narrator.stop()
@@ -660,7 +665,7 @@ final class GameSession: ObservableObject {
                 if let own { self.unsent = own }
                 self.retryFailed = { [weak self] in
                     self?.unsent = nil
-                    self?.post(text, speaker: speaker, actors: actors, words: typed, away: away)
+                    self?.post(text, speaker: speaker, actors: actors, words: typed, away: away, carriesWaiting: carriesWaiting)
                 }
             }
         }
@@ -721,6 +726,8 @@ final class GameSession: ObservableObject {
             rebuildEntries()
             logOptions()
             returnClashMoves(answered: clashBefore)
+            handBack(closedVoteWords, "The vote closed before this went. Send it again if it still fits:")
+            closedVoteWords = [:]
             startPartyChoice()
             startInterviewsIfAsked()
             if phase == .thinking { phase = .speaking }
@@ -750,7 +757,8 @@ final class GameSession: ObservableObject {
             if !cancelled { self.error = error.localizedDescription }
             retryFailed = nil
             turnRunning = false                       // before a retry, which may start at once
-            heldByCancel = cancelled && carriesWaiting
+            held = carriesWaiting
+            closedVoteWords = [:]                     // the vote itself is put back
             onFail()
             sending = nil                             // `onFail` has put the words where they wait
             if cancelled { giveBackUnsent() }         // stopped on purpose: there's no "Try again"

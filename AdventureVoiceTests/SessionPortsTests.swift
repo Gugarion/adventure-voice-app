@@ -1146,12 +1146,177 @@ final class SessionPortsTests: XCTestCase {
         session.post("I look around")
         await session.turnTask?.value
         client.whileWriting = nil
-        XCTAssertFalse(session.heldByCancel)
+        XCTAssertFalse(session.held)
         let sent = client.requests.count
         session.declare(host.id, "I light a lamp")
         session.declare(joined.id, "I bar the door")
         await session.turnTask?.value
         XCTAssertEqual(client.requests.count, sent + 1)
+    }
+
+    /// A table whose vote is open, with `replies` answers left for what comes after it.
+    private func votingTable(_ replies: Int) async -> (session: GameSession, client: CannedClient, host: PartyPlayer, joined: PartyPlayer) {
+        let (session, client, host, joined) = busyTable(1 + replies)
+        session.post("I open the red door")
+        await session.turnTask?.value
+        narrator.onFinished?()
+        XCTAssertNotNil(session.party.choice)
+        return (session, client, host, joined)
+    }
+
+    /// Time for anything that would go by itself to go.
+    private func letThingsSettle(_ session: GameSession) async {
+        for _ in 0..<5 {
+            try? await Task.sleep(for: .milliseconds(20))
+            await session.turnTask?.value
+        }
+    }
+
+    func testAVoteWhoseTimeIsUpGoesOnceWhenItFails() async {
+        let (session, client, host, _) = await votingTable(0)
+        guard let option = session.party.choice?.options.first else { return XCTFail("no vote") }
+        session.updateParty { $0.choice?.ends = Date().addingTimeInterval(-1) }
+        session.choose(.vote(option.id), by: host.id)
+        await letThingsSettle(session)
+        let sent = client.requests.count
+        XCTAssertNotNil(session.party.choice, "the vote is back")
+        XCTAssertTrue(session.held)
+        await letThingsSettle(session)
+        session.recoverOnReturn()
+        await letThingsSettle(session)
+        XCTAssertEqual(client.requests.count, sent, "it isn't sent over and over")
+        client.replies = [.text(Self.threeWays)]
+        session.retryTurn()
+        await session.turnTask?.value
+        XCTAssertEqual(client.requests.count, sent + 1)
+        XCTAssertFalse(session.held)
+    }
+
+    func testAnOwnTimeRoundThatFailedWaitsForSomeone() async {
+        let (session, client, _, joined) = busyTable(0)
+        session.updateParty { p in p.update(joined.id) { $0.ownTime = true } }
+        session.perform(.ownTimeMove(joined.id, "I search the attic"))
+        session.sendOwnTimeRound(actors: [joined.id])
+        await session.turnTask?.value
+        let sent = client.requests.count
+        XCTAssertEqual(session.party.ownTimeMoves[joined.id.uuidString], "I search the attic")
+        session.sendOwnTimeRound(actors: [joined.id])
+        XCTAssertFalse(session.isBusy, "the check every few seconds doesn't send it again")
+        session.perform(.ownTimeMove(joined.id, "I climb down"))
+        client.replies = [.text(Self.threeWays)]
+        session.sendOwnTimeRound(actors: [joined.id])
+        await session.turnTask?.value
+        XCTAssertEqual(client.requests.count, sent + 1)
+    }
+
+    func testATurnThatClosesAVoteGivesItsWordsBack() async {
+        let (session, _, _, joined) = await votingTable(1)
+        session.choose(.add("I climb the wall"), by: joined.id)
+        session.skipNow()
+        await session.turnTask?.value
+        XCTAssertEqual(session.party.player(joined.id)?.inbox.last?.text.contains("I climb the wall"), true)
+    }
+
+    func testATurnThatFailsOverAVoteLeavesItsWordsInIt() async {
+        let (session, _, _, joined) = await votingTable(0)
+        session.choose(.add("I climb the wall"), by: joined.id)
+        session.skipNow()
+        await session.turnTask?.value
+        XCTAssertEqual(session.party.choice?.added(by: joined.id)?.text, "I climb the wall")
+        XCTAssertNotEqual(session.party.player(joined.id)?.inbox.last?.text.contains("I climb the wall"), true)
+    }
+
+    func testAHelpLineIsPartOfTheVotesWords() async {
+        let (session, _, _, joined) = await votingTable(0)
+        session.updateParty { $0.choice?.assists[joined.id.uuidString] = Assist(help: true, text: "I hold the lamp") }
+        guard let vote = session.party.choice else { return XCTFail("no vote") }
+        XCTAssertEqual(session.words(in: vote)[joined.id], "I hold the lamp")
+    }
+
+    func testAVoteDroppedOnOpeningGivesItsWordsBack() async {
+        let (first, _, _, joined) = await votingTable(0)
+        first.choose(.add("I climb the wall"), by: joined.id)
+        first.updateParty { $0.mode = .encounter }
+        let session = reopened(first)
+        session.resumeWaiting()
+        XCTAssertNil(session.party.choice)
+        XCTAssertEqual(session.party.player(joined.id)?.inbox.last?.text.contains("I climb the wall"), true)
+    }
+
+    func testUndoingTheReactionsAsksForThemAgain() async {
+        let (session, client, host, joined) = busyTable(3)
+        session.post("I open the red door")
+        await session.turnTask?.value
+        narrator.onFinished?()
+        session.updateParty { $0.reaction = ReactionBeat(proposal: "Burn the bridge", players: [host.id, joined.id]) }
+        session.react(host.id, GameSession.reactionAnswers[0])
+        session.react(joined.id, GameSession.reactionAnswers[1])
+        await session.turnTask?.value
+        narrator.onFinished?()
+        XCTAssertEqual(client.requests.count, 2)
+        guard let point = session.rewindList.last else { return XCTFail("nothing to undo") }
+        session.performUndo(point.id, redo: false)
+        await letThingsSettle(session)
+        XCTAssertEqual(session.party.reaction?.answers, [:])
+        session.recoverOnReturn()
+        XCTAssertFalse(session.isBusy)
+        XCTAssertEqual(client.requests.count, 2)
+    }
+
+    func testACancelledRoundStillWaitsAfterReopening() async {
+        let (first, client, host, joined) = busyTable(1)
+        first.updateParty { $0.mode = .encounter }
+        client.whileWriting = { _ in first.cancelTurn() }
+        first.declare(host.id, "I light a lamp")
+        first.declare(joined.id, "I bar the door")
+        await first.turnTask?.value
+        client.whileWriting = nil
+        let sent = client.requests.count
+        let session = reopened(first)
+        XCTAssertTrue(session.held)
+        session.resumeWaiting()
+        XCTAssertFalse(session.isBusy)
+        XCTAssertEqual(session.declarations.count, 2)
+        client.replies = [.text(Self.threeWays)]
+        session.resolveEncounter()
+        await session.turnTask?.value
+        XCTAssertEqual(client.requests.count, sent + 1)
+        XCTAssertFalse(reopened(session).held)
+    }
+
+    func testANewChapterOpensBeforeAWaitingRound() {
+        let (session, _, host, joined) = busyTable(1)
+        session.story.chapter = 2
+        session.updateParty { $0.mode = .encounter }
+        session.declarations = [host.id: "I light a lamp", joined.id: "I bar the door"]
+        session.settleWaiting()
+        XCTAssertFalse(session.isBusy)
+    }
+
+    func testAClashBetweenPlayersWhoArentBackKeepsItsAnswers() async {
+        let (session, _, host, joined) = await clashingTable()
+        session.reconcileMove("I pull", by: host.id)
+        session.closed = true
+        session.setPresent(host.id, false)
+        session.setPresent(joined.id, false)
+        session.closed = false
+        session.resumeWaiting()
+        XCTAssertEqual(session.declarations[host.id], "I pull")
+        session.setPresent(joined.id, true)
+        XCTAssertNotNil(session.pendingReconcile)
+        XCTAssertFalse(session.isBusy)
+    }
+
+    func testSomeoneWhoComesBackMidRoundIsPartOfIt() {
+        let (session, _, host, joined) = busyTable(0)
+        session.updateParty { $0.mode = .encounter }
+        session.setPresent(joined.id, false)
+        session.updateParty { $0.players.append(PartyPlayer(name: "Oda")) }
+        session.declare(host.id, "I light a lamp")
+        XCTAssertFalse(session.roundOf.contains(joined.id))
+        session.setPresent(joined.id, true)
+        XCTAssertTrue(session.roundOf.contains(joined.id))
+        XCTAssertTrue(reopened(session).roundOf.contains(joined.id))
     }
 
     func testAFailedClashCanBeTriedAgain() async {

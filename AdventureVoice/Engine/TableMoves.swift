@@ -51,6 +51,7 @@ extension GameSession {
         let key = id.uuidString
         let replaced = party[keyPath: moves][key]
         updateParty { $0[keyPath: moves][key] = text }
+        held = false
         playerChanges.append {
             let was = $0[keyPath: moves][key] ?? ""
             // Without the one this replaces, whether it stands alone or after the move that failed.
@@ -85,6 +86,7 @@ extension GameSession {
             requestSkip(by: id)
         case .ownTimeSkip(let id):
             keepParty { $0.ownTimeSkips.append(id.uuidString) }
+            held = false
         case .voteSkip(let id, let yes):
             voteSkip(id, yes)
         case .ownTimeSkipVote(let id, let yes):

@@ -39,8 +39,10 @@ extension GameSession {
     func resumePartyChoice() {
         guard let c = party.choice else { return }
         // A round opened again on a turn whose vote was already sent (a story stuck that way before) goes too.
-        guard c.turn == latestDMTurn?.id, party.mode.hasRounds, !PartyChoice.answered(since: messages) else {
+        let sent = PartyChoice.answered(since: messages)
+        guard c.turn == latestDMTurn?.id, party.mode.hasRounds, !sent else {
             updateParty { $0.choice = nil }
+            if !sent { handBack(words(in: c), "The vote closed before this went. Send it again if it still fits:") }
             return
         }
         scheduleChoiceTimer()
@@ -104,7 +106,7 @@ extension GameSession {
             party.choice?.apply(action, by: id)
         }
         if case .add = action { summarizeLongOptions() }
-        if case .vote = action { heldByCancel = false }
+        if case .vote = action { held = false }
         settleWaiting()
     }
 

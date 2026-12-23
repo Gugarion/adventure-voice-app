@@ -29,8 +29,10 @@ extension GameSession {
     }
 
     /// Sends the moves that players on their own time made this round (they ride along in the table note).
+    /// Asked every few seconds: one that failed waits for a new move or "Try again".
     func sendOwnTimeRound(actors: [UUID]) {
-        post("The players on their own time have moved.", actors: actors)
+        guard !held else { return }
+        post("The players on their own time have moved.", actors: actors, carriesWaiting: true)
     }
 
     /// A move from a player on their own phone. Returns false if the DM is busy and it wasn't taken.
@@ -126,6 +128,7 @@ extension GameSession {
             party.notes += notes
             if party.activeID == nil { party.activeID = p.id }
         }
+        if p.present { joinRound(p.id) }
         if interview {
             if interviewsRunning { keepParty { $0.interviews[p.id.uuidString] = Interview() }; interviewTurn(p.id) }
             else { startLateInterview(p.id) }
@@ -235,7 +238,7 @@ extension GameSession {
             choiceTimer = nil
             skipTimer?.cancel()
             skipTimer = nil
-            heldByCancel = false
+            held = false
         }
         settleWaiting()
     }
@@ -259,11 +262,12 @@ extension GameSession {
         }
     }
 
-    /// What players wrote into a vote themselves: an option they added, and what they do meanwhile.
+    /// What players wrote into a vote themselves: an option they added, what they do meanwhile, their Help or Hinder line.
     func words(in vote: PartyChoice) -> [UUID: String] {
         var out: [UUID: String] = [:]
         for p in party.players {
-            let own = [vote.added(by: p.id)?.text, vote.meanwhile[p.id.uuidString]].compactMap { $0 }.filter { !$0.isEmpty }
+            let key = p.id.uuidString
+            let own = [vote.added(by: p.id)?.text, vote.meanwhile[key], vote.assists[key]?.text].compactMap { $0 }.filter { !$0.isEmpty }
             if !own.isEmpty { out[p.id] = own.joined(separator: "\n") }
         }
         return out
@@ -278,10 +282,17 @@ extension GameSession {
                 : "\(p.name) stepped away. Keep their character with the group on autopilot.")
             if !present, party.activeID == id { party.activeID = party.present.first?.id }
         }
+        if present { joinRound(id) }
         awaited.remove(id)
         // A move they already made still goes with the round.
         if !present { presenceDeparted(id, .away) }      // told on every phone if they don't come back soon
         settleWaiting()                                  // nothing ever waits on someone who left
+    }
+
+    /// Someone who arrives in the middle of a round is part of it: it's waited for them if the story closes meanwhile.
+    private func joinRound(_ id: UUID) {
+        guard !declarations.isEmpty, roundOf.insert(id).inserted else { return }
+        saveUnsent()
     }
 
     func setMode(_ mode: Party.Mode) {
@@ -335,7 +346,7 @@ extension GameSession {
     /// Records one player's move this round, then moves on to the next player, or resolves once everyone is in.
     func declare(_ id: UUID, _ text: String) {
         declarations[id] = text
-        heldByCancel = false
+        held = false
         logMove(text, by: id)
         if party.mode.isOneShot && planTimer == nil, let minutes = party.voteLimit,
            !TableMoveRules.roundReady(party, declared: Set(declarations.keys)) {
@@ -421,7 +432,7 @@ extension GameSession {
             p.reaction?.answers[id.uuidString] = answer
             if other { p.activeID = id }
         }
-        heldByCancel = false
+        held = false
         if !other { settleWaiting() }
     }
 
@@ -440,7 +451,7 @@ extension GameSession {
     /// Closing it marked the joined phones away. "Go on" is there meanwhile.
     func resumeWaiting() {
         awaited = Set(party.players.filter { !$0.present }.map(\.id))
-        if !declarations.isEmpty, !party.isMultiplayer || !(party.mode.collectsMoves || pendingReconcile != nil) {
+        if !declarations.isEmpty, !party.isMultiplayer || !(party.mode.collectsMoves || pendingReconcile != nil || !clashAnswers.isEmpty) {
             clearDeclarations()
         }
         resumePartyChoice()
@@ -462,11 +473,12 @@ extension GameSession {
     /// (A person's "Go on" or "Try again", or a time limit on plans, sends its own kind without it.)
     func settleWaiting() {
         guard !isBusy, !closed else { return }
+        if messages.isEmpty && story.chapter > 1 { return }      // the new chapter opens first
         if skipAfterTurn {
             if phase != .speaking { skipNow() }          // still being read: narrationFinished does it
             return
         }
-        guard !heldByCancel else { return }
+        guard !held else { return }
         finishInterviews()
         settleReaction()
         if pendingReconcile != nil {
@@ -607,7 +619,7 @@ extension GameSession {
         unsentSave = nil
         let now = UnsentWords(draft: draft, secrets: secretDrafts, confessions: confessDrafts,
                               moves: [unsent, sending].compactMap { $0 }, turnStart: sending == nil ? nil : sendingFrom,
-                              round: declarations, roundPlayers: roundOf)
+                              round: declarations, roundPlayers: roundOf, held: held)
         guard now != savedUnsent else { return }
         savedUnsent = now
         store.saveUnsentWords(now, for: story)

@@ -63,7 +63,7 @@ extension GameSession {
     func reconcileMove(_ text: String, by id: UUID) {
         guard let rc = pendingReconcile, rc.players.contains(where: { $0.id == id }) else { return }
         declarations[id] = text
-        heldByCancel = false
+        held = false
         logMove(text, by: id)
         let waiting = rc.players.filter { $0.present && declarations[$0.id] == nil }
         if let next = waiting.first(where: { playsHere($0.id) }) { party.activeID = next.id; saveParty() }
