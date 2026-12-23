@@ -183,6 +183,25 @@ struct Party: Codable, Hashable {
         "\(p.name)\(leftForGood) Write \(p.character.isEmpty ? "their character" : p.character) out gently, or keep them as a background character the DM plays."
     }
     static func isGoodbye(_ note: String) -> Bool { note.contains(leftForGood) }
+
+    private static let joined = " just joined the table"
+    static let nowMultiplayer = "This story is now multiplayer."
+
+    /// Takes back what still waits to tell the DM about someone's arrival. True if the DM never heard they came.
+    @discardableResult mutating func dropArrival(of name: String) -> Bool {
+        let unheard = notes.contains { $0.hasPrefix(name + Self.joined) }
+        notes.removeAll { $0.hasPrefix(name + Self.joined) || LobbyRules.isLateJoinerNote($0, player: name) }
+        if !isMultiplayer { notes.removeAll { $0.hasPrefix(Self.nowMultiplayer) } }
+        return unheard
+    }
+
+    /// A new name before the DM heard of their arrival: the waiting notes say the new one.
+    mutating func renameArrival(_ old: String, to new: String) {
+        guard !old.isEmpty, !new.isEmpty, old != new else { return }
+        for i in notes.indices where notes[i].hasPrefix(old + Self.joined) || LobbyRules.isLateJoinerNote(notes[i], player: old) {
+            notes[i] = new + notes[i].dropFirst(old.count)
+        }
+    }
     var present: [PartyPlayer] { players.filter(\.present) }
     /// Players taking part over iCloud, on their own time.
     var onOwnTime: [PartyPlayer] { players.filter(\.ownTime) }

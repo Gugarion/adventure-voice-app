@@ -72,7 +72,7 @@ final class DMRulesTests: XCTestCase {
 
     /// A rule about a tool the DM isn't given would send it after something it can't do.
     func testEveryToolAPartNamesIsInItsStories() throws {
-        let fields: Set<String> = ["chapter_complete", "must_show", "on_top", "worn_by", "held_decisions", "plan_span",
+        let fields: Set<String> = ["ask_player", "chapter_complete", "must_show", "on_top", "worn_by", "held_decisions", "plan_span",
                                    "reaction_beat", "resolved_decisions", "universe_summary"]
         let word = try NSRegularExpression(pattern: "\\b[a-z]+(?:_[a-z]+)+\\b")
         for part in Self.all {

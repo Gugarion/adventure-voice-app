@@ -1913,11 +1913,13 @@ extension SessionPortsTests {
         XCTAssertNil(session.error)
     }
 
+    /// A turn without options, so a table doesn't vote and its words go straight to the DM.
+    private static let openReply = "The road bends."
     private static let kit = PartyPlayer(name: "Rowan", character: "Kit")
     private static let mira = PartyPlayer(name: "Sam", character: "Mira")
 
     func testAFriendJoiningBringsTheTableRulesAndLeavingTakesThemAway() async throws {
-        let client = playing(Array(repeating: .text(Self.turnReply), count: 5))
+        let client = playing(Array(repeating: .text(Self.openReply), count: 5))
         let session = makeSession()
         session.addPlayer(Self.kit)
         await play("I walk.", session)
@@ -1928,7 +1930,7 @@ extension SessionPortsTests {
         await play("I go on alone.", session)
         await play("I run.", session)
         let r = client.requests
-        XCTAssertEqual(r.count, 5)
+        guard r.count == 5 else { return XCTFail("\(r.count) requests") }
         XCTAssertEqual(r.map(hasTableRules), [false, true, true, false, false])
         XCTAssertEqual(r.map(\.tools), [false, true, true, false, false].map(DMTools.tools(multiplayer:)))
         XCTAssertEqual(r[1].instructions, r[2].instructions, "the same from then on")
@@ -1946,15 +1948,62 @@ extension SessionPortsTests {
         XCTAssertFalse(session.party.notes.contains { $0.contains("Sam") })
     }
 
+    /// Plays a turn, brings Sam in, plays another, and Sam leaves: the DM knows them.
+    private func afterSamLeft(_ replies: Int) async -> (GameSession, CannedClient) {
+        let client = playing(Array(repeating: .text(Self.openReply), count: replies))
+        let session = makeSession()
+        session.addPlayer(Self.kit)
+        await play("I walk.", session)
+        session.addPlayer(Self.mira)
+        await play("I wait.", session)
+        session.removePlayer(Self.mira.id)
+        return (session, client)
+    }
+
+    private func lastHears(_ note: String, _ client: CannedClient) -> Bool {
+        client.requests.last?.messages.last?.texts.contains { $0.contains(note) } ?? false
+    }
+
+    func testAFailedTurnKeepsTheGoodbyeForTheNextOne() async {
+        let (session, client) = await afterSamLeft(2)
+        session.send("I go on alone.")                     // no reply left: the turn fails
+        await session.turnTask?.value
+        XCTAssertTrue(session.turnFailed)
+        client.replies = [.text(Self.openReply)]
+        session.retryTurn()
+        await session.turnTask?.value
+        XCTAssertNil(session.error)
+        XCTAssertTrue(lastHears(Party.goodbye(Self.mira), client))
+        XCTAssertFalse(session.party.notes.contains(where: Party.isGoodbye))
+    }
+
+    func testGoingBackBeforeAGoodbyeSaysItAgain() async throws {
+        let (session, client) = await afterSamLeft(4)
+        await play("I go on alone.", session)
+        let point = try XCTUnwrap(session.rewindList.first { $0.label.contains("I go on alone") })
+        session.performUndo(point.id, redo: false)
+        XCTAssertEqual(session.party.notes.filter(Party.isGoodbye).count, 1)
+        await play("I turn back.", session)
+        XCTAssertTrue(lastHears(Party.goodbye(Self.mira), client))
+    }
+
+    func testGoingBackBeforeSomeoneCameAndWentLeavesNoWordOfThem() async throws {
+        let (session, _) = await afterSamLeft(2)
+        let point = try XCTUnwrap(session.rewindList.first { $0.label.contains("I walk") })
+        session.performUndo(point.id, redo: false)
+        XCTAssertEqual(session.party.notes.filter { $0.contains("Sam") }, [])
+    }
+
     func testAFriendJoiningWhileTheDMWritesComesInWithTheNextTurn() async throws {
         let lore = DMToolCall(id: "l1", name: "save_pronunciations", input: ["entries": [["term": "Caer Wyn", "sounds_like": "kire win"]]])
-        let client = playing([.tools([lore]), .text(Self.turnReply), .text(Self.turnReply)])
+        let client = playing([.tools([lore]), .text(Self.openReply), .text(Self.openReply)])
         let session = makeSession()
         session.addPlayer(Self.kit)
         client.whileWriting = { n in if n == 1 { session.addPlayer(Self.mira) } }
         await play("I walk.", session)
         await play("I wait.", session)
         let r = client.requests
+        guard r.count == 3 else { return XCTFail("\(r.count) requests") }
         XCTAssertEqual(r.map(hasTableRules), [false, false, true])
         XCTAssertEqual(r[0].instructions, r[1].instructions)
         XCTAssertEqual(r[0].tools, r[1].tools)
@@ -1962,7 +2011,7 @@ extension SessionPortsTests {
     }
 
     func testGoingBackToBeforeAFriendJoinedKeepsThemAndTheirRules() async throws {
-        let client = playing(Array(repeating: .text(Self.turnReply), count: 4))
+        let client = playing(Array(repeating: .text(Self.openReply), count: 4))
         let session = makeSession()
         session.addPlayer(Self.kit)
         await play("I walk.", session)

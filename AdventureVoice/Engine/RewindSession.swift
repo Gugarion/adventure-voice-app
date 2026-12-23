@@ -168,6 +168,7 @@ extension GameSession {
         choiceTimer?.cancel()
         choiceTimer = nil
         party = RewindRules.mergeParty(current: party, saved: point.party)
+        if point.messageCount == 0, point.story.chapter == 1 { party.notes.removeAll(where: Party.isGoodbye) }   // the DM has met nobody yet
         for p in carried {
             party.corrections += p.party.corrections.filter { c in !party.corrections.contains { $0.id == c.id } }
             hostNotes += p.hostNotes.filter { !hostNotes.contains($0) }

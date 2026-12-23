@@ -89,7 +89,7 @@ extension GameSession {
         party.players.append(p)
         if !wasEmpty {
             if party.players.count == 2, let host = party.players.first {
-                party.notes.append("This story is now multiplayer. \(host.name) has been playing so far. Record who plays which character with update_party.")
+                party.notes.append("\(Party.nowMultiplayer) \(host.name) has been playing so far. Record who plays which character with update_party.")
             }
         }
         if party.activeID == nil { party.activeID = p.id }
@@ -173,6 +173,7 @@ extension GameSession {
 
     func updatePlayer(_ p: PartyPlayer) {
         if p.id == party.hostID, !p.name.isEmpty { Self.hostName = p.name }
+        if let old = party.player(p.id)?.name { party.renameArrival(old, to: p.name) }
         party.update(p.id) { $0 = p }
         saveParty()
         linkCharacters()                            // a new character: their reaction faces follow it
@@ -182,10 +183,9 @@ extension GameSession {
         guard let p = party.player(id) else { return }
         party.players.removeAll { $0.id == id }
         if party.activeID == id { party.activeID = party.present.first?.id }
-        let joined = "\(p.name) just joined the table"
-        if party.notes.contains(where: { $0.hasPrefix(joined) }) {        // the DM never heard of them
-            party.notes.removeAll { $0.hasPrefix(joined) }
-        } else if !party.players.isEmpty {                                // in a story gone solo, soloNotes sends it
+        let unheard = party.dropArrival(of: p.name)
+        let opened = !messages.isEmpty || story.chapter > 1
+        if !unheard, opened, !party.players.isEmpty {        // in a story gone solo, soloNotes sends it
             party.notes.append(Party.goodbye(p))
         }
         declarations[id] = nil

@@ -103,8 +103,14 @@ enum LobbyRules {
         return lines.joined(separator: "\n")
     }
 
+    private static let lateJoiner = ". They made this character in a private interview."
+
+    static func isLateJoinerNote(_ note: String, player: String) -> Bool {
+        note.hasPrefix("\(player) plays ") && note.contains(lateJoiner)
+    }
+
     /// A player who joined a story under way finished their interview: a note for the DM with the next message.
     static func lateJoinerNote(_ d: CharacterDraft, player: String) -> String {
-        describe(d, player: player) + ". They made this character in a private interview. Record it with update_party and give the character a visual guide entry with that look; ask one Bonds question each way with another character, then write their entrance."
+        describe(d, player: player) + lateJoiner + " Record it with update_party and give the character a visual guide entry with that look; ask one Bonds question each way with another character, then write their entrance."
     }
 }

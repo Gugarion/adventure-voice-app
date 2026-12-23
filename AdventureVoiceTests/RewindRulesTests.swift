@@ -44,6 +44,38 @@ final class RewindRulesTests: XCTestCase {
         XCTAssertEqual(back.notes, ["Ana is back.", "Cy just joined the table."])
     }
 
+    func testSomeoneGoneSinceGetsAGoodbyeOnlyIfTheDMKnowsThem() {
+        let saved = table()
+        var now = saved
+        let ana = now.players.remove(at: 1)
+        XCTAssertEqual(RewindRules.mergeParty(current: now, saved: saved).notes, [Party.goodbye(ana)])
+        now.notes = [Party.goodbye(ana)]                      // still waiting: said once
+        XCTAssertEqual(RewindRules.mergeParty(current: now, saved: saved).notes, [Party.goodbye(ana)])
+        var arriving = saved
+        arriving.notes = ["Ana just joined the table, playing Tess.", "Bo is back."]
+        XCTAssertEqual(RewindRules.mergeParty(current: now, saved: arriving).notes, ["Bo is back."])
+        var before = saved
+        before.players.remove(at: 1)                          // back to before she came
+        XCTAssertEqual(RewindRules.mergeParty(current: now, saved: before).notes, [])
+    }
+
+    func testALateJoinersNotesGoOrChangeNameWithThem() {
+        var draft = CharacterDraft()
+        draft.name = "Tess"
+        draft.summary = "a ferryman"
+        let entrance = LobbyRules.lateJoinerNote(draft, player: "Ana")
+        var p = table()
+        p.notes = ["Ana just joined the table and is making a character.", entrance, "Bo is back."]
+        p.renameArrival("Ana", to: "Anna")
+        XCTAssertTrue(p.notes[0].hasPrefix("Anna just joined the table"))
+        XCTAssertTrue(p.notes[1].hasPrefix("Anna plays Tess"))
+        XCTAssertTrue(p.dropArrival(of: "Anna"))
+        XCTAssertEqual(p.notes, ["Bo is back."])
+        p.notes = [entrance]                                  // the DM already heard they came: a goodbye is due
+        XCTAssertFalse(p.dropArrival(of: "Ana"))
+        XCTAssertEqual(p.notes, [])
+    }
+
     func testUndoDuringAPlanningRoundEndsIt() {
         let saved = table()
         var now = saved
