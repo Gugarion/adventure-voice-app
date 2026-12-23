@@ -366,6 +366,7 @@ struct SkipVoteCard: View {
                 .pill()
         }
         .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(.theme(.quietText, 0.1), in: RoundedRectangle(cornerRadius: 8))
     }
 }
@@ -381,8 +382,9 @@ struct ReactionCard: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("The plan: \(beat.proposal)").font(.callout).bold()
             ForEach(players, id: \.id) { p in
+                // The name goes above, so every player's buttons line up however long the name is.
+                Text(p.name)
                 ButtonRow(spacing: 6) {
-                    Text(p.name)
                     ForEach(0..<3, id: \.self) { i in
                         let reply = GameSession.reactionAnswers[i]
                         let picked = beat.answers[p.id.uuidString] == reply
@@ -396,6 +398,7 @@ struct ReactionCard: View {
             Text("Carrying on without answering counts as going along.").font(.caption2).foregroundStyle(.secondary)
         }
         .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(.theme(.accent, 0.12), in: RoundedRectangle(cornerRadius: 10))
     }
 }

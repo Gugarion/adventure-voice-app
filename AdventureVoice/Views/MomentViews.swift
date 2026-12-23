@@ -138,6 +138,7 @@ struct StyleVoteCard: View {
             .pill()
         }
         .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(.theme(.quietText, 0.1), in: RoundedRectangle(cornerRadius: 8))
     }
 }

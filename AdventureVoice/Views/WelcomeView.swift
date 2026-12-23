@@ -59,7 +59,7 @@ struct WelcomeView: View {
             Button { done(.tutorial) } label: {
                 Label("Try the tutorial first", systemImage: "graduationcap").frame(maxWidth: .infinity)
             }
-            .pill()
+            .pill().controlSize(.large)
             Text("A short made-up story that shows how to play. No API key needed.")
                 .font(.caption).foregroundStyle(.secondary)
         }

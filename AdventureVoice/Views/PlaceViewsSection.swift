@@ -43,7 +43,7 @@ struct PlaceViewsList: View {
             ForEach(drafts, id: \.plate.id) { d in
                 VStack(alignment: .leading, spacing: 6) {
                     picture(d.url, d.plate)
-                    Text("New view: \(d.plate.label ?? "")").font(.headline).oneLine()
+                    Text("New view: \(d.plate.label ?? "")").font(.headline)
                     ButtonRow {
                         Button("Keep", systemImage: "checkmark") { keep(d.plate.id) }.pill(prominent: true)
                         Button("Drop", systemImage: "xmark") { remove(d.plate.id) }.pill()
@@ -54,7 +54,7 @@ struct PlaceViewsList: View {
             ForEach(views, id: \.plate.id) { v in
                 VStack(alignment: .leading, spacing: 6) {
                     picture(v.url, v.plate)
-                    Text(v.plate.label ?? "").font(.headline).oneLine()
+                    Text(v.plate.label ?? "").font(.headline)
                 }
                 .fullSeparator()
                 .rowActions(v.plate.label ?? "this view", [

@@ -148,7 +148,7 @@ struct SettingsView: View {
     private var narratorVoice: some View {
         Section {
             VoiceEditor(profile: $s.narratorProfile)
-            Button("Hear the narrator", systemImage: "play.circle") {
+            Button("Hear the narrator") {
                 preview("The hull groans as the ship turns into the wind. What do you do?", s.narratorProfile)
             }
             VoiceDownloadBars()
@@ -190,9 +190,11 @@ struct SettingsView: View {
                 Text("Pause before I stop listening: \(s.silenceSeconds, specifier: "%.1f") s")
                 Slider(value: $s.silenceSeconds, in: 0.8...4, step: 0.1)
             }
+            // Its choices are too long to sit beside the title, and a menu that wraps below it is indented.
             Picker("After I stop talking", selection: $s.sendMode) {
                 ForEach(HeardSendMode.allCases) { Text($0.label).tag($0) }
             }
+            .pickerStyle(.navigationLink)
             if s.sendMode == .hold {
                 VStack(alignment: .leading) {
                     Text("Wait before sending: \(Int(s.sendHoldSeconds)) s")
@@ -250,7 +252,7 @@ struct SettingsView: View {
 
     private var stories: some View {
         Section {
-            Toggle("Sync stories with iCloud", isOn: $syncStories)
+            Toggle("Sync stories with iCloud", systemImage: "icloud", isOn: $syncStories)
                 .onChange(of: syncStories) { _, on in if on { Task { await StorySync.shared.sync() } } }
             BackupControls()
             StoryFileImport()

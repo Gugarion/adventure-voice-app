@@ -833,6 +833,7 @@ struct GuestPlayView: View {
                 }
             }
             .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .background(.theme(.quietText, 0.1), in: RoundedRectangle(cornerRadius: 10))
         }
     }

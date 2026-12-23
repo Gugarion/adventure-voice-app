@@ -53,9 +53,9 @@ struct CountedLabel: View {
 
     var body: some View {
         HStack {
-            Label(title, systemImage: systemImage).oneLine()
+            Label(title, systemImage: systemImage)
             Spacer(minLength: 8)
-            if count > 0 { Text(count, format: .number).foregroundStyle(.secondary).monospacedDigit() }
+            if count > 0 { Text(count, format: .number).foregroundStyle(.secondary).monospacedDigit().fixedSize() }
         }
     }
 }

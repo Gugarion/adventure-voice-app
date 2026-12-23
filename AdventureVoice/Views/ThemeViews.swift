@@ -336,13 +336,13 @@ struct StoryThemeView: View {
                 } header: { Text("Story theme") }
                 if let t = table {
                     Section {
-                        NavigationLink("Change its colours") {
+                        NavigationLink {
                             ThemeEditor(start: t.theme) { edited in
                                 var e = edited
                                 if e.builtIn { e.id = "story-" + UUID().uuidString.lowercased() }
                                 set(TableTheme(mode: t.mode, theme: e, sharedScreenLight: t.sharedScreenLight))
                             }
-                        }
+                        } label: { Label("Change its colours", systemImage: "paintpalette") }
                         Button("Save to my themes", systemImage: "square.and.arrow.down") { _ = themes.keepCopy(t.theme) }
                             .disabled(t.theme.builtIn)
                     }
