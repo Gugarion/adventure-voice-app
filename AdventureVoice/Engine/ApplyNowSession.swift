@@ -106,6 +106,7 @@ extension GameSession {
                 dropSkip()
                 retryFailed = { [weak self] in                         // what's waiting goes after it
                     guard let self else { return }
+                    if self.phase == .speaking { self.stopReading() }
                     if self.applyNowBlocked == nil { self.applyNow() } else { self.settleWaiting() }
                 }
                 turnFailed = true

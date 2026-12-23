@@ -1050,12 +1050,135 @@ final class SessionPortsTests: XCTestCase {
         session.closed = true
         session.setPresent(joined.id, false)
         session.closed = false                   // open again, before the other phone is back
-        session.resumePartyChoice()
+        session.resumeWaiting()
         XCTAssertFalse(session.isBusy)
         XCTAssertEqual(client.requests.count, 1)
         session.goOnWithoutThem()
         await session.turnTask?.value
         XCTAssertEqual(client.requests.count, 2)
+    }
+
+    func testRemovingTheLastOtherPlayerEndsTheVoteForGood() async {
+        let (session, client, host, joined) = busyTable(3)
+        session.post("I open the red door")
+        await session.turnTask?.value
+        narrator.onFinished?()
+        session.choose(.add("I climb the wall"), by: host.id)
+        XCTAssertNotNil(session.party.choice)
+        session.removePlayer(joined.id)
+        XCTAssertNil(session.party.choice)
+        XCTAssertTrue(session.draft.contains("I climb the wall"), "the host's own option isn't lost")
+        XCTAssertFalse(session.isBusy)
+        for move in ["I knock", "I wait"] {
+            session.post(move)
+            await session.turnTask?.value
+            narrator.onFinished?()
+        }
+        XCTAssertEqual(client.requests.count, 3, "nothing goes again by itself")
+    }
+
+    func testRemovingTheLastOtherPlayerMidTurnEndsTheVote() async {
+        let (session, client, host, joined) = busyTable(3)
+        session.post("I open the red door")
+        await session.turnTask?.value
+        narrator.onFinished?()
+        guard let option = session.party.choice?.options.first else { return XCTFail("no vote") }
+        client.whileWriting = { _ in session.removePlayer(joined.id) }
+        session.choose(.vote(option.id), by: host.id)
+        session.choose(.vote(option.id), by: joined.id)
+        await session.turnTask?.value
+        client.whileWriting = nil
+        narrator.onFinished?()
+        XCTAssertFalse(session.isBusy)
+        XCTAssertEqual(client.requests.count, 2)
+        session.post("I knock")
+        await session.turnTask?.value
+        XCTAssertFalse(session.isBusy)
+        XCTAssertEqual(client.requests.count, 3)
+    }
+
+    func testAPlayerWhoDropsOutKeepsTheirMoveInTheRound() async {
+        let (session, client, host, joined) = busyTable(1)
+        session.updateParty { $0.mode = .encounter }
+        session.declare(joined.id, "I bar the door")
+        session.setPresent(joined.id, false)
+        XCTAssertFalse(session.isBusy)
+        session.declare(host.id, "I light a lamp")
+        await session.turnTask?.value
+        let sent = client.requests.last?.messages.last?.texts.joined() ?? ""
+        XCTAssertTrue(sent.contains("I bar the door") && sent.contains("I light a lamp"))
+    }
+
+    func testARoundSurvivesClosingTheStory() async {
+        let (first, client, host, joined) = busyTable(1)
+        first.updateParty { $0.mode = .encounter }
+        first.declare(host.id, "I light a lamp")
+        first.closed = true
+        first.setPresent(joined.id, false)
+        let session = reopened(first)
+        XCTAssertEqual(session.declarations[host.id], "I light a lamp")
+        session.resumeWaiting()
+        XCTAssertFalse(session.isBusy, "Kit gets to come back first")
+        XCTAssertEqual(session.awaitedMovers.map(\.id), [joined.id])
+        session.setPresent(joined.id, true)
+        XCTAssertFalse(session.isBusy)
+        session.declare(joined.id, "I bar the door")
+        await session.turnTask?.value
+        XCTAssertEqual(client.requests.count, 1)
+        let sent = client.requests.last?.messages.last?.texts.joined() ?? ""
+        XCTAssertTrue(sent.contains("I bar the door") && sent.contains("I light a lamp"))
+        XCTAssertTrue(reopened(session).declarations.isEmpty, "sent moves aren't kept")
+    }
+
+    func testChangingHowTheTablePlaysGivesMovesBack() {
+        let (session, _, host, _) = busyTable(0)
+        session.updateParty { $0.mode = .encounter }
+        session.declare(host.id, "I light a lamp")
+        session.askEveryoneFirst()
+        XCTAssertTrue(session.declarations.isEmpty)
+        XCTAssertEqual(session.party.player(host.id)?.inbox.last?.text.contains("I light a lamp"), true)
+    }
+
+    func testCancellingAPlainTurnHoldsNothingBack() async {
+        let (session, client, host, joined) = busyTable(2)
+        session.updateParty { $0.mode = .encounter }
+        client.whileWriting = { _ in session.cancelTurn() }
+        session.post("I look around")
+        await session.turnTask?.value
+        client.whileWriting = nil
+        XCTAssertFalse(session.heldByCancel)
+        let sent = client.requests.count
+        session.declare(host.id, "I light a lamp")
+        session.declare(joined.id, "I bar the door")
+        await session.turnTask?.value
+        XCTAssertEqual(client.requests.count, sent + 1)
+    }
+
+    func testAFailedClashCanBeTriedAgain() async {
+        let (session, client, host, joined) = await clashingTable()
+        session.reconcileMove("I pull", by: host.id)
+        session.reconcileMove("I hold on", by: joined.id)
+        await session.turnTask?.value
+        XCTAssertEqual(session.declarations.count, 2, "the answers are back")
+        XCTAssertNotNil(session.retryFailed)
+        let sent = client.requests.count
+        client.replies = [.text(Self.threeWays)]
+        session.retryFailed?()
+        await session.turnTask?.value
+        XCTAssertEqual(client.requests.count, sent + 1)
+        XCTAssertTrue(session.declarations.isEmpty)
+    }
+
+    func testAnAgreedSkipGoesWhenTheMicHearsNothing() async {
+        let (session, client, _, _) = busyTable(2)
+        session.post("I open the red door")
+        await session.turnTask?.value
+        session.skipAfterTurn = true
+        session.phase = .listening               // the mic was opened over the reading
+        session.stopListening()
+        await session.turnTask?.value
+        XCTAssertEqual(client.requests.count, 2)
+        XCTAssertFalse(session.skipAfterTurn)
     }
 
     func testAnAgreedSkipGoesBeforeAVote() async {
@@ -1221,7 +1344,7 @@ final class SessionPortsTests: XCTestCase {
         let me = PartyPlayer(name: "Mira"), kit = PartyPlayer(name: "Kit")
         session.updateParty { $0.players = [me, kit] }
         session.declarations = [me.id: "I duck"]
-        session.putMovesBack([me.id: "I climb", kit.id: "I wave", UUID(): "gone"])
+        session.putMovesBack([me.id: "I climb", kit.id: "I wave", UUID(): "gone"], of: [])
         XCTAssertEqual(session.declarations, [me.id: "I climb\nI duck", kit.id: "I wave"])
     }
 

@@ -112,9 +112,11 @@ struct HostStatusStrip: View {
         let goOn = StatusLine.Action(title: "Go on without them") { session.resolveEncounter() }
         let canGoOn = !session.declarations.isEmpty && !session.isBusy
         if party.mode.isOneShot || party.mode == .encounter {
-            let waiting = TableMoveRules.waitingFor(party, declared: Set(session.declarations.keys)).map(\.name)
+            let declared = Set(session.declarations.keys)
+            let waiting = (TableMoveRules.waitingFor(party, declared: declared) + session.awaitedMovers).map(\.name)
+            let players = Set(party.present.map(\.id)).union(declared).union(session.awaitedMovers.map(\.id)).count
             let title = party.mode == .encounter
-                ? "Encounter: \(session.declarations.count) of \(party.present.count) moves in"
+                ? "Encounter: \(declared.count) of \(players) moves in"
                 : party.mode.label + (party.planSpan.map { ": \($0)" } ?? "")
             out.append(StatusLine(id: "round", rank: .round, icon: "person.3.sequence", text: title,
                                   detail: waiting.isEmpty ? nil : "Waiting for: " + waiting.joined(separator: ", "),

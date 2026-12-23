@@ -18,21 +18,38 @@ struct UnsentWords: Codable, Equatable {
     /// How long the conversation was before the turn that carries the last of `moves`: if the app closed in the
     /// middle of it, what the turn had added goes, so the words aren't in the story as well.
     var turnStart: Int?
+    /// This round's moves that wait for the others, by player, and who was at the table for them.
+    private var round: [String: String]?
+    private var roundPlayers: [String]?
     private var secrets: [String: String] = [:]
     private var confessionals: [String: String] = [:]      // "" is the solo player
 
     init() {}
 
     init(draft: String, secrets: [UUID: String], confessions: [UUID?: String], moves: [UnsentMove] = [],
-         turnStart: Int? = nil) {
+         turnStart: Int? = nil, round: [UUID: String] = [:], roundPlayers: Set<UUID> = []) {
         self.draft = draft
         self.moves = moves
         self.turnStart = turnStart
+        if !round.isEmpty {
+            self.round = Dictionary(uniqueKeysWithValues: round.map { ($0.key.uuidString, $0.value) })
+            self.roundPlayers = roundPlayers.map(\.uuidString).sorted()
+        }
         for (id, text) in secrets where !text.isEmpty { self.secrets[id.uuidString] = text }
         for (id, text) in confessions where !text.isEmpty { confessionals[id?.uuidString ?? ""] = text }
     }
 
-    var isEmpty: Bool { draft.isEmpty && moves.isEmpty && secrets.isEmpty && confessionals.isEmpty }
+    var isEmpty: Bool {
+        draft.isEmpty && moves.isEmpty && secrets.isEmpty && confessionals.isEmpty && (round ?? [:]).isEmpty
+    }
+
+    var roundMoves: [UUID: String] {
+        var out: [UUID: String] = [:]
+        for (key, text) in round ?? [:] { if let id = UUID(uuidString: key) { out[id] = text } }
+        return out
+    }
+
+    var roundOf: Set<UUID> { Set((roundPlayers ?? []).compactMap(UUID.init(uuidString:))) }
 
     var secretMoves: [UUID: String] {
         var out: [UUID: String] = [:]

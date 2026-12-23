@@ -67,7 +67,7 @@ extension GameSession {
         logMove(text, by: id)
         let waiting = rc.players.filter { $0.present && declarations[$0.id] == nil }
         if let next = waiting.first(where: { playsHere($0.id) }) { party.activeID = next.id; saveParty() }
-        settleReconcile()
+        settleWaiting()
     }
 
     /// Sends the clash's answers once everyone in it who is here has given one. While the DM is busy they wait
@@ -75,11 +75,16 @@ extension GameSession {
     func settleReconcile(force: Bool = false) {
         guard let rc = pendingReconcile, !isBusy, !closed,
               rc.players.contains(where: { declarations[$0.id] != nil }),
-              force || !rc.players.contains(where: { $0.present && declarations[$0.id] == nil }), hasKey() else { return }
+              force || !rc.players.contains(where: { ($0.present || isAwaited($0.id)) && declarations[$0.id] == nil }),
+              hasKey() else { return }
         let moves = rc.players.compactMap { p in declarations[p.id].map { (label: p.label, move: $0) } }
         let kept = declarations.filter { move in rc.players.contains { $0.id == move.key } }
+        let of = roundOf
         for id in kept.keys { declarations[id] = nil }         // the others' moves wait for their round
-        post(TogetherRules.reconcileMessage(moves, clash: rc.text), actors: Array(kept.keys), onFail: { [weak self] in self?.putMovesBack(kept) })
+        post(TogetherRules.reconcileMessage(moves, clash: rc.text), actors: Array(kept.keys), carriesWaiting: true, onFail: { [weak self] in
+            self?.putMovesBack(kept, of: of)
+            if self?.party.isMultiplayer == true { self?.retryFailed = { [weak self] in self?.settleReconcile(force: true) } }
+        })
     }
 }
 

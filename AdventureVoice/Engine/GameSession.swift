@@ -87,7 +87,18 @@ final class GameSession: ObservableObject {
     var noticeLink: LinkedNotice?                            // what it opens, when `tell` said one (NoticeLink.swift)
     var pendingVoiceUndo: UUID?                              // "undo that" said aloud: waits for a yes
     @Published var party: Party                 // the players on this phone (multiplayer from two)
-    @Published var declarations: [UUID: String] = [:]   // encounter mode: this round's moves so far
+    /// This round's moves so far (a clash's answers too). Saved with the story's unsent words. To drop them, use
+    /// `returnMoves`: their players get the words back.
+    @Published var declarations: [UUID: String] = [:] {
+        didSet {
+            guard declarations != oldValue else { return }
+            roundOf = declarations.isEmpty ? [] : roundOf.union(party.present.map(\.id))
+            saveUnsent()                             // now: a move that was sent isn't half-typed text
+        }
+    }
+    var roundOf: Set<UUID> = []                 // who has been here while this round's moves came in
+    /// Players who weren't here yet when the story opened: what they still owe is waited for (`isAwaited`).
+    var awaited: Set<UUID> = []
     @Published var privateScreen: PrivateScreen?             // pass-the-phone screen for one player
     @Published var turnRunning = false          // a DM turn is on its way (it can be cancelled)
     @Published var pendingSend: String?         // a spoken reply waiting a moment before it goes
@@ -125,7 +136,8 @@ final class GameSession: ObservableObject {
     var repeats = RepeatGuard()                          // the same move twice in a row is taken once
     var pendingPoint: (point: RestorePoint, bible: String, universeBible: String?)?   // kept once the turn works
     var skipAfterTurn = false          // the table voted to skip while the DM was busy
-    var heldByCancel = false           // the last turn was cancelled: what it carried goes again only when someone acts
+    var carriesWaiting = false         // the turn on its way carries a round, a vote or the like (`settleWaiting`)
+    var heldByCancel = false           // such a turn was cancelled: what it carried goes again only when someone acts
     /// Its screen is gone: nothing goes to the DM by itself any more.
     var closed = false {
         didSet {
@@ -245,6 +257,8 @@ final class GameSession: ObservableObject {
             }
         }
         for move in waiting { giveBack(move) }
+        declarations = unsentWords.roundMoves.filter { party.player($0.key) != nil }
+        roundOf = unsentWords.roundOf
         saveUnsent()
     }
 
@@ -379,17 +393,16 @@ final class GameSession: ObservableObject {
         pictures.loadSheetDrafts()
         pictures.makeMissingSheets()
         if party.skipVote != nil { updateParty { $0.skipVote = nil } }   // a vote left open when the story closed
-        resumePartyChoice()
         tidyOptionReactions()
         platform.resumeCloud()
         platform.configureAudio()
-        resumeInterviews()
+        resumeWaiting()
         if story.lobby == true && messages.isEmpty {
             // Started with friends: the lobby waits for the host to start.
         } else if messages.isEmpty && !story.chapterComplete {
             let note = story.chapter == 1 ? (story.openingNote ?? "") : ""
             post(("Begin Chapter \(story.chapter). " + note).trimmingCharacters(in: .whitespaces))
-        } else if let last = latestDMTurn {
+        } else if !isBusy, let last = latestDMTurn {     // busy: what was waiting has just gone to the DM
             speak(last)
         }
     }
@@ -545,7 +558,7 @@ final class GameSession: ObservableObject {
     /// `words`: what the player wrote, when `text` says it in the app's own form. `away`: it came from another phone
     /// (worked out now, because that phone may be gone by the time the turn fails).
     func post(_ text: String, speaker: PartyPlayer? = nil, actors: [UUID] = [], words typed: String? = nil,
-              away: Bool? = nil, onFail: (() -> Void)? = nil) {
+              away: Bool? = nil, carriesWaiting: Bool = false, onFail: (() -> Void)? = nil) {
         guard !isBusy else { return }
         let player = speaker?.id ?? actors.first
         let away = away ?? player.map { !playsHere($0) } ?? false
@@ -554,6 +567,7 @@ final class GameSession: ObservableObject {
         cancelAutoListen()
         guard hasKey() else { return }
         heldByCancel = false
+        self.carriesWaiting = carriesWaiting
         if !autoRetried { skipAfterTurn = false }    // the moment it was for ends with this message
         listener.stop()
         narrator.stop()
@@ -605,6 +619,13 @@ final class GameSession: ObservableObject {
             saveParty()
         } else {
             messages.append(DMMessage(.table, noteBlocks + [words]))
+            if party.choice != nil || party.reaction != nil {      // left from when others played
+                party.choice = nil
+                party.reaction = nil
+                choiceTimer?.cancel()
+                choiceTimer = nil
+                saveParty()
+            }
             if party.notes.contains(where: Party.isGoodbye) {      // told once (soloNotes)
                 party.notes.removeAll(where: Party.isGoodbye)
                 saveParty()
@@ -711,6 +732,7 @@ final class GameSession: ObservableObject {
                !illustrations.contains(where: { $0.chapter == story.chapter && $0.turn == turn.dmTurn }) {
                 pictures.illustrate(turn)
             }
+            awaited = []
             settleWaiting()
         } catch {
             recordTurn(started: started, firstWords: firstWords, outcome: StatsOutcome.of(error))
@@ -728,7 +750,7 @@ final class GameSession: ObservableObject {
             if !cancelled { self.error = error.localizedDescription }
             retryFailed = nil
             turnRunning = false                       // before a retry, which may start at once
-            heldByCancel = cancelled
+            heldByCancel = cancelled && carriesWaiting
             onFail()
             sending = nil                             // `onFail` has put the words where they wait
             if cancelled { giveBackUnsent() }         // stopped on purpose: there's no "Try again"
@@ -778,7 +800,7 @@ final class GameSession: ObservableObject {
         pictures.makeMissingSheets()
     }
 
-    func clearDeclarations() { declarations = [:] }
+    func clearDeclarations() { returnMoves("The round ended before this move went. Send it again if it still fits:") }
 
     // MARK: Character voices
 

@@ -131,7 +131,8 @@ extension GameSession {
             return
         }
         saveParty()
-        finishInterviews()
+        heldByCancel = false
+        settleWaiting()
     }
 
     /// Once every player here has made their character (or the host goes on), the DM gets them all and runs
@@ -139,7 +140,8 @@ extension GameSession {
     func finishInterviews(force: Bool = false) {
         guard interviewsRunning, !isBusy, !closed else { return }
         let here = Set(party.present.map(\.id))
-        let open = party.interviews.filter { !$0.value.done }.compactMap { UUID(uuidString: $0.key) }.filter { here.contains($0) }
+        let open = party.interviews.filter { !$0.value.done }.compactMap { UUID(uuidString: $0.key) }
+            .filter { here.contains($0) || isAwaited($0) }
         guard force || open.isEmpty, hasKey() else { return }
         let made = party.players.compactMap { p in party.interviews[p.id.uuidString]?.character.map { (player: p.name, draft: $0) } }
         let unfinished = party.players.filter { party.interviews[$0.id.uuidString]?.done == false }.map(\.name)
@@ -147,8 +149,9 @@ extension GameSession {
         party.interviews = [:]
         party.interviewsStart = false
         saveParty()
-        post(LobbyRules.bondsMessage(made: made, unfinished: unfinished), onFail: { [weak self] in
+        post(LobbyRules.bondsMessage(made: made, unfinished: unfinished), carriesWaiting: true, onFail: { [weak self] in
             self?.updateParty { $0.interviews.merge(saved) { now, _ in now }; $0.interviewsStart = true }
+            self?.retryFailed = { [weak self] in self?.finishInterviews(force: true) }
         })
     }
 

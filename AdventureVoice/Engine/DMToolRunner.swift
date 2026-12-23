@@ -140,8 +140,8 @@ extension GameSession {
         var p = party
         let r = DMToolRules.applyPartyUpdate(input, to: &p)
         guard r.changed else { return r.summary }
-        if r.clearDeclarations { clearDeclarations() }
         updateParty { $0 = p }
+        if r.clearDeclarations { clearDeclarations() }
         return r.summary
     }
 }

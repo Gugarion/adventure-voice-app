@@ -36,6 +36,7 @@ extension GameSession {
     /// The mic heard nothing: when it opened by itself, listen once more with the tone; then wait for a tap.
     func heardNothing() {
         if phase == .listening { phase = .idle }
+        if skipAfterTurn && !isBusy { sendWaitingSkip(); return }
         if autoListening && !relistened && handsFreeActive && phase == .idle {
             relistened = true
             listenAutomatically(retry: true)
@@ -72,7 +73,10 @@ extension GameSession {
     func stopListening() {
         cancelAutoListen()
         if listener.isListening { listener.stop() }
-        if phase == .listening { phase = .idle }
+        if phase == .listening {
+            phase = .idle
+            sendWaitingSkip()
+        }
     }
 
     /// Cancels the DM's turn that's on its way. The conversation goes back to before it, and the
@@ -205,7 +209,7 @@ extension GameSession {
         switch command {
         case .repeatLast: repeatLast(); return
         case .handsFreeOff: handsFreeActive = false; return
-        case .stopReading: narrator.stop(); return
+        case .stopReading: stopReading(); return
         case .skip: requestSkip(by: party.active?.id); return
         case .vote(let yes):
             if party.skipVote != nil, let id = party.active?.id ?? party.hostID { voteSkip(id, yes) }

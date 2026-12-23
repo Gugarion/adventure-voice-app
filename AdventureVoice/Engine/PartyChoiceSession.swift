@@ -45,9 +45,6 @@ extension GameSession {
         }
         scheduleChoiceTimer()
         summarizeLongOptions()
-        // Closing the story marked the joined phones away. They get to come back first; "Go on" is there meanwhile.
-        let missed = c.voters.contains { c.votes[$0.uuidString] == nil && party.player($0)?.present == false }
-        if !missed { settleChoice() }
     }
 
     /// Writers not heard from for a while are let go, so the dots and ghost row don't stay up when a phone went
@@ -108,7 +105,7 @@ extension GameSession {
         }
         if case .add = action { summarizeLongOptions() }
         if case .vote = action { heldByCancel = false }
-        settleChoice()
+        settleWaiting()
     }
 
     /// Sums up each long option for its row, with the quick model and the same key as the story. The whole
@@ -131,13 +128,13 @@ extension GameSession {
         }
     }
 
-    /// Closes the round once everyone here has voted, or when the time limit runs out.
-    func settleChoice(force: Bool = false) {
+    /// Closes the round once everyone here has voted, or when the time limit runs out. Without `force`, only
+    /// `settleWaiting` calls it.
+    func settleChoice(force: Bool) {
         guard let c = party.choice, !isBusy, !closed else { return }
-        // The table agreed to move past this moment, or the turn that carried the vote was cancelled.
-        guard force || !(skipAfterTurn || heldByCancel) else { return }
         let here = Set(party.present.map(\.id))
-        guard force || c.isComplete(here: here) || c.timeUp() else { return }
+        let missed = c.voters.contains { c.votes[$0.uuidString] == nil && isAwaited($0) }
+        guard force || c.timeUp() || (!missed && c.isComplete(here: here)) else { return }
         closeChoice(c)
     }
 
@@ -174,9 +171,14 @@ extension GameSession {
                                + c.assists.keys.compactMap(UUID.init(uuidString:))))
         // post() clears the round; if the turn fails, the party (and the round with it, every vote in) is put
         // back, and "Try again" (or coming back to the app) closes it again.
-        post(text, actors: actors, onFail: { [weak self] in
-            self?.scheduleChoiceTimer()
-            self?.retryFailed = { [weak self] in self?.settleChoice(force: true) }
+        post(text, actors: actors, carriesWaiting: true, onFail: { [weak self] in
+            guard let self else { return }
+            guard self.party.choice != nil else {        // the others left meanwhile: there's no vote any more
+                self.handBack(self.words(in: c), "The vote closed before this went. Send it again if it still fits:")
+                return
+            }
+            self.scheduleChoiceTimer()
+            self.retryFailed = { [weak self] in self?.settleChoice(force: true) }
         })
         // The spotlight ledger, once the round went (after post, so a failed turn doesn't count it twice).
         if party.choice == nil, let d = c.decider { party.update(d) { $0.spotlights += 1 }; saveParty() }
@@ -191,7 +193,7 @@ extension GameSession {
             try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
             guard !Task.isCancelled else { return }
             self?.choiceTimer = nil
-            self?.settleChoice()
+            self?.settleWaiting()
         }
     }
 }

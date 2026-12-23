@@ -486,10 +486,10 @@ struct PlayView: View {
                            choosePlayer: interviewSwitch(local, shown: p.id),
                            send: { session.interviewAnswer($0, by: p.id) })
                 .padding(.horizontal).padding(.top, 4)
-            if session.party.interviewsStart && session.interviewsRunning {
-                Button { session.finishInterviews(force: true) } label: { FitLabel.goOn() }
-                    .pill().padding(.horizontal)
-            }
+        }
+        if session.interviewsRunning {
+            Button { session.finishInterviews(force: true) } label: { FitLabel.goOn() }
+                .pill().padding(.horizontal)
         }
     }
 
@@ -713,6 +713,9 @@ private struct EntryView: View {
             if isLatest, let rc = session.pendingReconcile {
                 Label("Settling a clash: " + rc.players.map(\.name).joined(separator: " and ") + " answer", systemImage: "arrow.triangle.merge")
                     .font(.caption).foregroundStyle(.secondary)
+                if !session.clashAnswers.isEmpty && !session.isBusy {
+                    Button { session.settleReconcile(force: true) } label: { FitLabel.goOn() }.pill()
+                }
             }
             if isLatest, let s = session.snapPlayer, let p = session.party.player(s) {
                 SnapBadge(name: p.name, mine: session.playsHere(s))

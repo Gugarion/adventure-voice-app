@@ -142,6 +142,8 @@ extension GameSession {
         }
         stopAll()
         skipAfterTurn = false                       // it was for a turn that's undone
+        heldByCancel = false
+        awaited = []
         var meta = point.story
         meta.title = story.title                    // the player's own settings for the story stay
         meta.narratorVoice = story.narratorVoice
@@ -164,6 +166,7 @@ extension GameSession {
         store.saveIllustrations(illustrations, for: story)
         hostNotes = point.hostNotes
         store.saveHostNotes(hostNotes, for: story)
+        let moves = declarations                    // for a turn that's undone: back to their players, below
         declarations = [:]
         repeats = RepeatGuard()                     // a move given back may be sent again straight away
         stopPlanTimer()
@@ -179,6 +182,7 @@ extension GameSession {
         if !carried.isEmpty { store.saveHostNotes(hostNotes, for: story) }
         rulesWaiting = rulesWaiting || ([point] + carried).contains { $0.rulesWaiting == true }
         saveParty()
+        handBack(moves, "The story stepped back before this move went. Send it again if it still fits:")
         store.dropRestorePoints(from: id, for: story)
         logUndo(to: point.story.chapter, turn: point.messageCount, label: point.label, reason: reason)
         refreshRewind()
