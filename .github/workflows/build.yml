@@ -8,7 +8,41 @@ concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  # A check that already passed on exactly this commit isn't run again: merging a finished branch into rework moves
+  # the same commit there, and only what's missing needs a Mac. Started by hand (workflow_dispatch), everything runs.
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      checks: read
+    outputs:
+      compile: ${{ steps.pick.outputs.compile }}
+      tests: ${{ steps.pick.outputs.tests }}
+      parts: ${{ steps.pick.outputs.parts }}
+    steps:
+      - id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          passed=""
+          if [ "$EVENT" = push ]; then
+            # When GitHub can't say, nothing counts as passed and everything runs.
+            passed=$(gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?filter=all&per_page=100" \
+              --jq '.check_runs[] | select(.app.slug == "github-actions" and .conclusion == "success") | .name') || passed=""
+          fi
+          has() { grep -qxF "$1" <<< "$passed"; }
+          for job in compile tests; do
+            if has "$job"; then echo "$job=false"; else echo "$job=true"; fi
+          done >> "$GITHUB_OUTPUT"
+          parts=""
+          for part in 1 2 3; do has "layout ($part)" || parts="$parts${parts:+,}$part"; done
+          echo "parts=[$parts]" >> "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+
   compile:
+    needs: plan
+    if: needs.plan.outputs.compile == 'true'
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
@@ -36,6 +70,8 @@ jobs:
 
   # The unit tests run on the Mac itself (no simulator), separately from the compile check.
   tests:
+    needs: plan
+    if: needs.plan.outputs.tests == 'true'
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
@@ -75,13 +111,15 @@ jobs:
   # Three parts side by side: one job for everything, and later one for each half, ran out of time.
   layout:
     name: layout (${{ matrix.part }})
+    needs: plan
+    if: needs.plan.outputs.parts != '[]'
     runs-on: macos-latest
     # A part takes 35 to 60 min; each new screen adds a few minutes.
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3]
+        part: ${{ fromJSON(needs.plan.outputs.parts) }}
     steps:
       - uses: actions/checkout@v4
       - name: Use the newest Xcode on the runner
