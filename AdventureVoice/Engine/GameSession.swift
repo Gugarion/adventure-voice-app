@@ -574,7 +574,7 @@ final class GameSession: ObservableObject {
         heldBefore = held
         held = false
         self.carriesWaiting = carriesWaiting
-        closedVoteWords = text.hasPrefix("[[party choice]]") ? [:] : party.choice.map { words(in: $0) } ?? [:]
+        closedVoteWords = text.hasPrefix("[[party choice]]") ? [:] : party.choice.map { self.words(in: $0) } ?? [:]
         if !autoRetried { skipAfterTurn = false }    // the moment it was for ends with this message
         listener.stop()
         narrator.stop()
