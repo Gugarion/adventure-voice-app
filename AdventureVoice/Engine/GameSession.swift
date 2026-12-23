@@ -517,7 +517,11 @@ final class GameSession: ObservableObject {
             return
         }
         guard party.isMultiplayer, let p = party.active else { postNow(text); return }
-        if party.mode.collectsMoves && party.reaction == nil { declare(p.id, text); return }
+        if party.mode.collectsMoves && party.reaction == nil {
+            if isBusy { refuse("The DM is still writing. Send it when the turn arrives."); return }
+            declare(p.id, text)
+            return
+        }
         if party.choice != nil {                                        // a vote, an added option or a Meanwhile move
             guard let v = choiceVoter, act(as: v, text) else { refuse("That can't go to the table yet."); return }
             return
@@ -632,14 +636,14 @@ final class GameSession: ObservableObject {
         sending = own
         sendingFrom = rollbackPoint
         saveUnsent()                                 // now: the app may be closed before the turn ends
+        turnRunning = true                           // now, so nothing else can go out before the task starts
         turnTask = Task { await runTurn(rollbackTo: rollbackPoint, table: table, requireNarration: !secret, onFail: failed) }
     }
 
     private func runTurn(rollbackTo rollback: Int, table: Bool, requireNarration: Bool, onFail: @escaping @MainActor () -> Void) async {
-        turnRunning = true
         // A quick switch to another app shouldn't cut the DM off mid-turn: ask iOS for time to finish.
         let endBackground = platform.beginBackgroundTime("DM turn")
-        defer { turnRunning = false; endBackground() }
+        defer { endBackground() }
         phase = .thinking
         liveText = ""
         narrator.beginTurn()
@@ -692,6 +696,7 @@ final class GameSession: ObservableObject {
                !illustrations.contains(where: { $0.chapter == story.chapter && $0.turn == turn.dmTurn }) {
                 pictures.illustrate(turn)
             }
+            settleWaiting()
         } catch {
             recordTurn(started: started, firstWords: firstWords, outcome: StatsOutcome.of(error))
             // Undo the half-finished turn so the conversation stays valid, and give the words back.
@@ -718,6 +723,10 @@ final class GameSession: ObservableObject {
             if retryOnReturn && !away {                       // dropped while on screen: sent again once, now
                 autoRetried = true
                 retryTurn()
+            }
+            if skipAfterTurn && !isBusy && !retryOnReturn {   // it was for a moment that never came
+                skipAfterTurn = false
+                notice = "That turn didn't go through, so nothing was skipped. Ask again if you still want to."
             }
         }
     }

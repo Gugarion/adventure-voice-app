@@ -715,6 +715,111 @@ final class SessionPortsTests: XCTestCase {
         XCTAssertFalse(solo.isBusy)
     }
 
+    private static let threeWays = "The door opens.\n\nA) Go\nB) Stay\nC) Talk"
+
+    private func busyTable(_ replies: Int) -> (GameSession, CannedClient, host: PartyPlayer, joined: PartyPlayer) {
+        let client = CannedClient(canned: Array(repeating: .text(Self.threeWays), count: replies))
+        settings.dm = client
+        settings.apiKey = "test-key"
+        let session = makeSession()
+        let (host, joined) = tableWithAJoinedPhone(session)
+        return (session, client, host, joined)
+    }
+
+    func testTwoMessagesAtOnceStartOneTurn() async {
+        let (session, client, _, _) = busyTable(2)
+        session.post("I open the red door")
+        XCTAssertTrue(session.isBusy, "busy before its task has started")
+        session.post("I look around")
+        await session.turnTask?.value
+        XCTAssertEqual(client.requests.count, 1)
+        XCTAssertFalse(session.isBusy)
+    }
+
+    func testASkipAskedWhileTheAnswerComesInHappensAfterIt() async {
+        let client = CannedClient(canned: [.text(Self.threeWays), .text(Self.threeWays)])
+        settings.dm = client
+        settings.apiKey = "test-key"
+        let solo = makeSession()
+        client.whileShowing = { solo.requestSkip(by: nil) }
+        solo.send("I open the red door")
+        await solo.turnTask?.value
+        XCTAssertEqual(client.requests.count, 1, "the turn is still being read")
+        XCTAssertTrue(solo.skipAfterTurn)
+        client.whileShowing = nil
+        narrator.onFinished?()
+        await solo.turnTask?.value
+        XCTAssertEqual(client.requests.count, 2)
+        XCTAssertTrue(client.requests.last?.messages.last?.texts.contains { $0.hasPrefix("[[skip]]") } ?? false)
+        XCTAssertFalse(solo.skipAfterTurn)
+    }
+
+    func testASkipForATurnThatFailedDoesntHitTheNextOne() async {
+        let client = CannedClient([])
+        settings.dm = client
+        settings.apiKey = "test-key"
+        let solo = makeSession()
+        client.whileWriting = { _ in solo.requestSkip(by: nil) }
+        solo.send("I open the red door")
+        await solo.turnTask?.value
+        XCTAssertFalse(solo.skipAfterTurn)
+        XCTAssertEqual(solo.notice?.contains("nothing was skipped"), true)
+    }
+
+    func testARoundsMoveWaitsWhileTheDMIsWriting() async {
+        let (session, client, host, joined) = busyTable(2)
+        session.updateParty { $0.mode = .encounter; $0.activeID = host.id }
+        var taken: Bool?
+        client.whileShowing = {
+            taken = session.act(as: joined.id, "I climb")
+            session.send("I hold the rope")
+        }
+        session.post("The round starts.")
+        await session.turnTask?.value
+        XCTAssertEqual(taken, false, "it goes back to the player's phone")
+        XCTAssertEqual(session.draft, "I hold the rope")
+        XCTAssertTrue(session.declarations.isEmpty)
+    }
+
+    func testReactionsFinishedWhileTheDMIsWritingGoOutAfterIt() async {
+        let (session, client, host, joined) = busyTable(2)
+        client.whileShowing = {
+            client.whileShowing = nil
+            session.updateParty { $0.reaction = ReactionBeat(proposal: "Burn the bridge", players: [host.id, joined.id]) }
+            session.react(host.id, GameSession.reactionAnswers[0])
+            session.react(joined.id, GameSession.reactionAnswers[1])
+        }
+        session.post("I open the red door")
+        let first = session.turnTask
+        await first?.value
+        await session.turnTask?.value
+        XCTAssertEqual(client.requests.count, 2)
+        XCTAssertTrue(client.requests.last?.messages.last?.texts.contains { $0.contains("Everyone has reacted.") } ?? false)
+        XCTAssertNil(session.party.reaction)
+    }
+
+    func testAVoteFinishedDuringApplyNowCloses() async {
+        let (session, _, host, joined) = busyTable(0)
+        let client = CannedClient(canned: [.text(Self.threeWays), .text(Self.nothing), .text(Self.threeWays)])
+        settings.dm = client
+        session.post("I open the red door")
+        await session.turnTask?.value
+        narrator.onFinished?()
+        XCTAssertNotNil(session.party.choice)
+        session.addHostNote("Make the river louder.")
+        client.whileWriting = { n in
+            guard n == 2 else { return }
+            session.choose(.vote("A"), by: host.id)
+            session.choose(.vote("A"), by: joined.id)
+        }
+        session.applyNow()
+        let apply = session.turnTask
+        await apply?.value
+        await session.turnTask?.value
+        XCTAssertEqual(client.requests.count, 3, "the vote went to the DM by itself")
+        XCTAssertFalse(session.isBusy)
+    }
+
     func testARoundStaysWhenThereIsNoKeyToSendItWith() {
         settings.apiKey = ""
         let session = makeSession()

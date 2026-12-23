@@ -16,7 +16,7 @@ extension TableGuest {
         }
         talk.mayListen = { [weak self] in
             guard let self, let s = self.state, s.you != nil else { return false }
-            return !self.narrator.isSpeaking && (!s.busy || s.mode.collectsMoves || self.usesCloud)
+            return !self.narrator.isSpeaking && (!s.busy || self.usesCloud)
         }
         // "Downloading the Kokoro voice", "waits for Wi-Fi": without these, a joined phone whose voice wasn't
         // ready just stayed silent, with no word why.
@@ -72,7 +72,7 @@ extension TableGuest {
             keep(text)
             return false
         }
-        if let s = state, s.busy && !s.mode.collectsMoves && !usesCloud {
+        if let s = state, s.busy && !usesCloud {
             notice = "The DM is still telling the story. Try again in a moment."
             keep(text)
             return false

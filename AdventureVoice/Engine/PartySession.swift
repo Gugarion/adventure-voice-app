@@ -49,7 +49,12 @@ extension GameSession {
             reconcileMove(text, by: id)
             return true
         }
-        if party.mode.collectsMoves && party.reaction == nil { declare(id, text); return true }
+        if party.mode.collectsMoves && party.reaction == nil {
+            // The turn that's coming in may close this round, and the moves with it: this one waits.
+            guard !isBusy else { return false }
+            declare(id, text)
+            return true
+        }
         if let c = party.choice, party.reaction == nil {
             if let a = PartyChoice.interpret(text, options: c.options) {
                 if case .add(let idea) = a, c.decider == id {
@@ -286,6 +291,7 @@ extension GameSession {
             planEnds = Date().addingTimeInterval(Double(seconds))
             planTimer = Task { [weak self] in
                 try? await Task.sleep(nanoseconds: UInt64(seconds) * 1_000_000_000)
+                while !Task.isCancelled, self?.isBusy == true { try? await Task.sleep(nanoseconds: 500_000_000) }
                 guard !Task.isCancelled else { return }
                 self?.planTimer = nil
                 self?.planEnds = nil
@@ -348,12 +354,31 @@ extension GameSession {
             return
         }
         saveParty()
+        settleReaction()
+    }
+
+    /// Tells the DM once everyone has reacted. While a turn is coming in it waits for its end (`settleWaiting`).
+    func settleReaction() {
+        guard let r = party.reaction, !r.answers.isEmpty, !isBusy else { return }
         let waiting = r.players.filter { pid in
             r.answers[pid.uuidString] == nil && (party.player(pid)?.present ?? false)
         }
         if waiting.isEmpty && !r.answers.values.contains(Self.reactionAnswers[2]) {
             post("Everyone has reacted.")
         }
+    }
+
+    /// What the players finished while the DM was busy, now that the turn is over: a skip, everyone's reactions,
+    /// a round with every move in, a vote with everyone's say. At most one of them goes; it makes the DM busy again.
+    func settleWaiting() {
+        guard !isBusy else { return }
+        if skipAfterTurn {
+            if phase != .speaking { skipNow() }          // still being read: narrationFinished does it
+            return
+        }
+        settleReaction()
+        if TableMoveRules.roundReady(party, declared: Set(declarations.keys)) { resolveEncounter() }
+        settleChoice()
     }
 
     // MARK: Skip and secrets
@@ -420,6 +445,11 @@ extension GameSession {
 
     /// Moves past the moment, without saying who asked or why.
     func skipNow() {
+        if isBusy {
+            skipAfterTurn = true
+            notice = "The skip happens after this turn."
+            return
+        }
         skipAfterTurn = false
         post("[[skip]] Someone at the table wants to skip this moment. Move past it or fade out now, without asking who or why, and keep it out of the story from here on.")
     }

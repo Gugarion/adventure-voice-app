@@ -50,13 +50,13 @@ extension GameSession {
             self.rulesWaiting = rulesBefore || self.rulesWaiting
         }
         let table = party.isMultiplayer
+        turnRunning = true
         turnTask = Task { await runApply(rollbackTo: rollback, table: table, onFail: failed) }
     }
 
     private func runApply(rollbackTo rollback: Int, table: Bool, onFail: @escaping @MainActor () -> Void) async {
-        turnRunning = true
         let endBackground = platform.beginBackgroundTime("Apply now")
-        defer { turnRunning = false; endBackground() }
+        defer { endBackground() }
         phase = .thinking
         let before = takeSnapshot()
         let started = Date()
@@ -83,6 +83,8 @@ extension GameSession {
             rebuildEntries()
             if latestDMTurn?.parsed != turnBefore { choicesReplaced() }
             phase = .idle
+            turnRunning = false
+            settleWaiting()
         } catch {
             recordTurn(started: started, firstWords: firstWords, outcome: StatsOutcome.of(error))
             restore(before)
@@ -91,9 +93,11 @@ extension GameSession {
             store.saveMessages(messages, for: story, chapter: story.chapter)
             rebuildEntries()
             phase = .idle
+            turnRunning = false
             onFail()
             let cancelled = error is CancellationError || (error as? URLError)?.code == .cancelled
             if !cancelled { self.error = error.localizedDescription }
+            if cancelled { settleWaiting() }        // otherwise it would only fail again: it goes with "Go on"
         }
     }
 
