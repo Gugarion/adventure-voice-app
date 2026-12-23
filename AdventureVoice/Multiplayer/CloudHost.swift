@@ -283,7 +283,7 @@ extension GameSession {
     /// A move a player made on their own phone over iCloud. Returns false when it has to wait (the DM is
     /// busy), so it's kept and tried again.
     func applyRemoteMove(_ m: SharedMove, live: Bool) -> Bool {
-        if closed { return false }
+        if closed || outdated { return false }
         if party.removedPhones.contains(m.phone) { return true }      // the host took this phone off the table
         let mine = party.players.first { $0.deviceID == m.phone }
         switch m.message {

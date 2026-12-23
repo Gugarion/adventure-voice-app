@@ -397,7 +397,7 @@ extension GameSession {
 
     /// Sends this round's moves together, even if not everyone has declared.
     func resolveEncounter() {
-        guard !declarations.isEmpty, !isBusy, !closed, hasKey() else { return }
+        guard !declarations.isEmpty, !isBusy, !closed, !outdated, hasKey() else { return }
         if let clash = pendingReconcile {                    // the clash goes first, by itself; the round follows it
             if clash.players.contains(where: { declarations[$0.id] != nil }) {
                 settleReconcile(force: true)
@@ -580,7 +580,7 @@ extension GameSession {
 
     /// A move only the DM and that player know about.
     func sendSecret(from id: UUID, _ typed: String) {
-        guard let p = party.player(id) else { return }
+        guard !closed, !outdated, let p = party.player(id) else { return }
         if inLobby { notice = "Start the story from the lobby first."; return }
         // Whatever can't go now stays on the private screen, which closes only once the move is on its way.
         if TypedText.isOverLimit(typed) { notice = TypedText.tooLong; return }

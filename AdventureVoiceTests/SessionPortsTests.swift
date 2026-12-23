@@ -144,6 +144,8 @@ final class CannedClient: DMProvider {
     var whileWriting: (@MainActor (Int) -> Void)?
     /// Something that happens once the answer's words are showing, before it's whole.
     var whileShowing: (@MainActor () -> Void)?
+    /// What goes wrong when there's no reply left.
+    var failure: Error = DMError(message: "No reply.")
     init(_ replies: [String]) { self.replies = replies.map(Canned.text) }
     init(canned: [Canned]) { self.replies = canned }
 
@@ -153,7 +155,7 @@ final class CannedClient: DMProvider {
         asked.append(request.messages)
         requests.append(request)
         await whileWriting?(requests.count)
-        guard !replies.isEmpty else { throw DMError(message: "No reply.") }
+        guard !replies.isEmpty else { throw failure }
         switch replies.removeFirst() {
         case .text(let text):
             await onText(text)
@@ -981,7 +983,9 @@ final class SessionPortsTests: XCTestCase {
     func testAStoryThatMovedOnElsewhereGivesEverythingBack() async {
         let (session, client, host, joined) = busyTable(1)
         session.addHostNote("Make the river louder.", typed: true)
+        let note = YourCallRules.confessional + "Mira: I miss the sea."
         session.updateParty { p in
+            p.notes = [note]
             p.corrections = [StoryCorrection(player: host.id, name: "Mira", character: "", text: "The door was blue")]
             p.update(joined.id) { $0.ownTime = true }
         }
@@ -997,7 +1001,9 @@ final class SessionPortsTests: XCTestCase {
         XCTAssertEqual(again.typedNotes, ["Make the river louder."])
         XCTAssertEqual(again.party.corrections.map(\.text), ["The door was blue"])
         XCTAssertEqual(timesBack("I follow the river", to: joined.id, in: again), 1)
+        XCTAssertEqual(again.party.notes.filter { $0 == note }.count, 1)
         let third = reopened(again)
+        XCTAssertEqual(third.party.notes.filter { $0 == note }.count, 1)
         XCTAssertEqual(third.typedNotes, ["Make the river louder."])
         XCTAssertEqual(third.party.corrections.count, 1)
         XCTAssertEqual(timesBack("I follow the river", to: joined.id, in: third), 1)
@@ -1042,6 +1048,56 @@ final class SessionPortsTests: XCTestCase {
         XCTAssertEqual(session.draft, "I climb")
         XCTAssertEqual(session.error, GameSession.notSaved)
         XCTAssertFalse(session.isBusy)
+    }
+
+    func testLeavingAsTheConnectionDropsKeepsTheWords() async {
+        let client = CannedClient([])
+        client.failure = URLError(.networkConnectionLost)
+        settings.dm = client
+        settings.apiKey = "test-key"
+        let solo = makeSession()
+        client.whileWriting = { _ in solo.closed = true }
+        solo.send("I open the red door")
+        await solo.turnTask?.value
+        await letThingsSettle(solo)
+        XCTAssertEqual(client.requests.count, 1)
+        XCTAssertEqual(solo.draft, "I open the red door")
+        solo.sendDraft()
+        XCTAssertEqual(solo.draft, "I open the red door", "a story that was left sends nothing, and keeps the words")
+    }
+
+    func testLeavingAsTheConnectionDropsKeepsAPlayersMove() async {
+        let (session, client, host, _) = busyTable(0)
+        client.failure = URLError(.networkConnectionLost)
+        client.whileWriting = { _ in session.closed = true }
+        session.post("I climb", speaker: host, actors: [host.id])
+        await session.turnTask?.value
+        await letThingsSettle(session)
+        XCTAssertEqual(client.requests.count, 1)
+        XCTAssertEqual(session.draft, "I climb")
+    }
+
+    func testVoteWordsComeBackWhenTheTableWentSolo() async throws {
+        let (session, client, host, joined) = await votingTable(0)
+        let option = try XCTUnwrap(session.party.choice?.options.first)
+        session.updateParty { $0.choice?.meanwhile = [host.id.uuidString: "I watch the ice"] }
+        var during = UnsentWords()
+        client.whileWriting = { _ in
+            session.removePlayer(joined.id)
+            during = self.store.unsentWords(for: session.story)
+        }
+        session.choose(.vote(option.id), by: host.id)
+        session.choose(.vote(option.id), by: joined.id)
+        await session.turnTask?.value
+        XCTAssertEqual(during.turn?.votesSent, true)
+        store.saveUnsentWords(during, for: session.story)
+        guard let alone = during.turn?.party else { return XCTFail("no turn was on its way") }
+        XCTAssertNil(alone.choice)
+        store.saveParty(alone, for: session.story)
+        let again = reopened(session)
+        XCTAssertNil(again.party.choice)
+        XCTAssertEqual(timesBack("I watch the ice", to: host.id, in: again)
+                       + again.draft.components(separatedBy: "I watch the ice").count - 1, 1)
     }
 
     func testATurnsRecordReadsBackAsItWas() async {

@@ -506,6 +506,7 @@ final class GameSession: ObservableObject {
     }
 
     func sendDraft() {
+        guard !closed, !outdated else { return }
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         draft = ""
@@ -673,6 +674,7 @@ final class GameSession: ObservableObject {
 
         // 2. The record. From here on the turn can be put back, also after the app was closed.
         guard begin(t, saved) else {
+            retryFailed = nil                         // an earlier turn's "Try again" isn't this one's
             settle { putBack(t); failed() }
             error = Self.notSaved
             turnFailed = retryFailed != nil
@@ -778,12 +780,12 @@ final class GameSession: ObservableObject {
             settle {
                 putBack(onItsWay ?? t)
                 onFail()
-                if cancelled { giveBackUnsent() }     // stopped on purpose: there's no "Try again"
+                if cancelled || closed { giveBackUnsent() }   // stopped on purpose, or the story was left: there's no "Try again"
             }
             store.sweepRestorePoints(keeping: nil, for: story)
             turnFailed = !cancelled && retryFailed != nil
             let away = appPresence() != .active
-            retryOnReturn = turnFailed && !autoRetried && (away || TurnRecovery.isConnectionLoss(error))
+            retryOnReturn = turnFailed && !closed && !autoRetried && (away || TurnRecovery.isConnectionLoss(error))
             if retryOnReturn && !away {                       // dropped while on screen: sent again once, now
                 autoRetried = true
                 retryTurn()

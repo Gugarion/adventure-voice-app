@@ -64,6 +64,7 @@ extension GameSession {
     /// Does what TableMoveRules decided. Returns false when the DM is busy and the move has to wait.
     @discardableResult
     func perform(_ action: TableAction) -> Bool {
+        if closed || outdated { return false }        // it waits for whoever opens the story next
         switch action {
         case .none:
             break

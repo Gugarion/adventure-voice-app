@@ -158,6 +158,8 @@ extension GameSession {
             putBack(t)
             if party.choice != nil || !declarations.isEmpty || party.interviewsStart { held = true }
             if let move = t.move { giveBack(move) }
+            // Its vote is gone (the table went solo meanwhile), so nothing holds what was written into it.
+            if t.votesSent, party.choice == nil { handBack(t.wordsInVote, Self.voteClosed, turn: t.id) }
         case .elsewhere:
             onItsWay = nil
             if let move = t.move { giveBack(move) }
@@ -175,6 +177,7 @@ extension GameSession {
             }
             store.saveHostNotes(hostNotes, for: story)
             party.corrections += t.party.corrections.filter { c in !party.corrections.contains { $0.id == c.id } }
+            party.notes += t.party.notes.filter { YourCallRules.isPlayersNote($0) && !party.notes.contains($0) }
             saveParty()
         }
     }
