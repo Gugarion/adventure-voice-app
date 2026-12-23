@@ -579,17 +579,15 @@ private struct CloudSection: View {
                 }
                 // Players on their own time: who has moved (how long a round lasts is in Table rules).
                 ForEach(session.party.onOwnTime) { p in
-                    LabeledContent(p.name, value: session.party.ownTimeMoves[p.id.uuidString] == nil ? "no move yet" : "moved")
+                    LabeledContent(p.name, value: session.party.ownTimeMovers.contains { $0.id == p.id } ? "moved" : "no move yet")
                 }
                 if let d = session.party.deadline, !session.party.onOwnTime.isEmpty {
                     LabeledContent("This round ends", value: d.formatted(date: .abbreviated, time: .shortened))
                 }
                 if session.ownTimeRoundIsHeld {
-                    Text("The moves above haven't reached the DM yet.").font(.caption).foregroundStyle(.theme(.alert))
-                    Button("Send the moves now", systemImage: "paperplane") {
-                        session.held = false
-                        cloud.checkNow()
-                    }
+                    Text("This round hasn't reached the DM yet.").font(.caption).foregroundStyle(.theme(.alert))
+                    Button("Send the moves now", systemImage: "paperplane") { session.sendHeldOwnTimeRound() }
+                        .disabled(session.isBusy)
                 } else {
                     Button("Check for moves now", systemImage: "arrow.clockwise") { cloud.checkNow() }
                 }

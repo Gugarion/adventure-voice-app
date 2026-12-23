@@ -140,6 +140,8 @@ final class GameSession: ObservableObject {
     /// Such a turn failed or was cancelled: what it carried goes again only when someone acts, never by itself (it
     /// would be sent over and over). Saved with the story's unsent words.
     var held = false { didSet { if held != oldValue { saveUnsent() } } }
+    /// The same for what players on their own time sent: a vote at the table and their round don't wait for each other.
+    var ownTimeHeld = false { didSet { if ownTimeHeld != oldValue { saveUnsent() } } }
     private var heldBefore = false     // as the turn on its way began: if that fails too, what was held still is
     var closedVoteWords: [UUID: String] = [:]   // written into a vote that the turn on its way closed without sending it
     /// Its screen is gone: nothing goes to the DM by itself any more.
@@ -264,6 +266,7 @@ final class GameSession: ObservableObject {
         declarations = unsentWords.roundMoves.filter { party.player($0.key) != nil }
         roundOf = unsentWords.roundOf
         held = unsentWords.isHeld
+        ownTimeHeld = unsentWords.ownTimeIsHeld
         saveUnsent()
     }
 
@@ -563,7 +566,8 @@ final class GameSession: ObservableObject {
     /// `words`: what the player wrote, when `text` says it in the app's own form. `away`: it came from another phone
     /// (worked out now, because that phone may be gone by the time the turn fails).
     func post(_ text: String, speaker: PartyPlayer? = nil, actors: [UUID] = [], words typed: String? = nil,
-              away: Bool? = nil, carriesWaiting: Bool = false, onFail: (() -> Void)? = nil) {
+              away: Bool? = nil, carriesWaiting: Bool = false, round: [UUID: String]? = nil,
+              onFail: (() -> Void)? = nil) {
         guard !isBusy else { return }
         let player = speaker?.id ?? actors.first
         let away = away ?? player.map { !playsHere($0) } ?? false
@@ -572,7 +576,9 @@ final class GameSession: ObservableObject {
         cancelAutoListen()
         guard hasKey() else { return }
         heldBefore = held
-        held = false
+        // Players on their own time don't send what the table held back; anything else here is someone at the table.
+        held = text == Self.ownTimeRound && heldBefore && (!declarations.isEmpty || party.interviewsStart)
+        ownTimeHeld = false                          // what they sent rides along with any turn
         self.carriesWaiting = carriesWaiting
         closedVoteWords = text.hasPrefix("[[party choice]]") ? [:] : party.choice.map { self.words(in: $0) } ?? [:]
         if !autoRetried { skipAfterTurn = false }    // the moment it was for ends with this message
@@ -593,6 +599,7 @@ final class GameSession: ObservableObject {
         let rulesBefore = rulesWaiting
         rulesWaiting = false                         // the rules go with every turn as its standing block
         pendingPoint = makeRestorePoint(text: text, speaker: speaker, actors: actors, hostNotes: notesBefore, words: typed)
+        pendingPoint?.point.round = round
         // The host's out-of-game changes ride along, hidden, with whatever goes to the DM next.
         let hostBlocks: [DMPart] = hostNotes.isEmpty ? [] : [.text(
             "[[host note]] The host of this game, speaking out of game, asks for these changes. Work them into the story from here on where they fit, without mentioning this note: "
@@ -643,6 +650,8 @@ final class GameSession: ObservableObject {
             guard let self else { return }
             self.unlogTurn(from: rollbackPoint)
             self.putPartyBack(partyBefore)
+            self.ownTimeHeld = !partyBefore.ownTimeMovers.isEmpty
+            if self.party.choice != nil { self.resumeChoiceTimer() }
             if !notesBefore.isEmpty {
                 self.hostNotes = notesBefore + self.hostNotes
                 self.store.saveHostNotes(self.hostNotes, for: self.story)
@@ -667,7 +676,8 @@ final class GameSession: ObservableObject {
                 if let own { self.unsent = own }
                 self.retryFailed = { [weak self] in
                     self?.unsent = nil
-                    self?.post(text, speaker: speaker, actors: actors, words: typed, away: away, carriesWaiting: carriesWaiting)
+                    self?.post(text, speaker: speaker, actors: actors, words: typed, away: away, carriesWaiting: carriesWaiting,
+                               round: round)
                 }
             }
         }
@@ -728,6 +738,7 @@ final class GameSession: ObservableObject {
             rebuildEntries()
             logOptions()
             returnClashMoves(answered: clashBefore)
+            if declarations.isEmpty && !party.interviewsStart { held = false }   // nothing is left of what waited
             handBack(closedVoteWords, "The vote closed before this went. Send it again if it still fits:")
             closedVoteWords = [:]
             startPartyChoice()

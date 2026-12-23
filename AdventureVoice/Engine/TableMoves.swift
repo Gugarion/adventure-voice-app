@@ -41,7 +41,7 @@ extension TableMove {
 extension GameSession {
     /// Words that couldn't be used go back to the player who wrote them, on their own phone, with why.
     func giveBack(_ words: String, to id: UUID, _ why: String) {
-        let beat = PrivateBeat(text: why + "\n\n" + words)
+        let beat = PrivateBeat(text: why + "\n\n" + words, returned: true)
         keepParty { $0.update(id) { $0.inbox.append(beat) } }
     }
 
@@ -51,7 +51,7 @@ extension GameSession {
         let key = id.uuidString
         let replaced = party[keyPath: moves][key]
         updateParty { $0[keyPath: moves][key] = text }
-        held = false
+        ownTimeHeld = false
         playerChanges.append {
             let was = $0[keyPath: moves][key] ?? ""
             // Without the one this replaces, whether it stands alone or after the move that failed.
@@ -86,7 +86,7 @@ extension GameSession {
             requestSkip(by: id)
         case .ownTimeSkip(let id):
             keepParty { $0.ownTimeSkips.append(id.uuidString) }
-            held = false
+            ownTimeHeld = false
         case .voteSkip(let id, let yes):
             voteSkip(id, yes)
         case .ownTimeSkipVote(let id, let yes):

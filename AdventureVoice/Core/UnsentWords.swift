@@ -24,6 +24,8 @@ struct UnsentWords: Codable, Equatable {
     /// A turn that carried what waits (this round, a vote, reactions) failed or was cancelled: opening the story
     /// again doesn't send it.
     private var held: Bool?
+    /// The same for the moves of players on their own time.
+    private var ownTimeHeld: Bool?
     private var secrets: [String: String] = [:]
     private var confessionals: [String: String] = [:]      // "" is the solo player
 
@@ -31,11 +33,12 @@ struct UnsentWords: Codable, Equatable {
 
     init(draft: String, secrets: [UUID: String], confessions: [UUID?: String], moves: [UnsentMove] = [],
          turnStart: Int? = nil, round: [UUID: String] = [:], roundPlayers: Set<UUID> = [],
-         held: Bool = false) {
+         held: Bool = false, ownTimeHeld: Bool = false) {
         self.draft = draft
         self.moves = moves
         self.turnStart = turnStart
         self.held = held ? true : nil
+        self.ownTimeHeld = ownTimeHeld ? true : nil
         if !round.isEmpty {
             self.round = Dictionary(uniqueKeysWithValues: round.map { ($0.key.uuidString, $0.value) })
             self.roundPlayers = roundPlayers.map(\.uuidString).sorted()
@@ -45,10 +48,12 @@ struct UnsentWords: Codable, Equatable {
     }
 
     var isEmpty: Bool {
-        draft.isEmpty && moves.isEmpty && secrets.isEmpty && confessionals.isEmpty && (round ?? [:]).isEmpty && !isHeld
+        draft.isEmpty && moves.isEmpty && secrets.isEmpty && confessionals.isEmpty && (round ?? [:]).isEmpty
+            && !isHeld && !ownTimeIsHeld
     }
 
     var isHeld: Bool { held ?? false }
+    var ownTimeIsHeld: Bool { ownTimeHeld ?? false }
 
     var roundMoves: [UUID: String] {
         var out: [UUID: String] = [:]

@@ -126,6 +126,7 @@ enum RewindRules {
             then.autopilot = now.autopilot
             then.arc = now.arc
             then.arcOffered = now.arcOffered
+            then.inbox += now.inbox.filter { b in b.returned == true && !then.inbox.contains { $0.id == b.id } }
             return then
         }
         if p.mode.isOneShot { p.mode = .narrative }

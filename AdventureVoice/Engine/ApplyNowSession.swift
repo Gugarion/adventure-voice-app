@@ -98,6 +98,7 @@ extension GameSession {
             phase = .idle
             turnRunning = false
             onFail()
+            if party.choice != nil { resumeChoiceTimer() }
             let cancelled = error is CancellationError || (error as? URLError)?.code == .cancelled
             if !cancelled { self.error = error.localizedDescription }
             if cancelled {

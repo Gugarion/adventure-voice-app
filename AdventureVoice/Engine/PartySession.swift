@@ -29,13 +29,22 @@ extension GameSession {
     }
 
     /// Their moves were made, but the turn that carried them failed or was undone.
-    var ownTimeRoundIsHeld: Bool { held && !party.ownTimeMovers.isEmpty }
+    var ownTimeRoundIsHeld: Bool {
+        ownTimeHeld && !party.ownTimeMovers.isEmpty && !story.chapterComplete && !inLobby
+    }
+
+    /// The host's "Send the moves now": the round goes with the moves that are in.
+    func sendHeldOwnTimeRound() {
+        guard ownTimeRoundIsHeld else { return }
+        guard !isBusy else { notice = "The DM is still writing. Send the moves when the turn arrives."; return }
+        post(Self.ownTimeRound, actors: party.ownTimeMovers.map(\.id))
+    }
 
     /// Sends the moves that players on their own time made this round (they ride along in the table note).
     /// Asked every few seconds: one that failed waits for a new move, "Try again" or "Send the moves now".
     func sendOwnTimeRound(actors: [UUID]) {
-        guard !held else { return }
-        post("The players on their own time have moved.", actors: actors, carriesWaiting: true)
+        guard !ownTimeHeld else { return }
+        post(Self.ownTimeRound, actors: actors)
     }
 
     /// A move from a player on their own phone. Returns false if the DM is busy and it wasn't taken.
@@ -267,11 +276,16 @@ extension GameSession {
 
     /// What players wrote into a vote themselves: an option they added, what they do meanwhile, their Help or Hinder line.
     func words(in vote: PartyChoice) -> [UUID: String] {
-        var out: [UUID: String] = [:]
+        pieces(in: vote).mapValues { $0.joined(separator: "\n") }
+    }
+
+    /// The same, each thing they wrote on its own.
+    func pieces(in vote: PartyChoice) -> [UUID: [String]] {
+        var out: [UUID: [String]] = [:]
         for p in party.players {
             let key = p.id.uuidString
             let own = [vote.added(by: p.id)?.text, vote.meanwhile[key], vote.assists[key]?.text].compactMap { $0 }.filter { !$0.isEmpty }
-            if !own.isEmpty { out[p.id] = own.joined(separator: "\n") }
+            if !own.isEmpty { out[p.id] = own }
         }
         return out
     }
@@ -403,13 +417,13 @@ extension GameSession {
             let span = party.planSpan, mode = party.mode
             party.mode = .narrative
             party.planSpan = nil
-            post(text, actors: Array(moves.keys), carriesWaiting: true, onFail: { [weak self] in
+            post(text, actors: Array(moves.keys), carriesWaiting: true, round: moves, onFail: { [weak self] in
                 self?.putMovesBack(moves, of: of)
                 self?.updateParty { $0.mode = mode; $0.planSpan = span }
             })
             return
         }
-        post(text, actors: Array(moves.keys), carriesWaiting: true, onFail: { [weak self] in self?.putMovesBack(moves, of: of) })
+        post(text, actors: Array(moves.keys), carriesWaiting: true, round: moves, onFail: { [weak self] in self?.putMovesBack(moves, of: of) })
     }
 
     /// The moves of a round that didn't reach the DM, together with whatever players declared since.
@@ -622,7 +636,7 @@ extension GameSession {
         unsentSave = nil
         let now = UnsentWords(draft: draft, secrets: secretDrafts, confessions: confessDrafts,
                               moves: [unsent, sending].compactMap { $0 }, turnStart: sending == nil ? nil : sendingFrom,
-                              round: declarations, roundPlayers: roundOf, held: held)
+                              round: declarations, roundPlayers: roundOf, held: held, ownTimeHeld: ownTimeHeld)
         guard now != savedUnsent else { return }
         savedUnsent = now
         store.saveUnsentWords(now, for: story)

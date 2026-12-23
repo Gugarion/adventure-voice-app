@@ -3,9 +3,12 @@ import Foundation
 // MARK: Undo: step the story back to just before a move (always linear, no branches, no redo)
 
 extension GameSession {
+    /// What goes to the DM for players on their own time; their moves are in the party.
+    static let ownTimeRound = "The players on their own time have moved."
+
     /// Messages that aren't a player's own words, so they aren't given back in the text box when undone.
     static func isHiddenMove(_ text: String) -> Bool {
-        ["[[", "Begin Chapter", "Moves this round:", "Plans for ", "Montage lines for ", "Reconciliation", "The players on their own time have moved.",
+        ["[[", "Begin Chapter", "Moves this round:", "Plans for ", "Montage lines for ", "Reconciliation", ownTimeRound,
          "Everyone has reacted."]
             .contains { text.hasPrefix($0) }
     }
@@ -64,6 +67,7 @@ extension GameSession {
     /// `by`: a player taking back their own move; the host is asked too, and the player counts as agreeing.
     func requestUndo(to id: UUID, redo: Bool = false, reason: String = "", by player: UUID? = nil) {
         guard canUndo, let i = rewindList.firstIndex(where: { $0.id == id }) else { return }
+        if redo, !hasKey() { return }               // before anyone is asked
         let why = reason.trimmingCharacters(in: .whitespacesAndNewlines)
         let actors = rewindList[i...].map { e -> [UUID] in
             guard let p = store.restorePoint(e.id, for: story)?.point else { return [] }
@@ -127,6 +131,7 @@ extension GameSession {
             error = "That point can't be restored any more."
             return
         }
+        if redo, !hasKey() { return }               // nothing is taken back for a reply that can't come
         let point = found.point
         // What Apply now sent after this point goes back to waiting: the corrections and changes were about the story
         // as it stood, and the DM's saves of them are undone with everything else. (Stepping back to an Apply now's
@@ -166,7 +171,8 @@ extension GameSession {
         hostNotes = point.hostNotes
         store.saveHostNotes(hostNotes, for: story)
         let moves = declarations                    // for a turn that's undone: back to their players, below
-        let voteWords = party.choice.map { words(in: $0) } ?? [:]
+        let partyNow = party
+        let undone = rewindList.drop { $0.id != id }.dropFirst().compactMap { store.restorePoint($0.id, for: story)?.point }
         declarations = [:]
         repeats = RepeatGuard()                     // a move given back may be sent again straight away
         stopPlanTimer()
@@ -176,8 +182,9 @@ extension GameSession {
         party = RewindRules.mergeParty(current: party, saved: point.party)
         if !redo {
             party.reaction?.answers = [:]           // everyone reacts again, or it would go straight back to the DM
-            held = !party.ownTimeMoves.isEmpty      // so would a round of players on their own time
         }
+        if !party.interviewsStart && (!redo || party.reaction == nil) { held = false }   // what failed before starts over
+        ownTimeHeld = !party.ownTimeMovers.isEmpty  // back as they were: they go when someone sends them
         if point.messageCount == 0, point.story.chapter == 1 { party.notes.removeAll(where: Party.isGoodbye) }   // the DM has met nobody yet
         for p in carried {
             party.corrections += p.party.corrections.filter { c in !party.corrections.contains { $0.id == c.id } }
@@ -186,12 +193,39 @@ extension GameSession {
         if !carried.isEmpty { store.saveHostNotes(hostNotes, for: story) }
         rulesWaiting = rulesWaiting || ([point] + carried).contains { $0.rulesWaiting == true }
         saveParty()
-        // The vote that the undone turn closed: its words went to the DM with that turn, or back to their players since.
-        let resent = redo && point.sent.hasPrefix("[[party choice]]")
-        let undoneWords = resent ? [:] : point.party.choice.map { words(in: $0) } ?? [:]
-        for back in [moves, voteWords, undoneWords] {
-            handBack(back, "The story stepped back before this move went. Send it again if it still fits:")
+        // What players wrote for the turns that are gone, each text once: into votes (theirs went to the DM, or back
+        // to their players since) and on their own time. What's still in the party goes from there.
+        let resent = redo && point.sent.hasPrefix("[[party choice]]") ? point.party.choice : nil
+        // Rounds and secret moves count too; what a redo sends again isn't given back.
+        var back = moves
+        func give(_ text: String, to id: UUID) {
+            // What they already got back since then is still in their inbox.
+            if party.player(id)?.inbox.contains(where: {
+                $0.returned == true && $0.created > point.created && $0.holds(text)
+            }) == true { return }
+            back[id] = TypedText.adding(text, to: back[id] ?? "")
         }
+        for gone in (redo ? [] : [point]) + undone {
+            for (id, move) in gone.round ?? [:] { give(move, to: id) }
+            // A move typed on this phone goes back in the text box instead (below), for the turn stepped back to.
+            guard gone.round == nil, let own = gone.words ?? gone.move, let id = gone.speakerID ?? gone.actors.first,
+                  gone.move == nil || onOwnPhones.contains(id),
+                  !(gone.sent.hasPrefix("[[your call]]") && YourCallRules.isOK(own)) else { continue }
+            give(own, to: id)
+        }
+        var parties: [Party] = undone.map(\.party)
+        if resent == nil { parties.insert(point.party, at: 0) }
+        parties.append(partyNow)
+        for was in parties {
+            for (id, texts) in was.choice.map({ pieces(in: $0) }) ?? [:] { texts.forEach { give($0, to: id) } }
+            for p in party.players {
+                let key = p.id.uuidString
+                for (then, now) in [(was.ownTimeMoves[key], party.ownTimeMoves[key]), (was.ownTimeSecrets[key], party.ownTimeSecrets[key])] {
+                    if let then, then != now { give(then, to: p.id) }
+                }
+            }
+        }
+        handBack(back, "The story stepped back before this move went. Send it again if it still fits:")
         store.dropRestorePoints(from: id, for: story)
         logUndo(to: point.story.chapter, turn: point.messageCount, label: point.label, reason: reason)
         refreshRewind()
@@ -201,13 +235,40 @@ extension GameSession {
         if let reason { addHostNote(RewindRules.reasonNote(reason, label: "\u{201C}\(point.label)\u{201D}", redo: redo)) }
         let who = point.speakerID.flatMap { party.player($0) }
         if redo {
+            // The options before it are open, also if the new reply doesn't come.
+            if party.choice == nil { startPartyChoice() }
             if point.sent == ApplyNow.tag {
                 applyNow()                          // the same waiting items, for a new answer
             } else if point.sent.hasPrefix("Begin Chapter") && story.chapterComplete {
                 beginNextChapter()
             } else {
+                // A vote sent again that fails is open again, with everything in it.
+                var reopen: (() -> Void)?
+                if let vote = resent {
+                    reopen = { [weak self] in
+                        guard let self else { return }
+                        guard self.party.isMultiplayer else {
+                            self.handBack(self.words(in: vote), "")
+                            return
+                        }
+                        self.updateParty { $0.choice = vote }
+                        self.scheduleChoiceTimer()
+                        self.retryFailed = { [weak self] in self?.settleChoice(force: true) }
+                    }
+                } else if let round = point.round {          // a round's moves wait again
+                    reopen = { [weak self] in
+                        guard let self else { return }
+                        if self.party.mode.collectsMoves || self.pendingReconcile != nil {
+                            self.putMovesBack(round, of: Set(round.keys))
+                        } else {
+                            self.handBack(round, "This move didn't reach the DM. Send it again if it still fits:")
+                        }
+                    }
+                }
+                let alone = [Self.ownTimeRound, "[[skip]]", "[[secret from ", "[[your call]]"]    // nothing waits on these
                 post(point.sent, speaker: who, actors: point.actors, words: point.words,
-                     carriesWaiting: Self.isHiddenMove(point.sent))
+                     carriesWaiting: Self.isHiddenMove(point.sent) && !alone.contains { point.sent.hasPrefix($0) },
+                     round: point.round, onFail: reopen)
             }
             return
         }

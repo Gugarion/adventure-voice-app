@@ -17,6 +17,10 @@ struct PrivateBeat: Codable, Identifiable, Hashable {
     var read = false
     var created = Date()
     var question: String? = nil     // set when this is the DM's answer to the player's own question
+    var returned: Bool? = nil       // the player's own words, given back because they didn't go: an undo keeps it
+
+    /// These words are in it, as lines of their own.
+    func holds(_ words: String) -> Bool { ("\n" + text + "\n").contains("\n" + words + "\n") }
 }
 
 /// One person at the table and the character they play.

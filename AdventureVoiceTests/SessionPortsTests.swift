@@ -1297,11 +1297,209 @@ final class SessionPortsTests: XCTestCase {
         session.sendOwnTimeRound(actors: [joined.id])
         XCTAssertFalse(session.isBusy)
         client.replies = [.text(Self.threeWays)]
-        session.held = false                                  // "Send the moves now"
-        session.sendOwnTimeRound(actors: [joined.id])
+        session.draft = "half a thought"
+        session.sendHeldOwnTimeRound()                        // "Send the moves now"
         await session.turnTask?.value
         XCTAssertEqual(client.requests.count, sent + 1)
         XCTAssertFalse(session.ownTimeRoundIsHeld)
+        XCTAssertEqual(session.draft, "half a thought")
+    }
+
+    /// How often a player got these words back.
+    private func timesBack(_ text: String, to id: UUID, in session: GameSession) -> Int {
+        (session.party.player(id)?.inbox ?? []).reduce(0) { $0 + $1.text.components(separatedBy: text).count - 1 }
+    }
+
+    func testAnUndoneSecretRoundWaitsForSomeone() async {
+        let (session, client, _, joined) = busyTable(2)
+        session.updateParty { p in p.update(joined.id) { $0.ownTime = true } }
+        session.perform(.ownTimeSecret(joined.id, "I pocket the key"))
+        session.sendOwnTimeRound(actors: [joined.id])
+        await session.turnTask?.value
+        narrator.onFinished?()
+        let sent = client.requests.count
+        guard let point = session.rewindList.last else { return XCTFail("nothing to undo") }
+        session.performUndo(point.id, redo: false)
+        XCTAssertEqual(session.party.ownTimeSecrets[joined.id.uuidString], "I pocket the key")
+        XCTAssertTrue(session.ownTimeRoundIsHeld)
+        session.sendOwnTimeRound(actors: [joined.id])
+        await letThingsSettle(session)
+        XCTAssertEqual(client.requests.count, sent, "the check every few seconds doesn't send it again")
+        XCTAssertEqual(timesBack("I pocket the key", to: joined.id, in: session), 0, "it still waits, so it isn't given back too")
+    }
+
+    func testAVoteDoesntSendAFailedOwnTimeRoundAgain() async {
+        let (session, client, host, joined) = await votingTable(0)
+        session.updateParty { p in p.update(joined.id) { $0.ownTime = true } }
+        session.perform(.ownTimeMove(joined.id, "I search the attic"))
+        session.sendOwnTimeRound(actors: [joined.id])
+        await session.turnTask?.value
+        let sent = client.requests.count
+        session.choose(.add("I climb the wall"), by: host.id)
+        XCTAssertTrue(session.ownTimeRoundIsHeld)
+        session.sendOwnTimeRound(actors: [joined.id])
+        await letThingsSettle(session)
+        XCTAssertEqual(client.requests.count, sent)
+    }
+
+    func testWordsGivenBackAndWrittenAgainComeBackOnce() async {
+        let (session, _, _, joined) = await votingTable(1)
+        session.choose(.add("I climb the wall"), by: joined.id)
+        session.skipNow()
+        await session.turnTask?.value
+        narrator.onFinished?()
+        guard let point = session.rewindList.last else { return XCTFail("nothing to undo") }
+        if session.party.choice == nil { session.startPartyChoice() }
+        session.choose(.add("I climb the wall"), by: joined.id)
+        session.performUndo(point.id, redo: false)
+        XCTAssertEqual(timesBack("I climb the wall", to: joined.id, in: session), 1)
+    }
+
+    func testUndoingTwoTurnsGivesBackTheWordsOfTheVoteBetween() async {
+        let (session, _, _, joined) = await votingTable(1)
+        guard let first = session.rewindList.last else { return XCTFail("nothing to undo") }
+        session.choose(.add("I climb the wall"), by: joined.id)
+        session.skipNow()
+        await session.turnTask?.value
+        narrator.onFinished?()
+        XCTAssertNotEqual(session.rewindList.last?.id, first.id)
+        session.performUndo(first.id, redo: false)
+        XCTAssertEqual(timesBack("I climb the wall", to: joined.id, in: session), 1)
+    }
+
+    func testAnOwnTimeMoveSinceTheTurnComesBackAfterAnUndo() async {
+        let (session, _, _, joined) = busyTable(1)
+        session.updateParty { p in p.update(joined.id) { $0.ownTime = true } }
+        session.post("I open the red door")
+        await session.turnTask?.value
+        narrator.onFinished?()
+        session.perform(.ownTimeMove(joined.id, "I search the attic"))
+        guard let point = session.rewindList.last else { return XCTFail("nothing to undo") }
+        session.performUndo(point.id, redo: false)
+        XCTAssertEqual(timesBack("I search the attic", to: joined.id, in: session), 1)
+    }
+
+    func testAnOwnTimeRoundDoesntSendWhatTheTableHeldBack() async {
+        let (session, client, host, joined) = busyTable(3)
+        var away = PartyPlayer(name: "Sam")
+        away.ownTime = true
+        away.present = false
+        away.deviceID = "sam-phone"
+        session.updateParty { $0.players.append(away); $0.mode = .encounter }
+        client.whileWriting = { _ in session.cancelTurn() }
+        session.declare(host.id, "I light a lamp")
+        session.declare(joined.id, "I bar the door")
+        await session.turnTask?.value
+        client.whileWriting = nil
+        XCTAssertTrue(session.held)
+        let sent = client.requests.count
+        session.perform(.ownTimeMove(away.id, "I search the attic"))
+        session.sendOwnTimeRound(actors: [away.id])
+        await session.turnTask?.value
+        narrator.onFinished?()
+        await letThingsSettle(session)
+        XCTAssertEqual(client.requests.count, sent + 1)
+        XCTAssertEqual(session.declarations.count, 2, "still waiting for someone at the table")
+    }
+
+    func testAFailedOwnTimeRoundLeavesTheVoteFree() async {
+        let (session, _, _, joined) = await votingTable(0)
+        session.updateParty { p in p.update(joined.id) { $0.ownTime = true } }
+        session.perform(.ownTimeMove(joined.id, "I search the attic"))
+        session.sendOwnTimeRound(actors: [joined.id])
+        await session.turnTask?.value
+        XCTAssertNotNil(session.party.choice)
+        XCTAssertFalse(session.held)
+        XCTAssertTrue(session.ownTimeRoundIsHeld)
+    }
+
+    func testUndoingARoundGivesItsMovesBack() async {
+        let (session, _, host, joined) = busyTable(1)
+        session.updateParty { $0.mode = .encounter }
+        session.declare(host.id, "I light a lamp")
+        session.declare(joined.id, "I bar the door")
+        await session.turnTask?.value
+        narrator.onFinished?()
+        guard let point = session.rewindList.last else { return XCTFail("nothing to undo") }
+        session.performUndo(point.id, redo: false)
+        XCTAssertEqual(timesBack("I light a lamp", to: host.id, in: session), 1)
+        XCTAssertEqual(timesBack("I bar the door", to: joined.id, in: session), 1)
+    }
+
+    func testUndoingASecretMoveGivesItBackToItsPlayerOnly() async {
+        let (session, _, host, joined) = busyTable(1)
+        session.perform(.secret(joined.id, "I pocket the key"))
+        await session.turnTask?.value
+        narrator.onFinished?()
+        guard let point = session.rewindList.last else { return XCTFail("nothing to undo") }
+        session.performUndo(point.id, redo: false)
+        XCTAssertEqual(timesBack("I pocket the key", to: joined.id, in: session), 1)
+        XCTAssertEqual(timesBack("I pocket the key", to: host.id, in: session), 0)
+    }
+
+    func testAnUndoneMoveFromAnotherPhoneComesBackThere() async {
+        let (session, _, _, joined) = busyTable(1)
+        session.post("I try the door", speaker: joined, actors: [joined.id])
+        await session.turnTask?.value
+        narrator.onFinished?()
+        guard let point = session.rewindList.last else { return XCTFail("nothing to undo") }
+        session.performUndo(point.id, redo: false)
+        XCTAssertEqual(timesBack("I try the door", to: joined.id, in: session), 1)
+        XCTAssertFalse(session.draft.contains("I try the door"))
+    }
+
+    func testAnUndoKeepsWordsGivenBackSinceTheTurn() async {
+        let (session, _, _, joined) = busyTable(1)
+        session.post("I look around")
+        await session.turnTask?.value
+        narrator.onFinished?()
+        session.giveBack("I wave", to: joined.id, "This didn't go:")
+        guard let point = session.rewindList.last else { return XCTFail("nothing to undo") }
+        session.performUndo(point.id, redo: false)
+        XCTAssertEqual(timesBack("I wave", to: joined.id, in: session), 1)
+    }
+
+    func testAVoteWhoseTimeRanOutInAFailedTurnWaitsForSomeone() async {
+        let (session, client, _, _) = await votingTable(0)
+        session.updateParty { $0.choice?.ends = Date().addingTimeInterval(-1) }
+        let sent = client.requests.count
+        session.post("I look around")
+        await session.turnTask?.value
+        await letThingsSettle(session)
+        XCTAssertNotNil(session.party.choice)
+        XCTAssertTrue(session.held)
+        XCTAssertEqual(client.requests.count, sent + 1)
+    }
+
+    func testANewReplyWithoutAKeyChangesNothing() async {
+        let (session, _, _, _) = await votingTable(0)
+        guard let point = session.rewindList.last else { return XCTFail("nothing to undo") }
+        settings.apiKey = ""
+        let count = session.messages.count
+        session.performUndo(point.id, redo: true)
+        XCTAssertEqual(session.messages.count, count)
+        XCTAssertNotNil(session.party.choice)
+        XCTAssertEqual(session.rewindList.last?.id, point.id)
+    }
+
+    func testAVoteSentAgainThatFailsIsOpenAgain() async {
+        let (session, client, host, joined) = await votingTable(1)
+        session.choose(.add("I climb the wall"), by: joined.id)
+        session.goOnWithoutThem()
+        await session.turnTask?.value
+        narrator.onFinished?()
+        guard let point = session.rewindList.last else { return XCTFail("nothing to undo") }
+        client.replies = []
+        session.performUndo(point.id, redo: true)
+        await letThingsSettle(session)
+        XCTAssertEqual(session.party.choice?.added(by: joined.id)?.text, "I climb the wall")
+        XCTAssertTrue(session.held)
+        XCTAssertEqual(timesBack("I climb the wall", to: host.id, in: session), 0)
+        let sent = client.requests.count
+        client.replies = [.text(Self.threeWays)]
+        session.retryTurn()
+        await session.turnTask?.value
+        XCTAssertEqual(client.requests.count, sent + 1)
     }
 
     func testAVoteThatEndsWithItsTableGivesItsWordsBack() async {

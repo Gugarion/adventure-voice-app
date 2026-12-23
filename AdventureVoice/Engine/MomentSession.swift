@@ -81,7 +81,8 @@ extension GameSession {
         let kept = declarations.filter { move in rc.players.contains { $0.id == move.key } }
         let of = roundOf
         for id in kept.keys { declarations[id] = nil }         // the others' moves wait for their round
-        post(TogetherRules.reconcileMessage(moves, clash: rc.text), actors: Array(kept.keys), carriesWaiting: true, onFail: { [weak self] in
+        post(TogetherRules.reconcileMessage(moves, clash: rc.text), actors: Array(kept.keys), carriesWaiting: true,
+             round: kept, onFail: { [weak self] in
             self?.putMovesBack(kept, of: of)
             if self?.party.isMultiplayer == true { self?.retryFailed = { [weak self] in self?.settleReconcile(force: true) } }
         })

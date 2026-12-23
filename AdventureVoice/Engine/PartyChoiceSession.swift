@@ -189,6 +189,12 @@ extension GameSession {
         if party.choice == nil, let d = c.decider { party.update(d) { $0.spotlights += 1 }; saveParty() }
     }
 
+    /// The vote is open again after a turn that didn't work. If its time ran out meanwhile, someone sends it:
+    /// nothing goes to the DM by itself after a failure or a cancel.
+    func resumeChoiceTimer() {
+        if let ends = party.choice?.ends, ends <= Date() { held = true } else { scheduleChoiceTimer() }
+    }
+
     func scheduleChoiceTimer() {
         choiceTimer?.cancel()
         choiceTimer = nil
