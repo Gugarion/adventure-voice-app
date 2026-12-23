@@ -51,9 +51,9 @@ struct ClaudeClient: DMProvider {
             "messages": .array(ClaudeWire.messages(request)),
             "output_config": ["effort": .string(effort)],
         ]
-        // Automatic caching of the growing conversation (5 minute TTL, after the 1h system breakpoint). With a
-        // standing block, the breakpoints go before it instead (ClaudeWire.messages), so it is never cached.
-        if request.standing.isEmpty { b["cache_control"] = ["type": "ephemeral"] }
+        // A story's turn has its cache breakpoints placed by hand (ClaudeWire.messages). Any other request gets
+        // the automatic one (5 minute TTL).
+        if request.turnStart == nil { b["cache_control"] = ["type": "ephemeral"] }
         if !request.tools.isEmpty {                     // no tools: a plain answer
             b["tools"] = ClaudeWire.tools(request.tools)
             if !request.toolsAllowed { b["tool_choice"] = ["type": "none"] }      // the turn's last request: write it now
@@ -236,18 +236,19 @@ enum ClaudeWire {
 
     static func messages(_ list: [DMMessage]) -> [JSON] { list.map(message) }
 
-    /// A request's messages. Without a standing block, as they are. With one (the table rules, kept out of the
-    /// saved conversation), placed so that nothing Claude has read changes between requests, which its
-    /// preserved thinking checks (a changed prefix drops the reasoning, or answers with an error) and its
-    /// prompt cache relies on:
-    /// - the block goes after the parts of the turn's opening message and stays there for the turn's tool rounds;
+    /// A request's messages. Outside a story's turn, as they are. In a turn, placed so that nothing Claude has
+    /// read changes between its requests, which its preserved thinking checks (a changed prefix drops the
+    /// reasoning, or answers with an error) and its prompt cache relies on:
+    /// - the standing block (the table rules, kept out of the saved conversation), if there is one, goes after
+    ///   the parts of the turn's opening message and stays there for the turn's tool rounds;
     /// - earlier turns go without their thinking blocks: they were thought with a standing block that is no
-    ///   longer there, and thinking may be left out from the front of a conversation, never from the middle;
+    ///   longer there, or with other rules and tools (a friend joined, the app was updated), and thinking may
+    ///   be left out from the front of a conversation, never from the middle;
     /// - cache breakpoints mark the end of the message before the turn, the opening message's own parts (just
     ///   before the block) and, on a tool round, the last message, so the block is never written to the cache
     ///   and the next turn reads everything up to its own opening message from it.
     static func messages(_ request: DMRequest) -> [JSON] {
-        guard !request.standing.isEmpty, let start = request.turnStart, request.messages.indices.contains(start) else {
+        guard let start = request.turnStart, request.messages.indices.contains(start) else {
             return messages(request.messages)
         }
         let list = request.messages

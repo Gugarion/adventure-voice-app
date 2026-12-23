@@ -182,8 +182,11 @@ extension GameSession {
         guard let p = party.player(id) else { return }
         party.players.removeAll { $0.id == id }
         if party.activeID == id { party.activeID = party.present.first?.id }
-        if party.isMultiplayer {
-            party.notes.append("\(p.name) has left the game for good. Write \(p.character.isEmpty ? "their character" : p.character) out gently, or keep them as a background character the DM plays.")
+        let joined = "\(p.name) just joined the table"
+        if party.notes.contains(where: { $0.hasPrefix(joined) }) {        // the DM never heard of them
+            party.notes.removeAll { $0.hasPrefix(joined) }
+        } else if !party.players.isEmpty {                                // in a story gone solo, soloNotes sends it
+            party.notes.append(Party.goodbye(p))
         }
         declarations[id] = nil
         saveParty()

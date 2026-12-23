@@ -48,10 +48,11 @@ extension GameSession {
             self.store.saveHostNotes(self.hostNotes, for: self.story)
             self.rulesWaiting = rulesBefore || self.rulesWaiting
         }
-        turnTask = Task { await runApply(rollbackTo: rollback, onFail: failed) }
+        let table = party.isMultiplayer
+        turnTask = Task { await runApply(rollbackTo: rollback, table: table, onFail: failed) }
     }
 
-    private func runApply(rollbackTo rollback: Int, onFail: @escaping @MainActor () -> Void) async {
+    private func runApply(rollbackTo rollback: Int, table: Bool, onFail: @escaping @MainActor () -> Void) async {
         turnRunning = true
         let endBackground = platform.beginBackgroundTime("Apply now")
         defer { turnRunning = false; endBackground() }
@@ -62,8 +63,8 @@ extension GameSession {
         do {
             // The answer isn't narration: it isn't streamed onto the screen or to the voices.
             messages = try await TurnEngine(provider: settings.dm).run(
-                instructions: instructions, messages: messages,
-                tools: { DMTools.tools(multiplayer: party.isMultiplayer) }, requireNarration: true,
+                instructions: instructions(table: table), messages: messages,
+                tools: DMTools.tools(multiplayer: table), requireNarration: true,
                 standing: standingBlock(),
                 onText: { _ in if firstWords == nil { firstWords = Date() } },
                 onReply: { reply in if let used = reply.conversationSize { story.contextTokens = used } },

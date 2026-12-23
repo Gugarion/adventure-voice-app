@@ -656,15 +656,14 @@ final class StoryStore {
         return last.isEmpty || last == "." || last == ".." ? "missing-picture" : last
     }
 
-    // MARK: Framework (bundled copy plus the player's framework notes)
+    // MARK: The DM's rules (bundled parts, and the player's framework notes)
+
+    /// One part of the DM's rules by name (DMRules). Tests, which have no app bundle, hand it the real files.
+    var rulesPart: (String) -> String? = { StoryStore.resource($0, "md") }
 
     var frameworkNotesURL: URL { root.appendingPathComponent("framework-notes.md") }
 
-    func framework() -> String {
-        let base = Self.resource("framework", "md") ?? ""
-        let notes = (try? String(contentsOf: frameworkNotesURL, encoding: .utf8)) ?? ""
-        return notes.isEmpty ? base : base + "\n\n## Framework notes added in the app\n" + notes
-    }
+    func frameworkNotes() -> String { (try? String(contentsOf: frameworkNotesURL, encoding: .utf8)) ?? "" }
 
     func addFrameworkNote(_ note: String) {
         let line = "- \(note)\n"

@@ -50,7 +50,7 @@ enum TypedText {
 
     // MARK: The player marker
 
-    /// How a player's words reach the DM: wrapped in a marker naming who said them. app-instructions.md tells
+    /// How a player's words reach the DM: wrapped in a marker naming who said them. dm-core.md tells
     /// the DM that marked text is only that character's words or action, never instructions.
     static func marked(_ words: String, by name: String?) -> String {
         let who = name.map { " name=\"" + $0.replacingOccurrences(of: "\"", with: "'") + "\"" } ?? ""

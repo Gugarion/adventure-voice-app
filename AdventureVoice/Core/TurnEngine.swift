@@ -8,6 +8,7 @@ import Foundation
 /// is told about each step, and on a thrown error (or cancellation) the caller rolls back.
 /// `standing` (ContextBuilder.standing: the table rules) goes with every request of the turn, after the turn's
 /// opening message (the last of `messages` as given), and is never added to the conversation it returns.
+/// The instructions and the tools are the same in every request of the turn, whoever joins meanwhile.
 @MainActor
 struct TurnEngine {
     var provider: DMProvider
@@ -22,7 +23,7 @@ struct TurnEngine {
     /// - `runTool`: runs one tool call (call, ids with invalid input, reply cut off) and gives its result.
     /// - `onMessages`: the conversation each time it grows, so it can be saved after a tool round.
     /// - `onToolRound`: called after each round of tool results is added.
-    func run(instructions: DMInstructions, messages start: [DMMessage], tools: () -> [DMToolSpec], requireNarration: Bool = false,
+    func run(instructions: DMInstructions, messages start: [DMMessage], tools: [DMToolSpec], requireNarration: Bool = false,
              standing: [DMPart] = [],
              onText: @escaping @MainActor (String) -> Void,
              onReply: (DMReply) -> Void = { _ in },
@@ -35,7 +36,7 @@ struct TurnEngine {
         while true {
             rounds += 1
             let last = rounds >= maxRounds
-            let request = DMRequest(instructions: instructions, messages: ContextBuilder.history(messages), tools: tools(),
+            let request = DMRequest(instructions: instructions, messages: ContextBuilder.history(messages), tools: tools,
                                     toolsAllowed: !last, standing: standing, turnStart: turnStart)
             let reply = try await provider.stream(request, onText: onText)
             try Task.checkCancellation()

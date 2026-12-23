@@ -45,7 +45,7 @@ final class TurnEngineTests: XCTestCase {
     func testPlainTurn() async throws {
         var streamed = ""
         let engine = TurnEngine(provider: ScriptedProvider([.reply(text("The door opens."), text: "The door opens.")]))
-        let out = try await engine.run(instructions: .none, messages: start, tools: { [] }, onText: { streamed += $0 }, runTool: ok)
+        let out = try await engine.run(instructions: .none, messages: start, tools: [], onText: { streamed += $0 }, runTool: ok)
         XCTAssertEqual(out.count, 2)
         XCTAssertEqual(out[1].role, .dm)
         XCTAssertEqual(streamed, "The door opens.")
@@ -54,7 +54,7 @@ final class TurnEngineTests: XCTestCase {
     func testToolRoundThenNarration() async throws {
         var toolRounds = 0, ran: [String] = []
         let engine = TurnEngine(provider: ScriptedProvider([.reply(tool("t1")), .reply(text("Done."))]))
-        let out = try await engine.run(instructions: .none, messages: start, tools: { [] }, onText: { _ in },
+        let out = try await engine.run(instructions: .none, messages: start, tools: [], onText: { _ in },
                                        runTool: { call, _, _ in ran.append(call.id); return self.ok(call, [], false) },
                                        onToolRound: { toolRounds += 1 })
         XCTAssertEqual(ran, ["t1"])
@@ -67,7 +67,7 @@ final class TurnEngineTests: XCTestCase {
         var seen: [DMMessage] = start
         let engine = TurnEngine(provider: ScriptedProvider([.reply(tool("t1")), .fail(URLError(.timedOut))]))
         do {
-            _ = try await engine.run(instructions: .none, messages: start, tools: { [] }, onText: { _ in },
+            _ = try await engine.run(instructions: .none, messages: start, tools: [], onText: { _ in },
                                      runTool: ok, onMessages: { seen = $0 })
             XCTFail("The turn should have failed")
         } catch {
@@ -81,7 +81,7 @@ final class TurnEngineTests: XCTestCase {
     func testCancelledTurnThrows() async {
         let engine = TurnEngine(provider: ScriptedProvider([.cancelThenReply(text("Too late."))]))
         do {
-            _ = try await engine.run(instructions: .none, messages: start, tools: { [] }, onText: { _ in }, runTool: ok)
+            _ = try await engine.run(instructions: .none, messages: start, tools: [], onText: { _ in }, runTool: ok)
             XCTFail("A cancelled turn should throw")
         } catch {
             XCTAssertTrue(error is CancellationError)
@@ -91,7 +91,7 @@ final class TurnEngineTests: XCTestCase {
     func testRefusalThrows() async {
         let engine = TurnEngine(provider: ScriptedProvider([.reply(DMReply(message: DMMessage(.dm, []), stop: .refused))]))
         do {
-            _ = try await engine.run(instructions: .none, messages: start, tools: { [] }, onText: { _ in }, runTool: ok)
+            _ = try await engine.run(instructions: .none, messages: start, tools: [], onText: { _ in }, runTool: ok)
             XCTFail("A refusal should throw")
         } catch {
             XCTAssertEqual(error.localizedDescription, TurnEngine.refusal)
@@ -100,7 +100,7 @@ final class TurnEngineTests: XCTestCase {
 
     func testTheLastRequestAllowsNoToolsSoTheDMWritesTheTurn() async throws {
         let client = ScriptedProvider((1...4).map { ScriptedProvider.Step.reply(tool("t\($0)")) } + [.reply(text("At last, the story."))])
-        let out = try await TurnEngine(provider: client).run(instructions: .none, messages: start, tools: { [] }, requireNarration: true,
+        let out = try await TurnEngine(provider: client).run(instructions: .none, messages: start, tools: [], requireNarration: true,
                                                            onText: { _ in }, runTool: ok)
         XCTAssertEqual(client.requests.count, 5)
         XCTAssertEqual(client.toolsAllowed, [true, true, true, true, false])
@@ -113,7 +113,7 @@ final class TurnEngineTests: XCTestCase {
         // on the turn before it, with the story stuck.
         let client = ScriptedProvider((1...5).map { ScriptedProvider.Step.reply(tool("t\($0)")) })
         do {
-            _ = try await TurnEngine(provider: client).run(instructions: .none, messages: start, tools: { [] }, requireNarration: true,
+            _ = try await TurnEngine(provider: client).run(instructions: .none, messages: start, tools: [], requireNarration: true,
                                                          onText: { _ in }, runTool: ok)
             XCTFail("A turn without narration should throw")
         } catch {
@@ -124,7 +124,7 @@ final class TurnEngineTests: XCTestCase {
 
     func testAnAnswerToASecretMayBePrivateBeatsOnly() async throws {
         let client = ScriptedProvider([.reply(tool("beat")), .reply(DMReply(message: DMMessage(.dm, []), stop: .finished))])
-        let out = try await TurnEngine(provider: client).run(instructions: .none, messages: start, tools: { [] }, requireNarration: false,
+        let out = try await TurnEngine(provider: client).run(instructions: .none, messages: start, tools: [], requireNarration: false,
                                                            onText: { _ in }, runTool: ok)
         XCTAssertEqual(out.count, 4)
     }
@@ -134,7 +134,7 @@ final class TurnEngineTests: XCTestCase {
         var cut = ScriptedProvider.tool("t1", stop: .cutOff)
         cut.invalidToolCalls = ["t1"]
         _ = try await TurnEngine(provider: ScriptedProvider([.reply(cut), .reply(text("Again."))]))
-            .run(instructions: .none, messages: start, tools: { [] }, onText: { _ in },
+            .run(instructions: .none, messages: start, tools: [], onText: { _ in },
                  runTool: { call, invalid, truncated in flagged = truncated && invalid.contains("t1"); return self.ok(call, invalid, truncated) })
         XCTAssertTrue(flagged)
     }

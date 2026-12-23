@@ -138,6 +138,8 @@ final class CannedClient: DMProvider {
     private(set) var requests: [DMRequest] = []
     /// How full the conversation is, as each reply reports it.
     var size = 1200
+    /// Something that happens while the DM writes its answer to this request (counted from 1).
+    var whileWriting: (@MainActor (Int) -> Void)?
     init(_ replies: [String]) { self.replies = replies.map(Canned.text) }
     init(canned: [Canned]) { self.replies = canned }
 
@@ -146,6 +148,7 @@ final class CannedClient: DMProvider {
     func stream(_ request: DMRequest, onText: @escaping @MainActor (String) -> Void) async throws -> DMReply {
         asked.append(request.messages)
         requests.append(request)
+        await whileWriting?(requests.count)
         guard !replies.isEmpty else { throw DMError(message: "No reply.") }
         switch replies.removeFirst() {
         case .text(let text):
@@ -175,6 +178,7 @@ final class SessionPortsTests: XCTestCase {
     override func setUp() async throws {
         folder = FileManager.default.temporaryDirectory.appendingPathComponent("session-\(UUID().uuidString)")
         store = StoryStore(root: folder)
+        store.rulesPart = DMRulesTests.shipped
         narrator = FakeNarrator()
         listener = FakeListener()
         table = FakeTable()
@@ -765,14 +769,14 @@ extension SessionPortsTests {
 
     func testTheDMReadsTheWorldWithTheBibleAndAnEmptyWorldAddsNothing() throws {
         let plain = makeSession()
-        XCTAssertFalse(plain.instructions.sections.map(\.text).joined().contains("# World"))
+        XCTAssertFalse(try plain.instructions(table: false).sections.map(\.text).joined().contains("# World"))
         let story = store.createStory(title: "The Salt Gate", bible: "# The Salt Gate\n\nA sea wall.")
         var w = World()
         w.entries = [WorldEntry(id: "gate", kind: .place, name: "The Salt Gate", known: "A sea wall.", secret: "The chain is cut.")]
         store.saveWorld(w, for: story)
         let session = GameSession(story: story, settings: settings, narrator: narrator, listener: listener, table: table,
                                   cloud: cloud, platform: platform, pictures: pictures, store: store)
-        XCTAssertTrue(session.instructions.sections.map(\.text).joined().contains("The chain is cut."))
+        XCTAssertTrue(try session.instructions(table: false).sections.map(\.text).joined().contains("The chain is cut."))
     }
 
     func testCorrectionsWaitForTheirSenderToSee() {
@@ -948,7 +952,7 @@ extension SessionPortsTests {
         let reopened = GameSession(story: session.story, settings: settings, narrator: narrator, listener: listener, table: table,
                                    cloud: cloud, platform: platform, pictures: pictures, store: store)
         XCTAssertEqual(reopened.frozenWorld, frozen, "and after the story is opened again")
-        XCTAssertEqual(reopened.instructions, session.instructions)
+        XCTAssertEqual(try reopened.instructions(table: false), try session.instructions(table: false))
     }
 
     /// Stepping back into the chapter before and playing on: the next chapter starts from the new last scene.
@@ -1001,7 +1005,7 @@ extension SessionPortsTests {
         }
         w.entries.append(WorldEntry(id: "tinker", kind: .person, name: "Odo the Tinker", known: String(repeating: "Mends kettles and pots for the whole market. ", count: 5), secret: "Owes the guild."))
         let session = makeSession(world: w)
-        let frozen = try XCTUnwrap(session.instructions.sections.last?.text)
+        let frozen = try XCTUnwrap(session.instructions(table: false).sections.last?.text)
         XCTAssertLessThanOrEqual(ContextBuilder.tokens(session.frozenWorld), session.context.budget.digest + session.context.budget.index + 5,
                                  "a world of 300 entries stays within budget")
         XCTAssertFalse(frozen.contains("Owes the guild."), "the tinker is not held in full")
@@ -1047,23 +1051,20 @@ extension SessionPortsTests {
         XCTAssertEqual(session.notice, "This chapter's conversation is full, so it ends here. The next chapter carries on from the latest story notes.")
     }
 
-    func testAnOldStoryWithNoWorldAndNoRulesSendsTheSameRequestAsBefore() async throws {
+    func testAnOldStoryWithNoWorldAndNoRulesSendsOnlyItsOwnRules() async throws {
         let client = playing([.text(Self.turnReply)])
         let session = makeSession()
         session.send("I light the lantern.")
         await session.turnTask?.value
         let r = try XCTUnwrap(client.requests.first)
         XCTAssertTrue(r.standing.isEmpty)
-        // The request as the build before this one made it: the story's instructions with the bible alone, and
-        // the conversation as saved.
-        let before = DMRequest(instructions: DMInstructions.story(appRules: StoryStore.resource("app-instructions", "md") ?? "",
-                                                                  framework: store.framework(), universe: nil,
-                                                                  bible: store.bible(for: session.story)),
-                               messages: [DMMessage(.table, [.said("I light the lantern.", by: nil)])],
-                               tools: DMTools.tools(multiplayer: false), toolsAllowed: true)
+        // The rules every story reads, the bible alone, and the conversation as saved.
+        let rules = try DMRules.text(for: DMRules.Situation(), frameworkNotes: "", load: store.rulesPart)
+        XCTAssertEqual(r.instructions, DMInstructions.story(rules: rules, universe: nil, bible: store.bible(for: session.story)))
+        XCTAssertEqual(r.messages, [DMMessage(.table, [.said("I light the lantern.", by: nil)])])
+        XCTAssertEqual(r.tools, DMTools.tools(multiplayer: false))
         let claude = ClaudeClient(apiKey: "k", model: "claude-opus-5-5", effort: "medium", fastMode: false)
-        XCTAssertEqual(claude.body(r), claude.body(before))
-        XCTAssertEqual(claude.body(r)["cache_control"], ["type": "ephemeral"], "automatic caching, as before")
+        XCTAssertNil(claude.body(r)["cache_control"], "a turn's marks are placed by hand")
     }
 }
 
@@ -1893,5 +1894,125 @@ extension SessionPortsTests {
         XCTAssertEqual(store.universeBible(universe), "## Places\nA road and a ford.\n\n## Universe Vault\nOld gods.\n")
         XCTAssertTrue(run(["sections": []], tool: "save_universe_bible", in: inside).isError)
         XCTAssertTrue(run(["sections": [["name": "Places", "text": "x"]]], tool: "save_universe_bible", in: session(notes: Self.notes)).isError)
+    }
+}
+
+// MARK: Which rules the DM reads (Core/DMRules.swift)
+
+extension SessionPortsTests {
+    private func hasTableRules(_ r: DMRequest) -> Bool { has("dm-table", r) }
+
+    private func has(_ part: String, _ r: DMRequest) -> Bool {
+        let text = (DMRulesTests.shipped(part) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return !text.isEmpty && r.instructions.sections.contains { $0.text.contains(text) }
+    }
+
+    private func play(_ words: String, _ session: GameSession) async {
+        session.send(words)
+        await session.turnTask?.value
+        XCTAssertNil(session.error)
+    }
+
+    private static let kit = PartyPlayer(name: "Rowan", character: "Kit")
+    private static let mira = PartyPlayer(name: "Sam", character: "Mira")
+
+    func testAFriendJoiningBringsTheTableRulesAndLeavingTakesThemAway() async throws {
+        let client = playing(Array(repeating: .text(Self.turnReply), count: 5))
+        let session = makeSession()
+        session.addPlayer(Self.kit)
+        await play("I walk.", session)
+        session.addPlayer(Self.mira)
+        await play("I wait.", session)
+        await play("I listen.", session)
+        session.removePlayer(Self.mira.id)
+        await play("I go on alone.", session)
+        await play("I run.", session)
+        let r = client.requests
+        XCTAssertEqual(r.count, 5)
+        XCTAssertEqual(r.map(hasTableRules), [false, true, true, false, false])
+        XCTAssertEqual(r.map(\.tools), [false, true, true, false, false].map(DMTools.tools(multiplayer:)))
+        XCTAssertEqual(r[1].instructions, r[2].instructions, "the same from then on")
+        XCTAssertEqual(r[3].instructions, r[0].instructions)
+        let goodbye = Party.goodbye(Self.mira)
+        XCTAssertTrue(r[3].messages.last?.texts.contains { $0.contains(goodbye) } ?? false, "the DM hears who left")
+        XCTAssertFalse(r[4].messages.last?.texts.contains { $0.contains(goodbye) } ?? true, "once")
+    }
+
+    func testAPlayerTheDMNeverHeardOfLeavesWithoutAGoodbye() {
+        let session = makeSession()
+        session.addPlayer(Self.kit)
+        session.addPlayer(Self.mira)
+        session.removePlayer(Self.mira.id)
+        XCTAssertFalse(session.party.notes.contains { $0.contains("Sam") })
+    }
+
+    func testAFriendJoiningWhileTheDMWritesComesInWithTheNextTurn() async throws {
+        let lore = DMToolCall(id: "l1", name: "save_pronunciations", input: ["entries": [["term": "Caer Wyn", "sounds_like": "kire win"]]])
+        let client = playing([.tools([lore]), .text(Self.turnReply), .text(Self.turnReply)])
+        let session = makeSession()
+        session.addPlayer(Self.kit)
+        client.whileWriting = { n in if n == 1 { session.addPlayer(Self.mira) } }
+        await play("I walk.", session)
+        await play("I wait.", session)
+        let r = client.requests
+        XCTAssertEqual(r.map(hasTableRules), [false, false, true])
+        XCTAssertEqual(r[0].instructions, r[1].instructions)
+        XCTAssertEqual(r[0].tools, r[1].tools)
+        XCTAssertEqual(r[2].tools, DMTools.tools(multiplayer: true))
+    }
+
+    func testGoingBackToBeforeAFriendJoinedKeepsThemAndTheirRules() async throws {
+        let client = playing(Array(repeating: .text(Self.turnReply), count: 4))
+        let session = makeSession()
+        session.addPlayer(Self.kit)
+        await play("I walk.", session)
+        await play("I bar the door.", session)
+        session.addPlayer(Self.mira)
+        await play("I wait.", session)
+        let point = try XCTUnwrap(session.rewindList.first { $0.label.contains("I bar the door") })
+        session.performUndo(point.id, redo: false)
+        XCTAssertEqual(session.party.players.map(\.name), ["Rowan", "Sam"])
+        await play("I leave.", session)
+        let last = try XCTUnwrap(client.requests.last)
+        XCTAssertEqual(client.requests.count, 4)
+        XCTAssertTrue(hasTableRules(last))
+        XCTAssertEqual(last.tools, DMTools.tools(multiplayer: true))
+    }
+
+    func testTheSetupRulesStayForTheChapterTheStoryIsSetUpIn() async throws {
+        let client = playing(Array(repeating: .text(Self.turnReply), count: 3))
+        let story = store.createStory(title: "The Lantern Road", bible: "")
+        let session = GameSession(story: story, settings: settings, narrator: narrator, listener: listener, table: table,
+                                  cloud: cloud, platform: platform, pictures: pictures, store: store)
+        await play("A road at dusk.", session)
+        store.saveBible("# The Lantern Road\n\nKit walks the lantern road at dusk.", for: session.story)
+        await play("I walk.", session)
+        session.beginNextChapter()
+        await session.turnTask?.value
+        XCTAssertNil(session.error)
+        let r = client.requests
+        XCTAssertEqual(r.map { has("dm-setup", $0) }, [true, true, false])
+        XCTAssertEqual(r[0].instructions, r[1].instructions, "nothing changes when the setup ends")
+    }
+
+    func testAMissingPartSendsNothingAndGivesTheWordsBack() async throws {
+        let client = playing([.text(Self.turnReply)])
+        store.rulesPart = { $0 == "dm-core" ? nil : DMRulesTests.shipped($0) }
+        let session = makeSession()
+        session.send("I wade in.")
+        await session.turnTask?.value
+        XCTAssertEqual(session.error, DMRules.missing)
+        XCTAssertTrue(client.requests.isEmpty)
+        XCTAssertEqual(session.draft, "I wade in.")
+    }
+
+    func testApplyNowReadsTheSameRulesAsATurn() async throws {
+        let (session, client) = await readyToApply([.text(Self.fixed)])
+        session.applyNow()
+        await session.turnTask?.value
+        XCTAssertNil(session.error)
+        XCTAssertEqual(client.requests.count, 2)
+        XCTAssertEqual(client.requests[1].instructions, client.requests[0].instructions)
+        XCTAssertEqual(client.requests[1].tools, client.requests[0].tools)
     }
 }

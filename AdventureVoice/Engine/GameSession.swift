@@ -125,7 +125,9 @@ final class GameSession: ObservableObject {
     let records: SessionRecords                              // usage, stats and once-only notices on this device
     let store: StoryStore
     var messages: [DMMessage] = []
-    var instructions = DMInstructions.none
+    /// What this chapter's instructions are made of, frozen for the whole chapter: the bible (with the world),
+    /// the universe's text if the story has one, and the player's framework notes.
+    private var frozenTexts: (bible: String, universe: String?, frameworkNotes: String) = ("", nil, "")
     /// Builds what the DM reads each turn within budgets, and says how full the chapter is.
     let context = ContextBuilder()
     /// The chapter's world as frozen into its instructions (the entries it holds in full aren't recalled).
@@ -270,7 +272,6 @@ final class GameSession: ObservableObject {
         bibleWasEmpty = bible.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let universe: String? = story.universeID == nil ? nil
             : frozen("universe") { store.universeContext(for: story) ?? "" }
-        let rules = StoryStore.resource("app-instructions", "md") ?? ""
         // The world as the DM sees it and the last chapter's last scene, planned within budget and frozen with the
         // bible (a chapter frozen by an older build keeps its copy).
         let worldText = frozen("world") {
@@ -283,10 +284,19 @@ final class GameSession: ObservableObject {
         // An empty bible means session zero, except after Chapter 1: a chapter that ended before the DM saved one
         // still hands over its last scene.
         let bibleOnly = worldText.isEmpty || (bibleWasEmpty && story.chapter == 1)
-        instructions = DMInstructions.story(appRules: rules, framework: store.framework(),
-                                            universe: (universe?.isEmpty ?? true) ? nil : universe,
-                                            bible: bibleOnly ? bible : bible + "\n\n" + worldText)
+        frozenTexts = (bibleOnly ? bible : bible + "\n\n" + worldText, universe, store.frameworkNotes())
         rebuildEntries()
+    }
+
+    /// The instructions of a turn: the rules this story needs, then the chapter's frozen texts. `table` is decided
+    /// once, as the turn begins, for its note, its rules and its tools: someone joining while the DM writes comes
+    /// in with the next turn. Throws if a part of the rules is missing.
+    func instructions(table: Bool) throws -> DMInstructions {
+        let t = frozenTexts
+        let now = DMRules.Situation(table: table, setup: t.bible.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                                    universe: t.universe != nil)
+        let rules = try DMRules.text(for: now, frameworkNotes: t.frameworkNotes, load: store.rulesPart)
+        return .story(rules: rules, universe: (t.universe ?? "").isEmpty ? nil : t.universe, bible: t.bible)
     }
 
     /// The end of an earlier chapter, without the setup talk at the start of Chapter 1.
@@ -501,6 +511,10 @@ final class GameSession: ObservableObject {
             saveParty()
         } else {
             messages.append(DMMessage(.table, noteBlocks + [words]))
+            if party.notes.contains(where: Party.isGoodbye) {      // told once (soloNotes)
+                party.notes.removeAll(where: Party.isGoodbye)
+                saveParty()
+            }
         }
         rebuildEntries()
         let failed: @MainActor () -> Void = { [weak self] in
@@ -525,10 +539,11 @@ final class GameSession: ObservableObject {
         }
         // The DM may answer a secret move with private beats only; every other turn needs narration.
         let secret = text.hasPrefix("[[secret from ")
-        turnTask = Task { await runTurn(rollbackTo: rollbackPoint, requireNarration: !secret, onFail: failed) }
+        let table = party.isMultiplayer
+        turnTask = Task { await runTurn(rollbackTo: rollbackPoint, table: table, requireNarration: !secret, onFail: failed) }
     }
 
-    private func runTurn(rollbackTo rollback: Int, requireNarration: Bool, onFail: @escaping @MainActor () -> Void) async {
+    private func runTurn(rollbackTo rollback: Int, table: Bool, requireNarration: Bool, onFail: @escaping @MainActor () -> Void) async {
         turnRunning = true
         // A quick switch to another app shouldn't cut the DM off mid-turn: ask iOS for time to finish.
         let endBackground = platform.beginBackgroundTime("DM turn")
@@ -543,8 +558,8 @@ final class GameSession: ObservableObject {
         var firstWords: Date?
         do {
             messages = try await engine.run(
-                instructions: instructions, messages: messages,
-                tools: { DMTools.tools(multiplayer: party.isMultiplayer) }, requireNarration: requireNarration,
+                instructions: instructions(table: table), messages: messages,
+                tools: DMTools.tools(multiplayer: table), requireNarration: requireNarration,
                 standing: standingBlock(),
                 onText: { [weak self] delta in
                     guard let self else { return }

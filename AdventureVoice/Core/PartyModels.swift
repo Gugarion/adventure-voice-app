@@ -176,6 +176,13 @@ struct Party: Codable, Hashable {
 
     /// Multiplayer features turn on once a second person joins.
     var isMultiplayer: Bool { players.count >= 2 }
+
+    private static let leftForGood = " has left the game for good."
+    /// The note that tells the DM someone left, and how to spot it among the waiting notes.
+    static func goodbye(_ p: PartyPlayer) -> String {
+        "\(p.name)\(leftForGood) Write \(p.character.isEmpty ? "their character" : p.character) out gently, or keep them as a background character the DM plays."
+    }
+    static func isGoodbye(_ note: String) -> Bool { note.contains(leftForGood) }
     var present: [PartyPlayer] { players.filter(\.present) }
     /// Players taking part over iCloud, on their own time.
     var onOwnTime: [PartyPlayer] { players.filter(\.ownTime) }

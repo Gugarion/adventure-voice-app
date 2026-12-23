@@ -103,13 +103,14 @@ struct DMInstructions: Hashable {
 
     static let none = DMInstructions([])
 
-    /// A story's instructions: framework and app rules, then the universe (if any), then the story bible as of
-    /// the chapter's start. None of it changes mid-chapter, so every turn can reuse it for an hour.
-    static func story(appRules: String, framework: String, universe: String?, bible: String) -> DMInstructions {
+    /// A story's instructions: the rules it needs (DMRules), then the universe (if any), then the story bible as
+    /// of the chapter's start. Mid-chapter only the rules can change, when the first friend joins or the last
+    /// one leaves, so every turn can reuse it for an hour.
+    static func story(rules: String, universe: String?, bible: String) -> DMInstructions {
         let bibleText = bible.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? "# Story bible\n\n(empty: this is a brand-new story, so run session zero)"
             : "# Story bible (as of the start of this chapter)\n\n" + bible
-        var sections = [Section(text: appRules + "\n\n" + framework)]
+        var sections = [Section(text: rules)]
         if let universe { sections.append(Section(text: universe)) }
         sections.append(Section(text: bibleText, reuse: .hour))
         return DMInstructions(sections)

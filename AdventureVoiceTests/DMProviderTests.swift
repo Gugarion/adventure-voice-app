@@ -83,9 +83,21 @@ final class DMProviderTests: XCTestCase {
         XCTAssertLessThanOrEqual(marks, 4)
         XCTAssertEqual(request.sent[2].parts, [.said("I open it.", by: nil), rules])
 
-        // Without a standing block the request is exactly as before.
+        // Without a standing block, everything else is the same: a new story has no table rules, and its rules
+        // and tools can still change under it.
         var plain = request
         plain.standing = []
+        let bare = claude.body(plain)
+        XCTAssertNil(bare["cache_control"])
+        let sent = try XCTUnwrap(bare["messages"]?.arrayValue)
+        XCTAssertEqual((sent[1]["content"]?.arrayValue ?? []).compactMap { $0["type"]?.stringValue }, ["fallback", "text"])
+        XCTAssertEqual((sent[3]["content"]?.arrayValue ?? []).compactMap { $0["type"]?.stringValue }, ["thinking", "tool_use"])
+        XCTAssertEqual(sent[2]["content"]?.arrayValue?.count, 1)
+        let fewer = "\(bare)".components(separatedBy: "ephemeral").count - 1
+        XCTAssertLessThanOrEqual(fewer, 4)
+
+        // A request that isn't a story's turn goes as it is, with the automatic mark.
+        plain.turnStart = nil
         XCTAssertEqual(claude.body(plain)["messages"], .array(ClaudeWire.messages(request.messages)))
         XCTAssertEqual(claude.body(plain)["cache_control"], ["type": "ephemeral"])
     }

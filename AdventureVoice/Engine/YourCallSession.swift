@@ -31,11 +31,13 @@ extension GameSession {
         updateParty { $0.yourCall = on }
     }
 
-    /// Story settings the DM gets with every message in a solo story (a table gets them in its [[party]] note).
+    /// Story settings the DM gets with every message in a solo story (a table gets them in its [[party]] note),
+    /// and, once, who left when the story went back to one player.
     func soloNotes() -> [DMPart] {
         guard !party.isMultiplayer else { return [] }
         var lines = party.arcLines()
         if !party.yourCall { lines.append("Your call is off in this story: no check-ins.") }
+        lines += party.notes.filter(Party.isGoodbye)
         return lines.isEmpty ? [] : [.text("[[app]] " + lines.joined(separator: " "))]
     }
 
