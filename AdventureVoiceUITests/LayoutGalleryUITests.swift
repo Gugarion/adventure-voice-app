@@ -129,7 +129,7 @@ final class LayoutGalleryUITests: XCTestCase {
             }
             if screen.hasPrefix("play") { checkJump(app, where: "\(screen) at \(short)") }
             var last: Data?, named = false, ended = false
-            for page in 1...(screen.hasPrefix("home") ? 12 : 6) {     // Home runs down the page at the largest sizes
+            for page in 1...(screen.hasPrefix("home") || screen == "settings" ? 12 : 6) {     // these run down the page at the largest sizes
                 let shot = XCUIScreen.main.screenshot()
                 let png = shot.pngRepresentation
                 if png == last { ended = true; break }          // scrolled to the end
@@ -141,7 +141,12 @@ final class LayoutGalleryUITests: XCTestCase {
                     let words = NSPredicate(format: "label BEGINSWITH 'Mira of the Fens: '")
                     named = app.descendants(matching: .any).matching(words).firstMatch.exists
                 }
-                app.swipeUp()
+                if screen == "settings" {                       // along the margin: a swipe that lands on a slider moves nothing
+                    app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.8))
+                        .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.25)))
+                } else {
+                    app.swipeUp()
+                }
             }
             if screen == "playSpeakers" { XCTAssertTrue(named, "\(screen) at \(short): no line says who speaks it") }
             if screen == "playJoined", ended {

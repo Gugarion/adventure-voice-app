@@ -104,16 +104,21 @@ struct ThemeRow: View {
     }
 }
 
-/// A pick with words instead of a theme ("Same as the story").
+/// A pick with words instead of a theme ("Same as the story"). Its icon keeps the words in line with the themes' names.
 private struct PlainPickRow: View {
     let title: String
+    let icon: String
     let picked: Bool
     let pick: () -> Void
+    @ScaledMetric(relativeTo: .body) private var iconWidth: CGFloat = 30      // as wide as a ThemeSwatch
 
     var body: some View {
         Button(action: pick) {
             HStack {
-                Text(title)
+                HStack(spacing: 12) {
+                    Image(systemName: icon).frame(width: iconWidth).accessibilityHidden(true)
+                    Text(title)
+                }
                 Spacer(minLength: 8)
                 if picked { Image(systemName: "checkmark").foregroundStyle(.theme(.accent)) }
             }
@@ -324,7 +329,7 @@ struct StoryThemeView: View {
         NavigationStack {
             Form {
                 Section {
-                    PlainPickRow(title: "None: everyone's own theme", picked: table == nil) { set(nil) }
+                    PlainPickRow(title: "None: everyone's own theme", icon: "person.2", picked: table == nil) { set(nil) }
                     ForEach(themes.all) { t in
                         ThemeRow(theme: t, picked: table?.theme.id == t.id) {
                             set(TableTheme(mode: table?.mode ?? .suggest, theme: t, sharedScreenLight: table?.sharedScreenLight))
@@ -426,7 +431,7 @@ private struct OwnStoryPick: View {
             if locked {
                 Label("The host set this table's look.", systemImage: "lock.fill").foregroundStyle(.theme(.quietText))
             }
-            PlainPickRow(title: "Same as the story", picked: pick == nil) { themes.setPick(nil, story: storyID) }
+            PlainPickRow(title: "Same as the story", icon: "book", picked: pick == nil) { themes.setPick(nil, story: storyID) }
             ForEach(themes.all) { t in
                 ThemeRow(theme: t, picked: pick == t.id) { themes.setPick(t.id, story: storyID) }
             }
