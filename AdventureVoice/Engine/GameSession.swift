@@ -140,6 +140,7 @@ final class GameSession: ObservableObject {
     /// Such a turn failed or was cancelled: what it carried goes again only when someone acts, never by itself (it
     /// would be sent over and over). Saved with the story's unsent words.
     var held = false { didSet { if held != oldValue { saveUnsent() } } }
+    private var heldBefore = false     // as the turn on its way began: if that fails too, what was held still is
     var closedVoteWords: [UUID: String] = [:]   // written into a vote that the turn on its way closed without sending it
     /// Its screen is gone: nothing goes to the DM by itself any more.
     var closed = false {
@@ -570,6 +571,7 @@ final class GameSession: ObservableObject {
         cancelPendingSend()
         cancelAutoListen()
         guard hasKey() else { return }
+        heldBefore = held
         held = false
         self.carriesWaiting = carriesWaiting
         closedVoteWords = text.hasPrefix("[[party choice]]") ? [:] : party.choice.map { words(in: $0) } ?? [:]
@@ -757,9 +759,12 @@ final class GameSession: ObservableObject {
             if !cancelled { self.error = error.localizedDescription }
             retryFailed = nil
             turnRunning = false                       // before a retry, which may start at once
-            held = carriesWaiting
-            closedVoteWords = [:]                     // the vote itself is put back
+            held = carriesWaiting || heldBefore
             onFail()
+            if party.choice == nil {                  // else the vote itself is back, words and all
+                handBack(closedVoteWords, "The vote closed before this went. Send it again if it still fits:")
+            }
+            closedVoteWords = [:]
             sending = nil                             // `onFail` has put the words where they wait
             if cancelled { giveBackUnsent() }         // stopped on purpose: there's no "Try again"
             saveUnsent()                              // now: the story may already be closed

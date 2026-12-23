@@ -28,8 +28,11 @@ extension GameSession {
         saveParty()
     }
 
+    /// Their moves were made, but the turn that carried them failed or was undone.
+    var ownTimeRoundIsHeld: Bool { held && !party.ownTimeMovers.isEmpty }
+
     /// Sends the moves that players on their own time made this round (they ride along in the table note).
-    /// Asked every few seconds: one that failed waits for a new move or "Try again".
+    /// Asked every few seconds: one that failed waits for a new move, "Try again" or "Send the moves now".
     func sendOwnTimeRound(actors: [UUID]) {
         guard !held else { return }
         post("The players on their own time have moved.", actors: actors, carriesWaiting: true)

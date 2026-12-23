@@ -106,7 +106,10 @@ extension GameSession {
             party.choice?.apply(action, by: id)
         }
         if case .add = action { summarizeLongOptions() }
-        if case .vote = action { held = false }
+        switch action {
+        case .writing, .react, .unvote, .withdraw: break     // nothing new for the DM: a vote that failed still waits
+        default: held = false
+        }
         settleWaiting()
     }
 

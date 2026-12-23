@@ -584,7 +584,15 @@ private struct CloudSection: View {
                 if let d = session.party.deadline, !session.party.onOwnTime.isEmpty {
                     LabeledContent("This round ends", value: d.formatted(date: .abbreviated, time: .shortened))
                 }
-                Button("Check for moves now", systemImage: "arrow.clockwise") { cloud.checkNow() }
+                if session.ownTimeRoundIsHeld {
+                    Text("The moves above haven't reached the DM yet.").font(.caption).foregroundStyle(.theme(.alert))
+                    Button("Send the moves now", systemImage: "paperplane") {
+                        session.held = false
+                        cloud.checkNow()
+                    }
+                } else {
+                    Button("Check for moves now", systemImage: "arrow.clockwise") { cloud.checkNow() }
+                }
                 Button("Stop sharing over iCloud", role: .destructive) {
                     working = true
                     Task { await session.stopCloudTable(); working = false }

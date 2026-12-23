@@ -176,7 +176,7 @@ extension GameSession {
         party = RewindRules.mergeParty(current: party, saved: point.party)
         if !redo {
             party.reaction?.answers = [:]           // everyone reacts again, or it would go straight back to the DM
-            held = true                             // so would a round of players on their own time
+            held = !party.ownTimeMoves.isEmpty      // so would a round of players on their own time
         }
         if point.messageCount == 0, point.story.chapter == 1 { party.notes.removeAll(where: Party.isGoodbye) }   // the DM has met nobody yet
         for p in carried {
@@ -186,7 +186,10 @@ extension GameSession {
         if !carried.isEmpty { store.saveHostNotes(hostNotes, for: story) }
         rulesWaiting = rulesWaiting || ([point] + carried).contains { $0.rulesWaiting == true }
         saveParty()
-        for back in [moves, voteWords] {
+        // The vote that the undone turn closed: its words went to the DM with that turn, or back to their players since.
+        let resent = redo && point.sent.hasPrefix("[[party choice]]")
+        let undoneWords = resent ? [:] : point.party.choice.map { words(in: $0) } ?? [:]
+        for back in [moves, voteWords, undoneWords] {
             handBack(back, "The story stepped back before this move went. Send it again if it still fits:")
         }
         store.dropRestorePoints(from: id, for: story)
