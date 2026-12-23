@@ -125,6 +125,7 @@ final class GameSession: ObservableObject {
     var repeats = RepeatGuard()                          // the same move twice in a row is taken once
     var pendingPoint: (point: RestorePoint, bible: String, universeBible: String?)?   // kept once the turn works
     var skipAfterTurn = false          // the table voted to skip while the DM was busy
+    var closed = false                 // its screen is gone: nothing goes to the DM by itself any more
     private var contextWarned = false          // the host was told this chapter is getting long
     var autoListening = false          // the mic opened by itself after narration
     var relistened = false             // and already listened again once after hearing nothing
@@ -542,6 +543,7 @@ final class GameSession: ObservableObject {
         cancelPendingSend()
         cancelAutoListen()
         guard hasKey() else { return }
+        if !autoRetried { skipAfterTurn = false }    // the moment it was for ends with this message
         listener.stop()
         narrator.stop()
         sendingAgain(typed ?? text, by: player)
@@ -724,11 +726,15 @@ final class GameSession: ObservableObject {
                 autoRetried = true
                 retryTurn()
             }
-            if skipAfterTurn && !isBusy && !retryOnReturn {   // it was for a moment that never came
-                skipAfterTurn = false
-                notice = "That turn didn't go through, so nothing was skipped. Ask again if you still want to."
-            }
+            if !isBusy && !retryOnReturn { dropSkip() }
         }
+    }
+
+    /// The moment a skip was waiting for never came.
+    func dropSkip() {
+        guard skipAfterTurn else { return }
+        skipAfterTurn = false
+        notice = "That turn didn't go through, so nothing was skipped. Ask again if you still want to."
     }
 
     // MARK: Changes from the DM's tools (DMToolRunner.swift); each one is saved

@@ -820,6 +820,96 @@ final class SessionPortsTests: XCTestCase {
         XCTAssertFalse(session.isBusy)
     }
 
+    /// One turn, then an Apply now; `meanwhile` happens while the DM is working on that.
+    private func applyNow(_ session: GameSession, _ client: CannedClient, meanwhile: @escaping @MainActor () -> Void) async {
+        session.post("I open the red door")
+        await session.turnTask?.value
+        narrator.onFinished?()
+        session.addHostNote("Make the river louder.")
+        client.whileWriting = { n in if n == 2 { meanwhile() } }
+        session.applyNow()
+        let apply = session.turnTask
+        await apply?.value
+        await session.turnTask?.value
+    }
+
+    func testAMoveMadeWhileTheTurnIsReadDropsTheSkip() async {
+        let client = CannedClient(canned: [.text(Self.threeWays), .text(Self.threeWays)])
+        settings.dm = client
+        settings.apiKey = "test-key"
+        let solo = makeSession()
+        client.whileShowing = { client.whileShowing = nil; solo.requestSkip(by: nil) }
+        solo.send("I open the red door")
+        await solo.turnTask?.value
+        XCTAssertTrue(solo.skipAfterTurn)
+        solo.send("I look around")
+        await solo.turnTask?.value
+        XCTAssertFalse(solo.skipAfterTurn)
+        narrator.onFinished?()
+        XCTAssertFalse(solo.isBusy)
+        XCTAssertEqual(client.requests.count, 2, "the next moment isn't skipped")
+    }
+
+    func testStoppingTheReadingLetsAWaitingSkipGo() async {
+        let client = CannedClient(canned: [.text(Self.threeWays), .text(Self.threeWays)])
+        settings.dm = client
+        settings.apiKey = "test-key"
+        let solo = makeSession()
+        client.whileShowing = { client.whileShowing = nil; solo.requestSkip(by: nil) }
+        solo.send("I open the red door")
+        await solo.turnTask?.value
+        solo.stopReading()
+        await solo.turnTask?.value
+        XCTAssertEqual(client.requests.count, 2)
+        XCTAssertTrue(client.requests.last?.messages.last?.texts.contains { $0.hasPrefix("[[skip]]") } ?? false)
+    }
+
+    func testAnApplyNowThatFailsDropsTheSkipAndKeepsReactions() async {
+        let (session, client, _, _) = busyTable(1)
+        await applyNow(session, client) { session.skipNow() }
+        XCTAssertFalse(session.isBusy)
+        XCTAssertFalse(session.skipAfterTurn)
+        XCTAssertEqual(session.notice?.contains("nothing was skipped"), true)
+
+        let (table, second, _, _) = busyTable(1)
+        let players = table.party.players.map(\.id)
+        second.whileShowing = {
+            table.updateParty { $0.reaction = ReactionBeat(proposal: "Burn the bridge", players: players) }
+        }
+        await applyNow(table, second) { table.react(players[0], GameSession.reactionAnswers[0]) }
+        XCTAssertEqual(table.party.reaction?.answers[players[0].uuidString], GameSession.reactionAnswers[0])
+    }
+
+    func testAClosedStoryStartsNoTurnByItself() async {
+        let (session, _, _, _) = busyTable(0)
+        let client = CannedClient(canned: [.text(Self.threeWays), .text(Self.nothing), .text(Self.threeWays)])
+        settings.dm = client
+        await applyNow(session, client) {
+            session.skipNow()
+            session.closed = true
+            session.stopAll()
+        }
+        XCTAssertEqual(client.requests.count, 2)
+        XCTAssertFalse(session.isBusy)
+    }
+
+    func testAClashAnsweredDuringApplyNowGoesOut() async {
+        let (session, _, host, joined) = busyTable(0)
+        let clash = "[[reconcile: \(host.name), \(joined.name)]] Both grab the rope.\n\nThe rope tightens."
+        let client = CannedClient(canned: [.text(clash), .text(Self.nothing), .text(Self.threeWays)])
+        settings.dm = client
+        await applyNow(session, client) {
+            XCTAssertNotNil(session.pendingReconcile)
+            session.reconcileMove("I pull", by: host.id)
+            session.reconcileMove("I hold on", by: joined.id)
+        }
+        XCTAssertEqual(client.requests.count, 3)
+        XCTAssertTrue(session.declarations.isEmpty)
+        let sent = client.requests.last?.messages.last?.texts.joined() ?? ""
+        XCTAssertTrue(sent.contains("I pull") && sent.contains("I hold on"))
+        XCTAssertFalse(sent.contains("Moves this round"))
+    }
+
     func testARoundStaysWhenThereIsNoKeyToSendItWith() {
         settings.apiKey = ""
         let session = makeSession()

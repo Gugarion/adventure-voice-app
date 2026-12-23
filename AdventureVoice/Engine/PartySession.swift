@@ -343,18 +343,16 @@ extension GameSession {
     static let reactionAnswers = ["goes along", "objects", "wants to do something else"]
 
     func react(_ id: UUID, _ answer: String) {
-        guard var r = party.reaction else { return }
+        guard let asked = party.reaction else { return }
         logEvent(.reaction, player: id, answer)
-        r.answers[id.uuidString] = answer
-        party.reaction = r
-        if answer == Self.reactionAnswers[2] {
-            // They'll say what instead; their next message carries everyone's reactions.
-            party.activeID = id
-            saveParty()
-            return
+        // "Something else": they'll say what, and their next message carries everyone's reactions.
+        let other = answer == Self.reactionAnswers[2]
+        keepParty { p in
+            guard p.reaction?.proposal == asked.proposal else { return }
+            p.reaction?.answers[id.uuidString] = answer
+            if other { p.activeID = id }
         }
-        saveParty()
-        settleReaction()
+        if !other { settleReaction() }
     }
 
     /// Tells the DM once everyone has reacted. While a turn is coming in it waits for its end (`settleWaiting`).
@@ -368,16 +366,22 @@ extension GameSession {
         }
     }
 
-    /// What the players finished while the DM was busy, now that the turn is over: a skip, everyone's reactions,
-    /// a round with every move in, a vote with everyone's say. At most one of them goes; it makes the DM busy again.
+    /// What the players finished while the DM was busy, now that the turn is over: a skip, the interviews, everyone's
+    /// reactions, a clash's answers, a round with every move in, a vote with everyone's say. At most one of them
+    /// goes; it makes the DM busy again.
     func settleWaiting() {
-        guard !isBusy else { return }
+        guard !isBusy, !closed else { return }
         if skipAfterTurn {
             if phase != .speaking { skipNow() }          // still being read: narrationFinished does it
             return
         }
+        finishInterviews()
         settleReaction()
-        if TableMoveRules.roundReady(party, declared: Set(declarations.keys)) { resolveEncounter() }
+        if pendingReconcile != nil {
+            settleReconcile()                            // only the players in the clash answer; the round waits
+        } else if TableMoveRules.roundReady(party, declared: Set(declarations.keys)) {
+            resolveEncounter()
+        }
         settleChoice()
     }
 

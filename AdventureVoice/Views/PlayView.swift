@@ -450,6 +450,7 @@ struct PlayView: View {
             tableTheme = session.tableTheme
             UIApplication.shared.isIdleTimerDisabled = true   // keep the screen on while playing
             StorySync.openStory = session.story.id
+            session.closed = false
             session.start()
             if session.inLobby || tableOpen { startHostTour() }
         }
@@ -460,6 +461,7 @@ struct PlayView: View {
         .onDisappear {
             TourGuide.shared.leave(.host)
             UIApplication.shared.isIdleTimerDisabled = false
+            session.closed = true
             session.giveBackUnsent()                 // saved now; a joined phone sees it when the story is next open
             session.stopAll()
             session.phoneTable.close()

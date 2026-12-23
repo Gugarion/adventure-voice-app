@@ -97,7 +97,8 @@ extension GameSession {
             onFail()
             let cancelled = error is CancellationError || (error as? URLError)?.code == .cancelled
             if !cancelled { self.error = error.localizedDescription }
-            if cancelled { settleWaiting() }        // otherwise it would only fail again: it goes with "Go on"
+            // A failure would only happen again: what's waiting goes with "Go on".
+            if cancelled { settleWaiting() } else { dropSkip() }
         }
     }
 

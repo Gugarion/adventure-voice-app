@@ -178,6 +178,7 @@ extension GameSession {
         cancelAutoListen()
         narrator.stop()
         if phase == .speaking { phase = .idle }
+        if skipAfterTurn && !isBusy { skipNow() }    // it was waiting for the reading to end
     }
 
     func repeatLast() {

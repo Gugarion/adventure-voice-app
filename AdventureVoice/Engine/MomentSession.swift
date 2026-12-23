@@ -45,7 +45,15 @@ extension GameSession {
         logMove(text, by: id)
         let waiting = rc.players.filter { $0.present && declarations[$0.id] == nil }
         if let next = waiting.first(where: { playsHere($0.id) }) { party.activeID = next.id; saveParty() }
-        guard waiting.isEmpty, !isBusy, hasKey() else { return }
+        settleReconcile()
+    }
+
+    /// Sends the clash's answers once everyone in it who is here has given one. While the DM is busy they wait
+    /// for the end of that (`settleWaiting`).
+    func settleReconcile() {
+        guard let rc = pendingReconcile, !isBusy,
+              rc.players.contains(where: { declarations[$0.id] != nil }),
+              !rc.players.contains(where: { $0.present && declarations[$0.id] == nil }), hasKey() else { return }
         let moves = rc.players.compactMap { p in declarations[p.id].map { (label: p.label, move: $0) } }
         let actors = Array(declarations.keys)
         let kept = declarations
