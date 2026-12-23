@@ -137,7 +137,7 @@ extension GameSession {
     /// Once every player here has made their character (or the host goes on), the DM gets them all and runs
     /// the Bonds round. The interviews are deleted then; nothing of them is kept.
     func finishInterviews(force: Bool = false) {
-        guard interviewsRunning, !isBusy else { return }
+        guard interviewsRunning, !isBusy, !closed else { return }
         let here = Set(party.present.map(\.id))
         let open = party.interviews.filter { !$0.value.done }.compactMap { UUID(uuidString: $0.key) }.filter { here.contains($0) }
         guard force || open.isEmpty, hasKey() else { return }

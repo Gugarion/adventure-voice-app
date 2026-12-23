@@ -218,7 +218,14 @@ extension GameSession {
         if let file = p.photo, CharacterPhotoRules.isPhotoFile(file) {     // a photo still waiting for their character
             try? FileManager.default.removeItem(at: store.imageURL(file, story: story))
         }
-        settleChoice()
+        if party.isMultiplayer {
+            settleWaiting()
+        } else {                                         // nobody left to wait for: the words go back to the text box
+            for move in declarations.values { draft = TypedText.adding(move, to: draft) }
+            declarations = [:]
+            stopPlanTimer()
+            finishInterviews()
+        }
     }
 
     func setPresent(_ id: UUID, _ present: Bool) {
@@ -232,8 +239,7 @@ extension GameSession {
         }
         if !present { declarations[id] = nil }
         if !present { presenceDeparted(id, .away) }      // told on every phone if they don't come back soon
-        settleChoice()                                   // a round never waits on someone who left
-        finishInterviews()
+        settleWaiting()                                  // nothing ever waits on someone who left
     }
 
     func setMode(_ mode: Party.Mode) {
@@ -282,6 +288,7 @@ extension GameSession {
     /// Records one player's move this round, then moves on to the next player, or resolves once everyone is in.
     func declare(_ id: UUID, _ text: String) {
         declarations[id] = text
+        heldByCancel = false
         logMove(text, by: id)
         if party.mode.isOneShot && planTimer == nil, let minutes = party.voteLimit,
            !TableMoveRules.roundReady(party, declared: Set(declarations.keys)) {
@@ -311,7 +318,15 @@ extension GameSession {
 
     /// Sends this round's moves together, even if not everyone has declared.
     func resolveEncounter() {
-        guard !declarations.isEmpty, !isBusy, hasKey() else { return }
+        guard !declarations.isEmpty, !isBusy, !closed, hasKey() else { return }
+        if let clash = pendingReconcile {                    // the clash goes first, by itself; the round follows it
+            if clash.players.contains(where: { declarations[$0.id] != nil }) {
+                settleReconcile(force: true)
+            } else {
+                notice = "Waiting for " + clash.players.map(\.name).joined(separator: " and ") + " to settle the clash."
+            }
+            return
+        }
         let moves = declarations
         let text = TableMoveRules.roundMessage(party, moves: moves)
         declarations = [:]
@@ -357,7 +372,7 @@ extension GameSession {
 
     /// Tells the DM once everyone has reacted. While a turn is coming in it waits for its end (`settleWaiting`).
     func settleReaction() {
-        guard let r = party.reaction, !r.answers.isEmpty, !isBusy else { return }
+        guard let r = party.reaction, !r.answers.isEmpty, !isBusy, !closed else { return }
         let waiting = r.players.filter { pid in
             r.answers[pid.uuidString] == nil && (party.player(pid)?.present ?? false)
         }
@@ -370,7 +385,7 @@ extension GameSession {
     /// reactions, a clash's answers, a round with every move in, a vote with everyone's say. At most one of them
     /// goes; it makes the DM busy again.
     func settleWaiting() {
-        guard !isBusy, !closed else { return }
+        guard !isBusy, !closed, !heldByCancel else { return }
         if skipAfterTurn {
             if phase != .speaking { skipNow() }          // still being read: narrationFinished does it
             return
@@ -449,6 +464,7 @@ extension GameSession {
 
     /// Moves past the moment, without saying who asked or why.
     func skipNow() {
+        guard !closed else { return }
         if isBusy {
             skipAfterTurn = true
             notice = "The skip happens after this turn."

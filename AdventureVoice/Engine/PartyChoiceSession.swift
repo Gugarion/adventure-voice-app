@@ -45,7 +45,9 @@ extension GameSession {
         }
         scheduleChoiceTimer()
         summarizeLongOptions()
-        settleChoice()
+        // Closing the story marked the joined phones away. They get to come back first; "Go on" is there meanwhile.
+        let missed = c.voters.contains { c.votes[$0.uuidString] == nil && party.player($0)?.present == false }
+        if !missed { settleChoice() }
     }
 
     /// Writers not heard from for a while are let go, so the dots and ghost row don't stay up when a phone went
@@ -105,6 +107,7 @@ extension GameSession {
             party.choice?.apply(action, by: id)
         }
         if case .add = action { summarizeLongOptions() }
+        if case .vote = action { heldByCancel = false }
         settleChoice()
     }
 
@@ -130,7 +133,9 @@ extension GameSession {
 
     /// Closes the round once everyone here has voted, or when the time limit runs out.
     func settleChoice(force: Bool = false) {
-        guard let c = party.choice, !isBusy else { return }
+        guard let c = party.choice, !isBusy, !closed else { return }
+        // The table agreed to move past this moment, or the turn that carried the vote was cancelled.
+        guard force || !(skipAfterTurn || heldByCancel) else { return }
         let here = Set(party.present.map(\.id))
         guard force || c.isComplete(here: here) || c.timeUp() else { return }
         closeChoice(c)

@@ -910,6 +910,205 @@ final class SessionPortsTests: XCTestCase {
         XCTAssertFalse(sent.contains("Moves this round"))
     }
 
+    func testClosingTheTableDoesntFinishTheVote() async {
+        let (session, client, host, joined) = busyTable(2)
+        session.post("I open the red door")
+        await session.turnTask?.value
+        narrator.onFinished?()
+        guard let option = session.party.choice?.options.first else { return XCTFail("no vote") }
+        session.choose(.vote(option.id), by: host.id)
+        XCTAssertFalse(session.isBusy, "Kit hasn't voted")
+        session.closed = true                    // as PlayView closes: the story first, then the joined phones
+        session.stopAll()
+        session.setPresent(joined.id, false)
+        XCTAssertFalse(session.isBusy)
+        XCTAssertEqual(client.requests.count, 1)
+    }
+
+    func testAMoveMadeBeforeAClashIsntItsAnswer() async {
+        let (session, _, host, joined) = busyTable(0)
+        let other = PartyPlayer(name: "Oda")
+        session.updateParty { $0.players.append(other) }
+        let clash = "[[reconcile: \(host.name), \(joined.name)]] Both grab the rope.\n\nThe rope tightens."
+        let client = CannedClient(canned: [.text(clash), .text(Self.threeWays)])
+        settings.dm = client
+        session.declarations = [host.id: "I light a lamp", other.id: "I bar the door"]
+        session.post("[[skip]]")
+        await session.turnTask?.value
+        XCTAssertEqual(client.requests.count, 1, "an old move doesn't answer the clash")
+        XCTAssertNil(session.declarations[host.id])
+        XCTAssertEqual(session.party.player(host.id)?.inbox.last?.text.contains("I light a lamp"), true)
+        session.reconcileMove("I pull", by: host.id)
+        session.reconcileMove("I hold on", by: joined.id)
+        XCTAssertEqual(session.declarations[other.id], "I bar the door", "Oda's move waits for the round")
+        await session.turnTask?.value
+        let sent = client.requests.last?.messages.last?.texts.joined() ?? ""
+        XCTAssertTrue(sent.contains("I pull"))
+        XCTAssertFalse(sent.contains("I bar the door"))
+    }
+
+    func testAClashDoesntWaitOnAPlayerWhoLeft() async {
+        let (session, _, host, joined) = busyTable(0)
+        let clash = "[[reconcile: \(host.name), \(joined.name)]] Both grab the rope.\n\nThe rope tightens."
+        let client = CannedClient(canned: [.text(clash), .text(Self.threeWays)])
+        settings.dm = client
+        session.post("I open the red door")
+        await session.turnTask?.value
+        session.reconcileMove("I pull", by: host.id)
+        XCTAssertEqual(client.requests.count, 1)
+        session.setPresent(joined.id, false)
+        await session.turnTask?.value
+        XCTAssertEqual(client.requests.count, 2)
+    }
+
+    /// A table whose latest turn is a clash between its two players, with `after` as the replies that follow.
+    private func clashingTable(_ after: String...) async -> (session: GameSession, client: CannedClient, host: PartyPlayer, joined: PartyPlayer) {
+        let (session, _, host, joined) = busyTable(0)
+        let clash = "The rope tightens.\n\n[[reconcile: \(host.name), \(joined.name)]] Both grab the rope."
+        let client = CannedClient([clash] + after)
+        settings.dm = client
+        session.post("I open the red door")
+        await session.turnTask?.value
+        narrator.onFinished?()
+        XCTAssertNotNil(session.pendingReconcile)
+        return (session, client, host, joined)
+    }
+
+    func testRemovingAClashPlayerGivesTheAnswerBack() async {
+        let (session, client, host, joined) = await clashingTable()
+        session.reconcileMove("I pull", by: host.id)
+        session.removePlayer(joined.id)
+        XCTAssertEqual(client.requests.count, 1)
+        XCTAssertTrue(session.draft.contains("I pull"))
+        XCTAssertTrue(session.declarations.isEmpty)
+    }
+
+    func testAClashWithEveryoneAwayHoldsNothingUp() async {
+        let (session, _, host, joined) = await clashingTable()
+        session.setPresent(joined.id, false)
+        session.setPresent(host.id, false)
+        XCTAssertNil(session.pendingReconcile)
+    }
+
+    func testGoingOnDuringAClashSendsOnlyItsAnswers() async {
+        let (session, client, host, _) = await clashingTable(Self.threeWays)
+        let other = PartyPlayer(name: "Oda")
+        session.updateParty { $0.players.append(other) }
+        session.declarations[other.id] = "I bar the door"
+        session.reconcileMove("I pull", by: host.id)
+        session.resolveEncounter()
+        await session.turnTask?.value
+        XCTAssertEqual(client.requests.count, 2)
+        XCTAssertEqual(session.declarations[other.id], "I bar the door", "it waits for its round")
+        XCTAssertNil(session.declarations[host.id])
+    }
+
+    func testAnAnswerToAClashTheStoryLeftComesBack() async {
+        let (session, _, host, _) = await clashingTable(Self.threeWays)
+        session.reconcileMove("I pull", by: host.id)
+        session.skipNow()
+        await session.turnTask?.value
+        XCTAssertNil(session.declarations[host.id])
+        XCTAssertEqual(session.party.player(host.id)?.inbox.last?.text.contains("I pull"), true)
+    }
+
+    func testACancelledRoundWaitsForSomeone() async {
+        let (session, client, host, joined) = busyTable(2)
+        session.updateParty { $0.mode = .encounter }
+        client.whileWriting = { _ in session.cancelTurn() }
+        session.declare(host.id, "I light a lamp")
+        session.declare(joined.id, "I bar the door")
+        await session.turnTask?.value
+        client.whileWriting = nil
+        XCTAssertEqual(session.declarations.count, 2, "the moves are back")
+        let sent = client.requests.count
+        session.recoverOnReturn()
+        XCTAssertFalse(session.isBusy, "coming back to the app doesn't send them again")
+        session.resolveEncounter()
+        await session.turnTask?.value
+        XCTAssertEqual(client.requests.count, sent + 1, "the host's Go on does")
+    }
+
+    func testARoundGoesWhenTheLastOneWaitedForLeaves() async {
+        let (session, client, host, joined) = busyTable(1)
+        session.updateParty { $0.mode = .encounter }
+        session.declare(host.id, "I light a lamp")
+        XCTAssertFalse(session.isBusy)
+        session.setPresent(joined.id, false)
+        await session.turnTask?.value
+        XCTAssertEqual(client.requests.count, 1)
+        XCTAssertTrue(session.declarations.isEmpty)
+    }
+
+    func testOpeningAStoryDoesntCloseAVoteSomeoneMissed() async {
+        let (session, client, host, joined) = busyTable(2)
+        session.post("I open the red door")
+        await session.turnTask?.value
+        narrator.onFinished?()
+        guard let option = session.party.choice?.options.first else { return XCTFail("no vote") }
+        session.choose(.vote(option.id), by: host.id)
+        session.closed = true
+        session.setPresent(joined.id, false)
+        session.closed = false                   // open again, before the other phone is back
+        session.resumePartyChoice()
+        XCTAssertFalse(session.isBusy)
+        XCTAssertEqual(client.requests.count, 1)
+        session.goOnWithoutThem()
+        await session.turnTask?.value
+        XCTAssertEqual(client.requests.count, 2)
+    }
+
+    func testAnAgreedSkipGoesBeforeAVote() async {
+        let (session, client, host, joined) = busyTable(2)
+        session.post("I open the red door")
+        await session.turnTask?.value            // still being read
+        guard let option = session.party.choice?.options.first else { return XCTFail("no vote") }
+        session.skipAfterTurn = true
+        session.choose(.vote(option.id), by: host.id)
+        session.choose(.vote(option.id), by: joined.id)
+        XCTAssertEqual(client.requests.count, 1)
+        narrator.onFinished?()
+        await session.turnTask?.value
+        XCTAssertEqual(client.requests.count, 2)
+        XCTAssertFalse(session.skipAfterTurn)
+    }
+
+    func testNothingGoesOnceTheStoryIsClosed() {
+        let (session, client, host, _) = busyTable(1)
+        session.declarations[host.id] = "I light a lamp"
+        session.closed = true
+        session.resolveEncounter()
+        session.skipNow()
+        XCTAssertFalse(session.isBusy)
+        XCTAssertEqual(client.requests.count, 0)
+        XCTAssertEqual(session.declarations.count, 1)
+    }
+
+    func testAFailedApplyNowCanBeTriedAgain() async {
+        let (session, client, _, _) = busyTable(1)
+        await applyNow(session, client) {}
+        XCTAssertTrue(session.turnFailed)
+        client.replies = [.text(Self.nothing)]
+        session.retryTurn()
+        await session.turnTask?.value
+        XCTAssertFalse(session.turnFailed)
+        XCTAssertTrue(session.hostNotes.isEmpty)
+        XCTAssertEqual(client.requests.count, 3)
+    }
+
+    func testAnInterruptedReadingLetsAWaitingSkipGo() async {
+        let client = CannedClient(canned: [.text(Self.threeWays), .text(Self.threeWays)])
+        settings.dm = client
+        settings.apiKey = "test-key"
+        let solo = makeSession()
+        client.whileShowing = { client.whileShowing = nil; solo.requestSkip(by: nil) }
+        solo.send("I open the red door")
+        await solo.turnTask?.value
+        narrator.onInterrupted?()
+        await solo.turnTask?.value
+        XCTAssertEqual(client.requests.count, 2)
+    }
+
     func testARoundStaysWhenThereIsNoKeyToSendItWith() {
         settings.apiKey = ""
         let session = makeSession()
@@ -2073,7 +2272,7 @@ extension SessionPortsTests {
         await session.turnTask?.value
         XCTAssertEqual(client.requests.count, 2)
         XCTAssertNotNil(session.error)
-        XCTAssertFalse(session.turnFailed, "nothing to send again: the items are still waiting")
+        XCTAssertTrue(session.turnFailed, "Try again sends the items, and whatever waited for them")
         XCTAssertEqual(session.party.corrections.map(\.text), ["Kit gave the lantern to Mira"])
         XCTAssertEqual(session.hostNotes, ["Make the river louder."])
         XCTAssertEqual(store.hostNotes(for: session.story), ["Make the river louder."])

@@ -141,6 +141,7 @@ extension GameSession {
             return
         }
         stopAll()
+        skipAfterTurn = false                       // it was for a turn that's undone
         var meta = point.story
         meta.title = story.title                    // the player's own settings for the story stay
         meta.narratorVoice = story.narratorVoice

@@ -35,13 +35,35 @@ extension GameSession {
     var pendingReconcile: (players: [PartyPlayer], text: String)? {
         guard party.isMultiplayer, let last = entries.last, last.role == .dm, let r = last.parsed?.reconcile else { return nil }
         let players = r.keys.compactMap { party.find($0) }
-        return players.isEmpty ? nil : (players, r.text)
+        return players.contains(where: \.present) ? (players, r.text) : nil      // with none of them here, the story goes on
+    }
+
+    /// The answers in so far to the clash on the DM's latest turn.
+    var clashAnswers: [UUID: String] { answers(to: latestDMTurn?.parsed?.reconcile) }
+
+    func answers(to clash: Reconciliation?) -> [UUID: String] {
+        let ids = Set((clash?.keys ?? []).compactMap { party.find($0)?.id })
+        return declarations.filter { ids.contains($0.key) }
+    }
+
+    /// The DM's new turn is in. An unsent answer to the clash before it (`answered`) isn't a move in the next round,
+    /// and a move made before a new clash isn't an answer to that one. Their players get the words back.
+    func returnClashMoves(answered: [UUID: String]) {
+        for (id, move) in answered where declarations[id] == move {
+            declarations[id] = nil
+            giveBack(move, to: id, "The story moved on before this answer went. Send it again if it still fits:")
+        }
+        for (id, move) in clashAnswers {
+            declarations[id] = nil
+            giveBack(move, to: id, "You made this move before the clash. Send it again if it still fits:")
+        }
     }
 
     /// One clashing player's answer. Once every one of them who is here has answered, they go to the DM together.
     func reconcileMove(_ text: String, by id: UUID) {
         guard let rc = pendingReconcile, rc.players.contains(where: { $0.id == id }) else { return }
         declarations[id] = text
+        heldByCancel = false
         logMove(text, by: id)
         let waiting = rc.players.filter { $0.present && declarations[$0.id] == nil }
         if let next = waiting.first(where: { playsHere($0.id) }) { party.activeID = next.id; saveParty() }
@@ -50,15 +72,14 @@ extension GameSession {
 
     /// Sends the clash's answers once everyone in it who is here has given one. While the DM is busy they wait
     /// for the end of that (`settleWaiting`).
-    func settleReconcile() {
-        guard let rc = pendingReconcile, !isBusy,
+    func settleReconcile(force: Bool = false) {
+        guard let rc = pendingReconcile, !isBusy, !closed,
               rc.players.contains(where: { declarations[$0.id] != nil }),
-              !rc.players.contains(where: { $0.present && declarations[$0.id] == nil }), hasKey() else { return }
+              force || !rc.players.contains(where: { $0.present && declarations[$0.id] == nil }), hasKey() else { return }
         let moves = rc.players.compactMap { p in declarations[p.id].map { (label: p.label, move: $0) } }
-        let actors = Array(declarations.keys)
-        let kept = declarations
-        declarations = [:]
-        post(TogetherRules.reconcileMessage(moves, clash: rc.text), actors: actors, onFail: { [weak self] in self?.putMovesBack(kept) })
+        let kept = declarations.filter { move in rc.players.contains { $0.id == move.key } }
+        for id in kept.keys { declarations[id] = nil }         // the others' moves wait for their round
+        post(TogetherRules.reconcileMessage(moves, clash: rc.text), actors: Array(kept.keys), onFail: { [weak self] in self?.putMovesBack(kept) })
     }
 }
 

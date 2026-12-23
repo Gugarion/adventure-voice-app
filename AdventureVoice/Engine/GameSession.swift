@@ -125,7 +125,16 @@ final class GameSession: ObservableObject {
     var repeats = RepeatGuard()                          // the same move twice in a row is taken once
     var pendingPoint: (point: RestorePoint, bible: String, universeBible: String?)?   // kept once the turn works
     var skipAfterTurn = false          // the table voted to skip while the DM was busy
-    var closed = false                 // its screen is gone: nothing goes to the DM by itself any more
+    var heldByCancel = false           // the last turn was cancelled: what it carried goes again only when someone acts
+    /// Its screen is gone: nothing goes to the DM by itself any more.
+    var closed = false {
+        didSet {
+            guard closed else { return }
+            stopPlanTimer()
+            skipTimer?.cancel()
+            skipTimer = nil
+        }
+    }
     private var contextWarned = false          // the host was told this chapter is getting long
     var autoListening = false          // the mic opened by itself after narration
     var relistened = false             // and already listened again once after hearing nothing
@@ -205,6 +214,7 @@ final class GameSession: ObservableObject {
             if self.phase == .speaking { self.phase = .idle }
             self.cancelAutoListen()
             self.notice = "Narration stopped for a call or a change of headphones. Tap Repeat to hear it again."
+            self.sendWaitingSkip()
         }
         narrator.resolveVoice = { [weak self] key in
             self?.voiceFor(key) ?? VoiceProfile(engine: .apple, voice: "")
@@ -462,7 +472,7 @@ final class GameSession: ObservableObject {
             retryTurn()
             return
         }
-        settleChoice()
+        settleWaiting()
     }
 
     func sendDraft() {
@@ -543,6 +553,7 @@ final class GameSession: ObservableObject {
         cancelPendingSend()
         cancelAutoListen()
         guard hasKey() else { return }
+        heldByCancel = false
         if !autoRetried { skipAfterTurn = false }    // the moment it was for ends with this message
         listener.stop()
         narrator.stop()
@@ -652,6 +663,7 @@ final class GameSession: ObservableObject {
         let engine = TurnEngine(provider: settings.dm)
         // What the DM's tools may change, so a turn that fails leaves the story exactly as it was.
         let before = takeSnapshot()
+        let clashBefore = clashAnswers               // left behind by a skip or a secret move
         let started = Date()
         var firstWords: Date?
         do {
@@ -687,6 +699,7 @@ final class GameSession: ObservableObject {
             liveText = ""
             rebuildEntries()
             logOptions()
+            returnClashMoves(answered: clashBefore)
             startPartyChoice()
             startInterviewsIfAsked()
             if phase == .thinking { phase = .speaking }
@@ -715,6 +728,7 @@ final class GameSession: ObservableObject {
             if !cancelled { self.error = error.localizedDescription }
             retryFailed = nil
             turnRunning = false                       // before a retry, which may start at once
+            heldByCancel = cancelled
             onFail()
             sending = nil                             // `onFail` has put the words where they wait
             if cancelled { giveBackUnsent() }         // stopped on purpose: there's no "Try again"
@@ -728,6 +742,11 @@ final class GameSession: ObservableObject {
             }
             if !isBusy && !retryOnReturn { dropSkip() }
         }
+    }
+
+    /// The reading ended before its time, and a skip was waiting for that.
+    func sendWaitingSkip() {
+        if skipAfterTurn && !isBusy && !closed { skipNow() }
     }
 
     /// The moment a skip was waiting for never came.
@@ -837,6 +856,7 @@ final class GameSession: ObservableObject {
         if phase == .speaking { phase = .idle }    // a preview shouldn't start hands-free listening afterwards
         narrator.repos = settings.ttsRepos
         narrator.preview("This is how \(name) sounds. Are you ready to go?", profile: profile)
+        sendWaitingSkip()
     }
 
     // MARK: Display
@@ -963,6 +983,7 @@ extension GameSession {
         narrator.repos = settings.ttsRepos
         narrator.pronunciations = [p] + Pronunciation.effective(pronunciations.filter { $0.id != p.id && $0.term != p.term })
         narrator.preview(p.term + ".", profile: narratorProfile)
+        sendWaitingSkip()
     }
 
     /// Back to the saved guide after hearing an edit.

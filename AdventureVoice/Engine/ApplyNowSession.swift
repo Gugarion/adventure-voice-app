@@ -82,6 +82,9 @@ extension GameSession {
             let turnBefore = latestDMTurn?.parsed
             rebuildEntries()
             if latestDMTurn?.parsed != turnBefore { choicesReplaced() }
+            if latestDMTurn?.parsed?.reconcile != turnBefore?.reconcile {
+                returnClashMoves(answered: answers(to: turnBefore?.reconcile))
+            }
             phase = .idle
             turnRunning = false
             settleWaiting()
@@ -97,8 +100,16 @@ extension GameSession {
             onFail()
             let cancelled = error is CancellationError || (error as? URLError)?.code == .cancelled
             if !cancelled { self.error = error.localizedDescription }
-            // A failure would only happen again: what's waiting goes with "Go on".
-            if cancelled { settleWaiting() } else { dropSkip() }
+            if cancelled {
+                settleWaiting()
+            } else {                                    // sending more now would only fail again
+                dropSkip()
+                retryFailed = { [weak self] in                         // what's waiting goes after it
+                    guard let self else { return }
+                    if self.applyNowBlocked == nil { self.applyNow() } else { self.settleWaiting() }
+                }
+                turnFailed = true
+            }
         }
     }
 
