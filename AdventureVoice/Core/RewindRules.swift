@@ -115,6 +115,11 @@ enum RewindRules {
         p.choice = nil
         p.interviews = current.interviews           // private interviews carry on; they aren't story turns
         p.interviewsStart = current.interviewsStart
+        if saved.interviewsStart && !current.interviewsStart {
+            // The turn that took the finished characters to the DM is undone: they wait to be sent again.
+            p.interviews = saved.interviews.merging(current.interviews) { _, now in now }
+            p.interviewsStart = true
+        }
         p.players = current.players.map { now in
             guard var then = saved.player(now.id) else { return now }
             then.name = now.name

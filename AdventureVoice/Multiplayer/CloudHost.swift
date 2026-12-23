@@ -222,6 +222,7 @@ final class CloudHost: ObservableObject {
         for name in await iCloud.list("\(story)/moves") {
             let path = "\(story)/moves/\(name)"
             guard let data = await iCloud.read(path), let opened = TableIdentity.openMove(data, path: path) else { continue }
+            guard !s.closed else { return }            // the file waits for whoever opens the story next
             // Not from the phone it says: gone without a word.
             guard opened != .forged, let at = CloudRules.moveTime(name) else { await iCloud.remove(path); continue }
             if case .otherKey(let phone) = opened {
@@ -275,12 +276,14 @@ extension GameSession {
     /// here and is gone. It may only have been the app saying they're there, so this doesn't say a move was lost.
     func askToSendAgain(_ player: UUID) {
         let text = "The host's game moved to another iPhone, so something you sent may not have arrived. If your last move is missing, please send it again."
-        updateParty { $0.update(player) { $0.inbox.append(PrivateBeat(text: text)) } }
+        let beat = PrivateBeat(text: text)
+        keepParty { $0.update(player) { $0.inbox.append(beat) } }
     }
 
     /// A move a player made on their own phone over iCloud. Returns false when it has to wait (the DM is
     /// busy), so it's kept and tried again.
     func applyRemoteMove(_ m: SharedMove, live: Bool) -> Bool {
+        if closed { return false }
         if party.removedPhones.contains(m.phone) { return true }      // the host took this phone off the table
         let mine = party.players.first { $0.deviceID == m.phone }
         switch m.message {

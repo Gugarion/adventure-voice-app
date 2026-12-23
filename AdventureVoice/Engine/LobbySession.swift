@@ -39,6 +39,7 @@ extension GameSession {
 
     /// Opening the story again: any interview whose DM reply was lost asks again.
     func resumeInterviews() {
+        for id in Array(interviewWaiting.keys) where !interviewThinking.contains(id) { takeWaitingAnswers(id) }
         for (key, i) in party.interviews where !i.done && (i.lines.last?.dm ?? false) == false {
             if let id = UUID(uuidString: key) { interviewTurn(id) }
         }
@@ -65,7 +66,9 @@ extension GameSession {
     /// The answers that waited for the DM go in now, each as its own line. If the character was finished
     /// meanwhile, their player hears that the words weren't used.
     private func takeWaitingAnswers(_ id: UUID) {
-        let waiting = (interviewWaiting.removeValue(forKey: id) ?? [])
+        // They stop waiting only once they're saved where they belong.
+        defer { interviewWaiting[id] = nil }
+        let waiting = (interviewWaiting[id] ?? [])
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         guard !waiting.isEmpty else { return }
         if var i = party.interviews[id.uuidString], !i.done {

@@ -87,6 +87,12 @@ extension GameSession {
             guard let self else { return }
             do {
                 let revised = try await self.rewrite(entry.text, character: character, fix: fix)
+                while self.turnRunning {             // a turn that fails would put the old passage back over this one
+                    await self.turnTask?.value
+                    if self.turnRunning { try await Task.sleep(for: .milliseconds(50)) }
+                }
+                guard !self.outdated else { return }
+                if self.closed, self.store.messages(for: self.story, chapter: self.story.chapter) != self.messages { return }
                 guard self.replaceDMText(entry.text, with: revised) else {
                     self.notice = "That passage couldn't be revised in place, so the DM will carry the fix forward."
                     self.tellDM(YourCallRules.retouchNote(player: player, character: character, fix: fix, outcome: false))

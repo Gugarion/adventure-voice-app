@@ -18,12 +18,14 @@ extension GameSession {
         store.unsentWords(for: story).turn?.id == t.id
     }
 
-    /// The turn's record is saved, before anything it takes along is cleared on disk.
-    func begin(_ t: TurnOnItsWay, _ saved: (point: RestorePoint, bible: String, universeBible: String?)) {
+    /// The turn's record is saved, before anything it takes along is cleared on disk. False when it couldn't be:
+    /// then the turn doesn't go out.
+    func begin(_ t: TurnOnItsWay, _ saved: (point: RestorePoint, bible: String, universeBible: String?)) -> Bool {
         store.writeRestorePoint(saved.point, bible: saved.bible, universeBible: saved.universeBible, for: story)
         onItsWay = t
         settling = false
         saveUnsent()
+        return isStillWaiting(for: t)
     }
 
     func saveToolRound(of t: TurnOnItsWay) {
@@ -37,7 +39,11 @@ extension GameSession {
             turnTask?.cancel()
             return DMToolRules.result(id: call.id, "The story went on without this turn. Nothing was saved.", error: true)
         }
-        return runTool(call, invalid: invalid, truncated: truncated)
+        let before = takeSnapshot()
+        let result = runTool(call, invalid: invalid, truncated: truncated)
+        onItsWay?.changes.note(from: before, to: takeSnapshot())
+        saveUnsent()
+        return result
     }
 
     /// The answer came too late for this session.
@@ -81,7 +87,7 @@ extension GameSession {
         logOptions()
         returnClashMoves(answered: t.leftFromClash, turn: t.id)
         if declarations.isEmpty && !party.interviewsStart { held = false }   // nothing is left of what waited
-        handBack(t.wordsInVote, Self.voteClosed, turn: t.id)
+        if !t.votesSent { handBack(t.wordsInVote, Self.voteClosed, turn: t.id) }
     }
 
     static let voteClosed = "The vote closed before this went. Send it again if it still fits:"
@@ -110,12 +116,13 @@ extension GameSession {
                 handBack(t.roundMoves, "This move didn't reach the DM. Send it again if it still fits:")
             }
         }
-        if party.choice != nil { resumeChoiceTimer() } else { handBack(t.wordsInVote, Self.voteClosed) }
+        if party.choice != nil { resumeChoiceTimer() } else if !t.votesSent { handBack(t.wordsInVote, Self.voteClosed) }
+        if messages.isEmpty && !t.applyNow { openingHeld = true }
     }
 
-    /// What the DM's tools saved during the turn. The story's own name, narrator and universe are the player's, and
-    /// stay. The universe's bible and the framework notes are shared with other stories: they go back only if they
-    /// are still as this turn left them.
+    /// Undoes what the DM's tools saved during the turn, and nothing else: what a player changed meanwhile, or a
+    /// picture painted, stays. The story's own name, narrator and universe are the player's. The universe's bible and
+    /// the framework notes are shared with other stories: they go back only if they are still as this turn left them.
     private func putBackStory(_ t: TurnOnItsWay) {
         var s = takeSnapshot()
         var meta = t.story
@@ -123,16 +130,17 @@ extension GameSession {
         meta.narratorVoice = story.narratorVoice
         meta.universeID = story.universeID
         s.story = meta
-        s.tableRules = t.tableRules
-        s.tableTheme = t.tableTheme
+        // A sheet painted during the turn from a look that goes shows that look: it's painted again.
+        for (key, change) in t.changes.looks {
+            if let now = s.guide.entries.first(where: { $0.key == key }), let left = change.left, let was = change.before,
+               was.look != left.look, now.referenceImage != left.referenceImage { staleSheets.insert(key) }
+        }
+        t.changes.undo(in: &s)
         if let left = t.savedFramework, left == s.frameworkNotes.map({ RewindRules.digest($0) }) {
             s.frameworkNotes = t.frameworkNotes
         }
         if let saved = store.restorePoint(t.id, for: story) {
-            s.bible = saved.bible
-            s.guide = saved.point.guide
-            s.world = saved.point.worldToRestore ?? s.world
-            s.pronunciations = saved.point.pronunciations
+            if t.changes.goesBack(to: saved.bible, from: s.bible) { s.bible = saved.bible }
             if let left = t.savedUniverse, left == s.universeBible.map({ RewindRules.digest($0) }) {
                 s.universeBible = saved.universeBible ?? s.universeBible
             }
@@ -150,12 +158,24 @@ extension GameSession {
             putBack(t)
             if party.choice != nil || !declarations.isEmpty || party.interviewsStart { held = true }
             if let move = t.move { giveBack(move) }
-            openingHeld = messages.isEmpty
         case .elsewhere:
             onItsWay = nil
             if let move = t.move { giveBack(move) }
             handBack(t.roundMoves, "This move didn't reach the DM. Send it again if it still fits:", turn: t.id)
-            handBack(t.wordsInVote, Self.voteClosed, turn: t.id)
+            // A vote that's open again still holds what was written into it.
+            let inVote = party.choice.map { self.words(in: $0) } ?? [:]
+            handBack(t.wordsInVote.filter { inVote[$0.key] != $0.value }, Self.voteClosed, turn: t.id)
+            for (then, now) in [(t.party.ownTimeMoves, party.ownTimeMoves), (t.party.ownTimeSecrets, party.ownTimeSecrets)] {
+                let gone = then.filter { now[$0.key] != $0.value }
+                handBack(TurnOnItsWay.byPlayer(gone), "This move didn't reach the DM. Send it again if it still fits:", turn: t.id)
+            }
+            for note in t.typedNotes where !typedNotes.contains(note) {
+                typedNotes.append(note)
+                if !hostNotes.contains(note) { hostNotes.append(note) }
+            }
+            store.saveHostNotes(hostNotes, for: story)
+            party.corrections += t.party.corrections.filter { c in !party.corrections.contains { $0.id == c.id } }
+            saveParty()
         }
     }
 }

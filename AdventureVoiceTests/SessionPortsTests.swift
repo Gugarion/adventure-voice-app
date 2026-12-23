@@ -862,6 +862,188 @@ final class SessionPortsTests: XCTestCase {
         XCTAssertEqual(again.messages.count, 2)
     }
 
+    func testOnlyWhatTheDMChangedGoesBack() async {
+        let look = DMToolCall(id: "a", name: "save_looks", input: [
+            "style": "Ink and watercolour",
+            "entries": [["key": "kit", "kind": "character", "name": "Kit", "traits": ["hair": "short copper hair", "eyes": "green eyes"]]]])
+        let client = CannedClient(canned: [.tools([look])])
+        settings.dm = client
+        settings.apiKey = "test-key"
+        let solo = makeSession()
+        let style = solo.visualGuide.style
+        var saved = false
+        client.whileWriting = { n in
+            guard n == 2 else { return }
+            saved = solo.visualGuide.entries.contains { $0.key == "kit" }
+            guard var mine = solo.visualGuide.entries.first(where: { $0.key == "kit" }) else { return }
+            mine.key = "mira"
+            mine.name = "Mira"
+            solo.visualGuide.entries.append(mine)
+        }
+        solo.send("I open the red door")
+        await solo.turnTask?.value
+        XCTAssertTrue(saved)
+        XCTAssertNotNil(solo.error)
+        XCTAssertEqual(solo.visualGuide.style, style)
+        XCTAssertEqual(solo.visualGuide.entries.map(\.key), ["mira"], "the DM's look goes, the player's stays")
+    }
+
+    func testAPictureThatCameMeanwhileStays() {
+        var before = VisualEntry(key: "kit", kind: "character", name: "Kit", look: "short copper hair")
+        before.referenceImage = "old.png"
+        var left = before
+        left.look = "long silver hair"
+        var now = left
+        now.referenceImage = "new.png"
+        let change = DMChange(before: before, left: left)
+        XCTAssertEqual(change.undone(now)?.look, "short copper hair")
+        XCTAssertEqual(change.undone(now)?.referenceImage, "new.png")
+        now.look = "a player's own words"
+        XCTAssertEqual(change.undone(now)?.look, "a player's own words")
+        XCTAssertNil(DMChange<VisualEntry>(before: nil, left: left).undone(left), "a look the DM added goes")
+        XCTAssertEqual(DMChange<VisualEntry>(before: before, left: nil).undone(nil), before, "a look the DM removed comes back")
+    }
+
+    func testTwoChangesInOneTurnGoBackToTheStart() {
+        let one = DMChange<String>.noting(nil, from: "a", to: "b")
+        let two = DMChange<String>.noting(one, from: "b", to: "c")
+        XCTAssertEqual(two?.undone("c"), "a")
+        let around = DMChange<String>.noting(one, from: "mine", to: "c")
+        XCTAssertEqual(around?.undone("c"), "mine", "a player's change between the DM's two")
+    }
+
+    func testAnOpeningNeverGoesByItselfHoweverOftenTheStoryIsOpened() async {
+        let client = CannedClient([Self.threeWays])
+        settings.dm = client
+        settings.apiKey = "test-key"
+        let first = makeSession()
+        let found = closing(client, during: 1, first)
+        first.start()
+        await first.turnTask?.value
+        guard let again = found() else { return XCTFail("the opening never went") }
+        client.whileWriting = nil
+        client.replies = [.text(Self.threeWays)]
+        let third = reopened(again)
+        XCTAssertTrue(third.openingHeld)
+        third.start()
+        await letThingsSettle(third)
+        XCTAssertEqual(client.requests.count, 1)
+        XCTAssertTrue(third.turnFailed)
+        third.retryTurn()
+        await third.turnTask?.value
+        XCTAssertEqual(third.messages.count, 2)
+        XCTAssertFalse(reopened(third).openingHeld)
+    }
+
+    func testARevisedPassageSurvivesATurnThatFails() async {
+        let client = CannedClient([Self.threeWays]), asker = CannedClient(["The lamp gutters out."])
+        settings.dm = client
+        settings.apiKey = "test-key"
+        let solo = makeSession()
+        solo.updateParty { $0.yourCall = true }
+        solo.send("I open the red door")
+        await solo.turnTask?.value
+        narrator.onFinished?()
+        guard let passage = solo.entries.last(where: { $0.role == .dm }) else { return XCTFail("no passage") }
+        settings.asker = asker
+        asker.whileWriting = { _ in solo.post("I climb") }
+        solo.retouch(passage.id, fix: "Darker, please", outcome: false, by: nil)
+        for _ in 0..<50 where solo.notice != "Revised." { await letThingsSettle(solo) }
+        XCTAssertEqual(client.requests.count, 2)
+        XCTAssertEqual(solo.messages.last?.parts, [.text("The lamp gutters out.")])
+        XCTAssertEqual(store.messages(for: solo.story, chapter: 1), solo.messages)
+    }
+
+    func testUndoingTheBondsBringsTheCharactersBack() async throws {
+        let (session, client, host, _) = busyTable(1)
+        var made = Interview()
+        made.character = CharacterDraft(name: "Mira")
+        session.updateParty { $0.interviews = [host.id.uuidString: made]; $0.interviewsStart = true }
+        session.finishInterviews(force: true)
+        await session.turnTask?.value
+        XCTAssertTrue(session.party.interviews.isEmpty)
+        let point = try XCTUnwrap(session.rewindList.last)
+        session.performUndo(point.id, redo: false)
+        await letThingsSettle(session)
+        XCTAssertEqual(session.party.interviews[host.id.uuidString]?.character?.name, "Mira")
+        XCTAssertTrue(session.held)
+        XCTAssertEqual(client.requests.count, 1, "nothing goes by itself")
+    }
+
+    func testAClosedStorySendsNothing() async {
+        let (session, client, host, _) = busyTable(1)
+        session.closed = true
+        session.post("I climb", speaker: host, actors: [host.id])
+        await letThingsSettle(session)
+        XCTAssertTrue(client.requests.isEmpty)
+    }
+
+    func testAStoryThatMovedOnElsewhereGivesEverythingBack() async {
+        let (session, client, host, joined) = busyTable(1)
+        session.addHostNote("Make the river louder.", typed: true)
+        session.updateParty { p in
+            p.corrections = [StoryCorrection(player: host.id, name: "Mira", character: "", text: "The door was blue")]
+            p.update(joined.id) { $0.ownTime = true }
+        }
+        session.perform(.ownTimeMove(joined.id, "I follow the river"))
+        var during = UnsentWords()
+        client.whileWriting = { _ in during = self.store.unsentWords(for: session.story) }
+        session.post("I climb", speaker: host, actors: [host.id])
+        await session.turnTask?.value
+        XCTAssertNotNil(during.turn)
+        store.saveMessages([DMMessage(.dm, [.text("Another phone's story.")])], for: session.story, chapter: 1)
+        store.saveUnsentWords(during, for: session.story)
+        let again = reopened(session)
+        XCTAssertEqual(again.typedNotes, ["Make the river louder."])
+        XCTAssertEqual(again.party.corrections.map(\.text), ["The door was blue"])
+        XCTAssertEqual(timesBack("I follow the river", to: joined.id, in: again), 1)
+        let third = reopened(again)
+        XCTAssertEqual(third.typedNotes, ["Make the river louder."])
+        XCTAssertEqual(third.party.corrections.count, 1)
+        XCTAssertEqual(timesBack("I follow the river", to: joined.id, in: third), 1)
+    }
+
+    func testARedoneVoteKeepsItsResultCard() async throws {
+        let (session, client, host, joined) = await votingTable(2)
+        let option = try XCTUnwrap(session.party.choice?.options.first)
+        session.choose(.vote(option.id), by: host.id)
+        session.choose(.vote(option.id), by: joined.id)
+        await letThingsSettle(session)
+        XCTAssertEqual(client.requests.count, 2)
+        let cards = session.party.choiceResults
+        XCTAssertFalse(cards.isEmpty)
+        let point = try XCTUnwrap(session.rewindList.last)
+        session.performUndo(point.id, redo: true)
+        await letThingsSettle(session)
+        XCTAssertEqual(client.requests.count, 3)
+        XCTAssertEqual(Set(session.party.choiceResults.keys), Set(cards.keys))
+    }
+
+    func testAnswersThatWaitedForTheDMSurviveTheAppClosing() {
+        let (session, _, _, joined) = busyTable(1)
+        session.updateParty { $0.interviews = [joined.id.uuidString: Interview()]; $0.interviewsStart = true }
+        session.interviewThinking.insert(joined.id)
+        session.interviewAnswerFromPhone("I grew up on a ferry", by: joined.id)
+        let again = reopened(session)
+        XCTAssertEqual(again.interviewWaiting[joined.id], ["I grew up on a ferry"])
+        again.resumeInterviews()
+        XCTAssertEqual(again.party.interviews[joined.id.uuidString]?.lines.map(\.text), ["I grew up on a ferry"])
+        XCTAssertTrue(again.interviewWaiting.isEmpty)
+    }
+
+    func testAMoveThatCantBeSavedIsntSent() async throws {
+        let (session, client, host, _) = busyTable(1)
+        let file = store.dir(session.story).appendingPathComponent("unsent.json")
+        try? FileManager.default.removeItem(at: file)
+        try FileManager.default.createDirectory(at: file.appendingPathComponent("full"), withIntermediateDirectories: true)
+        session.post("I climb", speaker: host, actors: [host.id])
+        await letThingsSettle(session)
+        XCTAssertTrue(client.requests.isEmpty)
+        XCTAssertEqual(session.draft, "I climb")
+        XCTAssertEqual(session.error, GameSession.notSaved)
+        XCTAssertFalse(session.isBusy)
+    }
+
     func testATurnsRecordReadsBackAsItWas() async {
         let (session, client, host, _) = busyTable(1)
         var same = false

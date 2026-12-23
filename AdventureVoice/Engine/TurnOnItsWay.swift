@@ -16,8 +16,6 @@ struct TurnOnItsWay: Codable, Equatable {
     var story: StoryMeta
     var party: Party
     var frameworkNotes: String?
-    var tableRules: TableRules?
-    var tableTheme: TableTheme?
     /// What it took along.
     var hostNotes: [String] = []
     var typedNotes: [String] = []
@@ -25,7 +23,8 @@ struct TurnOnItsWay: Codable, Equatable {
     var move: UnsentMove?                   // the player's own words
     var round: [String: String] = [:]       // a round's moves, by player
     var roundPlayers: [String] = []
-    var votes: [String: String] = [:]       // written into a vote this turn closed without sending it
+    var votes: [String: String] = [:]       // written into the vote this turn closed
+    var votesSent = false                   // the turn is that vote's own message
     var fromClash: [String: String] = [:]   // answers to a clash that a skip or a secret move leaves behind
     var carriesWaiting = false              // it carries a round, a vote or the like (`settleWaiting`)
     var held = false                        // what waited was held as the turn began: if it fails, it still is
@@ -34,6 +33,8 @@ struct TurnOnItsWay: Codable, Equatable {
     /// if nobody else changed it since.
     var savedUniverse: String?
     var savedFramework: String?
+    /// What its tools changed in the story, so that only that is undone.
+    var changes = DMChanges()
 
     /// Where the saved conversation says the turn got to.
     enum Outcome: Equatable {
@@ -57,7 +58,7 @@ struct TurnOnItsWay: Codable, Equatable {
         Dictionary(uniqueKeysWithValues: words.map { ($0.key.uuidString, $0.value) })
     }
 
-    private static func byPlayer(_ words: [String: String]) -> [UUID: String] {
+    static func byPlayer(_ words: [String: String]) -> [UUID: String] {
         var out: [UUID: String] = [:]
         for (key, text) in words { if let id = UUID(uuidString: key) { out[id] = text } }
         return out

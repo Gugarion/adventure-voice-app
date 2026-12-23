@@ -20,7 +20,7 @@ extension GameSession {
     /// not a move: no fate check, no turn counted for the usage meter or a player, no picture. If it fails, nothing
     /// is lost: the waiting items, the options and the votes stay as they were, and the error shows as usual.
     func applyNow() {
-        guard applyNowBlocked == nil else { return }
+        guard applyNowBlocked == nil, !closed, !outdated else { return }
         keepWaitingWords()
         cancelPendingSend()
         cancelAutoListen()
@@ -35,8 +35,6 @@ extension GameSession {
                              last: messages.last.map { RewindRules.digest($0) }, opening: "", story: story, party: party)
         t.applyNow = true
         t.frameworkNotes = before.frameworkNotes
-        t.tableRules = before.tableRules
-        t.tableTheme = before.tableTheme
         t.hostNotes = hostNotes
         t.typedNotes = saved.point.typedNotes ?? []
         t.rulesWaiting = rulesWaiting
@@ -47,7 +45,11 @@ extension GameSession {
         let corrections: [DMPart] = StorySoFar.dmNote(party.corrections).map { [.text($0)] } ?? []
         let message = DMMessage(.table, [.text(ApplyNow.dmNote(rulesChanged: rulesWaiting))] + hostBlock + corrections)
         t.opening = RewindRules.digest(message)
-        begin(t, saved)
+        guard begin(t, saved) else {
+            settle { putBack(t) }
+            error = Self.notSaved
+            return
+        }
         hostNotes = []
         store.saveHostNotes([], for: story)
         updateParty { $0.corrections = [] }

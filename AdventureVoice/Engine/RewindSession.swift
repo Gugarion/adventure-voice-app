@@ -178,6 +178,7 @@ extension GameSession {
             if !hostNotes.contains(note) { hostNotes.append(note) }
         }
         store.saveHostNotes(hostNotes, for: story)
+        settling = true                             // what's written is out of its place until it's handed back
         let moves = declarations                    // for a turn that's undone: back to their players, below
         let partyNow = party
         declarations = [:]
@@ -191,6 +192,7 @@ extension GameSession {
             party.reaction?.answers = [:]           // everyone reacts again, or it would go straight back to the DM
         }
         if !party.interviewsStart && (!redo || party.reaction == nil) { held = false }   // what failed before starts over
+        if party.interviewsStart && !partyNow.interviewsStart { held = true }            // someone sends the characters again
         ownTimeHeld = !party.ownTimeMovers.isEmpty  // back as they were: they go when someone sends them
         if point.messageCount == 0, point.story.chapter == 1 { party.notes.removeAll(where: Party.isGoodbye) }   // the DM has met nobody yet
         // What players told the DM goes back to waiting too, whichever undone turn took it along.
@@ -242,7 +244,9 @@ extension GameSession {
             }
         }
         handBack(back, "The story stepped back before this move went. Send it again if it still fits:")
-        store.dropRestorePoints(from: id, for: story)
+        settling = false
+        saveUnsent()
+        if !redo { store.dropRestorePoints(from: id, for: story) }      // a redo needs them until it's on its way
         logUndo(to: point.story.chapter, turn: point.messageCount, label: point.label, reason: reason)
         refreshRewind()
         loadChapter()
@@ -260,8 +264,14 @@ extension GameSession {
             } else {
                 // If it fails, a vote is open again with everything in it, and a round's moves wait again (`putBack`).
                 var after: (() -> Void)?
+                var clears: ((inout Party) -> Void)?
                 if let vote = resent {
                     updateParty { $0.choice = vote }
+                    let roster = party
+                    let turns = Dictionary(party.players.map { ($0.id, $0.turns) }, uniquingKeysWith: { a, _ in a })
+                    let result = vote.result(name: { roster.player($0)?.name ?? "A player" }, turns: turns, current: party.activeID)
+                    let chapter = story.chapter, at = messages.count
+                    clears = { $0.keepResult(result, chapter: chapter, message: at) }
                     after = { [weak self] in
                         guard let self else { return }
                         guard self.party.isMultiplayer, self.party.choice != nil else {
@@ -271,14 +281,21 @@ extension GameSession {
                         }
                         self.retryFailed = { [weak self] in self?.settleChoice(force: true) }
                     }
+                } else if point.sent.hasPrefix("[[bonds]]") {
+                    clears = { $0.interviews = [:]; $0.interviewsStart = false }
+                    after = { [weak self] in
+                        self?.retryFailed = { [weak self] in self?.finishInterviews(force: true) }
+                    }
                 } else if point.round != nil {
                     after = {}
                 }
                 let alone = [Self.ownTimeRound, "[[skip]]", "[[secret from ", "[[your call]]"]    // nothing waits on these
                 post(point.sent, speaker: who, actors: point.actors, words: point.words, away: point.away,
                      carriesWaiting: Self.isHiddenMove(point.sent) && !alone.contains { point.sent.hasPrefix($0) },
-                     round: point.round, onFail: after)
+                     round: point.round, clears: clears, onFail: after)
             }
+            store.dropRestorePoints(from: id, for: story)
+            refreshRewind()
             return
         }
         startPartyChoice()                          // the table votes again on the turn it's back at

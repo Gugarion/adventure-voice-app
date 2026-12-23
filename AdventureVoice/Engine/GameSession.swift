@@ -56,7 +56,8 @@ final class GameSession: ObservableObject {
     var onItsWay: TurnOnItsWay?
     var settling = false                         // several changes are being saved as one (`settle`)
     var outdated = false                         // the story was opened again since: this session saves no more words
-    var openingHeld = false                      // the app closed before the DM opened the chapter
+    /// The DM hasn't opened the chapter yet, though it was asked: it's asked again when someone says so.
+    var openingHeld = false { didSet { if openingHeld != oldValue { saveUnsent() } } }
     var justLanded = false                       // the app closed as a turn landed: what follows it starts with the story
     /// Secret moves being written on this phone, by player.
     @Published var secretDrafts: [UUID: String] = [:] { didSet { unsentChanged() } }
@@ -130,7 +131,8 @@ final class GameSession: ObservableObject {
     var skipTimer: Task<Void, Never>?
     var planTimer: Task<Void, Never>?
     @Published var interviewThinking: Set<UUID> = []     // private character interviews waiting on the DM
-    var interviewWaiting: [UUID: [String]] = [:]        // answers from other phones that came while the DM was writing
+    /// Answers from other phones that came while the DM was writing.
+    var interviewWaiting: [UUID: [String]] = [:] { didSet { if interviewWaiting != oldValue { saveUnsent() } } }
     var summarizing: Set<String> = []                   // long added options being summed up (option id + text)
     var choiceTimer: Task<Void, Never>?                  // a Party choice round's time limit, when the host set one
     @Published var planEnds: Date?                       // a live planning round resolves itself at this time
@@ -257,6 +259,8 @@ final class GameSession: ObservableObject {
             roundOf = unsentWords.roundOf
             held = unsentWords.isHeld
             ownTimeHeld = unsentWords.ownTimeIsHeld
+            openingHeld = unsentWords.openingIsHeld
+            interviewWaiting = unsentWords.interviewAnswers
             typedNotes = unsentWords.notesTyped
             if let t = unsentWords.turn { pickUpTurn(t) }
         }
@@ -409,8 +413,7 @@ final class GameSession: ObservableObject {
             let note = story.chapter == 1 ? (story.openingNote ?? "") : ""
             let opening = ("Begin Chapter \(story.chapter). " + note).trimmingCharacters(in: .whitespaces)
             if openingHeld {
-                openingHeld = false
-                error = "The app closed before the DM answered. Try again sends it once more."
+                error = "The DM hasn't answered yet. Try again sends it once more."
                 retryFailed = { [weak self] in self?.post(opening) }
                 turnFailed = true
             } else {
@@ -575,7 +578,7 @@ final class GameSession: ObservableObject {
     func post(_ text: String, speaker: PartyPlayer? = nil, actors: [UUID] = [], words typed: String? = nil,
               away: Bool? = nil, carriesWaiting: Bool = false, round: [UUID: String]? = nil,
               clears: ((inout Party) -> Void)? = nil, onFail: (() -> Void)? = nil) {
-        guard !isBusy else { return }
+        guard !isBusy, !closed, !outdated else { return }
         let player = speaker?.id ?? actors.first
         let away = away ?? player.map { !playsHere($0) } ?? false
         keepWaitingWords()
@@ -601,15 +604,14 @@ final class GameSession: ObservableObject {
                              last: messages.last.map { RewindRules.digest($0) }, opening: "", story: story, party: party)
         t.listed = !(text.hasPrefix("Begin Chapter") && messages.isEmpty && story.chapter == 1)
         t.frameworkNotes = before.frameworkNotes
-        t.tableRules = before.tableRules
-        t.tableTheme = before.tableTheme
         t.hostNotes = hostNotes
         t.typedNotes = saved.point.typedNotes ?? []
         t.rulesWaiting = rulesWaiting
         t.move = own
         t.round = TurnOnItsWay.keyed(round ?? [:])
         t.roundPlayers = round == nil ? [] : roundOf.map(\.uuidString)
-        if !text.hasPrefix("[[party choice]]"), let c = party.choice { t.votes = TurnOnItsWay.keyed(self.words(in: c)) }
+        if let c = party.choice { t.votes = TurnOnItsWay.keyed(self.words(in: c)) }
+        t.votesSent = text.hasPrefix("[[party choice]]")
         t.carriesWaiting = carriesWaiting
         t.held = held
 
@@ -618,6 +620,7 @@ final class GameSession: ObservableObject {
         // Players on their own time don't send what the table held back; anything else here is someone at the table.
         held = text == Self.ownTimeRound && t.held && (!declarations.isEmpty || party.interviewsStart)
         ownTimeHeld = false                          // what they sent rides along with any turn
+        openingHeld = false
         self.carriesWaiting = carriesWaiting
         clears?(&party)
         rulesWaiting = false                         // the rules go with every turn as its standing block
@@ -641,8 +644,41 @@ final class GameSession: ObservableObject {
         let message = DMMessage(.table, header + noteBlocks + [words])
         t.opening = RewindRules.digest(message)
 
+        let failed: @MainActor () -> Void = { [weak self] in
+            guard let self else { return }
+            if let onFail {
+                onFail()
+            } else if !away, !Self.isHiddenMove(text) {
+                // The words go back in the box, over anything typed since. Left as they were, "Try again" sends
+                // just them, from the same player, and what was typed since stays in the box.
+                self.draft = TypedText.adding(self.draft, to: text)
+                self.retryFailed = { [weak self] in
+                    guard let self else { return }
+                    guard !self.isBusy, !self.settings.apiKey.isEmpty,
+                          let rest = TypedText.removing(text, from: self.draft) else { self.sendDraft(); return }
+                    self.draft = rest
+                    self.post(text, speaker: speaker, actors: actors)
+                }
+            } else {
+                // A chapter start, a table message, or a move from another phone, which never lands in this phone's
+                // text box: sent again just as it was. If it isn't, the player's own words go back to them.
+                if let own { self.unsent = own }
+                self.retryFailed = { [weak self] in
+                    self?.unsent = nil
+                    self?.post(text, speaker: speaker, actors: actors, words: typed, away: away, carriesWaiting: carriesWaiting,
+                               round: round, clears: clears)
+                }
+            }
+        }
+
         // 2. The record. From here on the turn can be put back, also after the app was closed.
-        begin(t, saved)
+        guard begin(t, saved) else {
+            settle { putBack(t); failed() }
+            error = Self.notSaved
+            turnFailed = retryFailed != nil
+            phase = .idle
+            return
+        }
 
         // 3. What it takes along is cleared.
         if !hostNotes.isEmpty { hostNotes = []; store.saveHostNotes([], for: story) }
@@ -671,38 +707,14 @@ final class GameSession: ObservableObject {
         }
         saveParty()
         rebuildEntries()
-        let failed: @MainActor () -> Void = { [weak self] in
-            guard let self else { return }
-            if let onFail {
-                onFail()
-            } else if !away, !Self.isHiddenMove(text) {
-                // The words go back in the box, over anything typed since. Left as they were, "Try again" sends
-                // just them, from the same player, and what was typed since stays in the box.
-                self.draft = TypedText.adding(self.draft, to: text)
-                self.retryFailed = { [weak self] in
-                    guard let self else { return }
-                    guard !self.isBusy, !self.settings.apiKey.isEmpty,
-                          let rest = TypedText.removing(text, from: self.draft) else { self.sendDraft(); return }
-                    self.draft = rest
-                    self.post(text, speaker: speaker, actors: actors)
-                }
-            } else {
-                // A chapter start, a table message, or a move from another phone, which never lands in this phone's
-                // text box: sent again just as it was. If it isn't, the player's own words go back to them.
-                if let own { self.unsent = own }
-                self.retryFailed = { [weak self] in
-                    self?.unsent = nil
-                    self?.post(text, speaker: speaker, actors: actors, words: typed, away: away, carriesWaiting: carriesWaiting,
-                               round: round, clears: clears)
-                }
-            }
-        }
         // The DM may answer a secret move with private beats only; every other turn needs narration.
         let secret = text.hasPrefix("[[secret from ")
         let table = party.isMultiplayer
         turnRunning = true                           // now, so nothing else can go out before the task starts
         turnTask = Task { await runTurn(t, table: table, requireNarration: !secret, onFail: failed) }
     }
+
+    static let notSaved = "This iPhone couldn't save your move, so it wasn't sent. Free up some space and try again."
 
     private func runTurn(_ t: TurnOnItsWay, table: Bool, requireNarration: Bool, onFail: @escaping @MainActor () -> Void) async {
         // A quick switch to another app shouldn't cut the DM off mid-turn: ask iOS for time to finish.

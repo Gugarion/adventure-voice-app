@@ -25,6 +25,10 @@ struct UnsentWords: Codable, Equatable {
     private var held: Bool?
     /// The same for the moves of players on their own time.
     private var ownTimeHeld: Bool?
+    /// The DM hasn't opened the chapter yet: opening the story again doesn't ask by itself.
+    private var openingHeld: Bool?
+    /// Interview answers from other phones that came while the DM was writing.
+    private var interviews: [String: [String]]?
     /// The changes waiting for the DM that a person wrote, not the app.
     private var typedNotes: [String]?
     private var secrets: [String: String] = [:]
@@ -35,12 +39,16 @@ struct UnsentWords: Codable, Equatable {
     init(draft: String, secrets: [UUID: String], confessions: [UUID?: String], moves: [UnsentMove] = [],
          turn: TurnOnItsWay? = nil, round: [UUID: String] = [:], roundPlayers: Set<UUID> = [],
          held: Bool = false, ownTimeHeld: Bool = false,
-         typedNotes: [String] = []) {
+         typedNotes: [String] = [], openingHeld: Bool = false, interviews: [UUID: [String]] = [:]) {
         self.draft = draft
         self.moves = moves
         self.turn = turn
         self.held = held ? true : nil
         self.ownTimeHeld = ownTimeHeld ? true : nil
+        self.openingHeld = openingHeld ? true : nil
+        if !interviews.isEmpty {
+            self.interviews = Dictionary(uniqueKeysWithValues: interviews.map { ($0.key.uuidString, $0.value) })
+        }
         self.typedNotes = typedNotes.isEmpty ? nil : typedNotes
         if !round.isEmpty {
             self.round = Dictionary(uniqueKeysWithValues: round.map { ($0.key.uuidString, $0.value) })
@@ -52,11 +60,17 @@ struct UnsentWords: Codable, Equatable {
 
     var isEmpty: Bool {
         turn == nil && draft.isEmpty && moves.isEmpty && secrets.isEmpty && confessionals.isEmpty && (round ?? [:]).isEmpty
-            && !isHeld && !ownTimeIsHeld && notesTyped.isEmpty
+            && !isHeld && !ownTimeIsHeld && notesTyped.isEmpty && !openingIsHeld && (interviews ?? [:]).isEmpty
     }
 
     var isHeld: Bool { held ?? false }
     var ownTimeIsHeld: Bool { ownTimeHeld ?? false }
+    var openingIsHeld: Bool { openingHeld ?? false }
+    var interviewAnswers: [UUID: [String]] {
+        var out: [UUID: [String]] = [:]
+        for (key, texts) in interviews ?? [:] { if let id = UUID(uuidString: key) { out[id] = texts } }
+        return out
+    }
     var notesTyped: [String] { typedNotes ?? [] }
 
     var roundMoves: [UUID: String] {
