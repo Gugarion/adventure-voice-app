@@ -450,8 +450,10 @@ final class TableGuest: NSObject, ObservableObject {
     private var foreground: NSObjectProtocol?
     private var lastAlerted = 0
     @Published var secretDraft = ""                       // the secret move being written
+    @Published var confessDraft = ""                      // the confessional being written
+    private var draftStory: UUID?                         // the story those two were written for
     private var repeats = RepeatGuard()      // a move tapped once goes once
-    private var lastMove: (text: String, secret: Bool)?      // comes back when the host's phone refuses it
+    private var sentMoves: [(text: String, secret: Bool)] = []      // the latest few: one comes back when the host's phone refuses it
     private var toldVersion = false
 
     /// Tells the player once when the host's app is a different version (nil: a message this app couldn't read).
@@ -537,6 +539,10 @@ final class TableGuest: NSObject, ObservableObject {
             StayActive.alert(s.title, body, id: "table-turn", link: s.storyID.map { RejoinLink(table: $0, mode: rejoinMode).url })
         }
         lastAlerted = s.entries.last?.id ?? lastAlerted
+        if let story = s.storyID, story != draftStory {           // private words were for another table's DM
+            if draftStory != nil { secretDraft = ""; confessDraft = "" }
+            draftStory = story
+        }
         if s.storyID != state?.storyID { storySoFar = nil; world = [] }    // another table's story so far and world never stay
         if let w = s.world { world = WorldWire.merge(w, into: world) }
         if let story = s.storyID, story != state?.storyID { removePaintedFaces(story: story) }
@@ -655,12 +661,17 @@ final class TableGuest: NSObject, ObservableObject {
         case .ask(let q, let term): key = RepeatGuard.key("ask", player: nil, q + (term ?? ""))
         default: break
         }
+        let hasWords: Bool                       // then a failure is said out loud, not only for the DM's moves
+        switch m {
+        case .confess, .interview, .retouch, .arc, .pronounce, .correct, .choice(.add), .choice(.meanwhile), .choice(.assist): hasWords = true
+        default: hasWords = key != nil
+        }
         if let key, repeats.isRepeat(key) { return true }        // it's on its way already
         if let iCloud, let cloudStory {
             guard sendThroughCloud(m, iCloud: iCloud, story: cloudStory) else { return false }
         } else {
             guard let mc, let host, let data = TableWire.encode(m) else {
-                if key != nil { notice = Self.unreachable }
+                if hasWords { notice = Self.unreachable }
                 return false
             }
             do { try mc.send(data, toPeers: [host], with: .reliable) }
@@ -668,10 +679,11 @@ final class TableGuest: NSObject, ObservableObject {
         }
         if let key { repeats.note(key) }
         switch m {
-        case .say(let t): lastMove = (t, false)
-        case .secret(let t): lastMove = (t, true)
+        case .say(let t): sentMoves.append((t, false))
+        case .secret(let t): sentMoves.append((t, true))
         default: break
         }
+        sentMoves = Array(sentMoves.suffix(6))
         return true
     }
 
@@ -681,8 +693,9 @@ final class TableGuest: NSObject, ObservableObject {
     /// again: to the text box, or to the Secret move screen.
     private func hostSays(_ text: String) {
         notice = text
-        guard let last = lastMove, text == (last.secret ? TableMoveRules.secretBusy : TableMoveRules.busy) else { return }
-        lastMove = nil
+        guard text == TableMoveRules.secretBusy || text == TableMoveRules.busy,
+              let i = sentMoves.lastIndex(where: { $0.secret == (text == TableMoveRules.secretBusy) }) else { return }
+        let last = sentMoves.remove(at: i)
         repeats = RepeatGuard()
         if last.secret {
             secretDraft = TypedText.adding(secretDraft, to: last.text)
@@ -702,6 +715,7 @@ final class TableGuest: NSObject, ObservableObject {
 
     func stop() {
         visit += 1
+        keepHeard(talk.takeWords())           // while the table's state still says what they were for
         cloudTask?.cancel()
         cloudTask = nil
         outboxRetry?.cancel()
@@ -726,10 +740,8 @@ final class TableGuest: NSObject, ObservableObject {
         voiceTries = FetchTries()
         lastRead = nil
         narrator.stop()
-        draft = TypedText.adding(talk.takeWords(), to: draft)
         talk.stop()
-        secretDraft = ""                      // it was for this table's DM
-        lastMove = nil
+        sentMoves = []
         askedAloudAfter = nil
         TableVoices.purgeLeftovers()          // the host's voices stay with the table
         rejoinDeadline?.cancel()

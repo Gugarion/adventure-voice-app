@@ -48,7 +48,7 @@ extension GameSession {
             return true
         }
         if let s = snapPlayer, s != id { return false }        // a Snap is one player's moment: the rest wait
-        guard !isBusy else { return false }
+        guard !isBusy, !settings.apiKey.isEmpty else { return false }
         post(text, speaker: p, actors: [id])
         return true
     }
@@ -412,15 +412,37 @@ extension GameSession {
         privateScreen = nil
         // During a Party choice a secret move is that player's Meanwhile move, so it doesn't end the vote.
         if party.choice != nil { choose(.meanwhile(text), by: id); return }
-        postSecret("[[secret from \(p.name)]] \(p.label) does this in secret, so only they and the DM know: " + TypedText.marked(text, by: p.label), from: id)
+        postSecret("[[secret from \(p.name)]] \(p.label) does this in secret, so only they and the DM know: " + TypedText.marked(text, by: p.label), from: id, words: text)
     }
 
     /// When it fails, "Try again" sends the same words once more, without showing them to whoever holds the phone.
-    private func postSecret(_ message: String, from id: UUID) {
+    private func postSecret(_ message: String, from id: UUID, words: String) {
         post(message, actors: [id], onFail: { [weak self] in
-            self?.error = "A secret move didn't go through. Try again sends it once more."
-            self?.retryFailed = { [weak self] in self?.postSecret(message, from: id) }
+            guard let self else { return }
+            if self.error != nil { self.error = "A secret move didn't go through. Try again sends it once more." }
+            self.unsent = UnsentMove(player: id, words: words, secret: true)
+            self.retryFailed = { [weak self] in
+                self?.unsent = nil                // the retry carries the words
+                self?.postSecret(message, from: id, words: words)
+            }
         })
+    }
+
+    /// "Try again" wasn't used, or the turn was stopped: the words go back to whoever wrote them, and nobody else
+    /// sees them.
+    func giveBackUnsent() {
+        guard let u = unsent else { return }
+        unsent = nil
+        retryFailed = nil
+        repeats = RepeatGuard()                  // the same words may be sent again
+        if !playsHere(u.player) {
+            giveBack(u.words, to: u.player, "This didn't reach the DM. Send it again if it still fits:")
+        } else if u.secret {
+            secretDrafts[u.player] = TypedText.adding(secretDrafts[u.player] ?? "", to: u.words)
+            notice = "A move didn't go. Its words are kept in Secret move."
+        } else {
+            draft = TypedText.adding(draft, to: u.words)
+        }
     }
 
     // MARK: Private messages

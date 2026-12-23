@@ -415,7 +415,7 @@ struct PlayView: View {
         .window(item: $session.privateScreen) { PrivateScreenView(session: session, screen: $0).presentationDetents([.large]) }
         .window(isPresented: $showConfess) {
             ConfessionalSheet(character: session.retoucher.map { $0.character.isEmpty ? $0.name : $0.character } ?? "your character",
-                              earlier: session.confessionals(by: session.retoucher?.id)) {
+                              earlier: session.confessionals(by: session.retoucher?.id), text: $session.confessDraft) {
                 session.confess($0, by: session.retoucher?.id)
                 return true
             }
@@ -431,7 +431,7 @@ struct PlayView: View {
         .window(item: $editingArc) { t in
             if let p = session.party.player(t.id) {
                 ArcCardEditor(character: p.character, others: session.arcOthers(for: p.id), card: p.arc,
-                              suggested: session.suggestedArc(for: p.id)) { session.setArc($0, for: p.id) }
+                              suggested: session.suggestedArc(for: p.id)) { session.setArc($0, for: p.id); return true }
             }
         }
         .window(isPresented: $showCommands) { CommandsSheet(showHost: true) }
@@ -729,7 +729,11 @@ private struct EntryView: View {
                 PartyChoiceCard(choice: c, me: session.choiceVoter,
                                 names: Dictionary(session.party.players.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }),
                                 busy: session.phase == .thinking, canGoOn: true, face: { session.faceRecipe(player: $0) },
-                                send: { a in if let id = session.choiceVoter { session.choose(a, by: id) } },
+                                submit: { a in
+                                    guard let id = session.choiceVoter else { return false }
+                                    session.choose(a, by: id)
+                                    return true
+                                },
                                 goOn: { session.goOnWithoutThem() })
             } else if !options.isEmpty {
                 if isLatest, let owner = session.optionsOwner(for: entry) {

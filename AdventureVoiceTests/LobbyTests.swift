@@ -48,8 +48,8 @@ final class LobbyTests: XCTestCase {
         var party = Party()
         party.players = [PartyPlayer(name: "Host"), PartyPlayer(name: "Ana")]
         let ana = party.players[1].id
-        XCTAssertEqual(TableMoveRules.action(for: .interview("A smuggler"), player: ana, live: true, party: party), .none,
-                       "no interview running")
+        XCTAssertEqual(TableMoveRules.action(for: .interview("A smuggler"), player: ana, live: true, party: party),
+                       .interview(ana, "A smuggler"), "no interview running: the words still arrive, and their player is told")
         party.interviews[ana.uuidString] = Interview()
         XCTAssertEqual(TableMoveRules.action(for: .interview(" A smuggler "), player: ana, live: true, party: party), .interview(ana, "A smuggler"))
         XCTAssertFalse(party.interviews[ana.uuidString]!.done)

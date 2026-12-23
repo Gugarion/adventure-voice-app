@@ -39,6 +39,12 @@ extension TableMove {
 
 /// One place where moves from other phones change the story, whichever way they arrived.
 extension GameSession {
+    /// Words that couldn't be used go back to the player who wrote them, on their own phone, with why.
+    func giveBack(_ words: String, to id: UUID, _ why: String) {
+        party.update(id) { $0.inbox.append(PrivateBeat(text: why + "\n\n" + words)) }
+        saveParty()
+    }
+
     /// Does what TableMoveRules decided. Returns false when the DM is busy and the move has to wait.
     @discardableResult
     func perform(_ action: TableAction) -> Bool {
@@ -126,6 +132,8 @@ extension GameSession {
             paintForTable(entry)
         case .pronounce(let id, let sounds):
             pronounceFromPlayer(id, sounds)
+        case .late(let id, let text):
+            giveBack(text, to: id, "The vote closed before this reached the host, so the story doesn't have it. Send it again if it still fits:")
         case .tooLong(let id):
             let who = party.player(id)?.name ?? "A player"
             notice = "\(who) sent something too long for the app to take, so it wasn't used. Ask them to shorten it and send it again."

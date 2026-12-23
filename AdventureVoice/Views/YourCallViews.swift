@@ -112,7 +112,7 @@ struct ArcCardEditor: View {
     let others: [(id: UUID, name: String)]
     let card: ArcCard?
     var suggested: ArcCard? = nil       // from their character interview, until they write their own
-    let save: (ArcCard?) -> Void
+    let save: (ArcCard?) -> Bool         // false: it couldn't go, and the card stays open
     @Environment(\.dismiss) private var dismiss
     @State private var draft = ArcCard()
 
@@ -144,12 +144,12 @@ struct ArcCardEditor: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(card == nil ? "Skip for now" : "Cancel") {
-                        if card == nil { save(nil) }
+                        if card == nil { _ = save(nil) }
                         dismiss()
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { save(draft); dismiss() }
+                    Button("Save") { if save(draft) { dismiss() } }
                         .disabled(TableMove.arc(draft).isOverLimit)
                 }
             }

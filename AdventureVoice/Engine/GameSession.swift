@@ -40,7 +40,7 @@ final class GameSession: ObservableObject {
     /// A problem to show. With hands-free on it's also said aloud, since the player may not be looking.
     @Published var error: String? {
         didSet {
-            if error == nil { turnFailed = false }
+            if error == nil { turnFailed = false; giveBackUnsent() }
             if let e = error, e != oldValue, handsFreeActive { narrator.sayBrief(e) }
         }
     }
@@ -49,6 +49,19 @@ final class GameSession: ObservableObject {
     @Published var turnFailed = false
     /// What "Try again" does for the turn that failed.
     var retryFailed: (() -> Void)?
+    /// The failed turn's words, when they can't wait in the text box everyone sees: a secret move, or a move from
+    /// another phone. Without a "Try again" they go back to their player.
+    struct UnsentMove { var player: UUID; var words: String; var secret: Bool }
+    var unsent: UnsentMove?
+    /// Secret moves being written on this phone, by player.
+    @Published var secretDrafts: [UUID: String] = [:]
+    /// Confessionals being written on this phone, by player.
+    @Published var confessDrafts: [UUID?: String] = [:]
+    /// The one of whoever would tell it now.
+    var confessDraft: String {
+        get { confessDrafts[retoucher?.id] ?? "" }
+        set { confessDrafts[retoucher?.id] = newValue }
+    }
     /// The turn failed while the app was away or on a lost connection: it's sent again by itself on return.
     var retryOnReturn = false
     /// A failed turn was already sent again by itself once; the next try is the player's.
@@ -393,8 +406,13 @@ final class GameSession: ObservableObject {
 
     /// The error banner's "Try again": sends the words a failed turn gave back.
     func retryTurn() {
+        if unsent != nil && (phase == .thinking || settings.apiKey.isEmpty) {       // it waits for its moment
+            notice = phase == .thinking ? "The DM is still writing. Try again when the turn arrives." : "Add your Anthropic API key in Settings first."
+            return
+        }
         let retry = retryFailed ?? { [weak self] in self?.sendDraft() }
         retryFailed = nil
+        unsent = nil                              // the retry carries the words
         retryOnReturn = false
         error = nil
         retry()
@@ -542,6 +560,13 @@ final class GameSession: ObservableObject {
             self.rulesWaiting = rulesBefore || self.rulesWaiting
             if let onFail {
                 onFail()
+            } else if let speaker, !self.playsHere(speaker.id) {
+                // A move from another phone never lands in this phone's text box.
+                self.unsent = UnsentMove(player: speaker.id, words: text, secret: false)
+                self.retryFailed = { [weak self] in
+                    self?.unsent = nil
+                    self?.post(text, speaker: speaker, actors: actors)
+                }
             } else if !text.hasPrefix("Begin Chapter") && !text.hasPrefix("[[") {
                 // The words go back in the box, over anything typed since. Left as they were, "Try again" sends
                 // just them, from the same player, and what was typed since stays in the box.
@@ -634,6 +659,7 @@ final class GameSession: ObservableObject {
             if !cancelled { self.error = error.localizedDescription }
             retryFailed = nil
             onFail()
+            if cancelled { giveBackUnsent() }         // stopped on purpose: there's no "Try again"
             turnFailed = !cancelled && retryFailed != nil
             let away = appPresence() != .active
             retryOnReturn = turnFailed && !autoRetried && (away || TurnRecovery.isConnectionLoss(error))

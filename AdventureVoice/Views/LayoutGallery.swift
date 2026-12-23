@@ -322,8 +322,8 @@ struct LayoutGallery: View {
             TalkPanel(showing: .sending(Array(repeating: said, count: 6).joined(separator: " "), seconds: 3), cancel: {})
             TalkPanel(showing: .soon, cancel: {})
         case .vote:
-            PartyChoiceCard(choice: Self.openChoice, me: Self.ana, names: Self.names, canGoOn: true, send: { _ in })
-            PartyChoiceCard(choice: Self.spotlight, me: Self.ben, names: Self.names, send: { _ in })
+            PartyChoiceCard(choice: Self.openChoice, me: Self.ana, names: Self.names, canGoOn: true, submit: { _ in true })
+            PartyChoiceCard(choice: Self.spotlight, me: Self.ben, names: Self.names, submit: { _ in true })
         case .summary:
             ChoiceResultCard(result: Self.closedChoice.result(name: Self.name, turns: [:], current: Self.ana))
             ChoiceResultCard(result: Self.spotlightDecided.result(name: Self.name, turns: [:]))
@@ -343,7 +343,7 @@ struct LayoutGallery: View {
         case .faces:
             // Reactions as each player's own drawn face: under an option, on the table-mood line, and a
             // player's whole set as their page shows it.
-            PartyChoiceCard(choice: Self.reactedChoice, me: Self.ana, names: Self.names, face: { Self.face($0) }, send: { _ in })
+            PartyChoiceCard(choice: Self.reactedChoice, me: Self.ana, names: Self.names, face: { Self.face($0) }, submit: { _ in true })
             MoodRow(mood: [Self.ana.uuidString: ["😂", "🤔"], Self.ben.uuidString: ["🙄"], Self.cleo.uuidString: ["😍", "😱"]],
                     me: Self.ana, names: Self.names, face: { Self.face($0) }, react: { _ in })
             ForEach([Self.ana, Self.ben, Self.cleo], id: \.self) { id in

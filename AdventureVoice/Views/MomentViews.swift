@@ -4,9 +4,9 @@ import SwiftUI
 struct ConfessionalSheet: View {
     let character: String
     var earlier: [String] = []           // this chapter's confessionals from this player, oldest first
+    @Binding var text: String            // kept outside: words that couldn't go wait here
     let send: (String) -> Bool           // false: it couldn't go, and the words stay on screen
     @Environment(\.dismiss) private var dismiss
-    @State private var text = ""
 
     var body: some View {
         NavigationStack {
@@ -27,9 +27,9 @@ struct ConfessionalSheet: View {
             .navigationTitle("Confessional")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { text = ""; dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Tell the DM") { if send(text) { dismiss() } }
+                    Button("Tell the DM") { if send(text) { text = ""; dismiss() } }
                         .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty || TypedText.isOverLimit(text))
                 }
             }

@@ -52,6 +52,15 @@ final class GuestMoveTests: XCTestCase {
         }
     }
 
+    func testWordsForAVoteThatClosedGoBackToTheirPlayer() {
+        let (table, ana) = liveTable()
+        var party = table
+        party.choice = nil
+        XCTAssertEqual(TableMoveRules.action(for: .choice(.add(" Climb ")), player: ana, live: true, party: party), .late(ana, "Climb"))
+        XCTAssertEqual(TableMoveRules.action(for: .choice(.meanwhile("I search")), player: ana, live: true, party: party), .late(ana, "I search"))
+        XCTAssertEqual(TableMoveRules.action(for: .choice(.vote("A")), player: ana, live: true, party: party), .none)
+    }
+
     func testOnlyMovesToTheDMWait() {
         XCTAssertTrue(TableMoveRules.waitsForDM(.say("I run")))
         XCTAssertTrue(TableMoveRules.waitsForDM(.secret("x")))

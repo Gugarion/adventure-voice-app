@@ -34,8 +34,15 @@ struct HeardWords: Equatable {
     static func startsOver(_ text: String, after old: String, paused: Bool, final: Bool = false) -> Bool {
         let o = plain(old).split(separator: " "), t = plain(text).split(separator: " ")
         guard !o.isEmpty, !t.isEmpty else { return false }
+        if paused {
+            // A few words share too many letters with anything longer ("I run", "I turn around"): only the same
+            // words with more after them, or about the same length, are a better guess.
+            if o.count <= 3 {
+                return !(t.starts(with: o) || (t.joined().count <= o.joined().count + 1 && cover(of: o, by: t) >= 0.7))
+            }
+            return cover(of: o, by: t) < 0.7
+        }
         if final { return o.count > 1 && cover(of: o, by: t) < 0.3 }
-        if paused { return cover(of: o, by: t) < 0.7 }
         return o.count >= 3 && cover(of: o, by: t) < 0.4
     }
 

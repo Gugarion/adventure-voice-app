@@ -68,6 +68,7 @@ enum TableAction: Equatable {
     case wantPicture(UUID, Int)
     case pronounce(UUID, String)
     case correct(UUID, String)                  // "That's not right" on the Story so far page, for the DM's next turn
+    case late(UUID, String)                    // words for a vote that has closed: their player gets them back
     case tooLong(UUID)                          // a move over the length limit (an older app): the host is told, nothing is cut
 
     /// The player the action came from.
@@ -83,7 +84,7 @@ enum TableAction: Equatable {
              .faceSource(let id, _, _), .reactOption(let id, _, _, _), .correct(let id, _):
             return id
         case .requestSkip(let id), .ownTimeSkip(let id), .markRead(let id), .objectUndo(let id), .agreeUndo(let id), .takeBack(let id),
-             .tooLong(let id):
+             .tooLong(let id), .late(let id, _):
             return id
         }
     }
@@ -130,7 +131,13 @@ enum TableMoveRules {
             return t.isEmpty ? .none : .characterLook(id, t, changed: changed)
         case .choice(let a):
             // Party choice is for the players here live; on their own time, moves ride along with the round.
-            return live && party.choice != nil ? .choice(id, a) : .none
+            if live && party.choice != nil { return .choice(id, a) }
+            switch a {                           // the vote closed first: what they wrote goes back to them
+            case .add(let raw), .meanwhile(let raw), .assist(_, let raw):
+                let t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                return t.isEmpty ? .none : .late(id, t)
+            default: return .none
+            }
         case .retouch(let entry, let fix, let outcome):
             let t = fix.trimmingCharacters(in: .whitespacesAndNewlines)
             return party.yourCall && !t.isEmpty ? .retouch(id, entry: entry, fix: t, outcome: outcome) : .none
@@ -162,7 +169,7 @@ enum TableMoveRules {
             return party.tableMood && !e.isEmpty && e.count <= 2 ? .mood(id, e) : .none
         case .interview(let text):
             let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            return t.isEmpty || party.interviews[id.uuidString] == nil ? .none : .interview(id, t)
+            return t.isEmpty ? .none : .interview(id, t)       // with no interview running, its player is told
         }
     }
 

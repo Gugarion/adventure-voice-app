@@ -526,11 +526,15 @@ struct GuestPlayView: View {
             if let me {
                 ArcCardEditor(character: myCharacter,
                               others: state.seats.filter { $0.id != me.id }.map { (id: $0.id, name: $0.character.isEmpty ? $0.name : $0.character) },
-                              card: me.arc ?? (me.arcOffered ? ArcCard() : nil), suggested: state.arcSuggestion) { arcSent = true; guest.send(.arc($0)) }
+                              card: me.arc ?? (me.arcOffered ? ArcCard() : nil), suggested: state.arcSuggestion) {
+                    guard guest.send(.arc($0)) else { return false }
+                    arcSent = true
+                    return true
+                }
             }
         }
         .window(isPresented: $showConfess) {
-            ConfessionalSheet(character: myCharacter, earlier: state.confessions ?? []) {
+            ConfessionalSheet(character: myCharacter, earlier: state.confessions ?? [], text: $guest.confessDraft) {
                 guard guest.send(.confess($0)) else { return false }
                 guest.notice = "The DM has it. Only the DM knows."
                 return true
@@ -610,7 +614,7 @@ struct GuestPlayView: View {
                     // On their own time a player answers with their move for the round, not a vote.
                     PartyChoiceCard(choice: c, me: guest.votesLive ? me?.id : nil,
                                     names: Dictionary(state.seats.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }),
-                                    busy: state.busy, face: { guest.faceRecipe(player: $0) }, send: { guest.send(.choice($0)) })
+                                    busy: state.busy, face: { guest.faceRecipe(player: $0) }, submit: { guest.send(.choice($0)) })
                         .tourSpot(.options)
                 } else if e.id == lastDM {
                     // Reactions don't need anyone else here: they wait with the turn.
@@ -729,7 +733,7 @@ struct GuestPlayView: View {
                     .tourSpot(.typeBox)
                     .onChange(of: typing) { _, on in
                         guard on else { return }
-                        guest.keep(talk.takeWords())
+                        guest.keepHeard(talk.takeWords())
                         talk.stop()
                     }
                 if !guest.draft.isEmpty {

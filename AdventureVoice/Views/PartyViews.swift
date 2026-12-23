@@ -405,9 +405,13 @@ struct PrivateScreenView: View {
     @ObservedObject var session: GameSession
     let screen: GameSession.PrivateScreen
     @State private var revealed = false
-    @State private var reply = ""
+    /// Kept with the session: a move that couldn't go waits here for its player.
+    private var draft: Binding<String> {
+        Binding(get: { session.secretDrafts[screen.playerID] ?? "" }, set: { session.secretDrafts[screen.playerID] = $0 })
+    }
 
     var body: some View {
+        let reply = draft.wrappedValue
         let player = session.party.player(screen.playerID)
         let name = player?.name ?? "the player"
         NavigationStack {
@@ -439,13 +443,14 @@ struct PrivateScreenView: View {
                             }
                         }
                         Section {
-                            TextField(screen.composing ? "What do you do, in secret?" : "Reply in secret (optional)", text: $reply, axis: .vertical)
+                            TextField(screen.composing ? "What do you do, in secret?" : "Reply in secret (optional)", text: draft, axis: .vertical)
                                 .lineLimit(2...5)
                             TurnLimitCounter(text: reply)
                             Button("Send secret move", systemImage: "eye.slash") {
                                 let t = reply.trimmingCharacters(in: .whitespacesAndNewlines)
                                 if !screen.composing { session.markRead(screen.playerID) }
                                 session.sendSecret(from: screen.playerID, t)
+                                if session.privateScreen == nil { session.secretDrafts[screen.playerID] = nil }      // on its way
                             }
                             .disabled(reply.trimmingCharacters(in: .whitespaces).isEmpty || session.phase == .thinking
                                       || TypedText.isOverLimit(reply))

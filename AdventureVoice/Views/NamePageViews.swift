@@ -127,7 +127,7 @@ struct NamePageView: View {
         .window(isPresented: $editingArc) {
             if let p = draft {
                 ArcCardEditor(character: p.character, others: session.arcOthers(for: p.id),
-                              card: session.party.player(p.id)?.arc ?? ArcCard()) { session.setArc($0, for: p.id) }
+                              card: session.party.player(p.id)?.arc ?? ArcCard()) { session.setArc($0, for: p.id); return true }
             }
         }
         .confirmationDialog("Remove \(draft?.name ?? "them")?", isPresented: $confirmRemove) {
@@ -576,7 +576,7 @@ struct GuestNamePage: View {
                 TextField("e.g. mah-RAH", text: $sounds)
                 TurnLimitCounter(text: sounds, limit: TableMoveRules.maxPronunciationLength)
                 Button("Send to the host", systemImage: "paperplane") {
-                    guest.send(.pronounce(sounds))
+                    guard guest.send(.pronounce(sounds)) else { return }
                     sounds = ""
                     sentSounds = true
                 }

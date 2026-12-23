@@ -6,7 +6,7 @@ extension TableGuest {
     /// Called once from init.
     func setUpTalk() {
         talk.onHeard = { [weak self] heard in self?.heard(heard) }
-        talk.onKeep = { [weak self] words in self?.keep(words) }
+        talk.onKeep = { [weak self] words in self?.keepHeard(words) }
         talk.beforeListening = { [weak self] in self?.narrator.stop() }
         talk.onSending = { [weak self] in self?.narrator.sayBrief("Sending.") }
         talk.onProblem = { [weak self] text in
@@ -29,6 +29,21 @@ extension TableGuest {
 
     /// Words that didn't go to the host: they wait in the text box, under anything already there.
     func keep(_ text: String) { draft = TypedText.adding(text, to: draft) }
+
+    /// Spoken words that didn't go. A confessional or a Meanwhile move waits on its own screen, so it never goes to
+    /// the whole table from the text box.
+    func keepHeard(_ text: String) {
+        switch VoiceCommand.parse(text) {
+        case .confess(let thought):
+            confessDraft = TypedText.adding(thought, to: confessDraft)
+            notice = "Your words are kept in Confessional."
+        case .meanwhile(let move) where state?.choice != nil:
+            secretDraft = TypedText.adding(move, to: secretDraft)
+            notice = "Your words are kept in Secret move."
+        default:
+            keep(text)
+        }
+    }
 
     /// Sends a move to the host, unless the DM is still busy with the last one (then it goes back in the text box).
     @discardableResult
@@ -66,7 +81,7 @@ extension TableGuest {
 
     /// What the mic heard: a command this phone handles, or a move for the story.
     func heard(_ heard: String) {
-        if TypedText.isOverLimit(heard) { say(heard); return }      // it waits in the text box, whole
+        if TypedText.isOverLimit(heard) { notice = TypedText.tooLong; keepHeard(heard); return }      // it waits, whole
         let options = state?.entries.last(where: \.dm)?.options ?? []
         let me = state?.you?.id
         let command = VoiceCommand.parse(heard, options: options.map(\.letter), inVote: state?.skipVote != nil,
@@ -85,7 +100,7 @@ extension TableGuest {
         case .vote(let yes):
             if state?.skipVote != nil { send(.skipVote(yes)) } else { deliverMove(heard) }
         case .ask(let question):
-            if !askAloud(question) { keep(heard) }
+            if !askAloud(question) { keepHeard(heard) }
         case .option(let letter):
             if let o = options.first(where: { $0.letter == letter }) { deliverMove("\(o.letter)) \(o.text)") } else { deliverMove(heard) }
         case .agree:
@@ -94,14 +109,14 @@ extension TableGuest {
             if state?.choice != nil { send(.choice(.vote(PartyChoice.dmPicks))); Haptics.accepted() } else { deliverMove(heard) }
         case .meanwhile(let move):
             if state?.choice != nil {
-                guard send(.choice(.meanwhile(move))) else { keep(heard); return }
+                guard send(.choice(.meanwhile(move))) else { keepHeard(heard); return }
                 narrator.sayBrief("Meanwhile move noted.")
                 Haptics.accepted()
             } else {
                 deliverMove(heard)
             }
         case .confess(let thought):
-            guard send(.confess(thought)) else { keep(heard); return }
+            guard send(.confess(thought)) else { keepHeard(heard); return }
             narrator.sayBrief("The DM has it.")
             Haptics.accepted()
         case .help:

@@ -72,6 +72,27 @@ final class HeardWordsTests: XCTestCase {
         XCTAssertNil(TypedText.removing("one", from: "ones"), "the words were changed")
     }
 
+    func testShortWordsBeforeAPauseAreKept() {
+        for (old, new) in [("I run", "I turn around"), ("I wait", "I walk out"), ("Wait", "What is that")] {
+            var h = HeardWords()
+            h.hear(old)
+            h.hear(new, afterPause: true)
+            XCTAssertEqual(h.text, old + " " + new)
+        }
+        var h = HeardWords()
+        h.hear("option be")
+        h.hear("Option B.", afterPause: true)
+        XCTAssertEqual(h.text, "Option B.", "a better guess at the same words")
+    }
+
+    func testAFinalWordingAfterAPauseLosesNothing() {
+        var h = HeardWords()
+        h.hear("I open the red door")
+        h.pause()
+        h.hear("I open the chest", final: true)
+        XCTAssertEqual(h.text, "I open the red door I open the chest")
+    }
+
     func testARecogniserThatEndsLosesNothing() {
         var h = HeardWords()
         h.hear("I open the red door")

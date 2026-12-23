@@ -136,7 +136,23 @@ extension GameSession {
     /// heard, move to the text box instead of being lost.
     func keepWaitingWords() {
         if pendingAction != nil { draft = TypedText.adding(pendingDraft, to: draft) }
-        if listener.isListening { draft = TypedText.adding(listener.transcript, to: draft) }
+        if listener.isListening { keepHeard(listener.transcript) }
+    }
+
+    /// Spoken words that didn't go. A confessional or a Meanwhile move waits on its own screen, so it never goes to
+    /// the whole table from the text box.
+    private func keepHeard(_ text: String) {
+        switch VoiceCommand.parse(text) {
+        case .confess(let thought):
+            confessDraft = TypedText.adding(thought, to: confessDraft)
+            notice = "Your words are kept in Confessional."
+        case .meanwhile(let move) where party.choice != nil && choiceVoter != nil:
+            guard let id = choiceVoter else { return }
+            secretDrafts[id] = TypedText.adding(move, to: secretDrafts[id] ?? "")
+            notice = "Your words are kept in Secret move."
+        default:
+            draft = TypedText.adding(text, to: draft)
+        }
     }
 
     /// The text box was tapped while a reply waited or the mic was open: the words so far go in the box to finish

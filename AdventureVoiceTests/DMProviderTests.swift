@@ -345,6 +345,7 @@ final class DMProviderTests: XCTestCase {
 
 @MainActor private final class QuietListener: ListenerPort {
     var isListening = false
+    var transcript = ""
     var silenceTimeout: TimeInterval = 1.8
     var onFinal: ((String) -> Void)?
     var onGaveUp: (() -> Void)?

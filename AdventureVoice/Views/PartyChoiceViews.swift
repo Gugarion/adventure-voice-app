@@ -12,7 +12,7 @@ struct PartyChoiceCard: View {
     var busy = false
     var canGoOn = false                 // the host's "Go on without them"
     var face: (String) -> FaceRecipe? = { _ in nil }       // a player's reaction face recipe, by player id
-    let send: (ChoiceAction) -> Void
+    let submit: (ChoiceAction) -> Bool      // false: it couldn't go, and the words stay in their field
     var goOn: () -> Void = {}
 
     @State private var writing = false
@@ -23,6 +23,7 @@ struct PartyChoiceCard: View {
     @State private var assistText = ""
     @State private var expanded: Set<String> = []     // long options shown whole
 
+    @discardableResult private func send(_ a: ChoiceAction) -> Bool { submit(a) }
     private var myKey: String? { me?.uuidString }
     private var myVote: String? { myKey.flatMap { choice.votes[$0] } }
     private var mine: ChoiceOption? { me.flatMap { choice.added(by: $0) } }
@@ -210,7 +211,7 @@ struct PartyChoiceCard: View {
                 TextField(help ? "How you help \(name(decider))" : "How you get in \(name(decider))'s way", text: $assistText, axis: .vertical)
                     .textFieldStyle(.roundedBorder)
                 // Styled one by one: a one-line limit on the row would squash the text field too.
-                Button("Commit") { send(.assist(help: help, text: assistText)); assistHelp = nil }
+                Button("Commit") { if send(.assist(help: help, text: assistText)) { assistHelp = nil } }
                     .pill()
                     .disabled(assistText.trimmingCharacters(in: .whitespaces).isEmpty || TypedText.isOverLimit(assistText))
                 Button("Cancel", role: .cancel) { assistHelp = nil }.pill()
@@ -249,8 +250,7 @@ struct PartyChoiceCard: View {
                     .textFieldStyle(.roundedBorder)
                 // Styled one by one: a one-line limit on the row would squash the text field too.
                 Button("Add") {
-                    send(.add(optionText))
-                    writing = false
+                    if send(.add(optionText)) { writing = false }
                 }
                 .pill()
                 .disabled(optionText.trimmingCharacters(in: .whitespaces).isEmpty || TypedText.isOverLimit(optionText))
@@ -279,8 +279,7 @@ struct PartyChoiceCard: View {
                     TextField("Meanwhile, I...", text: $meanwhileText, axis: .vertical)
                         .textFieldStyle(.roundedBorder)
                     Button("Save") {
-                        send(.meanwhile(meanwhileText))
-                        editingMeanwhile = false
+                        if send(.meanwhile(meanwhileText)) { editingMeanwhile = false }
                     }
                     .pill()
                     .disabled(TypedText.isOverLimit(meanwhileText))

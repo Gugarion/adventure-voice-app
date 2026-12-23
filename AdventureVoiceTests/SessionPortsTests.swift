@@ -517,6 +517,48 @@ final class SessionPortsTests: XCTestCase {
         XCTAssertGreaterThan(client.asked.count, before, "the same move goes once more")
     }
 
+    func testASecretMoveNobodyTriesAgainGoesBackToItsPlayer() async {
+        settings.dm = CannedClient([])
+        settings.apiKey = "test-key"
+        let session = makeSession()
+        let me = PartyPlayer(name: "Mira")
+        session.updateParty { $0.players = [me, PartyPlayer(name: "Kit")]; $0.activeID = me.id }
+        session.sendSecret(from: me.id, "I pocket the key")
+        await session.turnTask?.value
+        XCTAssertNil(session.secretDrafts[me.id], "Try again still has it")
+        session.error = nil                                   // the message is closed instead
+        XCTAssertEqual(session.secretDrafts[me.id], "I pocket the key")
+        XCTAssertEqual(session.draft, "")
+        XCTAssertNil(session.unsent)
+    }
+
+    func testAMoveFromAnotherPhoneThatFailsGoesBackToThatPhone() async throws {
+        settings.dm = CannedClient([])
+        let session = makeSession()
+        let me = PartyPlayer(name: "Mira")
+        var kit = PartyPlayer(name: "Kit")
+        kit.deviceID = "another-phone"
+        let far = kit
+        session.updateParty { $0.players = [me, far]; $0.activeID = me.id }
+        XCTAssertFalse(session.act(as: far.id, "I climb"), "no key: it isn't taken")
+        settings.apiKey = "test-key"
+        XCTAssertTrue(session.act(as: far.id, "I climb"))
+        await session.turnTask?.value
+        XCTAssertEqual(session.draft, "", "never in this phone's text box")
+        XCTAssertNotNil(session.unsent)
+        session.error = nil
+        XCTAssertTrue(try XCTUnwrap(session.party.player(far.id)?.inbox.last).text.contains("I climb"))
+    }
+
+    func testASpokenConfessionalCutOffNeverLandsInTheTextBox() {
+        let session = makeSession()
+        listener.isListening = true
+        listener.transcript = "Confessional, I miss home"
+        session.typeInstead()
+        XCTAssertEqual(session.draft, "")
+        XCTAssertEqual(session.confessDraft.lowercased(), "i miss home")
+    }
+
     func testAnswersThatWaitedForTheInterviewAllCount() throws {
         settings.dm = CannedClient([])
         settings.apiKey = "test-key"
@@ -531,7 +573,7 @@ final class SessionPortsTests: XCTestCase {
         XCTAssertTrue(session.interviewWaiting.isEmpty)
         // One that arrives after the character is finished isn't dropped without a word.
         session.interviewThinking = []
-        session.updateParty { $0.interviews[me.id.uuidString]?.done = true }
+        session.updateParty { $0.interviews[me.id.uuidString]?.character = CharacterDraft(name: "Mira") }
         session.interviewAnswerFromPhone("She owns a parrot.", by: me.id)
         XCTAssertTrue(try XCTUnwrap(session.party.player(me.id)?.inbox.last).text.contains("She owns a parrot."))
     }
