@@ -460,6 +460,7 @@ struct PlayView: View {
         .onDisappear {
             TourGuide.shared.leave(.host)
             UIApplication.shared.isIdleTimerDisabled = false
+            session.giveBackUnsent()                 // saved now; a joined phone sees it when the story is next open
             session.stopAll()
             session.phoneTable.close()
             session.phoneCloud.disconnect()
@@ -530,7 +531,7 @@ struct PlayView: View {
                     }
                 if !session.draft.isEmpty {
                     Button { session.sendDraft() } label: { Image(systemName: "arrow.up.circle.fill").font(.title) }
-                        .disabled(session.phase == .thinking || TypedText.isOverLimit(session.draft))
+                        .disabled(session.isBusy || TypedText.isOverLimit(session.draft))
                         .accessibilityLabel("Send")
                 }
                 MicButton(state: micState, handsFree: session.handsFreeActive, disabled: session.phase == .thinking,
@@ -721,14 +722,14 @@ private struct EntryView: View {
                 YourCallCard(character: call.player.character.isEmpty ? call.player.name : call.player.character,
                              player: call.player.name, text: call.check.text, alternatives: call.check.alternatives,
                              mine: !session.party.isMultiplayer || session.playsHere(call.player.id),
-                             busy: session.phase == .thinking, canGoOn: session.party.isMultiplayer,
+                             busy: session.isBusy, canGoOn: session.party.isMultiplayer,
                              answer: { session.answerCall($0, by: call.player.id) }, goOn: { session.goOnWithCall() })
             }
             let options = session.options(for: entry)
             if let c = session.party.choice, c.turn == entry.id {
                 PartyChoiceCard(choice: c, me: session.choiceVoter,
                                 names: Dictionary(session.party.players.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }),
-                                busy: session.phase == .thinking, canGoOn: true, face: { session.faceRecipe(player: $0) },
+                                busy: session.isBusy, canGoOn: true, face: { session.faceRecipe(player: $0) },
                                 submit: { a in
                                     guard let id = session.choiceVoter else { return false }
                                     session.choose(a, by: id)
@@ -747,7 +748,7 @@ private struct EntryView: View {
                 let reactor = table && entry.parsed?.playerOptions.isEmpty == true ? session.choiceVoter : nil
                 VStack(alignment: .leading, spacing: 10) {          // the turn's own spacing, outlined as one
                     ForEach(options, id: \.letter) { o in
-                        ReactableOption(option: o, disabled: session.phase == .thinking,
+                        ReactableOption(option: o, disabled: session.isBusy,
                                         reactions: OptionReactions.by(reactions, turn: entry.id, letter: o.letter),
                                         names: names, face: { session.faceRecipe(player: $0) }, me: reactor,
                                         pick: { session.choose(o) },

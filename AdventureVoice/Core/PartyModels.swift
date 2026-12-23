@@ -45,6 +45,21 @@ struct PartyPlayer: Codable, Identifiable, Hashable {
     var aboutMe = ""                // how the player describes their own face, for that
     var myFace: FaceRecipe?         // the player's own face, when they made it by hand
 
+    /// What was edited on the player's page, and nothing else: the DM or the player may have changed the rest since.
+    mutating func takeEdits(from old: PartyPlayer, to new: PartyPlayer) {
+        if new.name != old.name { name = new.name }
+        if new.character != old.character { character = new.character }
+        if new.characterKey != old.characterKey { characterKey = new.characterKey }
+        if new.autopilot != old.autopilot { autopilot = new.autopilot }
+        if new.profile != old.profile { profile = new.profile }
+        if new.hardLines != old.hardLines { hardLines = new.hardLines }
+        if new.dials != old.dials { dials = new.dials }
+        if new.face != old.face { face = new.face }
+        if new.faceOfPlayer != old.faceOfPlayer { faceOfPlayer = new.faceOfPlayer }
+        if new.aboutMe != old.aboutMe { aboutMe = new.aboutMe }
+        if new.myFace != old.myFace { myFace = new.myFace }
+    }
+
     var label: String { character.isEmpty ? name : "\(name) (\(character))" }
     /// The keys the DM may use for this player's own options: character key, character's name (and its first
     /// word) and the player's name, lowercased.

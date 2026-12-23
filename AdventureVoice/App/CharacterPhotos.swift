@@ -58,8 +58,7 @@ extension GameSession {
         }
         guard let file = savePhotoFile(jpeg) else { return }
         deletePhotoFile(p.photo)
-        party.update(id) { $0.photo = file }
-        saveParty()
+        keepParty { $0.update(id) { $0.photo = file } }
         let who = p.character.isEmpty ? "\(p.name)'s character" : p.character
         Task { [weak self] in
             guard let self, let look = await self.lookFromPhoto(jpeg, name: who, currentLook: "") else { return }
@@ -71,8 +70,7 @@ extension GameSession {
         guard let p = party.player(id) else { return }
         if !p.characterKey.isEmpty, visualGuide.entry(p.characterKey)?.photo != nil { removePhoto(key: p.characterKey) }
         deletePhotoFile(p.photo)
-        party.update(id) { $0.photo = nil }
-        saveParty()
+        keepParty { $0.update(id) { $0.photo = nil } }
     }
 
     /// A photo from a player's own phone: checked, made small again, then kept like one taken here.

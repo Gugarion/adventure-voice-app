@@ -52,6 +52,8 @@ enum StoryBackup {
             // Earlier bible versions stay on the phone; the backup carries the current one.
             if path.contains("/bible-history/") || (path.contains("/Universes/") && path.contains("/history/")) { continue }
             if path.contains("/rewind/") { continue }       // undo history stays on this phone
+            // One story may go to somebody else: words not sent yet, secret moves among them, stay here.
+            if story != nil, path.hasSuffix("/unsent.json") { continue }
             guard let rel = relativePath(url), let data = try? Data(contentsOf: url) else { continue }
             files[rel] = data
         }

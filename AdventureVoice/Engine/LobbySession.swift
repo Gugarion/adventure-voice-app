@@ -34,8 +34,7 @@ extension GameSession {
     /// A player who joins a story under way makes their character in an interview of their own.
     func startLateInterview(_ id: UUID) {
         guard party.interviews[id.uuidString] == nil else { return }
-        party.interviews[id.uuidString] = Interview()
-        saveParty()
+        keepParty { $0.interviews[id.uuidString] = Interview() }
         interviewTurn(id)
     }
 
@@ -53,7 +52,7 @@ extension GameSession {
         guard !text.isEmpty, !TypedText.isOverLimit(text), var i = party.interviews[id.uuidString], !i.done,
               !interviewThinking.contains(id) else { return false }
         i.lines.append(InterviewLine(dm: false, text: text))
-        updateParty { $0.interviews[id.uuidString] = i }
+        keepParty { [i] in $0.interviews[id.uuidString] = i }
         interviewTurn(id)
         return true
     }
@@ -72,14 +71,12 @@ extension GameSession {
         guard !waiting.isEmpty else { return }
         if var i = party.interviews[id.uuidString], !i.done {
             i.lines += waiting.map { InterviewLine(dm: false, text: $0) }
-            updateParty { $0.interviews[id.uuidString] = i }
+            keepParty { [i] in $0.interviews[id.uuidString] = i }
             interviewTurn(id)
         } else {
-            party.update(id) { p in
-                p.inbox.append(PrivateBeat(text: "Your character was finished before this arrived, so it isn't part of them yet. "
-                                           + "Tell the DM in the story if it matters:\n\n" + waiting.joined(separator: "\n\n")))
-            }
-            saveParty()
+            giveBack(waiting.joined(separator: "\n\n"), to: id,
+                     "Your character was finished before this arrived, so it isn't part of them yet. "
+                     + "Tell the DM in the story if it matters:")
         }
     }
 
@@ -110,7 +107,7 @@ extension GameSession {
                 guard let self, !text.isEmpty, var now = self.party.interviews[id.uuidString] else { return }
                 now.lines.append(InterviewLine(dm: true, text: text))
                 now.character = LobbyRules.parseCharacter(text)
-                self.updateParty { $0.interviews[id.uuidString] = now }
+                self.keepParty { [now] in $0.interviews[id.uuidString] = now }
                 if let d = now.character { self.interviewDone(id, d) }
             } catch {
                 self?.error = "\(p.name)'s character interview stopped: \(error.localizedDescription)"
@@ -121,15 +118,16 @@ extension GameSession {
     /// A finished interview: the character goes on the player, and the Bonds round starts once everyone's done.
     private func interviewDone(_ id: UUID, _ d: CharacterDraft) {
         guard let p = party.player(id) else { return }
-        party.update(id) { pl in
-            pl.character = d.name
-            if pl.profile.isEmpty { pl.profile = d.summary }
+        keepParty {
+            $0.update(id) { pl in
+                pl.character = d.name
+                if pl.profile.isEmpty { pl.profile = d.summary }
+            }
         }
         if !party.interviewsStart {
             // Joined a story under way: the DM hears with the next message, and the story never waited.
             // The interview itself goes once their arc card is answered.
-            party.notes.append(LobbyRules.lateJoinerNote(d, player: p.name))
-            saveParty()
+            keepParty { $0.notes.append(LobbyRules.lateJoinerNote(d, player: p.name)) }
             return
         }
         saveParty()
@@ -142,7 +140,7 @@ extension GameSession {
         guard interviewsRunning, !isBusy else { return }
         let here = Set(party.present.map(\.id))
         let open = party.interviews.filter { !$0.value.done }.compactMap { UUID(uuidString: $0.key) }.filter { here.contains($0) }
-        guard force || open.isEmpty else { return }
+        guard force || open.isEmpty, hasKey() else { return }
         let made = party.players.compactMap { p in party.interviews[p.id.uuidString]?.character.map { (player: p.name, draft: $0) } }
         let unfinished = party.players.filter { party.interviews[$0.id.uuidString]?.done == false }.map(\.name)
         let saved = party.interviews
@@ -150,7 +148,7 @@ extension GameSession {
         party.interviewsStart = false
         saveParty()
         post(LobbyRules.bondsMessage(made: made, unfinished: unfinished), onFail: { [weak self] in
-            self?.updateParty { $0.interviews = saved; $0.interviewsStart = true }
+            self?.updateParty { $0.interviews.merge(saved) { now, _ in now }; $0.interviewsStart = true }
         })
     }
 

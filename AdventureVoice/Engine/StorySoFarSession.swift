@@ -32,9 +32,8 @@ extension GameSession {
         if TypedText.isOverLimit(raw) { notice = TypedText.tooLong; return }
         guard let text = StorySoFar.cleanCorrection(raw) else { return }
         let p = party.isMultiplayer ? party.player(id) : nil
-        updateParty {
-            $0.corrections.append(StoryCorrection(player: p?.id, name: p?.name ?? "", character: p?.character ?? "", text: text))
-        }
+        let correction = StoryCorrection(player: p?.id, name: p?.name ?? "", character: p?.character ?? "", text: text)
+        keepParty { $0.corrections.append(correction) }
         if let p, !playsHere(p.id) {
             tell("\(p.name) says the story so far isn't right: \u{201C}\(text)\u{201D}. The DM gets it with the next move, or use Apply now in the Codex's Story so far.", opens: .storySoFar)
         } else {
@@ -43,7 +42,7 @@ extension GameSession {
     }
 
     func removeCorrection(_ id: UUID) {
-        updateParty { $0.corrections.removeAll { $0.id == id } }
+        keepParty { $0.corrections.removeAll { $0.id == id } }
     }
 
     /// The waiting corrections, as a hidden note for the message going to the DM now, and cleared. If that turn

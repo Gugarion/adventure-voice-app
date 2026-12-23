@@ -59,6 +59,11 @@ enum VoiceCommand: Equatable {
         "C": ["c", "see", "sea", "si"],
     ]
 
+    /// Whether two words are ways of hearing the same option letter ("see" and "c").
+    static func sameLetter(_ a: String, _ b: String) -> Bool {
+        letters.values.contains { $0.contains(a) && $0.contains(b) }
+    }
+
     /// Reads what was heard. `options` are the letters on screen now. `inCall`: a Your call check-in waits on
     /// this player. `inChoice`: a Party choice is open. `confirming`: a yes or no was just asked for.
     static func parse(_ heard: String, options: [String] = [], inVote: Bool = false, inCall: Bool = false,

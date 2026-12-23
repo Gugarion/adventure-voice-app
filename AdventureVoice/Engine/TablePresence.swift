@@ -85,7 +85,7 @@ extension GameSession {
         let told = r.departed(id, .removed, now: Date())
         presence.rules = r
         if let told { announce(id, told) } else { notice = PresenceChange.removed.text(p.name) }
-        updateParty { party in
+        keepParty { party in
             if let d = p.deviceID, !party.removedPhones.contains(d) { party.removedPhones.append(d) }
             party.update(id) { pl in pl.deviceID = nil; pl.ownTime = false }
         }

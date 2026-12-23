@@ -58,7 +58,8 @@ private final class FakeTable: TableHostPort, CloudHostPort {
     var isOpen = false
     var isConnected = false
     var changes = 0
-    func hasPhone(_ playerID: UUID) -> Bool { false }
+    var phones: Set<UUID> = []
+    func hasPhone(_ playerID: UUID) -> Bool { phones.contains(playerID) }
     func savedTokens(_ story: UUID) -> [String: UUID] { [:] }
     func remove(_ id: UUID) {}
     func checkNow() {}
@@ -141,6 +142,8 @@ final class CannedClient: DMProvider {
     var size = 1200
     /// Something that happens while the DM writes its answer to this request (counted from 1).
     var whileWriting: (@MainActor (Int) -> Void)?
+    /// Something that happens once the answer's words are showing, before it's whole.
+    var whileShowing: (@MainActor () -> Void)?
     init(_ replies: [String]) { self.replies = replies.map(Canned.text) }
     init(canned: [Canned]) { self.replies = canned }
 
@@ -154,6 +157,7 @@ final class CannedClient: DMProvider {
         switch replies.removeFirst() {
         case .text(let text):
             await onText(text)
+            await whileShowing?()
             return DMReply(message: DMMessage(.dm, [.text(text)]), stop: .finished, conversationSize: size)
         case .tools(let calls):
             return DMReply(message: DMMessage(.dm, calls.map(DMPart.toolCall)), stop: .toolUse)
@@ -548,6 +552,356 @@ final class SessionPortsTests: XCTestCase {
         XCTAssertNotNil(session.unsent)
         session.error = nil
         XCTAssertTrue(try XCTUnwrap(session.party.player(far.id)?.inbox.last).text.contains("I climb"))
+    }
+
+    func testAMoveFromAPhoneThatDroppedStillGoesBackToItsPlayer() async throws {
+        settings.dm = CannedClient([])
+        settings.apiKey = "test-key"
+        let session = makeSession()
+        let me = PartyPlayer(name: "Mira"), far = PartyPlayer(name: "Kit")
+        session.updateParty { $0.players = [me, far]; $0.activeID = me.id }
+        table.phones = [far.id]
+        XCTAssertTrue(session.act(as: far.id, "I climb"))
+        table.phones = []                                     // it drops while the DM writes
+        await session.turnTask?.value
+        XCTAssertEqual(try XCTUnwrap(session.unsent).away, true)
+        session.error = nil
+        XCTAssertEqual(session.draft, "")
+        XCTAssertTrue(try XCTUnwrap(session.party.player(far.id)?.inbox.last).text.contains("I climb"))
+    }
+
+    func testWordsGivenBackDuringATurnSurviveItsFailure() async throws {
+        settings.dm = CannedClient([])
+        settings.apiKey = "test-key"
+        let session = makeSession()
+        let me = PartyPlayer(name: "Mira"), kit = PartyPlayer(name: "Kit")
+        session.updateParty { $0.players = [me, kit]; $0.activeID = me.id }
+        XCTAssertTrue(session.act(as: me.id, "I climb"))
+        session.giveBack("I wave", to: kit.id, "Too late:")
+        await session.turnTask?.value
+        let inbox = try XCTUnwrap(session.party.player(kit.id)).inbox
+        XCTAssertEqual(inbox.filter { $0.text.contains("I wave") }.count, 1)
+    }
+
+    func testWhatPlayersDoDuringATurnSurvivesItsFailure() async throws {
+        settings.dm = CannedClient([])
+        settings.apiKey = "test-key"
+        let session = makeSession()
+        let me = PartyPlayer(name: "Mira"), kit = PartyPlayer(name: "Kit"), late = PartyPlayer(name: "Oren", character: "Oren")
+        session.updateParty { $0.players = [me, kit]; $0.activeID = me.id }
+        XCTAssertTrue(session.act(as: me.id, "I climb"))
+        session.confess("I miss home", by: kit.id)
+        session.addCorrection("The lamp was blue", by: kit.id)
+        session.perform(.ownTimeMove(kit.id, "I search the attic"))
+        session.addPlayer(late)
+        await session.turnTask?.value
+        XCTAssertNotNil(session.error)
+        XCTAssertEqual(session.party.notes.filter { $0.contains("I miss home") }.count, 1)
+        XCTAssertEqual(session.party.corrections.map(\.text), ["The lamp was blue"])
+        XCTAssertEqual(session.party.ownTimeMoves[kit.id.uuidString], "I search the attic")
+        XCTAssertEqual(session.party.players.map(\.name), ["Mira", "Kit", "Oren"])
+        XCTAssertEqual(store.party(for: session.story).players.count, 3)
+    }
+
+    func testUnsentWordsAreThereWhenTheStoryOpensAgain() {
+        let session = makeSession()
+        let kit = UUID()
+        session.draft = "I lift the lantern and"
+        session.secretDrafts[kit] = "I pocket the key"
+        session.confessDrafts[nil] = "I miss home"
+        session.stopAll()
+        let again = reopened(session)
+        XCTAssertEqual(again.draft, "I lift the lantern and")
+        XCTAssertEqual(again.secretDrafts, [kit: "I pocket the key"])
+        XCTAssertEqual(again.confessDrafts[nil], "I miss home")
+        again.draft = ""
+        again.secretDrafts = [:]
+        again.confessDrafts = [:]
+        again.stopAll()
+        XCTAssertTrue(store.unsentWords(for: again.story).isEmpty)
+    }
+
+    func testAMoveStoppedByLeavingTheStoryIsStillThere() async {
+        settings.dm = CannedClient([])
+        settings.apiKey = "test-key"
+        let session = makeSession()
+        session.send("I open the red door")
+        let turn = session.turnTask
+        session.stopAll()
+        await turn?.value
+        XCTAssertEqual(reopened(session).draft, "I open the red door")
+    }
+
+    func testTheAppsOwnMessagesNeverLandInTheTextBox() async {
+        settings.dm = CannedClient([])
+        settings.apiKey = "test-key"
+        let session = makeSession()
+        let me = PartyPlayer(name: "Mira")
+        session.updateParty { $0.players = [me, PartyPlayer(name: "Kit")]; $0.activeID = me.id }
+        session.sendOwnTimeRound(actors: [me.id])
+        await session.turnTask?.value
+        XCTAssertEqual(session.draft, "")
+        XCTAssertNotNil(session.retryFailed)
+        XCTAssertTrue(GameSession.isHiddenMove("Everyone has reacted."))
+    }
+
+    func testASecretMoveSentAgainByRedoStaysSecret() async {
+        settings.dm = CannedClient([])
+        settings.apiKey = "test-key"
+        let session = makeSession()
+        let me = PartyPlayer(name: "Mira")
+        session.updateParty { $0.players = [me, PartyPlayer(name: "Kit")]; $0.activeID = me.id }
+        session.post("[[secret from Mira]] I pocket the key", actors: [me.id], words: "I pocket the key")
+        await session.turnTask?.value
+        session.error = nil                                   // the message is closed without "Try again"
+        XCTAssertEqual(session.draft, "")
+        XCTAssertEqual(session.secretDrafts[me.id], "I pocket the key")
+    }
+
+    private func reopened(_ s: GameSession) -> GameSession {
+        GameSession(story: s.story, settings: settings, narrator: narrator, listener: listener, table: table,
+                    cloud: cloud, platform: platform, pictures: pictures,
+                    records: SessionRecords(usage: usage, telemetry: stats, once: flags), store: store)
+    }
+
+    /// A session with a turn on its way that will fail: Mira and Kit at the table, Mira's move sent.
+    private func sessionInAFailingTurn(ownTime: String? = nil) -> (GameSession, PartyPlayer, PartyPlayer) {
+        settings.dm = CannedClient([])
+        settings.apiKey = "test-key"
+        let session = makeSession()
+        let me = PartyPlayer(name: "Mira"), kit = PartyPlayer(name: "Kit")
+        session.updateParty { $0.players = [me, kit]; $0.activeID = me.id }
+        if let ownTime { session.perform(.ownTimeMove(kit.id, ownTime)) }
+        session.post("I climb", speaker: me, actors: [me.id])
+        return (session, me, kit)
+    }
+
+    func testAMoveOnItsWayIsThereWhenTheAppClosesMidTurn() async {
+        settings.dm = CannedClient([])
+        settings.apiKey = "test-key"
+        let solo = makeSession()
+        solo.send("I open the red door")
+        XCTAssertEqual(solo.draft, "")
+        let again = reopened(solo)                            // the app closed before the turn ended
+        XCTAssertEqual(again.draft, "I open the red door")
+        XCTAssertTrue(store.unsentWords(for: again.story).moves.isEmpty, "given back once")
+        await solo.turnTask?.value
+    }
+
+    func testAMoveClosedOnAfterAToolRoundIsNotInTheStoryTwice() async throws {
+        let client = CannedClient(canned: [.tools([rulesCall]), .text("The door opens.\n\nA) Go\nB) Stay\nC) Talk")])
+        settings.dm = client
+        settings.apiKey = "test-key"
+        let solo = makeSession()
+        var again: GameSession?
+        client.whileWriting = { request in if request == 2 { again = self.reopened(solo) } }
+        solo.send("I open the red door")
+        await solo.turnTask?.value
+        let opened = try XCTUnwrap(again)
+        XCTAssertEqual(opened.draft, "I open the red door")
+        XCTAssertTrue(opened.messages.isEmpty, "the half-finished turn is gone")
+    }
+
+    func testNothingIsSentWhileTheAnswerIsStillComingIn() async {
+        let client = CannedClient(["The door opens.\n\nA) Go\nB) Stay\nC) Talk"])
+        settings.dm = client
+        settings.apiKey = "test-key"
+        let solo = makeSession()
+        client.whileShowing = { solo.send("I look around") }
+        solo.send("I open the red door")
+        await solo.turnTask?.value
+        XCTAssertEqual(client.requests.count, 1)
+        XCTAssertEqual(solo.draft, "I look around", "it waits in the box")
+        XCTAssertFalse(solo.isBusy)
+    }
+
+    func testARoundStaysWhenThereIsNoKeyToSendItWith() {
+        settings.apiKey = ""
+        let session = makeSession()
+        let me = PartyPlayer(name: "Mira"), kit = PartyPlayer(name: "Kit")
+        session.updateParty { $0.players = [me, kit]; $0.activeID = me.id }
+        session.declarations = [me.id: "I hold the gate", kit.id: "I climb the wall"]
+        session.resolveEncounter()
+        XCTAssertEqual(session.declarations.count, 2)
+        XCTAssertNotNil(session.error)
+    }
+
+    func testAMoveWhosePlayerLeftComesBackToTheHost() {
+        let session = makeSession()
+        session.updateParty { $0.players = [PartyPlayer(name: "Mira")] }
+        session.giveBack(UnsentMove(player: UUID(), words: "I climb the wall", secret: false, away: true))
+        XCTAssertEqual(session.draft, "I climb the wall")
+        session.giveBack(UnsentMove(player: UUID(), words: "I pocket the key", secret: true, away: true))
+        XCTAssertEqual(session.draft, "I climb the wall", "a secret is never shown to the host")
+        XCTAssertNotNil(session.notice)
+    }
+
+    func testASecretMoveGoesBackToItsPlayerAfterTheAppCloses() async {
+        settings.dm = CannedClient([])
+        settings.apiKey = "test-key"
+        let session = makeSession()
+        let me = PartyPlayer(name: "Mira")
+        session.updateParty { $0.players = [me, PartyPlayer(name: "Kit")]; $0.activeID = me.id }
+        session.sendSecret(from: me.id, "I pocket the key")
+        let again = reopened(session)
+        XCTAssertEqual(again.draft, "")
+        XCTAssertEqual(again.secretDrafts[me.id], "I pocket the key")
+        await session.turnTask?.value
+    }
+
+    func testAMoveFromAnotherPhoneGoesBackToItsPlayerAfterTheAppCloses() async {
+        settings.dm = CannedClient([])
+        settings.apiKey = "test-key"
+        let session = makeSession()
+        let me = PartyPlayer(name: "Mira"), kit = PartyPlayer(name: "Kit")
+        session.updateParty { $0.players = [me, kit]; $0.activeID = me.id }
+        table.phones = [kit.id]
+        session.post("I wave", speaker: kit, actors: [kit.id])
+        func waves(_ s: GameSession) -> Int {
+            s.party.player(kit.id)?.inbox.filter { $0.text.contains("I wave") }.count ?? 0
+        }
+        let again = reopened(session)
+        XCTAssertEqual(again.draft, "")
+        XCTAssertEqual(waves(again), 1)
+        XCTAssertEqual(waves(reopened(again)), 1, "given back once")
+        await session.turnTask?.value
+    }
+
+    func testAMoveThatArrivedIsNotGivenBack() async {
+        settings.dm = CannedClient(["You climb.\n\nA) Go on\nB) Rest\nC) Look back"])
+        settings.apiKey = "test-key"
+        let session = makeSession()
+        session.send("I climb")
+        await session.turnTask?.value
+        XCTAssertNil(session.error)
+        XCTAssertTrue(store.unsentWords(for: session.story).isEmpty)
+        XCTAssertEqual(reopened(session).draft, "")
+    }
+
+    func testASecretMoveLeavesItsDraftWhenOnlyTheSpacingDiffers() async {
+        settings.dm = CannedClient([])
+        settings.apiKey = "test-key"
+        let session = makeSession()
+        let me = PartyPlayer(name: "Mira")
+        session.updateParty { $0.players = [me, PartyPlayer(name: "Kit")]; $0.activeID = me.id }
+        session.secretDrafts[me.id] = "I pocket the key \n"
+        session.sendSecret(from: me.id, "I pocket the key")
+        XCTAssertNil(session.secretDrafts[me.id])
+        await session.turnTask?.value
+    }
+
+    func testChangesToPlayersDuringATurnSurviveItsFailure() async {
+        let (session, me, kit) = sessionInAFailingTurn()
+        var edited = session.party.player(me.id)!
+        edited.name = "Mirabel"
+        edited.hardLines = "No spiders"
+        session.updatePlayer(edited)
+        session.perform(.limits(kit.id, dials: [:], hardLines: "No drowning", autopilot: "Hides"))
+        session.setPresent(kit.id, false)
+        await session.turnTask?.value
+        XCTAssertNotNil(session.error)
+        XCTAssertEqual(session.party.player(me.id)?.name, "Mirabel")
+        XCTAssertEqual(session.party.player(me.id)?.hardLines, "No spiders")
+        XCTAssertEqual(session.party.player(me.id)?.turns, 0, "the failed turn doesn't count")
+        XCTAssertEqual(session.party.player(kit.id)?.hardLines, "No drowning")
+        XCTAssertEqual(session.party.player(kit.id)?.present, false)
+        XCTAssertEqual(session.party.notes.filter { $0.contains("stepped away") }.count, 1)
+    }
+
+    func testAPlayerRemovedDuringATurnStaysRemovedWhenItFails() async {
+        let (session, _, kit) = sessionInAFailingTurn()
+        session.removePlayer(kit.id)
+        await session.turnTask?.value
+        XCTAssertNil(session.party.player(kit.id))
+    }
+
+    func testASecondOwnTimeMoveDoesNotReplaceTheOneThatFailed() async {
+        let (session, _, kit) = sessionInAFailingTurn(ownTime: "I search the attic")
+        session.perform(.ownTimeMove(kit.id, "I climb down"))
+        await session.turnTask?.value
+        XCTAssertEqual(session.party.ownTimeMoves[kit.id.uuidString], "I search the attic\nI climb down")
+    }
+
+    func testMovesOfAFailedRoundJoinTheNewerOnes() {
+        let session = makeSession()
+        let me = PartyPlayer(name: "Mira"), kit = PartyPlayer(name: "Kit")
+        session.updateParty { $0.players = [me, kit] }
+        session.declarations = [me.id: "I duck"]
+        session.putMovesBack([me.id: "I climb", kit.id: "I wave", UUID(): "gone"])
+        XCTAssertEqual(session.declarations, [me.id: "I climb\nI duck", kit.id: "I wave"])
+    }
+
+    func testAnswersGivenWhileTheBondsAreWrittenSurviveAFailure() async {
+        settings.dm = CannedClient([])
+        settings.apiKey = "test-key"
+        let session = makeSession()
+        let me = PartyPlayer(name: "Mira"), kit = PartyPlayer(name: "Kit")
+        var first = Interview(), newer = Interview()
+        first.character = CharacterDraft(name: "Mira")
+        newer.character = CharacterDraft(name: "Kit the Bold")
+        session.updateParty { $0.players = [me, kit]; $0.interviews = [me.id.uuidString: first] }
+        session.finishInterviews(force: true)
+        session.keepParty { $0.interviews[kit.id.uuidString] = newer }
+        await session.turnTask?.value
+        XCTAssertEqual(session.party.interviews[me.id.uuidString]?.character?.name, "Mira")
+        XCTAssertEqual(session.party.interviews[kit.id.uuidString]?.character?.name, "Kit the Bold")
+    }
+
+    func testNothingIsSavedForADeletedStory() {
+        let session = makeSession()
+        store.delete(session.story)
+        session.draft = "I wait"
+        session.saveUnsent()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: store.dir(session.story).path))
+    }
+
+    func testARedoneSecretMoveKeepsItsWords() async throws {
+        let turn = "You wait.\n\nA) Go on\nB) Rest\nC) Look back"
+        settings.dm = CannedClient([turn, turn])
+        settings.apiKey = "test-key"
+        let session = makeSession()
+        let me = PartyPlayer(name: "Mira")
+        session.updateParty { $0.players = [me, PartyPlayer(name: "Kit")]; $0.activeID = me.id }
+        session.post("I climb", speaker: me, actors: [me.id])
+        await session.turnTask?.value
+        // Sent directly: while the table votes, `sendSecret` makes it part of the vote instead.
+        session.post("[[secret from Mira]] I pocket the key", actors: [me.id], words: "I pocket the key")
+        await session.turnTask?.value
+        XCTAssertNil(session.error)
+        let point = try XCTUnwrap(session.rewindList.last)
+        session.performUndo(point.id, redo: true)             // no reply is left, so this one fails
+        await session.turnTask?.value
+        XCTAssertNotNil(session.error)
+        session.error = nil
+        XCTAssertEqual(session.draft, "")
+        XCTAssertEqual(session.secretDrafts[me.id], "I pocket the key")
+    }
+
+    func testAnEarlierSecretMoveSurvivesTheNextOne() async {
+        settings.dm = CannedClient([])
+        settings.apiKey = "test-key"
+        let session = makeSession()
+        let me = PartyPlayer(name: "Mira")
+        session.updateParty { $0.players = [me, PartyPlayer(name: "Kit")]; $0.activeID = me.id }
+        session.sendSecret(from: me.id, "I pocket the key")
+        await session.turnTask?.value
+        session.secretDrafts[me.id] = "I hide"
+        session.sendSecret(from: me.id, "I hide")
+        XCTAssertEqual(session.secretDrafts[me.id], "I pocket the key", "the first one is kept, the second is on its way")
+        await session.turnTask?.value
+    }
+
+    func testTheSameMoveSentAgainDoesNotComeBackToo() async {
+        settings.dm = CannedClient([])
+        settings.apiKey = "test-key"
+        let session = makeSession()
+        let me = PartyPlayer(name: "Mira")
+        session.updateParty { $0.players = [me, PartyPlayer(name: "Kit")]; $0.activeID = me.id }
+        session.sendSecret(from: me.id, "I pocket the key")
+        await session.turnTask?.value
+        session.sendSecret(from: me.id, "I pocket the key")
+        XCTAssertNil(session.secretDrafts[me.id])
+        await session.turnTask?.value
     }
 
     func testASpokenConfessionalCutOffNeverLandsInTheTextBox() {

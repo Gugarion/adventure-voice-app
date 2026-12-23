@@ -436,7 +436,7 @@ struct PrivateScreenView: View {
                                     if !beat.read || beat.id == player.privateBeats.last?.id {
                                         ForEach(beat.options, id: \.self) { o in
                                             Button(o) { session.markRead(screen.playerID); session.sendSecret(from: screen.playerID, o) }
-                                                .disabled(session.phase == .thinking)
+                                                .disabled(session.isBusy)
                                         }
                                     }
                                 }
@@ -450,9 +450,8 @@ struct PrivateScreenView: View {
                                 let t = reply.trimmingCharacters(in: .whitespacesAndNewlines)
                                 if !screen.composing { session.markRead(screen.playerID) }
                                 session.sendSecret(from: screen.playerID, t)
-                                if session.privateScreen == nil { session.secretDrafts[screen.playerID] = nil }      // on its way
                             }
-                            .disabled(reply.trimmingCharacters(in: .whitespaces).isEmpty || session.phase == .thinking
+                            .disabled(reply.trimmingCharacters(in: .whitespaces).isEmpty || session.isBusy
                                       || TypedText.isOverLimit(reply))
                         } footer: {
                             Text("The others see nothing of it, unless their characters could notice.")

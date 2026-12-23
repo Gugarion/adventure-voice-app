@@ -28,6 +28,7 @@ extension GameSession {
         error = nil
         let rollback = messages.count
         let partyBefore = party, notesBefore = hostNotes, rulesBefore = rulesWaiting
+        playerChanges = []
         // Undo right after it puts back the options before it and the waiting items with them.
         pendingPoint = makeRestorePoint(text: ApplyNow.tag, speaker: nil, actors: [], hostNotes: notesBefore)
         pendingPoint?.point.label = "Apply now"
@@ -43,8 +44,7 @@ extension GameSession {
         turnFromHost = true
         let failed: @MainActor () -> Void = { [weak self] in
             guard let self else { return }
-            self.party = partyBefore
-            self.saveParty()
+            self.putPartyBack(partyBefore)
             self.hostNotes = notesBefore + self.hostNotes
             self.store.saveHostNotes(self.hostNotes, for: self.story)
             self.rulesWaiting = rulesBefore || self.rulesWaiting

@@ -65,20 +65,20 @@ extension GameSession {
     func setFace(_ recipe: FaceRecipe?, forPlayer id: UUID) {
         guard let p = party.player(id) else { return }
         let ofPlayer = p.faceOfPlayer && (recipe != nil || p.myFace != nil)
-        party.update(id) { if ofPlayer { $0.myFace = recipe?.normalized() } else { $0.face = recipe?.normalized() } }
-        saveParty()
+        keepParty { $0.update(id) { if ofPlayer { $0.myFace = recipe?.normalized() } else { $0.face = recipe?.normalized() } } }
     }
 
     /// A player chose whose face their reactions show, themself or their character, and how they describe
     /// themself. A new description replaces a face of themself made by hand from the old one.
     func setFaceSource(ofPlayer: Bool, about: String, forPlayer id: UUID) {
-        guard let p = party.player(id) else { return }
+        guard party.player(id) != nil else { return }
         let about = ReactionFaceRules.cleanAboutMe(about)
-        party.update(id) {
-            $0.faceOfPlayer = ofPlayer
-            if about != p.aboutMe { $0.aboutMe = about; $0.myFace = nil }
+        keepParty {
+            $0.update(id) {
+                $0.faceOfPlayer = ofPlayer
+                if about != $0.aboutMe { $0.aboutMe = about; $0.myFace = nil }
+            }
         }
-        saveParty()
     }
 
     /// Reaction faces used to be painted. What that left in this story's art folder (the faces, the photos

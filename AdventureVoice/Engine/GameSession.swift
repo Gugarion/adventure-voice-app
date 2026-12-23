@@ -51,12 +51,16 @@ final class GameSession: ObservableObject {
     var retryFailed: (() -> Void)?
     /// The failed turn's words, when they can't wait in the text box everyone sees: a secret move, or a move from
     /// another phone. Without a "Try again" they go back to their player.
-    struct UnsentMove { var player: UUID; var words: String; var secret: Bool }
     var unsent: UnsentMove?
+    /// The words of the turn the DM is writing now, saved until it's in (see `UnsentWords.moves`).
+    var sending: UnsentMove?
+    var sendingFrom = 0                          // where that turn starts in the conversation
+    /// What players changed since the last turn began (see `keepParty`).
+    var playerChanges: [(inout Party) -> Void] = []
     /// Secret moves being written on this phone, by player.
-    @Published var secretDrafts: [UUID: String] = [:]
+    @Published var secretDrafts: [UUID: String] = [:] { didSet { unsentChanged() } }
     /// Confessionals being written on this phone, by player.
-    @Published var confessDrafts: [UUID?: String] = [:]
+    @Published var confessDrafts: [UUID?: String] = [:] { didSet { unsentChanged() } }
     /// The one of whoever would tell it now.
     var confessDraft: String {
         get { confessDrafts[retoucher?.id] ?? "" }
@@ -66,7 +70,10 @@ final class GameSession: ObservableObject {
     var retryOnReturn = false
     /// A failed turn was already sent again by itself once; the next try is the player's.
     var autoRetried = false
-    @Published var draft = ""                                // typed reply box
+    @Published var draft = "" { didSet { unsentChanged() } } // typed reply box
+    /// The unsent words as last saved, and the save that waits for a pause in the typing.
+    var savedUnsent = UnsentWords()
+    var unsentSave: Task<Void, Never>?
     @Published var handsFreeActive: Bool {
         didSet {
             if settings.handsFree != handsFreeActive { settings.handsFree = handsFreeActive }
@@ -179,6 +186,11 @@ final class GameSession: ObservableObject {
         self.world = store.world(for: story)          // moves an older story's lore over the first time
         self.worldSpoilers = store.worldSpoilers(for: story)
         self.hostNotes = store.hostNotes(for: story)
+        let unsentWords = store.unsentWords(for: story)
+        self.savedUnsent = unsentWords
+        self.draft = unsentWords.draft
+        self.secretDrafts = unsentWords.secretMoves
+        self.confessDrafts = unsentWords.confessions
         _ = store.planting(for: story)                // a story started before plantings were kept gets one now
         store.moveOldPronunciations(for: story)
         self.pronunciations = store.pronunciations(for: story)
@@ -210,6 +222,19 @@ final class GameSession: ObservableObject {
         }
         tidyScenePictures()                 // older stories kept every repaint (RepaintRules)
         platform.attach(self)
+        // The app closed in the middle of a turn: its words go back to whoever wrote them.
+        var waiting = unsentWords.moves
+        if let start = unsentWords.turnStart, start < messages.count {
+            if messages.last?.role == .dm {
+                waiting.removeLast()                            // the whole answer was saved just before it closed
+            } else {
+                messages = Array(messages.prefix(start))        // half a turn: the words would be in the story twice
+                store.saveMessages(messages, for: story, chapter: story.chapter)
+                rebuildEntries()
+            }
+        }
+        for move in waiting { giveBack(move) }
+        saveUnsent()
     }
 
     /// The player came back to the app: collect pictures the PC finished meanwhile, and catch up.
@@ -388,9 +413,11 @@ final class GameSession: ObservableObject {
         narrator.stop()
         listener.stop()
         phase = .idle
+        saveUnsent()
     }
 
     func beginNextChapter() {
+        guard !turnRunning else { return }
         stopAll()
         story.chapter += 1
         story.chapterComplete = false
@@ -404,10 +431,16 @@ final class GameSession: ObservableObject {
 
     func choose(_ option: TurnOption) { send("\(option.letter)) \(option.text)", typed: false) }
 
+    /// Checked before anything a player made is cleared to go: without a key nothing is sent.
+    func hasKey() -> Bool {
+        if settings.apiKey.isEmpty { error = "Add your Anthropic API key in Settings first." }
+        return !settings.apiKey.isEmpty
+    }
+
     /// The error banner's "Try again": sends the words a failed turn gave back.
     func retryTurn() {
-        if unsent != nil && (phase == .thinking || settings.apiKey.isEmpty) {       // it waits for its moment
-            notice = phase == .thinking ? "The DM is still writing. Try again when the turn arrives." : "Add your Anthropic API key in Settings first."
+        if unsent != nil && (isBusy || settings.apiKey.isEmpty) {       // it waits for its moment
+            notice = isBusy ? "The DM is still writing. Try again when the turn arrives." : "Add your Anthropic API key in Settings first."
             return
         }
         let retry = retryFailed ?? { [weak self] in self?.sendDraft() }
@@ -450,9 +483,10 @@ final class GameSession: ObservableObject {
     func send(_ said: String, typed: Bool = true) {
         func refuse(_ why: String) { if typed { hold(said, why) } else { notice = why } }
         func postNow(_ text: String, speaker: PartyPlayer? = nil, actors: [UUID] = []) {
-            if phase == .thinking { refuse("The DM is still writing. Send it when the turn arrives."); return }
+            if isBusy { refuse("The DM is still writing. Send it when the turn arrives."); return }
             if settings.apiKey.isEmpty && typed { hold(said, "Your words are in the text box.") }
-            post(text, speaker: speaker, actors: actors)                 // without a key it only says so
+            // Words that only look like one of the app's own messages are still the player's.
+            post(text, speaker: speaker, actors: actors, words: Self.isHiddenMove(text) ? text : nil)   // without a key it only says so
         }
         if inLobby { refuse("Start the story from the lobby first."); return }
         if TypedText.isOverLimit(said) { refuse(TypedText.tooLong); return }
@@ -466,7 +500,7 @@ final class GameSession: ObservableObject {
         if let call = pendingCall {                                      // a check-in waits on its player's answer
             if party.isMultiplayer && !playsHere(call.player.id) {
                 refuse("The story is waiting on \(call.player.name)'s call.")
-            } else if phase == .thinking || settings.apiKey.isEmpty {
+            } else if isBusy || settings.apiKey.isEmpty {
                 postNow(text)
             } else {
                 answerCall(text, by: call.player.id)
@@ -493,22 +527,34 @@ final class GameSession: ObservableObject {
 
     /// Sends a message to the DM. In multiplayer it goes with a hidden note on who is at the table,
     /// and the speaker's name in front of their words.
-    func post(_ text: String, speaker: PartyPlayer? = nil, actors: [UUID] = [], onFail: (() -> Void)? = nil) {
-        guard phase != .thinking else { return }
+    /// `words`: what the player wrote, when `text` says it in the app's own form. `away`: it came from another phone
+    /// (worked out now, because that phone may be gone by the time the turn fails).
+    func post(_ text: String, speaker: PartyPlayer? = nil, actors: [UUID] = [], words typed: String? = nil,
+              away: Bool? = nil, onFail: (() -> Void)? = nil) {
+        guard !isBusy else { return }
+        let player = speaker?.id ?? actors.first
+        let away = away ?? player.map { !playsHere($0) } ?? false
         keepWaitingWords()
         cancelPendingSend()
         cancelAutoListen()
-        guard !settings.apiKey.isEmpty else { error = "Add your Anthropic API key in Settings first."; return }
+        guard hasKey() else { return }
         listener.stop()
         narrator.stop()
+        sendingAgain(typed ?? text, by: player)
+        // The player's own words in this message, if it has any: chapter starts and table messages have none.
+        let own: UnsentMove? = (typed ?? (Self.isHiddenMove(text) ? nil : text)).flatMap { words in
+            text.hasPrefix("[[your call]]") && YourCallRules.isOK(words) ? nil
+                : UnsentMove(player: player, words: words, secret: text.hasPrefix("[[secret from "), away: away)
+        }
         error = nil
         let rollbackPoint = messages.count
         logMove(text, by: speaker?.id)               // before the turn, so it reads the options it answers
         let partyBefore = party
+        playerChanges = []
         let notesBefore = hostNotes
         let rulesBefore = rulesWaiting
         rulesWaiting = false                         // the rules go with every turn as its standing block
-        pendingPoint = makeRestorePoint(text: text, speaker: speaker, actors: actors, hostNotes: notesBefore)
+        pendingPoint = makeRestorePoint(text: text, speaker: speaker, actors: actors, hostNotes: notesBefore, words: typed)
         // The host's out-of-game changes ride along, hidden, with whatever goes to the DM next.
         let hostBlocks: [DMPart] = hostNotes.isEmpty ? [] : [.text(
             "[[host note]] The host of this game, speaking out of game, asks for these changes. Work them into the story from here on where they fit, without mentioning this note: "
@@ -551,8 +597,7 @@ final class GameSession: ObservableObject {
         let failed: @MainActor () -> Void = { [weak self] in
             guard let self else { return }
             self.unlogTurn(from: rollbackPoint)
-            self.party = partyBefore
-            self.saveParty()
+            self.putPartyBack(partyBefore)
             if !notesBefore.isEmpty {
                 self.hostNotes = notesBefore + self.hostNotes
                 self.store.saveHostNotes(self.hostNotes, for: self.story)
@@ -560,32 +605,33 @@ final class GameSession: ObservableObject {
             self.rulesWaiting = rulesBefore || self.rulesWaiting
             if let onFail {
                 onFail()
-            } else if let speaker, !self.playsHere(speaker.id) {
-                // A move from another phone never lands in this phone's text box.
-                self.unsent = UnsentMove(player: speaker.id, words: text, secret: false)
-                self.retryFailed = { [weak self] in
-                    self?.unsent = nil
-                    self?.post(text, speaker: speaker, actors: actors)
-                }
-            } else if !text.hasPrefix("Begin Chapter") && !text.hasPrefix("[[") {
+            } else if !away, !Self.isHiddenMove(text) {
                 // The words go back in the box, over anything typed since. Left as they were, "Try again" sends
                 // just them, from the same player, and what was typed since stays in the box.
                 self.draft = TypedText.adding(self.draft, to: text)
                 self.retryFailed = { [weak self] in
                     guard let self else { return }
-                    guard self.phase != .thinking, !self.settings.apiKey.isEmpty,
+                    guard !self.isBusy, !self.settings.apiKey.isEmpty,
                           let rest = TypedText.removing(text, from: self.draft) else { self.sendDraft(); return }
                     self.draft = rest
                     self.post(text, speaker: speaker, actors: actors)
                 }
             } else {
-                // A chapter start or a table message: sent again just as it was.
-                self.retryFailed = { [weak self] in self?.post(text, speaker: speaker, actors: actors) }
+                // A chapter start, a table message, or a move from another phone, which never lands in this phone's
+                // text box: sent again just as it was. If it isn't, the player's own words go back to them.
+                if let own { self.unsent = own }
+                self.retryFailed = { [weak self] in
+                    self?.unsent = nil
+                    self?.post(text, speaker: speaker, actors: actors, words: typed, away: away)
+                }
             }
         }
         // The DM may answer a secret move with private beats only; every other turn needs narration.
         let secret = text.hasPrefix("[[secret from ")
         let table = party.isMultiplayer
+        sending = own
+        sendingFrom = rollbackPoint
+        saveUnsent()                                 // now: the app may be closed before the turn ends
         turnTask = Task { await runTurn(rollbackTo: rollbackPoint, table: table, requireNarration: !secret, onFail: failed) }
     }
 
@@ -624,6 +670,9 @@ final class GameSession: ObservableObject {
             autoRetried = false
             retryOnReturn = false
             store.saveMessages(messages, for: story, chapter: story.chapter)
+            sending = nil                             // the words are in the story now
+            saveUnsent()
+            turnRunning = false                       // the reply is whole: the table may answer it
             story.lobby = nil                         // the story is under way, whoever's words started it
             store.save(story)
             finishUniverseUpdate()                    // an update's Undo lasts until the next turn
@@ -658,8 +707,11 @@ final class GameSession: ObservableObject {
             let cancelled = error is CancellationError || (error as? URLError)?.code == .cancelled
             if !cancelled { self.error = error.localizedDescription }
             retryFailed = nil
+            turnRunning = false                       // before a retry, which may start at once
             onFail()
+            sending = nil                             // `onFail` has put the words where they wait
             if cancelled { giveBackUnsent() }         // stopped on purpose: there's no "Try again"
+            saveUnsent()                              // now: the story may already be closed
             turnFailed = !cancelled && retryFailed != nil
             let away = appPresence() != .active
             retryOnReturn = turnFailed && !autoRetried && (away || TurnRecovery.isConnectionLoss(error))

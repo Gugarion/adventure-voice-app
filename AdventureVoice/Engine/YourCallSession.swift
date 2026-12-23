@@ -11,13 +11,17 @@ extension GameSession {
     }
 
     /// The player answered their check-in: OK, one of the alternatives, or their own words.
-    func answerCall(_ text: String, by id: UUID) {
-        guard let call = pendingCall, call.player.id == id else { return }
+    /// False when it can't go now: the caller keeps the words.
+    @discardableResult
+    func answerCall(_ text: String, by id: UUID) -> Bool {
+        guard let call = pendingCall, call.player.id == id, !isBusy else { return false }
+        guard !settings.apiKey.isEmpty else { error = "Add your Anthropic API key in Settings first."; return false }
         let p = call.player
         let message = YourCallRules.answer(text, by: party.isMultiplayer ? p.label : (p.character.isEmpty ? p.name : p.character),
                                            check: call.check)
         logEvent(.yourCall, player: id, text.isEmpty ? "OK" : text)
-        post(message, speaker: party.isMultiplayer ? p : nil, actors: [id])
+        post(message, speaker: party.isMultiplayer ? p : nil, actors: [id], words: text.isEmpty ? "OK" : text)
+        return true
     }
 
     /// The host goes on without the player's answer: the DM goes ahead as it planned.
@@ -106,7 +110,7 @@ extension GameSession {
 
     /// A note for the DM with the next message: a table note at a table, a hidden note in a solo story.
     func tellDM(_ note: String) {
-        if party.isMultiplayer { updateParty { $0.notes.append(note) } } else { addHostNote(note) }
+        if party.isMultiplayer { keepParty { $0.notes.append(note) } } else { addHostNote(note) }
     }
 
     private func rewrite(_ passage: String, character: String, fix: String) async throws -> String {
@@ -145,12 +149,13 @@ extension GameSession {
     func setArc(_ card: ArcCard?, for id: UUID) {
         guard let p = party.player(id) else { return }
         let changed = p.arc != card
-        party.update(id) { $0.arc = card.flatMap { $0.isEmpty ? nil : $0 }; $0.arcOffered = true }
-        if !party.interviewsStart, party.interviews[id.uuidString]?.done == true { party.interviews[id.uuidString] = nil }
-        if changed, let card, !card.isEmpty, p.arcOffered || p.arc != nil {
-            party.notes.append("\(p.name) rewrote \(p.character.isEmpty ? "their character" : p.character)'s arc card.")
+        keepParty { party in
+            party.update(id) { $0.arc = card.flatMap { $0.isEmpty ? nil : $0 }; $0.arcOffered = true }
+            if !party.interviewsStart, party.interviews[id.uuidString]?.done == true { party.interviews[id.uuidString] = nil }
+            if changed, let card, !card.isEmpty, p.arcOffered || p.arc != nil {
+                party.notes.append("\(p.name) rewrote \(p.character.isEmpty ? "their character" : p.character)'s arc card.")
+            }
         }
-        saveParty()
         logEvent(.arc, player: id, card.map { $0.isEmpty ? "skipped" : "set" } ?? "skipped")
     }
 

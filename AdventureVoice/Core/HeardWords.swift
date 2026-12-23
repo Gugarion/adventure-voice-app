@@ -34,6 +34,14 @@ struct HeardWords: Equatable {
     static func startsOver(_ text: String, after old: String, paused: Bool, final: Bool = false) -> Bool {
         let o = plain(old).split(separator: " "), t = plain(text).split(separator: " ")
         guard !o.isEmpty, !t.isEmpty else { return false }
+        // The last word on a short reply often comes after a pause and spells it differently ("see" and "C").
+        // Two different short words ("Wait", then "Run") are both kept.
+        if final, paused, o.count <= 3, t.count == o.count {
+            // When the words before it are the same, only the last one tells ("go north", "go south").
+            let same = o.dropLast().elementsEqual(t.dropLast())
+            let a = same ? o.suffix(1).map { $0 } : o, b = same ? t.suffix(1).map { $0 } : t
+            return cover(of: a, by: b) < 0.7 && !VoiceCommand.sameLetter(a.joined(), b.joined())
+        }
         if paused {
             // A few words share too many letters with anything longer ("I run", "I turn around"): only the same
             // words with more after them, or about the same length, are a better guess.

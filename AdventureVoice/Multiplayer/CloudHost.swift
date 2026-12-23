@@ -286,9 +286,9 @@ extension GameSession {
             let elsewhere = party.player(id).map { $0.deviceID != nil && $0.deviceID != m.phone } ?? false
             guard TableMoveRules.canClaim(id, party: party, heldByAnotherPhone: elsewhere), let p = party.player(id) else { return true }
             for other in party.players where other.deviceID == m.phone && other.id != id {
-                updateParty { party in party.update(other.id) { pl in pl.deviceID = nil; pl.ownTime = false } }
+                keepParty { party in party.update(other.id) { pl in pl.deviceID = nil; pl.ownTime = false } }
             }
-            updateParty { party in
+            keepParty { party in
                 party.update(id) { pl in pl.deviceID = m.phone; pl.ownTime = !live }
                 if !live { party.update(id) { pl in pl.present = false } }
                 party.notes.append(live ? "\(p.name) is now playing live from their own phone."
@@ -306,7 +306,7 @@ extension GameSession {
             guard let p = mine else { return true }
             if live { setPresent(p.id, false) }
             presenceDeparted(p.id, .left)
-            updateParty { party in party.update(p.id) { pl in pl.deviceID = nil; pl.ownTime = false } }
+            keepParty { party in party.update(p.id) { pl in pl.deviceID = nil; pl.ownTime = false } }
         default:
             // Everything a player does at the table follows the same rules as nearby.
             // Pictures and voices go through the table's own files in iCloud instead of requests.

@@ -5,7 +5,8 @@ import Foundation
 extension GameSession {
     /// Messages that aren't a player's own words, so they aren't given back in the text box when undone.
     static func isHiddenMove(_ text: String) -> Bool {
-        ["[[", "Begin Chapter", "Moves this round:", "Plans for ", "Montage lines for ", "Reconciliation", "The players on their own time have moved."]
+        ["[[", "Begin Chapter", "Moves this round:", "Plans for ", "Montage lines for ", "Reconciliation", "The players on their own time have moved.",
+         "Everyone has reacted."]
             .contains { text.hasPrefix($0) }
     }
 
@@ -16,7 +17,8 @@ extension GameSession {
     var canUndo: Bool { !rewindList.isEmpty && phase != .thinking && !turnRunning && undoProposal == nil }
 
     /// The state just before a move, taken as it goes to the DM. The first chapter's opening has none.
-    func makeRestorePoint(text: String, speaker: PartyPlayer?, actors: [UUID], hostNotes notes: [String])
+    func makeRestorePoint(text: String, speaker: PartyPlayer?, actors: [UUID], hostNotes notes: [String],
+                          words: String? = nil)
         -> (point: RestorePoint, bible: String, universeBible: String?)? {
         var meta = story
         var count = messages.count
@@ -38,7 +40,7 @@ extension GameSession {
                                  sent: text, story: meta, messageCount: count, lastMessage: last,
                                  bible: RewindRules.digest(bible), universeBible: universe.map { RewindRules.digest($0) },
                                  party: party, guide: visualGuide, world: world, pronunciations: pronunciations,
-                                 illustrations: illustrations, hostNotes: notes)
+                                 illustrations: illustrations, hostNotes: notes, words: words)
         return (point, bible, universe)
     }
 
@@ -190,7 +192,7 @@ extension GameSession {
             } else if point.sent.hasPrefix("Begin Chapter") && story.chapterComplete {
                 beginNextChapter()
             } else {
-                post(point.sent, speaker: who, actors: point.actors)
+                post(point.sent, speaker: who, actors: point.actors, words: point.words)
             }
             return
         }
@@ -201,7 +203,7 @@ extension GameSession {
                 notice = "Stepped back. \(who.name)'s move was taken back; they can send it again."
             } else {
                 if let who { party.activeID = who.id; saveParty() }
-                draft = move
+                draft = TypedText.adding(draft, to: move)
             }
         }
     }

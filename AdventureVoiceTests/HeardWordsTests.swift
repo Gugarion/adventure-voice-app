@@ -29,6 +29,25 @@ final class HeardWordsTests: XCTestCase {
         XCTAssertEqual(h.text, "Wait here the lantern is still burning the lantern goes out", "the same opening again after a pause")
     }
 
+    func testTheLastWordOnAShortReplyAfterAPauseIsNotDoubled() {
+        for (guess, last) in [("see", "C."), ("be", "B."), ("option see", "Option C."), ("OK", "Okay.")] {
+            var h = HeardWords()
+            h.hear(guess)
+            h.hear(last, afterPause: true, final: true)
+            XCTAssertEqual(h.text, last)
+        }
+    }
+
+    func testTwoShortRepliesAroundAPauseAreBothKept() {
+        for (first, second) in [("Wait", "Run"), ("No", "Go"), ("open door", "take rope"), ("North", "South"), ("Run", "Gun"), ("Yes", "Yet"),
+                                ("go north", "go south"), ("open the door", "open the book")] {
+            var h = HeardWords()
+            h.hear(first)
+            h.hear(second, afterPause: true, final: true)
+            XCTAssertEqual(h.text, first + " " + second)
+        }
+    }
+
     func testAGuessThatCarriesOnAfterAPauseIsNotDoubled() {
         var h = HeardWords()
         h.hear("I open the red door")

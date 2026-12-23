@@ -848,7 +848,7 @@ extension GameSession {
                       taken: p.id == party.hostID || taken(p.id), host: p.id == party.hostID, ownTime: p.ownTime)
         }
         var state = TableState(storyID: story.id, title: story.title, chapter: story.chapter, entries: shown,
-                          live: live.body, busy: phase == .thinking, seats: seats,
+                          live: live.body, busy: isBusy, seats: seats,
                           mode: party.mode, spotlight: party.spotlightID, reaction: party.reaction,
                           you: party.player(playerID),
                           yourMove: playerID.flatMap { declarations[$0] ?? party.ownTimeMoves[$0.uuidString] },

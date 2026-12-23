@@ -10,7 +10,7 @@ struct YourCallCard: View {
     let mine: Bool
     var busy = false
     var canGoOn = false
-    let answer: (String) -> Void
+    let answer: (String) -> Bool                // false: it couldn't go, and typed words stay in the box
     var goOn: () -> Void = {}
     @State private var instead = ""
 
@@ -19,11 +19,11 @@ struct YourCallCard: View {
             Text(mine ? "Your call" : "\(player)'s call").font(.caption).bold().foregroundStyle(.secondary)
             Text(text).font(.callout)
             if mine {
-                Button("OK", systemImage: "checkmark") { answer("OK") }
+                Button("OK", systemImage: "checkmark") { _ = answer("OK") }
                     .pill(prominent: true)
                     .disabled(busy)
                 ForEach(alternatives, id: \.letter) { o in
-                    Button { answer("\(o.letter)) \(o.text)") } label: {
+                    Button { _ = answer("\(o.letter)) \(o.text)") } label: {
                         HStack(alignment: .top) {
                             OptionLetter(o.letter)
                             Text(o.text).multilineTextAlignment(.leading)
@@ -38,7 +38,7 @@ struct YourCallCard: View {
                 HStack {
                     TextField("Or what \(character) does instead", text: $instead, axis: .vertical)
                         .textFieldStyle(.roundedBorder)
-                    Button("Send") { answer(instead); instead = "" }
+                    Button("Send") { if answer(instead) { instead = "" } }
                         .disabled(busy || instead.trimmingCharacters(in: .whitespaces).isEmpty || TypedText.isOverLimit(instead))
                 }
                 .font(.callout)

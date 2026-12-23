@@ -5,11 +5,26 @@ import Foundation
 extension GameSession {
     func saveParty() { store.saveParty(party, for: story) }
 
-    var isBusy: Bool { phase == .thinking }
+    var isBusy: Bool { phase == .thinking || turnRunning }     // also while the DM's words are still coming in
 
     /// Changes the party and saves it. Every change outside the session goes through here.
     func updateParty(_ change: (inout Party) -> Void) {
         change(&party)
+        saveParty()
+    }
+
+    /// A change a player made, which has nothing to do with the turn the DM may be writing: if that turn fails and
+    /// the party is put back as it was, the change is made again on top. Nothing a player said is lost with it.
+    func keepParty(_ change: @escaping (inout Party) -> Void) {
+        playerChanges.append(change)             // the list empties as a turn starts
+        updateParty(change)
+    }
+
+    /// The party as it was before a turn that failed, with what players changed since.
+    func putPartyBack(_ before: Party) {
+        party = before
+        for change in playerChanges { change(&party) }
+        playerChanges = []
         saveParty()
     }
 
@@ -25,7 +40,7 @@ extension GameSession {
         if inLobby || interviewsRunning { return false }       // it waits for the host, or for everyone's character
         if let call = pendingCall {
             // A check-in waits on its own player; anyone else's move waits for it.
-            guard call.player.id == id else { return false }
+            guard call.player.id == id, !isBusy, !settings.apiKey.isEmpty else { return false }
             answerCall(text, by: id)
             return true
         }
@@ -86,27 +101,28 @@ extension GameSession {
 
     func addPlayer(_ p: PartyPlayer) {
         let wasEmpty = party.players.isEmpty
-        party.players.append(p)
-        if !wasEmpty {
-            if party.players.count == 2, let host = party.players.first {
-                party.notes.append("\(Party.nowMultiplayer) \(host.name) has been playing so far. Record who plays which character with update_party.")
-            }
+        var notes: [String] = []
+        if party.players.count == 1, let host = party.players.first {
+            notes.append("\(Party.nowMultiplayer) \(host.name) has been playing so far. Record who plays which character with update_party.")
         }
-        if party.activeID == nil { party.activeID = p.id }
         // A newcomer without a character makes one in a private interview (with everyone else at the start of
         // the story; on their own in a story under way). In the lobby it waits until the setup is done.
         let settingUp = store.bible(for: story).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let interview = !wasEmpty && p.character.isEmpty && !messages.isEmpty && (!settingUp || interviewsRunning)
         if !wasEmpty && !p.character.isEmpty {
-            party.notes.append("\(p.name) just joined the table, playing \(p.character). Bring them in with a short entrance.")
+            notes.append("\(p.name) just joined the table, playing \(p.character). Bring them in with a short entrance.")
         } else if !wasEmpty && !interview && !messages.isEmpty {
-            party.notes.append("\(p.name) just joined the table while the story is being set up. Include them in the setup; if the setup isn't heading for private interviews, run a short session zero for their character in [brackets] and record it with update_party.")
+            notes.append("\(p.name) just joined the table while the story is being set up. Include them in the setup; if the setup isn't heading for private interviews, run a short session zero for their character in [brackets] and record it with update_party.")
         } else if interview && !interviewsRunning {
-            party.notes.append("\(p.name) just joined the table and is making a character in a private interview; you'll hear about it soon. Keep the scene open for them.")
+            notes.append("\(p.name) just joined the table and is making a character in a private interview; you'll hear about it soon. Keep the scene open for them.")
         }
-        saveParty()
+        keepParty { [notes] party in
+            party.players.append(p)
+            party.notes += notes
+            if party.activeID == nil { party.activeID = p.id }
+        }
         if interview {
-            if interviewsRunning { party.interviews[p.id.uuidString] = Interview(); saveParty(); interviewTurn(p.id) }
+            if interviewsRunning { keepParty { $0.interviews[p.id.uuidString] = Interview() }; interviewTurn(p.id) }
             else { startLateInterview(p.id) }
         }
         linkCharacters()                            // their character's story-guide entry, for their reaction faces
@@ -157,39 +173,43 @@ extension GameSession {
     /// The host wasn't in the list yet: add them, playing the main character, at the top.
     func addHost(named name: String) {
         let main = mainCharacter
-        for j in party.players.indices where party.players[j].character == main?.name {
-            party.players[j].character = ""
-            party.players[j].characterKey = ""
-        }
         let p = PartyPlayer(name: name, character: main?.name ?? "", characterKey: main?.key ?? "")
-        party.players.insert(p, at: 0)
-        if party.isMultiplayer {
-            party.notes.append("\(name) plays \(p.character.isEmpty ? "the story's main character" : p.character), the character played so far, from the host phone. Anyone else who was listed as playing that character needs a character of their own.")
+        keepParty { party in
+            for j in party.players.indices where party.players[j].character == main?.name {
+                party.players[j].character = ""
+                party.players[j].characterKey = ""
+            }
+            party.players.insert(p, at: 0)
+            if party.isMultiplayer {
+                party.notes.append("\(name) plays \(p.character.isEmpty ? "the story's main character" : p.character), the character played so far, from the host phone. Anyone else who was listed as playing that character needs a character of their own.")
+            }
+            if party.activeID == nil { party.activeID = p.id }
         }
-        if party.activeID == nil { party.activeID = p.id }
         Self.hostName = name
-        saveParty()
     }
 
     func updatePlayer(_ p: PartyPlayer) {
         if p.id == party.hostID, !p.name.isEmpty { Self.hostName = p.name }
-        if let old = party.player(p.id)?.name { party.renameArrival(old, to: p.name) }
-        party.update(p.id) { $0 = p }
-        saveParty()
+        guard let old = party.player(p.id) else { return }
+        keepParty { party in
+            party.renameArrival(old.name, to: p.name)
+            party.update(p.id) { $0.takeEdits(from: old, to: p) }
+        }
         linkCharacters()                            // a new character: their reaction faces follow it
     }
 
     func removePlayer(_ id: UUID) {
         guard let p = party.player(id) else { return }
-        party.players.removeAll { $0.id == id }
-        if party.activeID == id { party.activeID = party.present.first?.id }
-        let unheard = party.dropArrival(of: p.name)
         let opened = !messages.isEmpty || story.chapter > 1
-        if !unheard, opened, !party.players.isEmpty {        // in a story gone solo, soloNotes sends it
-            party.notes.append(Party.goodbye(p))
+        keepParty { party in
+            party.players.removeAll { $0.id == id }
+            if party.activeID == id { party.activeID = party.present.first?.id }
+            let unheard = party.dropArrival(of: p.name)
+            if !unheard, opened, !party.players.isEmpty {    // in a story gone solo, soloNotes sends it
+                party.notes.append(Party.goodbye(p))
+            }
         }
         declarations[id] = nil
-        saveParty()
         if let file = p.photo, CharacterPhotoRules.isPhotoFile(file) {     // a photo still waiting for their character
             try? FileManager.default.removeItem(at: store.imageURL(file, story: story))
         }
@@ -198,15 +218,14 @@ extension GameSession {
 
     func setPresent(_ id: UUID, _ present: Bool) {
         guard let p = party.player(id), p.present != present else { return }
-        party.update(id) { $0.present = present }
-        party.notes.append(present
-            ? "\(p.name) is back. Catch them up in a sentence or two, then bring up anything held for them."
-            : "\(p.name) stepped away. Keep their character with the group on autopilot.")
-        if !present {
-            declarations[id] = nil
-            if party.activeID == id { party.activeID = party.present.first?.id }
+        keepParty { party in
+            party.update(id) { $0.present = present }
+            party.notes.append(present
+                ? "\(p.name) is back. Catch them up in a sentence or two, then bring up anything held for them."
+                : "\(p.name) stepped away. Keep their character with the group on autopilot.")
+            if !present, party.activeID == id { party.activeID = party.present.first?.id }
         }
-        saveParty()
+        if !present { declarations[id] = nil }
         if !present { presenceDeparted(id, .away) }      // told on every phone if they don't come back soon
         settleChoice()                                   // a round never waits on someone who left
         finishInterviews()
@@ -286,7 +305,7 @@ extension GameSession {
 
     /// Sends this round's moves together, even if not everyone has declared.
     func resolveEncounter() {
-        guard !declarations.isEmpty, phase != .thinking else { return }
+        guard !declarations.isEmpty, !isBusy, hasKey() else { return }
         let moves = declarations
         let text = TableMoveRules.roundMessage(party, moves: moves)
         declarations = [:]
@@ -298,12 +317,19 @@ extension GameSession {
             party.mode = .narrative
             party.planSpan = nil
             post(text, actors: Array(moves.keys), onFail: { [weak self] in
-                self?.declarations = moves
+                self?.putMovesBack(moves)
                 self?.updateParty { $0.mode = mode; $0.planSpan = span }
             })
             return
         }
-        post(text, actors: Array(moves.keys), onFail: { [weak self] in self?.declarations = moves })
+        post(text, actors: Array(moves.keys), onFail: { [weak self] in self?.putMovesBack(moves) })
+    }
+
+    /// The moves of a round that didn't reach the DM, together with whatever players declared since.
+    func putMovesBack(_ moves: [UUID: String]) {
+        for (id, move) in moves where party.player(id) != nil {
+            declarations[id] = TypedText.adding(declarations[id] ?? "", to: move)
+        }
     }
 
     // MARK: Reaction beats
@@ -406,26 +432,56 @@ extension GameSession {
         if inLobby { notice = "Start the story from the lobby first."; return }
         // Whatever can't go now stays on the private screen, which closes only once the move is on its way.
         if TypedText.isOverLimit(typed) { notice = TypedText.tooLong; return }
-        if party.choice == nil && phase == .thinking { notice = "The DM is still writing. Send it when the turn arrives."; return }
+        if party.choice == nil && isBusy { notice = "The DM is still writing. Send it when the turn arrives."; return }
         if party.choice == nil && settings.apiKey.isEmpty { notice = "Add your Anthropic API key in Settings first."; return }
+        if let c = party.choice, !p.present, c.decider != id, !c.voters.contains(id) {
+            notice = "The table is voting without \(p.name). Send it when the vote is over."; return
+        }
         let text = TypedText.clean(typed)
         privateScreen = nil
+        // Only what's going now leaves the screen's draft, and before an earlier move's words can come back to it.
+        func trimmed(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
+        if let kept = secretDrafts[id], trimmed(TypedText.clean(kept)) == trimmed(text) { secretDrafts[id] = nil }
+        sendingAgain(text, by: id)
         // During a Party choice a secret move is that player's Meanwhile move, so it doesn't end the vote.
         if party.choice != nil { choose(.meanwhile(text), by: id); return }
         postSecret("[[secret from \(p.name)]] \(p.label) does this in secret, so only they and the DM know: " + TypedText.marked(text, by: p.label), from: id, words: text)
     }
 
     /// When it fails, "Try again" sends the same words once more, without showing them to whoever holds the phone.
-    private func postSecret(_ message: String, from id: UUID, words: String) {
-        post(message, actors: [id], onFail: { [weak self] in
+    private func postSecret(_ message: String, from id: UUID, words: String, away: Bool? = nil) {
+        let away = away ?? !playsHere(id)         // now: that phone may be gone by the time it fails
+        post(message, actors: [id], words: words, away: away, onFail: { [weak self] in
             guard let self else { return }
             if self.error != nil { self.error = "A secret move didn't go through. Try again sends it once more." }
-            self.unsent = UnsentMove(player: id, words: words, secret: true)
+            self.unsent = UnsentMove(player: id, words: words, secret: true, away: away)
             self.retryFailed = { [weak self] in
                 self?.unsent = nil                // the retry carries the words
-                self?.postSecret(message, from: id, words: words)
+                self?.postSecret(message, from: id, words: words, away: away)
             }
         })
+    }
+
+    /// The words of a move that failed are on their way once more, typed or tapped again by the same player: they
+    /// don't come back as well.
+    func sendingAgain(_ words: String, by id: UUID?) {
+        if let u = unsent, u.player == id, u.words == words { unsent = nil }
+    }
+
+    /// Saves the unsent words once the typing pauses.
+    func unsentChanged() {
+        guard unsentSave == nil else { return }
+        unsentSave = Task { try? await Task.sleep(for: .seconds(0.5)); self.saveUnsent() }
+    }
+
+    func saveUnsent() {
+        unsentSave?.cancel()
+        unsentSave = nil
+        let now = UnsentWords(draft: draft, secrets: secretDrafts, confessions: confessDrafts,
+                              moves: [unsent, sending].compactMap { $0 }, turnStart: sending == nil ? nil : sendingFrom)
+        guard now != savedUnsent else { return }
+        savedUnsent = now
+        store.saveUnsentWords(now, for: story)
     }
 
     /// "Try again" wasn't used, or the turn was stopped: the words go back to whoever wrote them, and nobody else
@@ -435,10 +491,21 @@ extension GameSession {
         unsent = nil
         retryFailed = nil
         repeats = RepeatGuard()                  // the same words may be sent again
-        if !playsHere(u.player) {
-            giveBack(u.words, to: u.player, "This didn't reach the DM. Send it again if it still fits:")
-        } else if u.secret {
-            secretDrafts[u.player] = TypedText.adding(secretDrafts[u.player] ?? "", to: u.words)
+        giveBack(u)
+        saveUnsent()                             // it isn't waiting any more: opening the story doesn't give it back again
+    }
+
+    func giveBack(_ u: UnsentMove) {
+        // Its player has left the table meanwhile: the host gets the words, unless they were a secret.
+        if let id = u.player, party.player(id) == nil {
+            if u.secret { notice = "A secret move from a player who left didn't go." }
+            else { draft = TypedText.adding(draft, to: u.words) }
+            return
+        }
+        if u.away, let id = u.player {
+            giveBack(u.words, to: id, "This didn't reach the DM. Send it again if it still fits:")
+        } else if u.secret, let id = u.player {
+            secretDrafts[id] = TypedText.adding(secretDrafts[id] ?? "", to: u.words)
             notice = "A move didn't go. Its words are kept in Secret move."
         } else {
             draft = TypedText.adding(draft, to: u.words)
@@ -457,8 +524,9 @@ extension GameSession {
     }
 
     func markRead(_ id: UUID) {
-        party.update(id) { p in for i in p.inbox.indices { p.inbox[i].read = true } }
-        saveParty()
+        let seen = Set((party.player(id)?.unread ?? []).map(\.id))      // not one that comes later
+        guard !seen.isEmpty else { return }
+        keepParty { $0.update(id) { p in for i in p.inbox.indices where seen.contains(p.inbox[i].id) { p.inbox[i].read = true } } }
     }
 
     /// Closes the private screen and shows the next player's, or carries on.

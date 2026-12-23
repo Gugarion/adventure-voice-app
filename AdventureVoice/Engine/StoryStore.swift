@@ -615,6 +615,18 @@ final class StoryStore {
         write(n, dir(s).appendingPathComponent("host-notes.json"))
     }
 
+    /// Words written but not sent yet, so leaving the story never loses them.
+    func unsentWords(for s: StoryMeta) -> UnsentWords {
+        read(UnsentWords.self, dir(s).appendingPathComponent("unsent.json")) ?? UnsentWords()
+    }
+
+    func saveUnsentWords(_ w: UnsentWords, for s: StoryMeta) {
+        let url = dir(s).appendingPathComponent("unsent.json")
+        if w.isEmpty { try? FileManager.default.removeItem(at: url); return }
+        guard FileManager.default.fileExists(atPath: dir(s).path) else { return }     // the story was deleted
+        write(w, url)
+    }
+
     /// What happened at the table: options, moves, votes, reactions, undos (see TableLog).
     func events(for s: StoryMeta) -> [TableEvent] {
         read([TableEvent].self, dir(s).appendingPathComponent("events.json")) ?? []

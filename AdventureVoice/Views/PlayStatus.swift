@@ -110,7 +110,7 @@ struct HostStatusStrip: View {
         let party = session.party
         guard party.isMultiplayer, party.reaction == nil else { return out }
         let goOn = StatusLine.Action(title: "Go on without them") { session.resolveEncounter() }
-        let canGoOn = !session.declarations.isEmpty && session.phase != .thinking
+        let canGoOn = !session.declarations.isEmpty && !session.isBusy
         if party.mode.isOneShot || party.mode == .encounter {
             let waiting = TableMoveRules.waitingFor(party, declared: Set(session.declarations.keys)).map(\.name)
             let title = party.mode == .encounter

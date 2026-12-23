@@ -98,7 +98,12 @@ extension GameSession {
         default:
             break
         }
-        updateParty { $0.choice = c }
+        // The action, not the round as it is now: a turn that fails puts the earlier round back, and this goes on it.
+        keepParty { party in
+            guard party.choice?.turn == c.turn else { return }
+            if c.voters.contains(id), party.choice?.voters.contains(id) == false { party.choice?.voters.append(id) }
+            party.choice?.apply(action, by: id)
+        }
         if case .add = action { summarizeLongOptions() }
         settleChoice()
     }

@@ -41,8 +41,22 @@ extension TableMove {
 extension GameSession {
     /// Words that couldn't be used go back to the player who wrote them, on their own phone, with why.
     func giveBack(_ words: String, to id: UUID, _ why: String) {
-        party.update(id) { $0.inbox.append(PrivateBeat(text: why + "\n\n" + words)) }
-        saveParty()
+        let beat = PrivateBeat(text: why + "\n\n" + words)
+        keepParty { $0.update(id) { $0.inbox.append(beat) } }
+    }
+
+    /// A move made between turns replaces that player's last one. If one was already on its way in a turn that fails,
+    /// both are kept.
+    private func keepOwnTime(_ moves: WritableKeyPath<Party, [String: String]>, _ text: String, by id: UUID) {
+        let key = id.uuidString
+        let replaced = party[keyPath: moves][key]
+        updateParty { $0[keyPath: moves][key] = text }
+        playerChanges.append {
+            let was = $0[keyPath: moves][key] ?? ""
+            // Without the one this replaces, whether it stands alone or after the move that failed.
+            let kept = replaced.map { old in was == old ? "" : was.hasSuffix("\n" + old) ? String(was.dropLast(old.count + 1)) : was } ?? was
+            $0[keyPath: moves][key] = TypedText.adding(text, to: kept)
+        }
     }
 
     /// Does what TableMoveRules decided. Returns false when the DM is busy and the move has to wait.
@@ -62,19 +76,19 @@ extension GameSession {
             sendSecret(from: id, text)
         case .ownTimeMove(let id, let text):
             logMove(text, by: id)
-            updateParty { $0.ownTimeMoves[id.uuidString] = text }
+            keepOwnTime(\.ownTimeMoves, text, by: id)
         case .ownTimeSecret(let id, let text):
-            updateParty { $0.ownTimeSecrets[id.uuidString] = text }
+            keepOwnTime(\.ownTimeSecrets, text, by: id)
         case .react(let id, let answer):
             react(id, answer)
         case .requestSkip(let id):
             requestSkip(by: id)
         case .ownTimeSkip(let id):
-            updateParty { $0.ownTimeSkips.append(id.uuidString) }
+            keepParty { $0.ownTimeSkips.append(id.uuidString) }
         case .voteSkip(let id, let yes):
             voteSkip(id, yes)
         case .ownTimeSkipVote(let id, let yes):
-            updateParty { party in
+            keepParty { party in
                 party.ownTimeSkips.removeAll { $0 == id.uuidString }
                 if yes { party.ownTimeSkips.append(id.uuidString) }
             }
@@ -88,13 +102,13 @@ extension GameSession {
             if here { presenceArrived(id) }
         case .setOwnTime(let id, let here):
             guard let p = party.player(id) else { break }
-            updateParty { party in
+            keepParty { party in
                 party.update(id) { pl in pl.ownTime = here }
                 party.notes.append(here ? "\(p.name) is playing on their own time again."
                                         : "\(p.name) is taking a break. Keep their character with the group on autopilot.")
             }
         case .limits(let id, let dials, let hardLines, let autopilot):
-            updateParty { party in party.update(id) { pl in pl.dials = dials; pl.hardLines = hardLines; pl.autopilot = autopilot } }
+            keepParty { party in party.update(id) { pl in pl.dials = dials; pl.hardLines = hardLines; pl.autopilot = autopilot } }
         case .objectUndo(let id):
             objectToUndo(by: id)
         case .agreeUndo(let id):

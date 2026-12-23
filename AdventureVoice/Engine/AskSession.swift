@@ -85,16 +85,18 @@ extension GameSession {
             do { answer = try await self.askDM(q, term: (t ?? "").isEmpty ? nil : t, asker: id) }
             catch { answer = "The DM couldn't answer just now (\(error.localizedDescription)). Try again in a moment." }
             self.answering.remove(id)
-            self.party.update(id) { p in
-                p.inbox.append(PrivateBeat(text: answer, read: true, question: t.map { "Look up: \($0)" } ?? q))
-                // Keep the last 20 answers.
-                let asked = p.inbox.filter { $0.question != nil }
-                if asked.count > 20 {
-                    let drop = Set(asked.prefix(asked.count - 20).map(\.id))
-                    p.inbox.removeAll { drop.contains($0.id) }
+            let beat = PrivateBeat(text: answer, read: true, question: t.map { "Look up: \($0)" } ?? q)
+            self.keepParty { party in
+                party.update(id) { p in
+                    p.inbox.append(beat)
+                    // Keep the last 20 answers.
+                    let asked = p.inbox.filter { $0.question != nil }
+                    if asked.count > 20 {
+                        let drop = Set(asked.prefix(asked.count - 20).map(\.id))
+                        p.inbox.removeAll { drop.contains($0.id) }
+                    }
                 }
             }
-            self.saveParty()
             if var more = self.questionsWaiting.removeValue(forKey: id) {
                 let next = more.removeFirst()
                 if !more.isEmpty { self.questionsWaiting[id] = more }

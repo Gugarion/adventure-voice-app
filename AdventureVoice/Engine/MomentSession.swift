@@ -45,12 +45,12 @@ extension GameSession {
         logMove(text, by: id)
         let waiting = rc.players.filter { $0.present && declarations[$0.id] == nil }
         if let next = waiting.first(where: { playsHere($0.id) }) { party.activeID = next.id; saveParty() }
-        guard waiting.isEmpty, !isBusy else { return }
+        guard waiting.isEmpty, !isBusy, hasKey() else { return }
         let moves = rc.players.compactMap { p in declarations[p.id].map { (label: p.label, move: $0) } }
         let actors = Array(declarations.keys)
         let kept = declarations
         declarations = [:]
-        post(TogetherRules.reconcileMessage(moves, clash: rc.text), actors: actors, onFail: { [weak self] in self?.declarations = kept })
+        post(TogetherRules.reconcileMessage(moves, clash: rc.text), actors: actors, onFail: { [weak self] in self?.putMovesBack(kept) })
     }
 }
 

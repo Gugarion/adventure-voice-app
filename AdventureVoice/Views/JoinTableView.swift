@@ -609,7 +609,7 @@ struct GuestPlayView: View {
                 if let call = state.call, e.id == state.entries.last?.id {
                     YourCallCard(character: call.character.isEmpty ? call.name : call.character, player: call.name,
                                  text: call.text, alternatives: call.alternatives.map { TurnOption(letter: $0.letter, text: $0.text) },
-                                 mine: call.player == me?.id, busy: state.busy, answer: { guest.say($0) })
+                                 mine: call.player == me?.id, busy: state.busy, answer: { _ = guest.say($0); return true })   // say() keeps what can't go
                 } else if let c = state.choice, c.turn == e.id {
                     // On their own time a player answers with their move for the round, not a vote.
                     PartyChoiceCard(choice: c, me: guest.votesLive ? me?.id : nil,
