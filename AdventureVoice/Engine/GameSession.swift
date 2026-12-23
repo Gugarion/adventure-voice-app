@@ -87,6 +87,7 @@ final class GameSession: ObservableObject {
     /// Every entry that applies here (this story's, its universe's, every story's); the voices use `effective`.
     @Published private(set) var pronunciations: [Pronunciation] { didSet { narrator.pronunciations = Pronunciation.effective(pronunciations) } }
     var answering: Set<UUID> = []                    // players whose question is being answered now
+    var questionsWaiting: [UUID: [(question: String, term: String?)]] = [:]      // and what they asked meanwhile
     var voiceSetCache: (set: TableVoiceSet, key: Int)?       // the voices other phones get (TableVoices.swift)
     var pendingAction: (() -> Void)?
     var pendingDraft = ""
@@ -95,7 +96,7 @@ final class GameSession: ObservableObject {
     var skipTimer: Task<Void, Never>?
     var planTimer: Task<Void, Never>?
     @Published var interviewThinking: Set<UUID> = []     // private character interviews waiting on the DM
-    var interviewWaiting: [UUID: String] = [:]          // answers from other phones that came while the DM was writing
+    var interviewWaiting: [UUID: [String]] = [:]        // answers from other phones that came while the DM was writing
     var summarizing: Set<String> = []                   // long added options being summed up (option id + text)
     var choiceTimer: Task<Void, Never>?                  // a Party choice round's time limit, when the host set one
     @Published var planEnds: Date?                       // a live planning round resolves itself at this time
@@ -367,6 +368,7 @@ final class GameSession: ObservableObject {
     }
 
     func stopAll() {
+        keepWaitingWords()
         cancelPendingSend()
         cancelAutoListen()
         turnTask?.cancel()
@@ -421,8 +423,7 @@ final class GameSession: ObservableObject {
     /// Words that can't go right now wait in the text box, whole, with the reason. Nothing a player typed or said
     /// is ever dropped or cut.
     func hold(_ text: String, _ why: String) {
-        if draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { draft = text }
-        else if !draft.contains(text) { draft += "\n" + text }
+        draft = TypedText.adding(text, to: draft)
         notice = why
     }
 
@@ -476,6 +477,7 @@ final class GameSession: ObservableObject {
     /// and the speaker's name in front of their words.
     func post(_ text: String, speaker: PartyPlayer? = nil, actors: [UUID] = [], onFail: (() -> Void)? = nil) {
         guard phase != .thinking else { return }
+        keepWaitingWords()
         cancelPendingSend()
         cancelAutoListen()
         guard !settings.apiKey.isEmpty else { error = "Add your Anthropic API key in Settings first."; return }
@@ -541,8 +543,16 @@ final class GameSession: ObservableObject {
             if let onFail {
                 onFail()
             } else if !text.hasPrefix("Begin Chapter") && !text.hasPrefix("[[") {
-                self.draft = text
-                self.retryFailed = { [weak self] in self?.sendDraft() }
+                // The words go back in the box, over anything typed since. Left as they were, "Try again" sends
+                // just them, from the same player, and what was typed since stays in the box.
+                self.draft = TypedText.adding(self.draft, to: text)
+                self.retryFailed = { [weak self] in
+                    guard let self else { return }
+                    guard self.phase != .thinking, !self.settings.apiKey.isEmpty,
+                          let rest = TypedText.removing(text, from: self.draft) else { self.sendDraft(); return }
+                    self.draft = rest
+                    self.post(text, speaker: speaker, actors: actors)
+                }
             } else {
                 // A chapter start or a table message: sent again just as it was.
                 self.retryFailed = { [weak self] in self?.post(text, speaker: speaker, actors: actors) }
@@ -728,6 +738,8 @@ final class GameSession: ObservableObject {
     }
 
     func previewVoice(_ profile: VoiceProfile, name: String) {
+        keepWaitingWords()
+        cancelPendingSend()
         listener.stop()
         if phase == .speaking { phase = .idle }    // a preview shouldn't start hands-free listening afterwards
         narrator.repos = settings.ttsRepos
@@ -851,6 +863,8 @@ extension GameSession {
 
     /// Says the term in the narrator's voice the way this entry (as it's being edited) says it.
     func hearPronunciation(_ p: Pronunciation) {
+        keepWaitingWords()
+        cancelPendingSend()
         listener.stop()
         if phase == .speaking { phase = .idle }
         narrator.repos = settings.ttsRepos

@@ -6,6 +6,7 @@ extension TableGuest {
     /// Called once from init.
     func setUpTalk() {
         talk.onHeard = { [weak self] heard in self?.heard(heard) }
+        talk.onKeep = { [weak self] words in self?.keep(words) }
         talk.beforeListening = { [weak self] in self?.narrator.stop() }
         talk.onSending = { [weak self] in self?.narrator.sayBrief("Sending.") }
         talk.onProblem = { [weak self] text in
@@ -26,37 +27,40 @@ extension TableGuest {
         }
     }
 
+    /// Words that didn't go to the host: they wait in the text box, under anything already there.
+    func keep(_ text: String) { draft = TypedText.adding(text, to: draft) }
+
     /// Sends a move to the host, unless the DM is still busy with the last one (then it goes back in the text box).
     @discardableResult
     func say(_ text: String) -> Bool {
         // Too long for one turn (a long dictation): it waits in the text box to be shortened, never cut.
         if TypedText.isOverLimit(text) {
             notice = TypedText.tooLong
-            draft = text
+            keep(text)
             return false
         }
         // Still making their character: the words answer the DM's interview.
         if let s = state, let me = s.you, s.interview != nil, (s.creating ?? []).contains(me.id) {
             if s.interviewThinking == true {
                 notice = "The DM is still writing the next question. Send it when it arrives."
-                draft = text
+                keep(text)
                 return false
             }
-            send(.interview(text))
+            guard send(.interview(text)) else { keep(text); return false }
             return true
         }
         // Sent now, it would turn up as an idea in the story's first vote.
         if state?.lobby == true {
             notice = "The host hasn't started the story yet."
-            draft = text
+            keep(text)
             return false
         }
         if let s = state, s.busy && !s.mode.collectsMoves && !usesCloud {
             notice = "The DM is still telling the story. Try again in a moment."
-            draft = text
+            keep(text)
             return false
         }
-        send(.say(text))
+        guard send(.say(text)) else { keep(text); return false }
         return true
     }
 
@@ -81,7 +85,7 @@ extension TableGuest {
         case .vote(let yes):
             if state?.skipVote != nil { send(.skipVote(yes)) } else { deliverMove(heard) }
         case .ask(let question):
-            askAloud(question)
+            if !askAloud(question) { keep(heard) }
         case .option(let letter):
             if let o = options.first(where: { $0.letter == letter }) { deliverMove("\(o.letter)) \(o.text)") } else { deliverMove(heard) }
         case .agree:
@@ -90,14 +94,14 @@ extension TableGuest {
             if state?.choice != nil { send(.choice(.vote(PartyChoice.dmPicks))); Haptics.accepted() } else { deliverMove(heard) }
         case .meanwhile(let move):
             if state?.choice != nil {
-                send(.choice(.meanwhile(move)))
+                guard send(.choice(.meanwhile(move))) else { keep(heard); return }
                 narrator.sayBrief("Meanwhile move noted.")
                 Haptics.accepted()
             } else {
                 deliverMove(heard)
             }
         case .confess(let thought):
-            send(.confess(thought))
+            guard send(.confess(thought)) else { keep(heard); return }
             narrator.sayBrief("The DM has it.")
             Haptics.accepted()
         case .help:
@@ -127,14 +131,16 @@ extension TableGuest {
     }
 
     private func deliverMove(_ text: String) {
-        talk.deliver(text, typed: text, review: { [weak self] in self?.draft = $0 }) { [weak self] in self?.say(text) }
+        talk.deliver(text, typed: text, review: { [weak self] in self?.keep($0) }) { [weak self] in self?.say(text) }
     }
 
     /// "Ask the DM ..." said aloud: the answer comes back privately and is read out when it arrives.
-    func askAloud(_ question: String) {
+    @discardableResult
+    func askAloud(_ question: String) -> Bool {
+        guard send(.ask(question: question, term: nil)) else { return false }
         askedAloudAfter = state?.you?.inbox.last(where: { $0.question != nil })?.id ?? UUID()
         narrator.sayBrief("Asking the DM.")
-        send(.ask(question: question, term: nil))
+        return true
     }
 
     /// Called with each new state: reads out the answer to a question asked aloud.

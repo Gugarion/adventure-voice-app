@@ -546,10 +546,11 @@ extension TableGuest {
         }
     }
 
-    func sendThroughCloud(_ m: TableMessage, iCloud: any TableDrop, story: String) {
+    /// Puts a move in this phone's outbox, where it waits until iCloud has it. False when it couldn't be written.
+    func sendThroughCloud(_ m: TableMessage, iCloud: any TableDrop, story: String) -> Bool {
         var move = SharedMove(phone: TableCodec.phoneID, name: Self.savedName.isEmpty ? "Player" : Self.savedName, message: m)
         move.ownTime = !cloudLive
-        guard let body = TableCodec.encode(move) else { return }
+        guard let body = TableCodec.encode(move) else { return false }
         var choice: ChoiceAction?
         if case .choice(let a) = m { choice = a }
         outbox.add(path: "\(story)/moves/\(CloudRules.moveFile(phone: move.phone, at: Date()))", move: body, choice: choice)
@@ -580,5 +581,6 @@ extension TableGuest {
             default: notice = "This waits on your phone until the host updates Adventure Together."
             }
         }
+        return true
     }
 }

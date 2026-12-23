@@ -162,7 +162,7 @@ struct GuestAskView: View {
                     Button("Ask", systemImage: "questionmark.bubble") {
                         let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
                         guard !q.isEmpty else { return }
-                        guest.send(.ask(question: AskRequest.full(q, about: request.about), term: nil))
+                        guard guest.send(.ask(question: AskRequest.full(q, about: request.about), term: nil)) else { return }
                         lastBeforeAsking = newest
                         question = ""
                     }

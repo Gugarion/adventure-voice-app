@@ -528,7 +528,7 @@ struct GuestNamePage: View {
                 Text("A fix for the whole story").tag(false)
             }
             Button("Ask for a look change", systemImage: "paperplane") {
-                guest.send(.characterLook(change, changed: inStory))
+                guard guest.send(.characterLook(change, changed: inStory)) else { return }
                 change = ""
                 sentChange = true
             }

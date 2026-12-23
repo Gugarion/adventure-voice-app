@@ -274,8 +274,9 @@ final class TableHost: NSObject, ObservableObject {
             guard let move = TableMove(m) else { break }
             let action = TableMoveRules.action(for: move, player: pid, live: true, party: s.party)
             if !s.perform(action) {
-                tell(action.isSecret ? "The DM is still busy. Try your secret move again in a moment." : "The DM is still busy. Try again in a moment.")
+                tell(action.isSecret ? TableMoveRules.secretBusy : TableMoveRules.busy)
             }
+            if case .tooLong = action { tell(TypedText.tooLong) }
             if case .ask = action { return }       // the answer comes later, in their private messages
         }
         push(to: phones[i])
@@ -448,7 +449,9 @@ final class TableGuest: NSObject, ObservableObject {
     var lastRead: String?                                 // "chapter:entry" of the last DM turn read aloud
     private var foreground: NSObjectProtocol?
     private var lastAlerted = 0
+    @Published var secretDraft = ""                       // the secret move being written
     private var repeats = RepeatGuard()      // a move tapped once goes once
+    private var lastMove: (text: String, secret: Bool)?      // comes back when the host's phone refuses it
     private var toldVersion = false
 
     /// Tells the player once when the host's app is a different version (nil: a message this app couldn't read).
@@ -642,17 +645,51 @@ final class TableGuest: NSObject, ObservableObject {
         mc?.disconnect()
     }
 
-    func send(_ m: TableMessage) {
+    /// Sends something to the host's phone. False when it couldn't go: whoever wrote it keeps their words.
+    @discardableResult
+    func send(_ m: TableMessage) -> Bool {
+        var key: String?
         switch m {
-        case .say(let t): guard repeats.allow(RepeatGuard.key("say", player: nil, t)) else { return }
-        case .secret(let t): guard repeats.allow(RepeatGuard.key("secret", player: nil, t)) else { return }
-        case .ask(let q, let term): guard repeats.allow(RepeatGuard.key("ask", player: nil, q + (term ?? ""))) else { return }
+        case .say(let t): key = RepeatGuard.key("say", player: nil, t)
+        case .secret(let t): key = RepeatGuard.key("secret", player: nil, t)
+        case .ask(let q, let term): key = RepeatGuard.key("ask", player: nil, q + (term ?? ""))
         default: break
         }
-        if let iCloud, let cloudStory { sendThroughCloud(m, iCloud: iCloud, story: cloudStory); return }
-        guard let mc, let host, let data = TableWire.encode(m) else { return }
-        do { try mc.send(data, toPeers: [host], with: .reliable) }
-        catch { notice = "Couldn't reach the host's phone." }
+        if let key, repeats.isRepeat(key) { return true }        // it's on its way already
+        if let iCloud, let cloudStory {
+            guard sendThroughCloud(m, iCloud: iCloud, story: cloudStory) else { return false }
+        } else {
+            guard let mc, let host, let data = TableWire.encode(m) else {
+                if key != nil { notice = Self.unreachable }
+                return false
+            }
+            do { try mc.send(data, toPeers: [host], with: .reliable) }
+            catch { notice = Self.unreachable; return false }
+        }
+        if let key { repeats.note(key) }
+        switch m {
+        case .say(let t): lastMove = (t, false)
+        case .secret(let t): lastMove = (t, true)
+        default: break
+        }
+        return true
+    }
+
+    private static let unreachable = "Couldn't reach the host's phone."
+
+    /// Something the host's phone says. When it's that the DM was busy, the move it refused comes back to be sent
+    /// again: to the text box, or to the Secret move screen.
+    private func hostSays(_ text: String) {
+        notice = text
+        guard let last = lastMove, text == (last.secret ? TableMoveRules.secretBusy : TableMoveRules.busy) else { return }
+        lastMove = nil
+        repeats = RepeatGuard()
+        if last.secret {
+            secretDraft = TypedText.adding(secretDraft, to: last.text)
+            notice = text + " Your words are kept in Secret move."
+        } else {
+            draft = TypedText.adding(draft, to: last.text)
+        }
     }
 
     /// Leaves a nearby table. Over iCloud they keep their seat, so they can come back any time.
@@ -689,8 +726,10 @@ final class TableGuest: NSObject, ObservableObject {
         voiceTries = FetchTries()
         lastRead = nil
         narrator.stop()
+        draft = TypedText.adding(talk.takeWords(), to: draft)
         talk.stop()
-        talk.cancelPendingSend()
+        secretDraft = ""                      // it was for this table's DM
+        lastMove = nil
         askedAloudAfter = nil
         TableVoices.purgeLeftovers()          // the host's voices stay with the table
         rejoinDeadline?.cancel()
@@ -768,7 +807,7 @@ extension TableGuest: MCNearbyServiceBrowserDelegate, MCSessionDelegate {
         Task { @MainActor in
             switch m {
             case .state(let s): self.applyState(s)
-            case .notice(let n): self.notice = n
+            case .notice(let n): self.hostSays(n)
             case .picture(let id, let jpeg): self.keepPicture(id, jpeg: jpeg)
             case .voiceClip(let c): self.keepVoice(c)
             default: break

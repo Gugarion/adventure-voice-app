@@ -407,12 +407,20 @@ extension GameSession {
         // Whatever can't go now stays on the private screen, which closes only once the move is on its way.
         if TypedText.isOverLimit(typed) { notice = TypedText.tooLong; return }
         if party.choice == nil && phase == .thinking { notice = "The DM is still writing. Send it when the turn arrives."; return }
+        if party.choice == nil && settings.apiKey.isEmpty { notice = "Add your Anthropic API key in Settings first."; return }
         let text = TypedText.clean(typed)
         privateScreen = nil
         // During a Party choice a secret move is that player's Meanwhile move, so it doesn't end the vote.
         if party.choice != nil { choose(.meanwhile(text), by: id); return }
-        post("[[secret from \(p.name)]] \(p.label) does this in secret, so only they and the DM know: " + TypedText.marked(text, by: p.label),
-             actors: [id], onFail: { [weak self] in self?.error = "That secret move didn't go through. Try it again." })
+        postSecret("[[secret from \(p.name)]] \(p.label) does this in secret, so only they and the DM know: " + TypedText.marked(text, by: p.label), from: id)
+    }
+
+    /// When it fails, "Try again" sends the same words once more, without showing them to whoever holds the phone.
+    private func postSecret(_ message: String, from id: UUID) {
+        post(message, actors: [id], onFail: { [weak self] in
+            self?.error = "A secret move didn't go through. Try again sends it once more."
+            self?.retryFailed = { [weak self] in self?.postSecret(message, from: id) }
+        })
     }
 
     // MARK: Private messages
@@ -443,6 +451,8 @@ extension GameSession {
 
     /// Says a short line in the narrator's voice, then listens again when hands-free is on.
     func cue(_ text: String) {
+        keepWaitingWords()
+        cancelPendingSend()
         listener.stop()
         phase = .speaking
         narrator.speakAll(text)

@@ -37,6 +37,41 @@ final class HeardWordsTests: XCTestCase {
         XCTAssertEqual(h.text, "I open the red door. Then I run")
     }
 
+    func testTheFinalWordingReplacesTheGuess() {
+        for (guess, last) in [("I opened the red door", "I open the red door."), ("option be", "Option B."), ("I'm going", "I am going")] {
+            var h = HeardWords()
+            h.hear(guess)
+            h.hear(last, final: true)
+            XCTAssertEqual(h.text, last)
+        }
+    }
+
+    func testLateWordsAfterAPauseAreKeptWhileItFinishes() {
+        var h = HeardWords()
+        h.hear("I open the red door")
+        h.pause()
+        h.hear("then I call out for Mira", afterPause: true, final: true)
+        XCTAssertEqual(h.text, "I open the red door then I call out for Mira")
+    }
+
+    func testSilenceBeforeTheMicWarmsUpDoesntMakeAHumAVoice() {
+        var p = TalkPause(now: 0)
+        p.heardSound(-120, at: 0)
+        p.heardWords(at: 0.5)
+        for i in 1...40 { p.heardSound(-55, at: Double(i) / 10) }
+        XCTAssertTrue(p.isOver(at: 4, silence: 2.5, nothing: 45))
+    }
+
+    func testWordsJoinTheBoxWithoutLosingWhatIsThere() {
+        XCTAssertEqual(TypedText.adding("two", to: ""), "two")
+        XCTAssertEqual(TypedText.adding("two", to: "one"), "one\ntwo")
+        XCTAssertEqual(TypedText.adding("two", to: "one\ntwo"), "one\ntwo", "never twice")
+        XCTAssertEqual(TypedText.adding("  ", to: "one"), "one")
+        XCTAssertEqual(TypedText.removing("one", from: "one\ntwo"), "two")
+        XCTAssertEqual(TypedText.removing("one", from: "one"), "")
+        XCTAssertNil(TypedText.removing("one", from: "ones"), "the words were changed")
+    }
+
     func testARecogniserThatEndsLosesNothing() {
         var h = HeardWords()
         h.hear("I open the red door")

@@ -54,6 +54,7 @@ extension GameSession {
         cancelAutoListen()
         autoListening = auto
         if !auto { relistened = false }
+        keepWaitingWords()
         cancelPendingSend()
         narrator.stop()
         Task {
@@ -66,8 +67,7 @@ extension GameSession {
         }
     }
 
-    /// Stops the mic and throws away what it has heard so far. Nothing is sent.
-    /// Stops the mic. Only changes the phase if it was listening, so tapping the text box while the
+    /// Stops the mic and throws away what it has heard so far. Nothing is sent. Only changes the phase if it was listening, so tapping the text box while the
     /// story is being read doesn't knock narration's state to idle.
     func stopListening() {
         cancelAutoListen()
@@ -96,7 +96,7 @@ extension GameSession {
         case .now:
             action()
         case .review:
-            draft = typed
+            draft = TypedText.adding(typed, to: draft)
         case .hold:
             cancelPendingSend()
             pendingSend = shown
@@ -128,8 +128,23 @@ extension GameSession {
     /// Moves the held reply into the text box to change it.
     func editPendingSend() {
         guard pendingAction != nil else { return }
-        draft = pendingDraft
+        draft = TypedText.adding(pendingDraft, to: draft)
         clearPending()
+    }
+
+    /// Something else is about to close the mic or go to the DM: a reply waiting to go, and words still being
+    /// heard, move to the text box instead of being lost.
+    func keepWaitingWords() {
+        if pendingAction != nil { draft = TypedText.adding(pendingDraft, to: draft) }
+        if listener.isListening { draft = TypedText.adding(listener.transcript, to: draft) }
+    }
+
+    /// The text box was tapped while a reply waited or the mic was open: the words so far go in the box to finish
+    /// by hand.
+    func typeInstead() {
+        keepWaitingWords()
+        cancelPendingSend()
+        stopListening()
     }
 
     func clearPending() {

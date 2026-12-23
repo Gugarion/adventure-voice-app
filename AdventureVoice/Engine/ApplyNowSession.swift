@@ -21,6 +21,7 @@ extension GameSession {
     /// is lost: the waiting items, the options and the votes stay as they were, and the error shows as usual.
     func applyNow() {
         guard applyNowBlocked == nil else { return }
+        keepWaitingWords()
         cancelPendingSend()
         cancelAutoListen()
         listener.stop()

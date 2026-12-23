@@ -106,15 +106,15 @@ final class Listener: ObservableObject {
         feed.send(to: req)
         task = recognizer.recognitionTask(with: req, resultHandler: Self.resultHandler { [weak self] text, segmentEnded, ended in
             guard let self, self.isListening, self.round == mine else { return }
-            if let text, !text.isEmpty { self.heard(text, segmentEnded: segmentEnded) }
+            if let text, !text.isEmpty { self.heard(text, segmentEnded: segmentEnded, final: ended || self.state == .finishing) }
             if ended { self.recognizerEnded() }
         })
     }
 
-    private func heard(_ text: String, segmentEnded: Bool) {
+    private func heard(_ text: String, segmentEnded: Bool, final: Bool) {
         roundHeard = true
         let now = Self.now
-        words.hear(text, afterPause: pause.lastWords.map { now - $0 > 1 } ?? false)
+        words.hear(text, afterPause: pause.lastWords.map { now - $0 > 1 } ?? false, final: final)
         if segmentEnded { words.pause() }
         pause.heardWords(at: now)
         transcript = words.text
@@ -133,9 +133,10 @@ final class Listener: ObservableObject {
     private func tick() {
         guard isListening, state != .finishing else { return }
         let now = Self.now
-        let level = feed.takeLevel()
-        pause.heardSound(level, at: now)
-        meter.loudness = pause.loudness(level)
+        if let level = feed.takeLevel() {
+            pause.heardSound(level, at: now)
+            meter.loudness = pause.loudness(level)
+        }
         let next = ListenState.of(heardAnything: pause.lastWords != nil, quiet: pause.quiet(at: now), silence: silenceTimeout)
         if next != state { state = next }
         if pause.isOver(at: now, silence: silenceTimeout, nothing: noSpeechTimeout) { finish() }
@@ -218,7 +219,7 @@ final class MicMeter: ObservableObject {
 private final class MicFeed: @unchecked Sendable {
     private let lock = NSLock()
     private var request: SFSpeechAudioBufferRecognitionRequest?
-    private var loudest: Float = 0
+    private var loudest: Float?             // nil until some sound arrives
 
     func send(to new: SFSpeechAudioBufferRecognitionRequest) { swap(new) }
     func end() { swap(nil) }
@@ -239,16 +240,16 @@ private final class MicFeed: @unchecked Sendable {
             level = (sum / Float(buffer.frameLength)).squareRoot()
         }
         lock.lock()
-        loudest = max(loudest, level)
+        loudest = max(loudest ?? 0, level)
         let now = request
         lock.unlock()
         now?.append(buffer)
     }
 
-    /// The loudest moment since the last look, in decibels.
-    func takeLevel() -> Double {
+    /// The loudest moment since the last look, in decibels, or nil when the mic passed nothing on since then.
+    func takeLevel() -> Double? {
         lock.lock()
-        defer { loudest = 0; lock.unlock() }
-        return 20 * log10(Double(max(loudest, 0.000_001)))
+        defer { loudest = nil; lock.unlock() }
+        return loudest.map { 20 * log10(Double(max($0, 0.000_001))) }
     }
 }

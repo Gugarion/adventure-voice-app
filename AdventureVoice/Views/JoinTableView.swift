@@ -531,8 +531,9 @@ struct GuestPlayView: View {
         }
         .window(isPresented: $showConfess) {
             ConfessionalSheet(character: myCharacter, earlier: state.confessions ?? []) {
-                guest.send(.confess($0))
+                guard guest.send(.confess($0)) else { return false }
                 guest.notice = "The DM has it. Only the DM knows."
+                return true
             }
         }
         .window(item: $retouching) { t in
@@ -717,7 +718,7 @@ struct GuestPlayView: View {
     private var controls: some View {
         VStack(spacing: 8) {
             GuestStatus(narrator: guest.narrator, lines: statusLines)
-            TalkStatus(talk: talk, edit: { guest.draft = $0; typing = true })
+            TalkStatus(talk: talk, edit: { guest.keep($0); typing = true })
             HStack(spacing: 10) {
                 TextField(placeholder, text: $guest.draft, axis: .vertical)
                     .textFieldStyle(.roundedBorder)
@@ -728,7 +729,7 @@ struct GuestPlayView: View {
                     .tourSpot(.typeBox)
                     .onChange(of: typing) { _, on in
                         guard on else { return }
-                        if let held = talk.editPendingSend() { guest.draft = held }
+                        guest.keep(talk.takeWords())
                         talk.stop()
                     }
                 if !guest.draft.isEmpty {
@@ -979,7 +980,7 @@ private struct GuestInbox: View {
                         Text(beat.text)
                         if beat.id == inbox.last?.id {
                             ForEach(beat.options, id: \.self) { o in
-                                Button(o) { guest.send(.secret(o)); dismiss() }
+                                Button(o) { if guest.send(.secret(o)) { dismiss() } }
                             }
                         }
                     }
@@ -988,8 +989,7 @@ private struct GuestInbox: View {
                     TextField("Reply in secret (optional)", text: $reply, axis: .vertical).lineLimit(2...5)
                     TurnLimitCounter(text: reply)
                     Button("Send secret move", systemImage: "eye.slash") {
-                        guest.send(.secret(reply.trimmingCharacters(in: .whitespacesAndNewlines)))
-                        dismiss()
+                        if guest.send(.secret(reply.trimmingCharacters(in: .whitespacesAndNewlines))) { dismiss() }
                     }
                     .disabled(reply.trimmingCharacters(in: .whitespaces).isEmpty || TypedText.isOverLimit(reply))
                 }
@@ -1005,12 +1005,12 @@ private struct GuestInbox: View {
 private struct SecretMove: View {
     @ObservedObject var guest: TableGuest
     @Environment(\.dismiss) private var dismiss
-    @State private var text = ""
 
     var body: some View {
+        let text = guest.secretDraft
         NavigationStack {
             Form {
-                TextField("What do you do, in secret?", text: $text, axis: .vertical).lineLimit(2...6)
+                TextField("What do you do, in secret?", text: $guest.secretDraft, axis: .vertical).lineLimit(2...6)
                 TurnLimitCounter(text: text)
                 Text("The others see nothing of it, unless their characters could notice.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -1018,9 +1018,13 @@ private struct SecretMove: View {
             .navigationTitle("Secret move")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { guest.secretDraft = ""; dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Send") { guest.send(.secret(text)); dismiss() }
+                    Button("Send") {
+                        guard guest.send(.secret(text)) else { return }
+                        guest.secretDraft = ""
+                        dismiss()
+                    }
                         .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty || TypedText.isOverLimit(text))
                 }
             }
@@ -1043,11 +1047,13 @@ struct GuestLimits: View {
                         }
                     }
                     TextField("Leave out entirely", text: $player.hardLines, axis: .vertical).lineLimit(1...3)
+                    TurnLimitCounter(text: player.hardLines)
                 } header: { Text("My limits") } footer: {
                     Text("While you're here, the story stays within the strictest limits of everyone at the table.")
                 }
                 Section {
                     TextField("e.g. stays close to the group, avoids fights", text: $player.autopilot, axis: .vertical).lineLimit(1...4)
+                    TurnLimitCounter(text: player.autopilot)
                 } header: { Text("While I'm away, my character...") } footer: {
                     Text("Your character can't die or make a big personal choice while you're away. Those wait for you.")
                 }
@@ -1057,9 +1063,9 @@ struct GuestLimits: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        guest.send(.limits(dials: player.dials, hardLines: player.hardLines, autopilot: player.autopilot))
-                        dismiss()
+                        if guest.send(.limits(dials: player.dials, hardLines: player.hardLines, autopilot: player.autopilot)) { dismiss() }
                     }
+                    .disabled(TypedText.isOverLimit(player.hardLines) || TypedText.isOverLimit(player.autopilot))
                 }
             }
     }

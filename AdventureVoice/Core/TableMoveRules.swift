@@ -98,6 +98,11 @@ enum TableAction: Equatable {
 enum TableMoveRules {
     static let maxPronunciationLength = 60
 
+    /// What the host's phone answers to a move that came while the DM was busy. The phone that sent it knows it by
+    /// these words and gives its player the move back, so they stay as they are (older versions send them too).
+    static let busy = "The DM is still busy. Try again in a moment."
+    static let secretBusy = "The DM is still busy. Try your secret move again in a moment."
+
     /// The action for a move from the phone playing `player` (nil: it hasn't picked a character yet).
     static func action(for typed: TableMove, player: UUID?, live: Bool, party: Party) -> TableAction {
         guard let id = player else { return .none }

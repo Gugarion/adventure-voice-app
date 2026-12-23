@@ -11,9 +11,10 @@ struct HeardWords: Equatable {
     var text: String { Self.join(kept, latest) }
 
     /// A new guess. `afterPause`: some quiet came before it, so a shorter or different text is new speech.
-    mutating func hear(_ text: String, afterPause: Bool = false) {
+    /// `final`: the recogniser's last word on what it heard, which may tidy up the guess before it.
+    mutating func hear(_ text: String, afterPause: Bool = false, final: Bool = false) {
         guard !Self.plain(text).isEmpty else { return }       // an empty guess never wipes what was heard
-        if Self.startsOver(text, after: latest, paused: paused || afterPause) { keep() }
+        if Self.startsOver(text, after: latest, paused: paused || afterPause, final: final) { keep() }
         latest = text
         paused = false
     }
@@ -28,14 +29,36 @@ struct HeardWords: Equatable {
         paused = false
     }
 
-    /// Whether a guess is new speech instead of a better guess at the same words.
-    static func startsOver(_ text: String, after old: String, paused: Bool) -> Bool {
-        let o = plain(old), t = plain(text)
+    /// Whether a guess is new speech instead of a better guess at the same words: a better guess still holds
+    /// most of what the old one said, in the same order. When in doubt a word is said twice, never lost.
+    static func startsOver(_ text: String, after old: String, paused: Bool, final: Bool = false) -> Bool {
+        let o = plain(old).split(separator: " "), t = plain(text).split(separator: " ")
         guard !o.isEmpty, !t.isEmpty else { return false }
-        let words = o.split(separator: " ")
-        let sameOpening = t.hasPrefix(words.prefix(2).joined(separator: " "))
-        if paused { return !sameOpening || t.count < o.count }
-        return !sameOpening && (t.count < o.count || words.count >= 3)
+        if final { return o.count > 1 && cover(of: o, by: t) < 0.3 }
+        if paused { return cover(of: o, by: t) < 0.7 }
+        return o.count >= 3 && cover(of: o, by: t) < 0.4
+    }
+
+    /// How much of the old guess the start of the new one still holds, 0 to 1. A few words are compared letter by
+    /// letter ("option be" and "option B" are the same), more of them word by word.
+    private static func cover(of old: [Substring], by new: [Substring]) -> Double {
+        if old.count <= 3 { return shared(Array(old.joined()), Array(new.joined())) }
+        return shared(Array(old.prefix(60)), new)
+    }
+
+    /// The longest run of `a`'s items found in the same order near the start of `b`, as a part of `a`.
+    private static func shared<T: Equatable>(_ a: [T], _ b: [T]) -> Double {
+        let b = Array(b.prefix(a.count + 3))
+        var row = [Int](repeating: 0, count: b.count + 1)
+        for x in a {
+            var corner = 0
+            for j in b.indices {
+                let above = row[j + 1]
+                row[j + 1] = x == b[j] ? corner + 1 : max(above, row[j])
+                corner = above
+            }
+        }
+        return Double(row[b.count]) / Double(a.count)
     }
 
     private static func plain(_ s: String) -> String {
@@ -69,7 +92,8 @@ struct TalkPause: Equatable {
     /// The mic's loudness in decibels (0 is the loudest). The room's own noise is learned as it goes.
     mutating func heardSound(_ level: Double, at now: TimeInterval) {
         guard level.isFinite else { return }
-        floor = level < floor ? level : min(floor + 0.1, level, -25)
+        // Never below -65: a silent moment as the mic opens would make an ordinary room sound like a voice.
+        floor = max(-65, level < floor ? level : min(floor + 0.1, level, -25))
         if level > floor + 12 && level > -50 { lastSound = now }
     }
 

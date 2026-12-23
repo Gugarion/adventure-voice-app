@@ -40,6 +40,24 @@ enum TypedText {
         n >= 1000 ? "\(n / 1000)," + String(format: "%03d", n % 1000) : "\(n)"
     }
 
+    // MARK: The text box
+
+    /// Puts words in a text box without losing what's in it: they go on a line of their own under it, unless they
+    /// already stand there.
+    static func adding(_ new: String, to box: String) -> String {
+        if isBlank(new) { return box }
+        if isBlank(box) { return new }
+        return ("\n" + box + "\n").contains("\n" + new + "\n") ? box : box + "\n" + new
+    }
+
+    /// What's left in a box that starts with these words, or nil when it doesn't (they were changed).
+    static func removing(_ words: String, from box: String) -> String? {
+        if box == words { return "" }
+        return box.hasPrefix(words + "\n") ? String(box.dropFirst(words.count + 1)) : nil
+    }
+
+    static func isBlank(_ text: String) -> Bool { text.allSatisfy(\.isWhitespace) }
+
     // MARK: The player marker
 
     /// How a player's words reach the DM: wrapped in a marker naming who said them. dm-core.md tells

@@ -60,8 +60,27 @@ extension GameSession {
 
     /// An answer from another phone. One that arrives while the DM is still writing waits for it.
     func interviewAnswerFromPhone(_ text: String, by id: UUID) {
-        guard interviewThinking.contains(id) else { interviewAnswer(text, by: id); return }
-        interviewWaiting[id] = [interviewWaiting[id], text].compactMap { $0 }.joined(separator: "\n")
+        interviewWaiting[id, default: []].append(text)
+        if !interviewThinking.contains(id) { takeWaitingAnswers(id) }
+    }
+
+    /// The answers that waited for the DM go in now, each as its own line. If the character was finished
+    /// meanwhile, their player hears that the words weren't used.
+    private func takeWaitingAnswers(_ id: UUID) {
+        let waiting = (interviewWaiting.removeValue(forKey: id) ?? [])
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        guard !waiting.isEmpty else { return }
+        if var i = party.interviews[id.uuidString], !i.done {
+            i.lines += waiting.map { InterviewLine(dm: false, text: $0) }
+            updateParty { $0.interviews[id.uuidString] = i }
+            interviewTurn(id)
+        } else {
+            party.update(id) { p in
+                p.inbox.append(PrivateBeat(text: "Your character was finished before this arrived, so it isn't part of them yet. "
+                                           + "Tell the DM in the story if it matters:\n\n" + waiting.joined(separator: "\n\n")))
+            }
+            saveParty()
+        }
     }
 
     /// Asks the DM for the next interview question (or the finished character).
@@ -84,7 +103,7 @@ extension GameSession {
         Task { [weak self] in
             defer {
                 self?.interviewThinking.remove(id)
-                if let waiting = self?.interviewWaiting.removeValue(forKey: id) { self?.interviewAnswer(waiting, by: id) }
+                self?.takeWaitingAnswers(id)
             }
             do {
                 let text = try await dm.answer(instructions, messages).trimmingCharacters(in: .whitespacesAndNewlines)

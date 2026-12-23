@@ -76,7 +76,8 @@ extension GameSession {
     func answerQuestion(from id: UUID, _ question: String, term: String?) {
         let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
         let t = term.map { String($0.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80)) }
-        guard !q.isEmpty || !(t ?? "").isEmpty, party.player(id) != nil, !answering.contains(id) else { return }
+        guard !q.isEmpty || !(t ?? "").isEmpty, party.player(id) != nil else { return }
+        if answering.contains(id) { questionsWaiting[id, default: []].append((question, term)); return }     // its turn comes
         answering.insert(id)
         Task { [weak self] in
             guard let self else { return }
@@ -94,6 +95,11 @@ extension GameSession {
                 }
             }
             self.saveParty()
+            if var more = self.questionsWaiting.removeValue(forKey: id) {
+                let next = more.removeFirst()
+                if !more.isEmpty { self.questionsWaiting[id] = more }
+                self.answerQuestion(from: id, next.question, term: next.term)
+            }
         }
     }
 

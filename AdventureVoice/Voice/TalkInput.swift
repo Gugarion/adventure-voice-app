@@ -20,6 +20,8 @@ final class TalkInput: ObservableObject {
     var onProblem: ((String) -> Void)?
     /// Called as a spoken reply goes, with hands-free on (to say "Sending.").
     var onSending: (() -> Void)?
+    /// Words that were waiting or being heard when the mic was opened again: they go in the text box.
+    var onKeep: ((String) -> Void)?
     /// Called just before the mic opens, to stop the story's voice.
     var beforeListening: (() -> Void)?
     /// Whether automatic listening may start now (nothing on its way, no sheet up...).
@@ -66,7 +68,8 @@ final class TalkInput: ObservableObject {
 
     private func open(auto: Bool) {
         cancelAutoListen()
-        cancelPendingSend()
+        let kept = takeWords()
+        if !kept.isEmpty { onKeep?(kept) }
         autoStarted = auto
         if !auto { retried = false }
         beforeListening?()
@@ -174,6 +177,17 @@ final class TalkInput: ObservableObject {
         let text = pendingDraft
         clearPending()
         return text
+    }
+
+    /// Takes the reply waiting to go and whatever is being heard, for the text box, and closes the mic.
+    func takeWords() -> String {
+        var words = pendingAction == nil ? "" : pendingDraft
+        clearPending()
+        if listening {
+            words = TypedText.adding(transcript, to: words)
+            stop()
+        }
+        return words
     }
 
     private func clearPending() {

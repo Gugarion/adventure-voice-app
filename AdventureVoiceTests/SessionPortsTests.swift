@@ -42,6 +42,7 @@ private final class FakeNarrator: NarratorPort {
 @MainActor
 private final class FakeListener: ListenerPort {
     var isListening = false
+    var transcript = ""
     var silenceTimeout: TimeInterval = 1.8
     var onFinal: ((String) -> Void)?
     var onGaveUp: (() -> Void)?
@@ -458,10 +459,94 @@ final class SessionPortsTests: XCTestCase {
         session.interviewThinking = [me.id]
         XCTAssertFalse(session.interviewAnswer(answer, by: me.id), "the DM is writing: the caller keeps the words")
         session.interviewAnswerFromPhone("From another phone", by: me.id)
-        XCTAssertEqual(session.interviewWaiting[me.id], "From another phone", "it waits for the DM")
+        XCTAssertEqual(session.interviewWaiting[me.id], ["From another phone"], "it waits for the DM")
         session.interviewThinking = []
         XCTAssertTrue(session.interviewAnswer(answer, by: me.id))
         XCTAssertEqual(session.party.interviews[me.id.uuidString]?.lines.last?.text, answer)
+    }
+
+    func testAFailedTurnGivesTheWordsBackAndTryAgainSendsJustThem() async {
+        let client = CannedClient([])
+        settings.dm = client
+        settings.apiKey = "test-key"
+        let session = makeSession()
+        client.whileWriting = { n in if n == 1 { session.draft = "and I run" } }      // typed while the DM wrote
+        session.send("I open the red door")
+        await session.turnTask?.value
+        XCTAssertEqual(session.draft, "I open the red door\nand I run", "nothing typed is lost")
+        client.replies = [.text("It creaks open.\n\nA) Go\nB) Stay\nC) Talk")]
+        session.retryFailed?()
+        await session.turnTask?.value
+        XCTAssertEqual(session.draft, "and I run")
+        XCTAssertEqual(session.entries.first?.text, "I open the red door")
+    }
+
+    func testWordsBeingHeardOrWaitingGoInTheBoxWhenSomethingElseTakesOver() {
+        settings.sendMode = .hold
+        let session = makeSession()
+        session.deliverHeard("I wave", typed: "I wave") { XCTFail("it was taken back to be typed") }
+        listener.isListening = true
+        listener.transcript = "and I call out"
+        session.typeInstead()
+        XCTAssertEqual(session.draft, "I wave\nand I call out")
+        XCTAssertNil(session.pendingSend)
+        XCTAssertFalse(listener.isListening)
+        listener.isListening = true
+        listener.transcript = "to Mira"
+        session.cue("Your turn.")
+        XCTAssertEqual(session.draft, "I wave\nand I call out\nto Mira")
+    }
+
+    func testASecretMoveThatFailsIsSentAgainWithoutShowingIt() async {
+        let client = CannedClient([])
+        settings.dm = client
+        let session = makeSession()
+        let me = PartyPlayer(name: "Mira")
+        session.updateParty { $0.players = [me, PartyPlayer(name: "Kit")]; $0.activeID = me.id }
+        session.openSecret(for: me.id)
+        session.sendSecret(from: me.id, "I pocket the key")
+        XCTAssertNotNil(session.privateScreen, "no key: the words stay on the screen")
+        settings.apiKey = "test-key"
+        session.sendSecret(from: me.id, "I pocket the key")
+        await session.turnTask?.value
+        XCTAssertEqual(session.draft, "", "never in the box everyone sees")
+        XCTAssertNotNil(session.retryFailed)
+        let before = client.asked.count
+        session.retryFailed?()
+        await session.turnTask?.value
+        XCTAssertGreaterThan(client.asked.count, before, "the same move goes once more")
+    }
+
+    func testAnswersThatWaitedForTheInterviewAllCount() throws {
+        settings.dm = CannedClient([])
+        settings.apiKey = "test-key"
+        let session = makeSession()
+        let me = PartyPlayer(name: "Mira")
+        session.updateParty { $0.players = [me, PartyPlayer(name: "Kit")]; $0.interviews[me.id.uuidString] = Interview() }
+        session.interviewThinking = [me.id]
+        session.interviewAnswerFromPhone("She is a sailor.", by: me.id)
+        session.interviewThinking = []
+        session.interviewAnswerFromPhone("She fears birds.", by: me.id)
+        XCTAssertEqual(session.party.interviews[me.id.uuidString]?.lines.map(\.text), ["She is a sailor.", "She fears birds."])
+        XCTAssertTrue(session.interviewWaiting.isEmpty)
+        // One that arrives after the character is finished isn't dropped without a word.
+        session.interviewThinking = []
+        session.updateParty { $0.interviews[me.id.uuidString]?.done = true }
+        session.interviewAnswerFromPhone("She owns a parrot.", by: me.id)
+        XCTAssertTrue(try XCTUnwrap(session.party.player(me.id)?.inbox.last).text.contains("She owns a parrot."))
+    }
+
+    func testAQuestionAskedWhileAnotherIsAnsweredWaitsItsTurn() async throws {
+        settings.asker = CannedClient(["Kit owns it.", "By the river."])
+        settings.apiKey = "test-key"
+        let session = makeSession()
+        let me = PartyPlayer(name: "Mira")
+        session.updateParty { $0.players = [me, PartyPlayer(name: "Kit")] }
+        session.answerQuestion(from: me.id, "Whose lantern is it?", term: nil)
+        session.answerQuestion(from: me.id, "Where is the mill?", term: nil)
+        for _ in 0..<200 where (session.party.player(me.id)?.inbox.count ?? 0) < 2 { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertEqual(session.party.player(me.id)?.inbox.map(\.question), ["Whose lantern is it?", "Where is the mill?"])
+        XCTAssertTrue(session.questionsWaiting.isEmpty)
     }
 
     // MARK: Only the host changes the table rules

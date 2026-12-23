@@ -107,7 +107,7 @@ struct StorySoFarList: View {
 /// "That's not right": a short note for the DM on what the story got wrong or forgot.
 struct StoryCorrectionSheet: View {
     let table: Bool
-    let send: (String) -> Void
+    let send: (String) -> Bool           // false: it couldn't go, and the words stay on screen
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
 
@@ -128,7 +128,7 @@ struct StoryCorrectionSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Send") { send(text); dismiss() }
+                    Button("Send") { if send(text) { dismiss() } }
                         .disabled(StorySoFar.cleanCorrection(text) == nil || TypedText.isOverLimit(text))
                 }
             }

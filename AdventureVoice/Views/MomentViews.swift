@@ -4,7 +4,7 @@ import SwiftUI
 struct ConfessionalSheet: View {
     let character: String
     var earlier: [String] = []           // this chapter's confessionals from this player, oldest first
-    let send: (String) -> Void
+    let send: (String) -> Bool           // false: it couldn't go, and the words stay on screen
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
 
@@ -29,7 +29,7 @@ struct ConfessionalSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Tell the DM") { send(text); dismiss() }
+                    Button("Tell the DM") { if send(text) { dismiss() } }
                         .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty || TypedText.isOverLimit(text))
                 }
             }

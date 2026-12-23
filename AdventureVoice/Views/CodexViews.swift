@@ -208,6 +208,7 @@ struct CodexView: View {
             windows.show {
                 StoryCorrectionSheet(table: session.party.isMultiplayer) {
                     session.addCorrection($0, by: session.retoucher?.id ?? session.party.hostID)
+                    return true
                 }
             }
         }
@@ -365,9 +366,9 @@ struct GuestCodexView: View {
                               links: WorldWire.nameLinks(guest.world), openLore: { path.append(.card($0)) }) {
             windows.show {
                 StoryCorrectionSheet(table: true) { raw in
-                    guard let text = StorySoFar.cleanCorrection(raw) else { return }
-                    guest.send(.correct(text))
+                    guard let text = StorySoFar.cleanCorrection(raw), guest.send(.correct(text)) else { return false }
                     guest.notice = "Sent. The host can see it, and the DM gets it with the next move."
+                    return true
                 }
             }
         }

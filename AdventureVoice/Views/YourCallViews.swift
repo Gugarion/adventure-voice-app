@@ -62,7 +62,7 @@ struct YourCallCard: View {
 struct RetouchSheet: View {
     let character: String
     let canChangeOutcome: Bool
-    let send: (_ fix: String, _ outcome: Bool) -> Void
+    let send: (_ fix: String, _ outcome: Bool) -> Bool      // false: it couldn't go, and the words stay on screen
     @Environment(\.dismiss) private var dismiss
     @State private var fix = ""
     @State private var outcome = false
@@ -96,7 +96,7 @@ struct RetouchSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Send") { send(fix, outcome && canChangeOutcome); dismiss() }
+                    Button("Send") { if send(fix, outcome && canChangeOutcome) { dismiss() } }
                         .disabled(fix.trimmingCharacters(in: .whitespaces).isEmpty || TypedText.isOverLimit(fix))
                 }
             }

@@ -49,6 +49,8 @@ protocol NarratorPort: AnyObject {
 @MainActor
 protocol ListenerPort: AnyObject {
     var isListening: Bool { get }
+    /// What it has heard so far.
+    var transcript: String { get }
     /// Seconds of quiet that end a reply.
     var silenceTimeout: TimeInterval { get set }
     /// What was heard when the player stopped talking.

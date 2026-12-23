@@ -417,12 +417,14 @@ struct PlayView: View {
             ConfessionalSheet(character: session.retoucher.map { $0.character.isEmpty ? $0.name : $0.character } ?? "your character",
                               earlier: session.confessionals(by: session.retoucher?.id)) {
                 session.confess($0, by: session.retoucher?.id)
+                return true
             }
         }
         .window(item: $retouching) { e in
             RetouchSheet(character: session.retoucher.map { $0.character.isEmpty ? $0.name : $0.character } ?? "your character",
                          canChangeOutcome: session.canChangeOutcome(e)) { fix, outcome in
                 session.retouch(e.id, fix: fix, outcome: outcome, by: session.retoucher?.id)
+                return true
             }
         }
         // Offered from the status strip, never opened by itself.
@@ -524,9 +526,7 @@ struct PlayView: View {
                     .onSubmit(session.sendDraft)
                     .tourSpot(.typeBox)
                     .onChange(of: typing) { _, on in
-                        guard on else { return }
-                        if session.pendingSend != nil { session.editPendingSend() }
-                        session.stopListening()
+                        if on { session.typeInstead() }
                     }
                 if !session.draft.isEmpty {
                     Button { session.sendDraft() } label: { Image(systemName: "arrow.up.circle.fill").font(.title) }
