@@ -108,9 +108,10 @@ extension GameSession {
         }
     }
 
-    /// A note for the DM with the next message: a table note at a table, a hidden note in a solo story.
-    func tellDM(_ note: String, typed: Bool = false) {
-        if party.isMultiplayer { keepParty { $0.notes.append(note) } } else { addHostNote(note, typed: typed) }
+    /// What a player tells the DM, with the next message: a table note at a table, a hidden note in a solo story.
+    /// An undo doesn't lose it (at a table, `YourCallRules.isPlayersNote` has to know it).
+    func tellDM(_ note: String) {
+        if party.isMultiplayer { keepParty { $0.notes.append(note) } } else { addHostNote(note, typed: true) }
     }
 
     private func rewrite(_ passage: String, character: String, fix: String) async throws -> String {

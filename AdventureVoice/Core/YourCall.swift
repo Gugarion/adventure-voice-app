@@ -88,8 +88,14 @@ enum YourCallRules {
     static func retouchNote(player: String, character: String, fix: String, outcome: Bool) -> String {
         outcome
             ? "\(player) said that's not what \(character) would do, and asked for the outcome to change: \(fix)."
-            : "\(player) said that's not how \(character) would be, so the passage was revised: \(fix). Keep playing \(character) that way, and update their profile with update_party."
+            : "\(player)\(notHow)\(character) would be, so the passage was revised: \(fix). Keep playing \(character) that way, and update their profile with update_party."
     }
+
+    static let confessional = "Confessional from "
+    private static let notHow = " said that's not how "
+
+    /// A waiting table note that holds a player's own words, not one the app wrote.
+    static func isPlayersNote(_ note: String) -> Bool { note.hasPrefix(confessional) || note.contains(notHow) }
 
     /// An outcome can be retouched only on the latest DM turn, while nobody has acted on it yet.
     static func canChangeOutcome(entry: Int, latestDM: Int?, lastEntry: Int?, votesIn: Bool) -> Bool {

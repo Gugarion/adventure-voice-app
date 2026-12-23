@@ -1462,6 +1462,85 @@ final class SessionPortsTests: XCTestCase {
         XCTAssertFalse(session.draft.contains("I try the door"))
     }
 
+    func testARedoneMoveStillReturnsToAPhoneThatHasLeft() async {
+        let (session, client, _, joined) = busyTable(2)
+        session.updateParty { p in p.update(joined.id) { $0.deviceID = nil } }     // plays nearby
+        table.phones = [joined.id]
+        session.post("I try the door", speaker: joined, actors: [joined.id])
+        await session.turnTask?.value
+        narrator.onFinished?()
+        table.phones = []
+        guard let first = session.rewindList.last else { return XCTFail("nothing to redo") }
+        session.performUndo(first.id, redo: true)
+        await session.turnTask?.value
+        narrator.onFinished?()
+        XCTAssertEqual(client.requests.count, 2)
+        guard let point = session.rewindList.last else { return XCTFail("nothing to undo") }
+        session.performUndo(point.id, redo: false)
+        XCTAssertEqual(timesBack("I try the door", to: joined.id, in: session), 1)
+        XCTAssertFalse(session.draft.contains("I try the door"))
+    }
+
+    func testAnUndoOfSeveralTurnsKeepsWhatPlayersToldTheDM() async {
+        let (session, _, host, joined) = busyTable(2)
+        session.post("I look around", speaker: host, actors: [host.id])
+        await session.turnTask?.value
+        narrator.onFinished?()
+        guard let first = session.rewindList.last else { return XCTFail("nothing to undo") }
+        let fix = YourCallRules.retouchNote(player: "Kit", character: "Kit", fix: "Kit never begs", outcome: false)
+        session.confess("I miss the sea", by: joined.id)
+        session.tellDM(fix)
+        session.updateParty {
+            $0.corrections.append(StoryCorrection(player: joined.id, text: "The lamp was blue"))
+            $0.notes.append("The app's own note.")
+        }
+        session.post("I wait", speaker: host, actors: [host.id])                 // takes them all along
+        await session.turnTask?.value
+        narrator.onFinished?()
+        XCTAssertTrue(session.party.notes.isEmpty && session.party.corrections.isEmpty)
+        session.performUndo(first.id, redo: false)
+        XCTAssertEqual(session.party.notes.filter { $0.contains("I miss the sea") }.count, 1)
+        XCTAssertEqual(session.party.notes.filter { $0 == fix }.count, 1)
+        XCTAssertFalse(session.party.notes.contains("The app's own note."))
+        XCTAssertEqual(session.party.corrections.map(\.text), ["The lamp was blue"])
+        XCTAssertFalse(session.hostNotes.contains { $0.contains("I miss the sea") }, "the host doesn't see it")
+    }
+
+    func testTheReasonForAnUndoOutlivesTheNextUndo() async {
+        let (session, _, host, joined) = busyTable(2)
+        var points: [UUID] = []
+        for (player, move) in [(host, "I look around"), (joined, "I wait")] {
+            session.post(move, speaker: player, actors: [player.id])
+            await session.turnTask?.value
+            narrator.onFinished?()
+            guard let point = session.rewindList.last else { return XCTFail("nothing to undo") }
+            points.append(point.id)
+        }
+        session.performUndo(points[1], redo: false, reason: "Mira would never steal")
+        session.performUndo(points[0], redo: false, reason: "Kit took back their move.", typed: false)
+        XCTAssertEqual(session.hostNotes.filter { $0.contains("Mira would never steal") }.count, 1)
+        XCTAssertTrue(session.typedNotes.contains { $0.contains("Mira would never steal") })
+        XCTAssertFalse(session.typedNotes.contains { $0.contains("took back their move") }, "the app's own words")
+    }
+
+    func testAnUndoneMoveOfARemovedPlayerGoesToTheHost() async {
+        let (session, _, host, joined) = busyTable(3)
+        session.post("I look around", speaker: host, actors: [host.id])
+        await session.turnTask?.value
+        narrator.onFinished?()
+        guard let first = session.rewindList.last else { return XCTFail("nothing to undo") }
+        session.post("I try the door", speaker: joined, actors: [joined.id])
+        await session.turnTask?.value
+        narrator.onFinished?()
+        session.perform(.secret(joined.id, "I pocket the key"))
+        await session.turnTask?.value
+        narrator.onFinished?()
+        session.removePlayer(joined.id)
+        session.performUndo(first.id, redo: false)
+        XCTAssertTrue(session.draft.contains("I try the door"))
+        XCTAssertFalse(session.draft.contains("I pocket the key"), "a secret stays one")
+    }
+
     func testAnUndoKeepsTheChangesPeopleWrote() async {
         let (session, client, _, _) = busyTable(3)
         session.post("I look around")

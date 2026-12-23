@@ -129,10 +129,11 @@ extension GameSession {
         }
     }
 
-    private func performUndo(_ p: UndoProposal) { performUndo(p.pointID, redo: p.redo, reason: p.reason) }
+    private func performUndo(_ p: UndoProposal) { performUndo(p.pointID, redo: p.redo, reason: p.reason, typed: p.by == nil) }
 
     /// Puts everything back to just before the move and forgets every move after it.
-    func performUndo(_ id: UUID, redo: Bool, reason: String? = nil) {
+    /// `typed`: the reason is a person's own words, not the app's ("Kit took back their move.").
+    func performUndo(_ id: UUID, redo: Bool, reason: String? = nil, typed: Bool = true) {
         guard phase != .thinking, !turnRunning else { return }
         guard let found = store.restorePoint(id, for: story) else {
             error = "That point can't be restored any more."
@@ -201,8 +202,12 @@ extension GameSession {
         if !party.interviewsStart && (!redo || party.reaction == nil) { held = false }   // what failed before starts over
         ownTimeHeld = !party.ownTimeMovers.isEmpty  // back as they were: they go when someone sends them
         if point.messageCount == 0, point.story.chapter == 1 { party.notes.removeAll(where: Party.isGoodbye) }   // the DM has met nobody yet
-        for p in carried {
+        // What players told the DM goes back to waiting too, whichever undone turn took it along.
+        for p in undone {
             party.corrections += p.party.corrections.filter { c in !party.corrections.contains { $0.id == c.id } }
+            party.notes += p.party.notes.filter { YourCallRules.isPlayersNote($0) && !party.notes.contains($0) }
+        }
+        for p in carried {
             hostNotes += p.hostNotes.filter { !hostNotes.contains($0) }
         }
         if !carried.isEmpty { store.saveHostNotes(hostNotes, for: story) }
@@ -226,7 +231,12 @@ extension GameSession {
             guard gone.round == nil, let own = gone.words ?? gone.move, let id = gone.speakerID ?? gone.actors.first,
                   gone.move == nil || cameFromAway(gone),
                   !(gone.sent.hasPrefix("[[your call]]") && YourCallRules.isOK(own)) else { continue }
-            give(own, to: id)
+            if party.player(id) != nil {
+                give(own, to: id)
+            } else if gone.move != nil, gone.id != point.id {
+                // Its player was removed since: the host gets the words, unless they were a secret (`move` is nil then).
+                draft = TypedText.adding(own, to: draft)
+            }
         }
         var parties: [Party] = undone.map(\.party)
         if resent == nil { parties.insert(point.party, at: 0) }
@@ -247,7 +257,7 @@ extension GameSession {
         loadChapter()
         phase = .idle
         // Why the host stepped back goes to the DM with the next turn (the new reply, for a redo).
-        if let reason { addHostNote(RewindRules.reasonNote(reason, label: "\u{201C}\(point.label)\u{201D}", redo: redo)) }
+        if let reason { addHostNote(RewindRules.reasonNote(reason, label: "\u{201C}\(point.label)\u{201D}", redo: redo), typed: typed) }
         let who = point.speakerID.flatMap { party.player($0) }
         if redo {
             // The options before it are open, also if the new reply doesn't come.
@@ -281,7 +291,7 @@ extension GameSession {
                     }
                 }
                 let alone = [Self.ownTimeRound, "[[skip]]", "[[secret from ", "[[your call]]"]    // nothing waits on these
-                post(point.sent, speaker: who, actors: point.actors, words: point.words,
+                post(point.sent, speaker: who, actors: point.actors, words: point.words, away: point.away,
                      carriesWaiting: Self.isHiddenMove(point.sent) && !alone.contains { point.sent.hasPrefix($0) },
                      round: point.round, onFail: reopen)
             }
