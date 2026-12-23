@@ -563,7 +563,9 @@ struct GuestNamePage: View {
                     editingArc = true
                 }
             }
-            NavigationLink("Limits and autopilot") { GuestLimits(guest: guest, player: me) }
+            NavigationLink { GuestLimits(guest: guest, player: me) } label: {
+                Label("Limits and autopilot", systemImage: "slider.horizontal.3").oneLine()
+            }
             Button(here ? "Step away" : "I'm back", systemImage: "figure.walk") { guest.send(.present(!here)) }
         } header: {
             Text("Player")

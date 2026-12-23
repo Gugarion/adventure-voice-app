@@ -24,9 +24,16 @@ struct DescriptionTipsSection: View {
                     Label("Use this wording", systemImage: "checkmark").oneLine()
                 }
             }
-            Button(action: keep) { Text(keepTitle).oneLine() }
+            Button(action: keep) {
+                // Its icon only beside "Use this wording", so the two line up.
+                if review.rewrite != nil, use != nil {
+                    Label(keepTitle, systemImage: "arrow.uturn.backward").oneLine()
+                } else {
+                    Text(keepTitle).oneLine()
+                }
+            }
         } header: {
-            Label("Tips from the DM", systemImage: "lightbulb")
+            Label("Tips from the DM", systemImage: "lightbulb").labelStyle(.snug)
         } footer: {
             Text("Just advice on what the painter or the DM might get wrong. It's your call.")
         }

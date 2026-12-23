@@ -534,7 +534,7 @@ struct LayoutGallery: View {
         }
         Section {
             if host { Label("Designs", systemImage: "seal").oneLine() }
-            Label("Pronunciations", systemImage: "textformat.abc").oneLine()
+            Label("Pronunciations", systemImage: "character.bubble").oneLine()
         }
     }
 

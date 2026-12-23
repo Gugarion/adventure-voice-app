@@ -22,7 +22,7 @@ enum CodexStart: String, Identifiable {
 extension Codex.Shelf {
     var symbol: String {
         switch self {
-        case .people: return "person.2"
+        case .people: return "person"
         case .places: return "map"
         case .groups: return "flag"
         case .peoplesAndCreatures: return "pawprint"
@@ -244,7 +244,7 @@ struct CodexView: View {
                 Label("Designs", systemImage: "seal").oneLine()
             }
             Button { windows.show { PronunciationsView(session: session) } } label: {
-                Label("Pronunciations", systemImage: "textformat.abc").oneLine()
+                Label("Pronunciations", systemImage: "character.bubble").oneLine()
             }
         }
     }
@@ -389,7 +389,7 @@ struct GuestCodexView: View {
         }
         Section {
             Button { windows.show { GuestPronunciationsView(guest: guest) } } label: {
-                Label("Pronunciations", systemImage: "textformat.abc").oneLine()
+                Label("Pronunciations", systemImage: "character.bubble").oneLine()
             }
         }
     }

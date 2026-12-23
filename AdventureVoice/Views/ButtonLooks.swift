@@ -27,7 +27,7 @@ extension View {
 /// row that is one label, and wrong for a small label under a row's title or inside a button: those are `snug`.
 struct SnugLabelStyle: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 5) {
+        HStack(alignment: .firstTextBaseline, spacing: 7) {
             configuration.icon
             configuration.title
         }
