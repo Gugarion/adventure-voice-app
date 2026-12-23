@@ -40,8 +40,9 @@ extension TableMove {
 /// One place where moves from other phones change the story, whichever way they arrived.
 extension GameSession {
     /// Words that couldn't be used go back to the player who wrote them, on their own phone, with why.
-    func giveBack(_ words: String, to id: UUID, _ why: String) {
-        let beat = PrivateBeat(text: why + "\n\n" + words, returned: true)
+    func giveBack(_ words: String, to id: UUID, _ why: String, turn: UUID? = nil) {
+        if let turn, party.player(id)?.inbox.contains(where: { $0.turn == turn && $0.holds(words) }) == true { return }
+        let beat = PrivateBeat(text: why + "\n\n" + words, returned: true, turn: turn)
         keepParty { $0.update(id) { $0.inbox.append(beat) } }
     }
 
@@ -52,7 +53,7 @@ extension GameSession {
         let replaced = party[keyPath: moves][key]
         updateParty { $0[keyPath: moves][key] = text }
         ownTimeHeld = false
-        playerChanges.append {
+        alsoIfPutBack {
             let was = $0[keyPath: moves][key] ?? ""
             // Without the one this replaces, whether it stands alone or after the move that failed.
             let kept = replaced.map { old in was == old ? "" : was.hasSuffix("\n" + old) ? String(was.dropLast(old.count + 1)) : was } ?? was

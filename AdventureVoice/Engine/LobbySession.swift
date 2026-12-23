@@ -144,12 +144,8 @@ extension GameSession {
         guard force || open.isEmpty, hasKey() else { return }
         let made = party.players.compactMap { p in party.interviews[p.id.uuidString]?.character.map { (player: p.name, draft: $0) } }
         let unfinished = party.players.filter { party.interviews[$0.id.uuidString]?.done == false }.map(\.name)
-        let saved = party.interviews
-        party.interviews = [:]
-        party.interviewsStart = false
-        saveParty()
-        post(LobbyRules.bondsMessage(made: made, unfinished: unfinished), carriesWaiting: true, onFail: { [weak self] in
-            self?.updateParty { $0.interviews.merge(saved) { now, _ in now }; $0.interviewsStart = true }
+        post(LobbyRules.bondsMessage(made: made, unfinished: unfinished), carriesWaiting: true,
+             clears: { $0.interviews = [:]; $0.interviewsStart = false }, onFail: { [weak self] in
             self?.retryFailed = { [weak self] in self?.finishInterviews(force: true) }
         })
     }

@@ -13,11 +13,10 @@ struct UnsentMove: Codable, Equatable {
 /// They're saved with the story, so leaving it, or the app closing, loses none of them.
 struct UnsentWords: Codable, Equatable {
     var draft = ""
-    /// Moves on their way to the DM, or waiting for "Try again". The app may close before the turn ends.
+    /// Moves that failed and wait for "Try again".
     var moves: [UnsentMove] = []
-    /// How long the conversation was before the turn that carries the last of `moves`: if the app closed in the
-    /// middle of it, what the turn had added goes, so the words aren't in the story as well.
-    var turnStart: Int?
+    /// The turn on its way to the DM, with everything it took along. The app may close before it ends.
+    var turn: TurnOnItsWay?
     /// This round's moves that wait for the others, by player, and who was at the table for them.
     private var round: [String: String]?
     private var roundPlayers: [String]?
@@ -34,12 +33,12 @@ struct UnsentWords: Codable, Equatable {
     init() {}
 
     init(draft: String, secrets: [UUID: String], confessions: [UUID?: String], moves: [UnsentMove] = [],
-         turnStart: Int? = nil, round: [UUID: String] = [:], roundPlayers: Set<UUID> = [],
+         turn: TurnOnItsWay? = nil, round: [UUID: String] = [:], roundPlayers: Set<UUID> = [],
          held: Bool = false, ownTimeHeld: Bool = false,
          typedNotes: [String] = []) {
         self.draft = draft
         self.moves = moves
-        self.turnStart = turnStart
+        self.turn = turn
         self.held = held ? true : nil
         self.ownTimeHeld = ownTimeHeld ? true : nil
         self.typedNotes = typedNotes.isEmpty ? nil : typedNotes
@@ -52,7 +51,7 @@ struct UnsentWords: Codable, Equatable {
     }
 
     var isEmpty: Bool {
-        draft.isEmpty && moves.isEmpty && secrets.isEmpty && confessionals.isEmpty && (round ?? [:]).isEmpty
+        turn == nil && draft.isEmpty && moves.isEmpty && secrets.isEmpty && confessionals.isEmpty && (round ?? [:]).isEmpty
             && !isHeld && !ownTimeIsHeld && notesTyped.isEmpty
     }
 

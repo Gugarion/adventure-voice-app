@@ -676,6 +676,207 @@ final class SessionPortsTests: XCTestCase {
         return (session, me, kit)
     }
 
+    // MARK: The app closes in the middle of a turn
+
+    /// The story as another start of the app finds it while the DM writes answer number `n`.
+    private func closing(_ client: CannedClient, during n: Int, _ session: GameSession) -> () -> GameSession? {
+        var found: GameSession?
+        client.whileWriting = { request in if request == n { found = self.reopened(session) } }
+        return { found }
+    }
+
+    func testARoundWaitsAgainWhenTheAppClosesMidTurn() async {
+        let (session, client, host, joined) = busyTable(1)
+        session.updateParty { $0.mode = .encounter }
+        let found = closing(client, during: 1, session)
+        session.declare(host.id, "I light a lamp")
+        session.declare(joined.id, "I bar the door")
+        await session.turnTask?.value
+        guard let again = found() else { return XCTFail("the turn never went") }
+        XCTAssertEqual(again.declarations[host.id], "I light a lamp")
+        XCTAssertEqual(again.declarations[joined.id], "I bar the door")
+        XCTAssertTrue(again.messages.isEmpty)
+        XCTAssertNil(again.onItsWay)
+        XCTAssertTrue(again.held, "someone has to send it")
+        again.resumeWaiting()
+        await letThingsSettle(again)
+        XCTAssertEqual(client.requests.count, 1, "nothing goes by itself")
+        client.whileWriting = nil
+        client.replies = [.text(Self.threeWays)]
+        again.resolveEncounter()
+        await again.turnTask?.value
+        XCTAssertEqual(client.requests.count, 2)
+        XCTAssertTrue(again.declarations.isEmpty)
+        XCTAssertNil(store.unsentWords(for: again.story).turn)
+    }
+
+    func testAVoteIsOpenAgainWhenTheAppClosesMidTurn() async {
+        let (session, client, host, joined) = await votingTable(1)
+        guard let option = session.party.choice?.options.first else { return XCTFail("no vote") }
+        let found = closing(client, during: 2, session)
+        session.choose(.vote(option.id), by: host.id)
+        session.choose(.vote(option.id), by: joined.id)
+        await letThingsSettle(session)
+        guard let again = found() else { return XCTFail("the vote never went") }
+        XCTAssertEqual(again.party.choice?.votes.count, 2, "every vote is still in")
+        XCTAssertTrue(again.held)
+        XCTAssertEqual(again.messages.count, 2)
+    }
+
+    func testChangesForTheDMWaitAgainWhenTheAppClosesMidTurn() async {
+        let (session, client, host, _) = busyTable(1)
+        session.addHostNote("Make the river louder.", typed: true)
+        session.updateParty { $0.corrections = [StoryCorrection(player: host.id, name: "Mira", character: "", text: "The door was blue")] }
+        let found = closing(client, during: 1, session)
+        session.post("I climb", speaker: host, actors: [host.id])
+        await session.turnTask?.value
+        guard let again = found() else { return XCTFail("the turn never went") }
+        XCTAssertEqual(again.hostNotes, ["Make the river louder."])
+        XCTAssertEqual(again.typedNotes, ["Make the river louder."])
+        XCTAssertEqual(again.party.corrections.map(\.text), ["The door was blue"])
+        XCTAssertEqual(again.draft, "I climb")
+        XCTAssertEqual(again.party.player(host.id)?.turns, 0, "the turn isn't counted")
+    }
+
+    func testMovesOnTheirOwnTimeWaitAgainWhenTheAppClosesMidTurn() async {
+        let (session, client, host, joined) = busyTable(1)
+        session.updateParty { p in p.update(joined.id) { $0.ownTime = true } }
+        session.perform(.ownTimeSecret(joined.id, "I pocket the key"))
+        let found = closing(client, during: 1, session)
+        session.post("I climb", speaker: host, actors: [host.id])
+        await session.turnTask?.value
+        guard let again = found() else { return XCTFail("the turn never went") }
+        XCTAssertEqual(again.party.ownTimeSecrets[joined.id.uuidString], "I pocket the key")
+        XCTAssertTrue(again.ownTimeHeld)
+        XCTAssertEqual(timesBack("I pocket the key", to: joined.id, in: again), 0)
+    }
+
+    func testWhatPlayersSayDuringATurnIsThereWhenTheAppCloses() async {
+        let (session, client, host, joined) = busyTable(1)
+        session.updateParty { p in p.update(joined.id) { $0.ownTime = true } }
+        var again: GameSession?
+        client.whileWriting = { _ in
+            session.perform(.ownTimeMove(joined.id, "I follow the river"))
+            again = self.reopened(session)
+        }
+        session.post("I climb", speaker: host, actors: [host.id])
+        await session.turnTask?.value
+        XCTAssertEqual(again?.party.ownTimeMoves[joined.id.uuidString], "I follow the river")
+    }
+
+    func testAToolRoundIsUndoneWhenTheAppClosesAfterIt() async {
+        let save = DMToolCall(id: "a", name: "save_framework_note", input: ["note": "Say less."])
+        let client = CannedClient(canned: [.tools([save]), .text(Self.threeWays)])
+        settings.dm = client
+        settings.apiKey = "test-key"
+        let before = store.frameworkNotes()
+        let solo = makeSession()
+        var kept: String?
+        var again: GameSession?
+        client.whileWriting = { n in
+            guard n == 2 else { return }
+            kept = self.store.frameworkNotes()
+            again = self.reopened(solo)
+        }
+        solo.send("I open the red door")
+        await solo.turnTask?.value
+        XCTAssertEqual(kept?.contains("Say less."), true)
+        XCTAssertEqual(store.frameworkNotes(), before)
+        XCTAssertEqual(again?.messages.count, 0)
+        XCTAssertEqual(again?.draft, "I open the red door")
+        XCTAssertTrue(store.messages(for: solo.story, chapter: 1).isEmpty, "the first start's late answer isn't saved")
+    }
+
+    func testAnAnswerThatWasSavedLandsWhenTheAppOpensAgain() async {
+        let (session, client, host, _) = busyTable(1)
+        var during = UnsentWords()
+        client.whileWriting = { _ in during = self.store.unsentWords(for: session.story) }
+        session.post("I climb", speaker: host, actors: [host.id])
+        await session.turnTask?.value
+        XCTAssertNotNil(during.turn)
+        XCTAssertNil(store.unsentWords(for: session.story).turn)
+        let points = session.rewindList.count
+        store.saveUnsentWords(during, for: session.story)      // closed after the answer was saved, before the clearing up
+        let again = reopened(session)
+        XCTAssertEqual(again.messages.count, 2, "the answer stays")
+        XCTAssertEqual(again.draft, "", "the move went")
+        XCTAssertNil(again.onItsWay)
+        XCTAssertNil(store.unsentWords(for: session.story).turn)
+        again.refreshRewind()
+        XCTAssertEqual(again.rewindList.count, points, "one step back for it, not two")
+    }
+
+    func testPuttingATurnBackTwiceGivesWordsOnce() async {
+        let (session, client, host, _) = busyTable(1)
+        var during = UnsentWords()
+        client.whileWriting = { _ in
+            during = self.store.unsentWords(for: session.story)
+            _ = self.reopened(session)
+        }
+        session.post("I climb", speaker: host, actors: [host.id])
+        await session.turnTask?.value
+        store.saveUnsentWords(during, for: session.story)      // closed again before the record was cleared
+        let again = reopened(session)
+        XCTAssertEqual(again.draft, "I climb")
+        XCTAssertTrue(again.messages.isEmpty)
+        XCTAssertEqual(reopened(again).draft, "I climb", "once, however often it's opened")
+    }
+
+    func testAnApplyNowWaitsAgainWhenTheAppCloses() async {
+        let (session, client, _, _) = busyTable(2)
+        var again: GameSession?
+        await applyNow(session, client) { again = self.reopened(session) }
+        XCTAssertEqual(again?.hostNotes, ["Make the river louder."])
+        XCTAssertEqual(again?.messages.count, 2)
+        XCTAssertNotNil(again?.party.choice, "the vote is still open")
+    }
+
+    func testAStoryDeletedDuringATurnStaysDeleted() async {
+        let (session, client, host, _) = busyTable(1)
+        client.whileWriting = { _ in self.store.delete(session.story) }
+        session.post("I climb", speaker: host, actors: [host.id])
+        await session.turnTask?.value
+        XCTAssertFalse(session.isBusy)
+        XCTAssertFalse(store.stories().contains { $0.id == session.story.id })
+        XCTAssertTrue(store.messages(for: session.story, chapter: 1).isEmpty)
+    }
+
+    func testAnOpeningTheAppWasClosedInWaitsForTryAgain() async {
+        let client = CannedClient([Self.threeWays])
+        settings.dm = client
+        settings.apiKey = "test-key"
+        let first = makeSession()
+        let found = closing(client, during: 1, first)
+        first.start()
+        await first.turnTask?.value
+        guard let again = found() else { return XCTFail("the opening never went") }
+        again.start()
+        XCTAssertFalse(again.isBusy)
+        XCTAssertTrue(again.turnFailed)
+        XCTAssertEqual(client.requests.count, 1)
+        client.whileWriting = nil
+        client.replies = [.text(Self.threeWays)]
+        again.retryTurn()
+        await again.turnTask?.value
+        XCTAssertEqual(client.requests.count, 2)
+        XCTAssertEqual(again.messages.count, 2)
+    }
+
+    func testATurnsRecordReadsBackAsItWas() async {
+        let (session, client, host, _) = busyTable(1)
+        var same = false
+        client.whileWriting = { _ in
+            let saved = self.store.unsentWords(for: session.story).turn
+            same = saved != nil && saved?.opening == session.messages.last.map { RewindRules.digest($0) }
+                && saved?.id == session.onItsWay?.id
+        }
+        session.post("I climb", speaker: host, actors: [host.id])
+        await session.turnTask?.value
+        XCTAssertTrue(same)
+        let kept = store.messages(for: session.story, chapter: 1)
+        XCTAssertEqual(kept.first.map { RewindRules.digest($0) }, session.messages.first.map { RewindRules.digest($0) })
+    }
+
     func testAMoveOnItsWayIsThereWhenTheAppClosesMidTurn() async {
         settings.dm = CannedClient([])
         settings.apiKey = "test-key"

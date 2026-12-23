@@ -225,18 +225,19 @@ final class CloudHost: ObservableObject {
             // Not from the phone it says: gone without a word.
             guard opened != .forged, let at = CloudRules.moveTime(name) else { await iCloud.remove(path); continue }
             if case .otherKey(let phone) = opened {
-                await iCloud.remove(path)
-                if s.party.removedPhones.contains(phone) { continue }
+                if s.party.removedPhones.contains(phone) { await iCloud.remove(path); continue }
                 if let p = s.party.players.first(where: { $0.deviceID == phone }) {
                     // Once for each move (putting the file back doesn't repeat it), and one message for them all.
                     if at > seen[phone + "|key"] ?? 0 {
                         seen[phone + "|key"] = at
                         if asked.insert(phone).inserted { s.askToSendAgain(p.id) }
+                        UserDefaults.standard.set(seen, forKey: seenKey)
                     }
                 } else if !toldJoiner {
                     toldJoiner = true
                     s.notice = "Someone joining sent something that didn't arrive, because the game moved to this iPhone. Ask them to choose their character again."
                 }
+                await iCloud.remove(path)
                 continue
             }
             guard case .move(let phone, let body) = opened, let move = TableCodec.decode(SharedMove.self, body), move.phone == phone else {
@@ -256,6 +257,7 @@ final class CloudHost: ObservableObject {
             if let last = seen[line] ?? seen[move.phone], at <= last { await iCloud.remove(path); continue }
             if s.applyRemoteMove(move, live: !(move.ownTime ?? false)) {
                 seen[line] = at
+                UserDefaults.standard.set(seen, forKey: seenKey)   // first: closed in between, it would be taken again
                 await iCloud.remove(path)
             } else {
                 held.insert(move.phone)            // the DM is busy: keep it, and this phone's later moves to the DM

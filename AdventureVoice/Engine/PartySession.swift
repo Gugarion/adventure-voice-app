@@ -13,19 +13,18 @@ extension GameSession {
         saveParty()
     }
 
-    /// A change a player made, which has nothing to do with the turn the DM may be writing: if that turn fails and
-    /// the party is put back as it was, the change is made again on top. Nothing a player said is lost with it.
-    func keepParty(_ change: @escaping (inout Party) -> Void) {
-        playerChanges.append(change)             // the list empties as a turn starts
+    /// A change a player made, which has nothing to do with the turn the DM may be writing: it's made to the party that
+    /// turn goes back to as well. Nothing a player said is lost if the turn fails, or if the app is closed.
+    func keepParty(_ change: (inout Party) -> Void) {
         updateParty(change)
+        alsoIfPutBack(change)
     }
 
-    /// The party as it was before a turn that failed, with what players changed since.
-    func putPartyBack(_ before: Party) {
-        party = before
-        for change in playerChanges { change(&party) }
-        playerChanges = []
-        saveParty()
+    func alsoIfPutBack(_ change: (inout Party) -> Void) {
+        guard var t = onItsWay else { return }
+        change(&t.party)
+        onItsWay = t
+        saveUnsent()
     }
 
     /// Their moves were made, but the turn that carried them failed or was undone.
@@ -265,12 +264,12 @@ extension GameSession {
     }
 
     /// Each player's words, back to that player with why. With nobody else at the table, to the text box.
-    func handBack(_ words: [UUID: String], _ why: String) {
+    func handBack(_ words: [UUID: String], _ why: String, turn: UUID? = nil) {
         guard !words.isEmpty else { return }
         repeats = RepeatGuard()                          // the same words may be sent again
         for p in party.players {
             guard let text = words[p.id] else { continue }
-            if party.isMultiplayer { giveBack(text, to: p.id, why) } else { draft = TypedText.adding(text, to: draft) }
+            if party.isMultiplayer { giveBack(text, to: p.id, why, turn: turn) } else { draft = TypedText.adding(text, to: draft) }
         }
     }
 
@@ -407,23 +406,19 @@ extension GameSession {
             }
             return
         }
-        let moves = declarations, of = roundOf
-        let text = TableMoveRules.roundMessage(party, moves: moves)
-        declarations = [:]
+        let moves = declarations
+        let next = party.present.first?.id
+        let oneShot = party.mode.isOneShot
         stopPlanTimer()
-        party.activeID = party.present.first?.id
-        if party.mode.isOneShot {
+        post(TableMoveRules.roundMessage(party, moves: moves), actors: Array(moves.keys), carriesWaiting: true, round: moves,
+             clears: { p in
+            p.activeID = next
             // A planning round or montage is one-shot: afterwards the table goes back to playing freely.
-            let span = party.planSpan, mode = party.mode
-            party.mode = .narrative
-            party.planSpan = nil
-            post(text, actors: Array(moves.keys), carriesWaiting: true, round: moves, onFail: { [weak self] in
-                self?.putMovesBack(moves, of: of)
-                self?.updateParty { $0.mode = mode; $0.planSpan = span }
-            })
-            return
-        }
-        post(text, actors: Array(moves.keys), carriesWaiting: true, round: moves, onFail: { [weak self] in self?.putMovesBack(moves, of: of) })
+            if oneShot {
+                p.mode = .narrative
+                p.planSpan = nil
+            }
+        }, onFail: {})                                       // the moves wait again
     }
 
     /// The moves of a round that didn't reach the DM, together with whatever players declared since.
@@ -632,10 +627,11 @@ extension GameSession {
     }
 
     func saveUnsent() {
+        guard !settling, !outdated else { return }
         unsentSave?.cancel()
         unsentSave = nil
         let now = UnsentWords(draft: draft, secrets: secretDrafts, confessions: confessDrafts,
-                              moves: [unsent, sending].compactMap { $0 }, turnStart: sending == nil ? nil : sendingFrom,
+                              moves: [unsent].compactMap { $0 }, turn: onItsWay,
                               round: declarations, roundPlayers: roundOf, held: held, ownTimeHeld: ownTimeHeld,
                               typedNotes: typedNotes)
         guard now != savedUnsent else { return }

@@ -56,8 +56,8 @@ extension StoryStore {
         loadList(RewindEntry.self, rewindIndexURL(s)) ?? []
     }
 
-    /// Saves a restore point with the texts it needs, keeping only the newest ones.
-    func addRestorePoint(_ p: RestorePoint, bible: String, universeBible: String?, for s: StoryMeta) {
+    /// Saves a restore point with the texts it needs. Nobody can step back to it until it's listed.
+    func writeRestorePoint(_ p: RestorePoint, bible: String, universeBible: String?, for s: StoryMeta) {
         let texts: [(String?, String?)] = [(p.bible, bible), (p.universeBible, universeBible)]
         for (hash, text) in texts {
             guard let hash, let text else { continue }
@@ -68,12 +68,37 @@ extension StoryStore {
             }
         }
         store(p, pointURL(p.id, s))
+    }
+
+    /// The turn after a saved restore point landed: players can step back to it now. Only the newest ones are kept.
+    /// Listing it again changes nothing.
+    func listRestorePoint(_ id: UUID, for s: StoryMeta) {
+        let listed = rewindEntries(for: s)
+        guard !listed.contains(where: { $0.id == id }), let p = load(RestorePoint.self, pointURL(id, s)) else { return }
         let entry = RewindEntry(id: p.id, created: p.created, label: p.label, bible: p.bible, universeBible: p.universeBible,
                                 speakerID: p.speakerID, applied: p.sent == ApplyNow.tag ? true : nil)
-        let (kept, dropped) = RewindRules.prune(rewindEntries(for: s) + [entry])
+        let (kept, dropped) = RewindRules.prune(listed + [entry])
         for d in dropped { try? FileManager.default.removeItem(at: pointURL(d.id, s)) }
         store(kept, rewindIndexURL(s))
         if !dropped.isEmpty { removeUnusedTexts(kept, s) }
+    }
+
+    /// Removes the restore points that were never listed (their turn didn't land), but the one of a turn still on
+    /// its way.
+    func sweepRestorePoints(keeping pending: UUID?, for s: StoryMeta) {
+        let listed = rewindEntries(for: s)
+        let unlisted = unlistedPoints(listed, s).filter { $0 != pending }
+        guard !unlisted.isEmpty else { return }
+        for id in unlisted { try? FileManager.default.removeItem(at: pointURL(id, s)) }
+        removeUnusedTexts(listed, s)
+    }
+
+    private func unlistedPoints(_ listed: [RewindEntry], _ s: StoryMeta) -> [UUID] {
+        let known = Set(listed.map(\.id))
+        return ((try? FileManager.default.contentsOfDirectory(at: rewindDir(s), includingPropertiesForKeys: nil)) ?? [])
+            .filter { $0.pathExtension == "json" }
+            .compactMap { UUID(uuidString: $0.deletingPathExtension().lastPathComponent) }
+            .filter { !known.contains($0) }
     }
 
     /// A restore point and the bible texts it was taken with.
@@ -95,7 +120,11 @@ extension StoryStore {
     }
 
     private func removeUnusedTexts(_ kept: [RewindEntry], _ s: StoryMeta) {
-        let used = Set(kept.flatMap { [$0.bible, $0.universeBible].compactMap { $0 } })
+        var used = Set(kept.flatMap { [$0.bible, $0.universeBible].compactMap { $0 } })
+        // A turn on its way needs its texts too, and its point isn't listed yet.
+        for p in unlistedPoints(kept, s).compactMap({ load(RestorePoint.self, pointURL($0, s)) }) {
+            used.formUnion([p.bible, p.universeBible].compactMap { $0 })
+        }
         let folder = rewindDir(s).appendingPathComponent("texts", isDirectory: true)
         for f in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
         where !used.contains(f.deletingPathExtension().lastPathComponent) {

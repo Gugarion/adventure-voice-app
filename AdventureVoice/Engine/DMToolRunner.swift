@@ -72,6 +72,8 @@ extension GameSession {
             switch NotesSections.save(list, into: store.universeBible(u), firstNeedsVault: false) {
             case .failure(let refusal): return result(refusal.text, error: true)
             case .success(let saved):
+                onItsWay?.savedUniverse = RewindRules.digest(saved.text)
+                saveUnsent()
                 store.saveUniverseBible(saved.text, for: u)
                 return result(saved.report)
             }
@@ -111,6 +113,8 @@ extension GameSession {
 
         case "save_framework_note":
             guard let note = input["note"]?.stringValue, !note.isEmpty else { return result("note is missing.", error: true) }
+            onItsWay?.savedFramework = RewindRules.digest(store.frameworkNotes() + "- \(note)\n")
+            saveUnsent()
             store.addFrameworkNote(note)
             return result("Recorded. It applies from the next chapter, and you should follow it from now on.")
 

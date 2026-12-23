@@ -192,6 +192,11 @@ struct PlayView: View {
         return actions
     }
 
+    /// The session is made once, as the screen opens: making one picks up a turn the app was closed in.
+    init(session: @autoclosure @escaping () -> GameSession) {
+        _session = StateObject(wrappedValue: session())
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             let sections = SceneStageRules.sections(stageRows)

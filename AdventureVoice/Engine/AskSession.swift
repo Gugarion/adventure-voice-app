@@ -115,7 +115,7 @@ extension GameSession {
         hostNotes.append(t)
         if typed {
             // Those on their way to the DM stay known too: they wait again if the turn fails.
-            let going = pendingPoint?.point.typedNotes ?? []
+            let going = onItsWay?.typedNotes ?? []
             typedNotes = typedNotes.filter { hostNotes.contains($0) || going.contains($0) } + [t]
         }
         store.saveHostNotes(hostNotes, for: story)

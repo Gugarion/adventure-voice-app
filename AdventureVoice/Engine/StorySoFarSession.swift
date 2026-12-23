@@ -44,12 +44,4 @@ extension GameSession {
     func removeCorrection(_ id: UUID) {
         keepParty { $0.corrections.removeAll { $0.id == id } }
     }
-
-    /// The waiting corrections, as a hidden note for the message going to the DM now, and cleared. If that turn
-    /// fails, `post` puts the party back as it was, and the corrections with it.
-    func takeCorrections() -> [JSON] {
-        guard let note = StorySoFar.dmNote(party.corrections) else { return [] }
-        updateParty { $0.corrections = [] }
-        return [["type": "text", "text": .string(note)]]
-    }
 }

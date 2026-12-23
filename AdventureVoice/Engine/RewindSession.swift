@@ -22,14 +22,13 @@ extension GameSession {
     /// The state just before a move, taken as it goes to the DM. The first chapter's opening has none.
     func makeRestorePoint(text: String, speaker: PartyPlayer?, actors: [UUID], hostNotes notes: [String],
                           words: String? = nil)
-        -> (point: RestorePoint, bible: String, universeBible: String?)? {
+        -> (point: RestorePoint, bible: String, universeBible: String?) {
         var meta = story
         var count = messages.count
         var last = messages.last.map { RewindRules.digest($0) }
         var label = RewindRules.label(text, speaker: speaker?.label)
-        if text.hasPrefix("Begin Chapter") && messages.isEmpty {
+        if text.hasPrefix("Begin Chapter") && messages.isEmpty && story.chapter > 1 {
             // Stepping back before a chapter's opening returns to the end of the chapter before.
-            guard story.chapter > 1 else { return nil }
             meta.chapter -= 1
             meta.chapterComplete = true
             let before = store.messages(for: story, chapter: meta.chapter)
@@ -46,14 +45,6 @@ extension GameSession {
                                  illustrations: illustrations, hostNotes: notes,
                                  typedNotes: typedNotes.filter(notes.contains), words: words)
         return (point, bible, universe)
-    }
-
-    /// The turn worked, so its restore point is kept.
-    func keepPendingPoint() {
-        guard let p = pendingPoint else { return }
-        pendingPoint = nil
-        store.addRestorePoint(p.point, bible: p.bible, universeBible: p.universeBible, for: story)
-        refreshRewind()
     }
 
     /// Players playing from their own phones (nearby or over iCloud), who are asked before their turns are undone.
@@ -267,33 +258,26 @@ extension GameSession {
             } else if point.sent.hasPrefix("Begin Chapter") && story.chapterComplete {
                 beginNextChapter()
             } else {
-                // A vote sent again that fails is open again, with everything in it.
-                var reopen: (() -> Void)?
+                // If it fails, a vote is open again with everything in it, and a round's moves wait again (`putBack`).
+                var after: (() -> Void)?
                 if let vote = resent {
-                    reopen = { [weak self] in
+                    updateParty { $0.choice = vote }
+                    after = { [weak self] in
                         guard let self else { return }
-                        guard self.party.isMultiplayer else {
+                        guard self.party.isMultiplayer, self.party.choice != nil else {
+                            self.updateParty { $0.choice = nil }
                             self.handBack(self.words(in: vote), "")
                             return
                         }
-                        self.updateParty { $0.choice = vote }
-                        self.scheduleChoiceTimer()
                         self.retryFailed = { [weak self] in self?.settleChoice(force: true) }
                     }
-                } else if let round = point.round {          // a round's moves wait again
-                    reopen = { [weak self] in
-                        guard let self else { return }
-                        if self.party.mode.collectsMoves || self.pendingReconcile != nil {
-                            self.putMovesBack(round, of: Set(round.keys))
-                        } else {
-                            self.handBack(round, "This move didn't reach the DM. Send it again if it still fits:")
-                        }
-                    }
+                } else if point.round != nil {
+                    after = {}
                 }
                 let alone = [Self.ownTimeRound, "[[skip]]", "[[secret from ", "[[your call]]"]    // nothing waits on these
                 post(point.sent, speaker: who, actors: point.actors, words: point.words, away: point.away,
                      carriesWaiting: Self.isHiddenMove(point.sent) && !alone.contains { point.sent.hasPrefix($0) },
-                     round: point.round, onFail: reopen)
+                     round: point.round, onFail: after)
             }
             return
         }

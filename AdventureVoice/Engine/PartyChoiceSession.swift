@@ -170,19 +170,19 @@ extension GameSession {
         let roster = party
         let text = c.message(name: { roster.player($0)?.label ?? "A player" }, turns: turns, current: current)
         // How it shows in the story, on every phone: kept with the index the message will have.
-        party.keepResult(c.result(name: { roster.player($0)?.name ?? "A player" }, turns: turns, current: current),
-                         chapter: story.chapter, message: messages.count)
+        let result = c.result(name: { roster.player($0)?.name ?? "A player" }, turns: turns, current: current)
+        let chapter = story.chapter, at = messages.count
         let actors = Array(Set(c.votes.keys.compactMap(UUID.init(uuidString:)) + c.meanwhile.keys.compactMap(UUID.init(uuidString:))
                                + c.assists.keys.compactMap(UUID.init(uuidString:))))
         // post() clears the round; if the turn fails, the party (and the round with it, every vote in) is put
         // back, and "Try again" (or coming back to the app) closes it again.
-        post(text, actors: actors, carriesWaiting: true, onFail: { [weak self] in
+        post(text, actors: actors, carriesWaiting: true, clears: { $0.keepResult(result, chapter: chapter, message: at) },
+             onFail: { [weak self] in
             guard let self else { return }
             guard self.party.choice != nil else {        // the others left meanwhile: there's no vote any more
-                self.handBack(self.words(in: c), "The vote closed before this went. Send it again if it still fits:")
+                self.handBack(self.words(in: c), Self.voteClosed)
                 return
             }
-            self.scheduleChoiceTimer()
             self.retryFailed = { [weak self] in self?.settleChoice(force: true) }
         })
         // The spotlight ledger, once the round went (after post, so a failed turn doesn't count it twice).

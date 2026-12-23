@@ -48,14 +48,14 @@ extension GameSession {
 
     /// The DM's new turn is in. An unsent answer to the clash before it (`answered`) isn't a move in the next round,
     /// and a move made before a new clash isn't an answer to that one. Their players get the words back.
-    func returnClashMoves(answered: [UUID: String]) {
+    func returnClashMoves(answered: [UUID: String], turn: UUID? = nil) {
         for (id, move) in answered where declarations[id] == move {
             declarations[id] = nil
-            giveBack(move, to: id, "The story moved on before this answer went. Send it again if it still fits:")
+            giveBack(move, to: id, "The story moved on before this answer went. Send it again if it still fits:", turn: turn)
         }
         for (id, move) in clashAnswers {
             declarations[id] = nil
-            giveBack(move, to: id, "You made this move before the clash. Send it again if it still fits:")
+            giveBack(move, to: id, "You made this move before the clash. Send it again if it still fits:", turn: turn)
         }
     }
 
@@ -79,11 +79,8 @@ extension GameSession {
               hasKey() else { return }
         let moves = rc.players.compactMap { p in declarations[p.id].map { (label: p.label, move: $0) } }
         let kept = declarations.filter { move in rc.players.contains { $0.id == move.key } }
-        let of = roundOf
-        for id in kept.keys { declarations[id] = nil }         // the others' moves wait for their round
         post(TogetherRules.reconcileMessage(moves, clash: rc.text), actors: Array(kept.keys), carriesWaiting: true,
              round: kept, onFail: { [weak self] in
-            self?.putMovesBack(kept, of: of)
             if self?.party.isMultiplayer == true { self?.retryFailed = { [weak self] in self?.settleReconcile(force: true) } }
         })
     }

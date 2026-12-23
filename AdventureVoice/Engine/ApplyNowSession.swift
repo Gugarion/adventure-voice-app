@@ -26,39 +26,43 @@ extension GameSession {
         cancelAutoListen()
         listener.stop()
         error = nil
-        let rollback = messages.count
-        let partyBefore = party, notesBefore = hostNotes, rulesBefore = rulesWaiting
-        playerChanges = []
         // Undo right after it puts back the options before it and the waiting items with them.
-        pendingPoint = makeRestorePoint(text: ApplyNow.tag, speaker: nil, actors: [], hostNotes: notesBefore)
-        pendingPoint?.point.label = "Apply now"
-        pendingPoint?.point.rulesWaiting = rulesWaiting ? true : nil
+        var saved = makeRestorePoint(text: ApplyNow.tag, speaker: nil, actors: [], hostNotes: hostNotes)
+        saved.point.label = "Apply now"
+        saved.point.rulesWaiting = rulesWaiting ? true : nil
+        let before = takeSnapshot()
+        var t = TurnOnItsWay(id: saved.point.id, chapter: story.chapter, count: messages.count,
+                             last: messages.last.map { RewindRules.digest($0) }, opening: "", story: story, party: party)
+        t.applyNow = true
+        t.frameworkNotes = before.frameworkNotes
+        t.tableRules = before.tableRules
+        t.tableTheme = before.tableTheme
+        t.hostNotes = hostNotes
+        t.typedNotes = saved.point.typedNotes ?? []
+        t.rulesWaiting = rulesWaiting
+        t.held = held
         let hostBlock: [DMPart] = hostNotes.isEmpty ? [] : [.text(
             "[[host note]] The host of this game, speaking out of game, asks for these changes:\n"
             + hostNotes.map { "- " + $0 }.joined(separator: "\n"))]
-        let parts: [DMPart] = [.text(ApplyNow.dmNote(rulesChanged: rulesWaiting))] + hostBlock + ClaudeWire.parts(takeCorrections())
+        let corrections: [DMPart] = StorySoFar.dmNote(party.corrections).map { [.text($0)] } ?? []
+        let message = DMMessage(.table, [.text(ApplyNow.dmNote(rulesChanged: rulesWaiting))] + hostBlock + corrections)
+        t.opening = RewindRules.digest(message)
+        begin(t, saved)
         hostNotes = []
         store.saveHostNotes([], for: story)
+        updateParty { $0.corrections = [] }
         rulesWaiting = false
-        messages.append(DMMessage(.table, parts))
+        messages.append(message)
         turnFromHost = true
-        let failed: @MainActor () -> Void = { [weak self] in
-            guard let self else { return }
-            self.putPartyBack(partyBefore)
-            self.hostNotes = notesBefore + self.hostNotes
-            self.store.saveHostNotes(self.hostNotes, for: self.story)
-            self.rulesWaiting = rulesBefore || self.rulesWaiting
-        }
         let table = party.isMultiplayer
         turnRunning = true
-        turnTask = Task { await runApply(rollbackTo: rollback, table: table, onFail: failed) }
+        turnTask = Task { await runApply(t, table: table) }
     }
 
-    private func runApply(rollbackTo rollback: Int, table: Bool, onFail: @escaping @MainActor () -> Void) async {
+    private func runApply(_ t: TurnOnItsWay, table: Bool) async {
         let endBackground = platform.beginBackgroundTime("Apply now")
         defer { endBackground() }
         phase = .thinking
-        let before = takeSnapshot()
         let started = Date()
         var firstWords: Date?
         do {
@@ -69,36 +73,24 @@ extension GameSession {
                 standing: standingBlock(),
                 onText: { _ in if firstWords == nil { firstWords = Date() } },
                 onReply: { reply in if let used = reply.conversationSize { story.contextTokens = used } },
-                runTool: { call, invalid, truncated in runTool(call, invalid: invalid, truncated: truncated) },
+                runTool: { call, invalid, truncated in runTool(call, invalid: invalid, truncated: truncated, for: t) },
                 onMessages: { messages = $0 },
-                onToolRound: { store.saveMessages(messages, for: story, chapter: story.chapter) })
-            // It never ends the chapter, whatever a save said.
-            if story.chapterComplete && !before.story.chapterComplete { story.chapterComplete = false }
+                onToolRound: { saveToolRound(of: t) })
+            guard isStillWaiting(for: t) else { cameTooLate(); return }
             // A DM call, so the stats count it like any reply; the usage meter counts only turns.
             recordTurn(started: started, firstWords: firstWords, outcome: .ok)
             store.saveMessages(messages, for: story, chapter: story.chapter)
-            store.save(story)
-            keepPendingPoint()
-            let turnBefore = latestDMTurn?.parsed
-            rebuildEntries()
-            if latestDMTurn?.parsed != turnBefore { choicesReplaced() }
-            if latestDMTurn?.parsed?.reconcile != turnBefore?.reconcile {
-                returnClashMoves(answered: answers(to: turnBefore?.reconcile))
-            }
             phase = .idle
             turnRunning = false
+            settle { land(onItsWay ?? t) }
             settleWaiting()
         } catch {
+            guard isStillWaiting(for: t) else { cameTooLate(); return }
             recordTurn(started: started, firstWords: firstWords, outcome: StatsOutcome.of(error))
-            restore(before)
-            pendingPoint = nil
-            messages = Array(messages.prefix(rollback))
-            store.saveMessages(messages, for: story, chapter: story.chapter)
-            rebuildEntries()
             phase = .idle
             turnRunning = false
-            onFail()
-            if party.choice != nil { resumeChoiceTimer() }
+            settle { putBack(onItsWay ?? t) }
+            store.sweepRestorePoints(keeping: nil, for: story)
             let cancelled = error is CancellationError || (error as? URLError)?.code == .cancelled
             if !cancelled { self.error = error.localizedDescription }
             if cancelled {
@@ -118,7 +110,7 @@ extension GameSession {
     /// The latest turn's options were replaced: an open round takes the new ones and everyone votes again (the rule
     /// for a new option); a round that no longer fits (each player now has their own options) closes; and a turn
     /// that now has shared options opens one. Reactions on options that are gone are dropped.
-    private func choicesReplaced() {
+    func choicesReplaced(by turnID: UUID) {
         if let c = party.choice, let turn = latestDMTurn, c.turn == turn.id {
             if let parsed = turn.parsed, parsed.options.count == 3, parsed.playerOptions.isEmpty {
                 updateParty { $0.choice = c.replacingDMOptions(parsed.options) }
@@ -126,7 +118,7 @@ extension GameSession {
                 choiceTimer?.cancel()
                 choiceTimer = nil
                 updateParty { $0.choice = nil }
-                handBack(words(in: c), "The vote closed before this went. Send it again if it still fits:")
+                handBack(words(in: c), Self.voteClosed, turn: turnID)
             }
         } else {
             startPartyChoice()
