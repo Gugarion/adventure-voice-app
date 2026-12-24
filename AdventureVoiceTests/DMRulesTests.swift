@@ -45,7 +45,7 @@ final class DMRulesTests: XCTestCase {
 
     /// A little above today's sizes: a part that outgrows its limit costs every turn of every story it goes with.
     func testThePartsShipAndStaySmall() throws {
-        let limits = ["dm-core": 26_800, "framework": 3_700, "dm-setup": 4_700, "dm-table": 11_800, "dm-universe": 1_800]
+        let limits = ["dm-core": 23_300, "framework": 3_700, "dm-setup": 4_700, "dm-table": 11_800, "dm-universe": 1_800]
         for part in Self.all {
             let size = try text(part).replacingOccurrences(of: "\r\n", with: "\n").utf8.count
             XCTAssertGreaterThan(size, 500, part)
