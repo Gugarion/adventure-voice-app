@@ -399,7 +399,7 @@ struct LayoutGallery: View {
             // longest step, with an outlined spot under them.
             ForEach(Self.tourCards, id: \.self) { run in TourCard(run: run) }
         case .play, .playNoPicture, .playGroup, .playSpeakers, .playJoined, .longChapter, .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .namePage, .namePageGuest, .groupPage, .placeViews, .lookWindows, .rowWindows, .tableRules, .tableRulesGuest, .tableRulesWizard, .codex, .codexGuest, .storySoFar,
-             .privacy, .statsQuestion, .sharedScreen, .themes, .themeEditor, .storyTheme, .home, .homeFirst, .homeAll, .welcome, .chapterPage, .chapterPageThin, .chapterPicture, .chapterEnd, .chapterEndSolo, .universe, .universeUpdate, .universeEraGone, .eraPicker, .rowActions:
+             .privacy, .statsQuestion, .sharedScreen, .themes, .themeEditor, .storyTheme, .home, .homeFirst, .homeAll, .welcome, .chapterPage, .chapterPageThin, .chapterPageNoPictures, .chapterPicture, .chapterEnd, .chapterEndSolo, .universe, .universeUpdate, .universeEraGone, .eraPicker, .rowActions:
             EmptyView()
         }
     }
