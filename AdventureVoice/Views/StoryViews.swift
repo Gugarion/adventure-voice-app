@@ -433,13 +433,13 @@ extension LookEditor {
     /// Scenes with this entry in them, any of which can become its reference picture.
     @ViewBuilder func sceneReferenceSection() -> some View {
         Section("Use a scene as the reference") {
-            let pics = session.illustrations.filter { $0.draft != true && ($0.cast.contains(entry.key) || $0.place == entry.key) }
+            let pics = session.illustrations.filter { $0.draft != true && ($0.cast.contains(entry.key) || $0.place == entry.key) && session.maySee($0) }
             if pics.isEmpty { Text("Pictures with \(entry.name) in them will show up here.").font(.caption) }
             ScrollView(.horizontal) {
-                HStack {
+                LazyHStack {
                     ForEach(pics) { p in
                         let chosen = session.visualGuide.entry(entry.key)?.referenceImage == p.file
-                        StoredImage(url: session.imageURL(p), description: p.scene)
+                        StoredImage(url: session.imageURL(p), description: session.caption(of: p))
                             .frame(width: 110, height: 110)
                             .overlay(alignment: .topTrailing) {
                                 if chosen {

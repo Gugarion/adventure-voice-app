@@ -50,6 +50,20 @@ final class CodexTests: XCTestCase {
                           unseen: unseen)
     }
 
+    /// A row says "Dead" or "Gone" only as far as this reader knows.
+    func testARowSaysWhoIsDead() {
+        let seen = [WorldRules.Seen(id: "ysolde", kind: .person, name: "Ysolde", text: "", secret: nil, claim: false, status: .dead, links: []),
+                    WorldRules.Seen(id: "kit", kind: .person, name: "Kit", text: "", secret: nil, claim: false, status: .active, links: [])]
+        let c = Codex.host(seen: seen, cards: [], world: World(), hidden: [], unlocked: [], guide: [], unseen: [],
+                           ties: NameTies.known(seen))
+        XCTAssertEqual(c.names.first { $0.id == "ysolde" }?.status, "Dead")
+        XCTAssertNil(c.names.first { $0.id == "kit" }?.status)
+        let joined = Codex.guest(cards: [WorldCard(id: "mill", kind: "place", name: "The Mill", text: "", status: "gone"),
+                                         WorldCard(id: "kit", kind: "person", name: "Kit", text: "", status: "active")])
+        XCTAssertEqual(joined.names.first { $0.id == "mill" }?.status, "Gone")
+        XCTAssertNil(joined.names.first { $0.id == "kit" }?.status)
+    }
+
     /// A retired entry the host never saw: not listed as hidden, and its look never shows either.
     func testARetiredEntrysLookStaysHidden() {
         var w = world()

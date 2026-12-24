@@ -39,6 +39,28 @@ final class LeakTests: XCTestCase {
         for marker in ["SECRETWORD", "HIDDENPLACE", "HIDDENTEXT"] { XCTAssertFalse(kit.contains(marker), marker) }
     }
 
+    /// A name's page reads its ties from the reader's own list: a private one shows from neither end, nor does a
+    /// status only one character learned, or a name the reader hasn't met.
+    func testTiesShowOnlyWhatTheReaderKnows() {
+        var w = world()
+        w.entries[2].links = [WorldLink(rel: .locatedIn, to: "cellar")]
+        func ties(_ viewer: WorldRules.Viewer) -> [NameTies.Known] { NameTies.known(WorldRules.view(w, for: viewer, openWorld: false)) }
+        for viewer in [WorldRules.Viewer.player(character: "mira"), .host(character: "mira", spoilers: []), .host(character: nil, spoilers: [])] {
+            let list = ties(viewer)
+            XCTAssertEqual(NameTies.groups(for: "mask", in: list).map(\.label), ["Enemies"], "\(viewer)")
+            XCTAssertEqual(NameTies.groups(for: "crown", in: list), [], "nor from the other end")
+            XCTAssertEqual(NameTies.groups(for: "bram", in: list).flatMap(\.names).map(\.id), ["mask"], "nothing about the cellar")
+            XCTAssertNil(NameTies.status(of: "mask", in: list))
+        }
+        let kit = ties(.player(character: "kit"))
+        XCTAssertEqual(NameTies.groups(for: "mask", in: kit).map(\.label), ["Serves", "Enemies"])
+        XCTAssertEqual(NameTies.groups(for: "crown", in: kit).flatMap(\.names).map(\.id), ["mask"])
+        XCTAssertEqual(NameTies.status(of: "mask", in: kit), "Dead")
+        // A joined phone reads the same from its cards.
+        let cards = NameTies.known(WorldWire.cards(w, for: .player(character: "mira"), openWorld: false))
+        XCTAssertEqual(NameTies.groups(for: "mask", in: cards).map(\.label), ["Enemies"])
+    }
+
     func testAnOpenWorldStillKeepsSecretsAndPrivateParts() throws {
         let t = try text(world(), .player(character: "mira"), open: true)
         for marker in ["SECRETWORD", "KITVERSION", "TRUENAME", "dead", "serves"] { XCTAssertFalse(t.contains(marker), marker) }
@@ -236,6 +258,12 @@ final class LeakTests: XCTestCase {
         XCTAssertEqual(TurnParser.spoken("[[options: kit]]\nA) Run\nB) Hide\n{bram} Hurry.\n[[ shot: wide | scene: a hall ]]", keys: ["mira"]), "{bram} Hurry.",
                        "what everyone sees after the options is read to everyone")
         XCTAssertEqual(TurnParser.spoken("Rain.\nA) Run\nB) Hide\nC) Wait", keys: []), "Rain.\nA) Run\nB) Hide\nC) Wait")
+        // Options for the whole table after one player's: read to everyone who sees them, and only to them.
+        let both = "Rain.\n[[options: kit]]\nA) KITRUN\nB) KITHIDE\nA) Swim\nB) Float"
+        XCTAssertEqual(TurnParser.spoken(both, keys: ["mira"]), "Rain.\nA) Swim\nB) Float")
+        XCTAssertEqual(TurnParser.spoken(both, keys: ["kit"]), "Rain.\n[[options: kit]]\nA) KITRUN\nB) KITHIDE")
+        XCTAssertEqual(TurnParser.parse(both).options(for: ["mira"]).map(\.text), ["Swim", "Float"], "as on screen")
+        XCTAssertEqual(TurnParser.parse(both).options(for: ["kit"]).map(\.text), ["KITRUN", "KITHIDE"])
     }
 
     func testAUniversesOpenGuideHoldsNoHiddenLook() {

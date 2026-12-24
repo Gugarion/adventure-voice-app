@@ -9,10 +9,12 @@ struct WorldRow: View {
     let text: String
     var claim = false
     var unlocked = false
+    var status: String? = nil      // "Dead" or "Gone", as far as this person knows
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(name).font(.headline)
+            if let status { Text(status).font(.caption).foregroundStyle(.secondary) }
             if !text.isEmpty { Text(text).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
             if claim { ClaimMark() }
             if unlocked { Label("Spoiler: you chose to see this", systemImage: "eye").labelStyle(.snug).font(.caption2).foregroundStyle(.theme(.accent)) }

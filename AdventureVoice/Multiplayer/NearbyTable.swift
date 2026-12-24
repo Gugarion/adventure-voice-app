@@ -478,6 +478,13 @@ final class TableGuest: NSObject, ObservableObject {
         setUpTalk()
     }
 
+    /// A phone already at a table, for the sample screens (LayoutGallery).
+    convenience init(sample state: TableState, world: [WorldCard]) {
+        self.init()
+        self.state = state
+        self.world = world
+    }
+
     /// Back from another app: if the host's phone dropped meanwhile, find it again.
     private func cameBack() {
         if usesCloud { flushOutbox(); Task { await refreshFromCloud() } }
@@ -902,7 +909,7 @@ extension GameSession {
         state.picturesOn = settings.autoIllustrate && settings.backendKind.isAutomatic
         state.takeBack = playerID.map { canUndo && lastMove(by: $0) != nil }
         state.mood = party.tableMood && !party.mood.isEmpty ? party.mood : nil
-        if story.chapterComplete, phase != .thinking { state.crawl = chapterHighlights }
+        if awaitingNextChapter, !turnRunning { state.crawl = chapterHighlights }
         state.reconciling = pendingReconcile?.players.map(\.id)
         if let id = playerID, let i = party.interviews[id.uuidString] {
             state.interview = i.lines.map { InterviewLine(dm: $0.dm, text: $0.dm ? LobbyRules.visible($0.text) : $0.text) }

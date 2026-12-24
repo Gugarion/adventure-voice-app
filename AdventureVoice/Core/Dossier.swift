@@ -502,10 +502,11 @@ enum DossierRules {
 enum LayerSheetRules {
     /// The changes whose own sheet was edited from the anchor's sheet, so it goes out of date with it: the anchor
     /// was painted again (a new emblem on the cloak, a fixed face) and theirs still shows the old one. Left alone:
-    /// changes on top (no sheet), a whole new body (painted from words), and changes that are over.
+    /// changes on top (no sheet), a whole new body (painted from words), a look an older story brought along (its
+    /// picture is that look's own, which the host may have picked), secret changes, and changes that are over.
     static func followTheAnchor(_ layers: [LookLayer], now: StoryMoment) -> [String] {
         layers.filter { l in
-            l.sheet != nil && (l.paint == .swap || l.paint == .restated) && (l.end.map { now < $0 } ?? true)
+            l.sheet != nil && l.paint == .swap && l.secret != true && (l.end.map { now < $0 } ?? true)
         }.map(\.id)
     }
 

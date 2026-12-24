@@ -2513,6 +2513,19 @@ final class SessionPortsTests: XCTestCase {
         XCTAssertEqual(session.party.notes.filter { $0.contains("stepped away") }.count, 1)
     }
 
+    func testEditingAPlayersPageKeepsAChoiceThatCameMeanwhile() {
+        var old = PartyPlayer(name: "Kit", character: "Kit", characterKey: "kit")
+        old.held = ["Take the oath?", "Sell the boat?"]
+        var edited = old
+        edited.held.removeFirst()
+        edited.hardLines = "No spiders"
+        var now = old
+        now.held.append("Leave with Ana?")
+        now.takeEdits(from: old, to: edited)
+        XCTAssertEqual(now.held, ["Sell the boat?", "Leave with Ana?"])
+        XCTAssertEqual(now.hardLines, "No spiders")
+    }
+
     func testAPlayerRemovedDuringATurnStaysRemovedWhenItFails() async {
         let (session, _, kit) = sessionInAFailingTurn()
         session.removePlayer(kit.id)
@@ -4359,6 +4372,40 @@ extension SessionPortsTests {
             for marker in ["SCENEWORD", "CASTWORD", "HIDDENPLACE", "KITONLY", "SECRETMOVE"] {
                 XCTAssertFalse(all.contains(marker), "chapter \(n) tells \(marker)")
             }
+        }
+    }
+
+    /// On a phone that's passed around, a name's page shows only what the whole table knows, whatever its owner's
+    /// character knows or they unlocked.
+    func testAPassedAroundPhoneShowsTheTablesTies() {
+        let session = makeSession(world: World(entries: [
+            WorldEntry(id: "kit", kind: .person, name: "Kit", known: "A ferryman.", common: true,
+                       links: [WorldLink(rel: .serves, to: "crown", knownBy: ["kit"])]),
+            WorldEntry(id: "crown", kind: .faction, name: "The Crown", known: "They rule.", common: true),
+        ]))
+        session.visualGuide = VisualGuide(style: "", entries: [VisualEntry(key: "kit", kind: "character", name: "Kit", look: "short")])
+        session.illustrations = [Illustration(chapter: 1, turn: 0, scene: "SCENELINE", cast: ["kit"], place: "", file: "a.png",
+                                              backend: "test", chosen: true)]
+        let kit = PartyPlayer(name: "Ana", character: "Kit", characterKey: "kit")
+        session.updateParty { $0.players = [kit] }
+        XCTAssertFalse(session.isPassedAround)
+        var view: [WorldRules.Seen] { session.pageView(session.hostWorldView) }
+        var ties: [String] { NameTies.groups(for: "kit", in: NameTies.known(view)).map(\.label) }
+        XCTAssertEqual(ties, ["Serves"], "what the one player's character knows")
+        XCTAssertEqual(session.seenIn("kit", in: view).map(\.chapter), [1])
+        XCTAssertTrue(session.seenIn("nobody", in: view).isEmpty)
+        session.updateParty { $0.players = [kit, PartyPlayer(name: "Ben", character: "Mira")] }
+        XCTAssertTrue(session.isPassedAround)
+        XCTAssertEqual(ties, [])
+        XCTAssertEqual(session.seenIn("kit", in: view).map(\.chapter), [1])
+    }
+
+    /// VoiceOver never reads the storyteller's note to the painter.
+    func testAPicturesCaptionIsntTheSceneLine() {
+        let session = makeSession()
+        for chapter in [session.story.chapter, session.story.chapter + 1] {
+            let p = Illustration(chapter: chapter, turn: 0, scene: "SCENELINE", cast: [], place: "", file: "a.png", backend: "test")
+            XCTAssertEqual(session.caption(of: p), "A picture from chapter \(chapter)")
         }
     }
 }

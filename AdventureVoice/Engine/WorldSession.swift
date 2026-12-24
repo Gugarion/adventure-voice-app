@@ -53,6 +53,24 @@ extension GameSession {
             .filter { $0.kind != .design }
     }
 
+    /// Whether two or more players play from this phone, passing it around.
+    var isPassedAround: Bool { party.players.filter { playsHere($0.id) }.count > 1 }
+
+    /// What a name's page takes its status word, ties and pictures from, given the host's own view (`hostWorldView`,
+    /// built once by the caller: it's the costly part): that view, or, on a phone that's passed around, only what the
+    /// whole table knows. The host's unlocks never reach that one.
+    func pageView(_ own: [WorldRules.Seen]) -> [WorldRules.Seen] {
+        guard isPassedAround else { return own }
+        return WorldRules.view(world, for: .host(character: nil, spoilers: []), openWorld: openWorld).filter { $0.kind != .design }
+    }
+
+    /// The pictures a look is in, for its page: none for a look whoever holds this phone may not see. `view` is the
+    /// page's (`pageView`).
+    func seenIn(_ key: String, in view: [WorldRules.Seen]) -> [ChapterPages.SeenIn] {
+        guard looks(in: view).contains(where: { $0.key == key }) else { return [] }
+        return ChapterPages.seenIn(key, chapter: story.chapter, pictures: illustrations, maySee: maySee)
+    }
+
     /// Entries the host can't see yet: listed only as there, with the name only once the story showed it.
     var hiddenFromHost: [WorldEntry] { unseenByHost.filter { !$0.isRetired } }
 
@@ -63,9 +81,11 @@ extension GameSession {
     }
 
     /// The visual guide's looks the host may see (Codex.visibleLooks): the lists, pages and menus use only these.
-    var hostLooks: [VisualEntry] {
-        let seen = hostWorldView                    // built once: it's the costly part
-        return looks(shown: Set(seen.map(\.id)), withheld: withheldNames(shown: seen.flatMap { [$0.name] + $0.aliases }))
+    var hostLooks: [VisualEntry] { looks(in: hostWorldView) }
+
+    /// The looks someone with this view of the world may see.
+    func looks(in view: [WorldRules.Seen]) -> [VisualEntry] {
+        looks(shown: Set(view.map(\.id)), withheld: withheldNames(shown: view.flatMap { [$0.name] + $0.aliases }))
     }
 
     /// Whether the story has let this character speak, in any of these texts as the DM wrote them ({key} or

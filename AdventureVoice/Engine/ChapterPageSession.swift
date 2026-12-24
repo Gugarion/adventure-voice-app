@@ -51,6 +51,15 @@ extension GameSession {
     /// Which turns the person holding this phone may see on the story's stored pages. Everything the open story shows
     /// of its chapters asks here.
     var maySee: ChapterPages.MaySee { ChapterPages.everything }
+    func maySee(_ p: Illustration) -> Bool { maySee(ChapterPages.Turn(chapter: p.chapter, turn: p.turn)) }
+
+    /// What VoiceOver says for a picture shown away from its turn: the words the player read there, or which chapter
+    /// it's from. Never the scene line, which is the storyteller's note to the painter.
+    func caption(of p: Illustration) -> String {
+        let told = p.chapter == story.chapter && maySee(p) ? entries.first { $0.role == .dm && $0.dmTurn == p.turn } : nil
+        let line = told.map { SceneStageRules.caption(($0.parsed ?? TurnParser.parse($0.text)).body) } ?? ""
+        return line.isEmpty ? "A picture from chapter \(p.chapter)" : line
+    }
 
     /// The chapters in the Codex's contents, from the picture index alone.
     var chapterRows: [ChapterPages.Row] {

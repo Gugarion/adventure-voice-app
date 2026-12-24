@@ -171,9 +171,9 @@ struct LayoutGallery: View {
                 // A character's page on the host's phone: who plays them, the look, the photo place, painting and
                 // the player's sections. The window tests open a design's window and the look editor (its New
                 // design... and Where on...) from here.
-                NavigationStack { NamePageView(session: Self.session, target: .name("guide:aldous")) }
+                NamePageWindow(session: Self.session, target: .name("guide:aldous"))
             } else if screen == .groupPage {
-                NavigationStack { NamePageView(session: Self.session, target: .name("house-corrin")) }
+                NamePageWindow(session: Self.session, target: .name("house-corrin"))
             } else if screen == .placeViews {
                 // A place's views: a draft to keep, two kept ones with their "…", one painting, and Paint a view.
                 Form {
@@ -184,8 +184,8 @@ struct LayoutGallery: View {
                                    painting: true, canPaint: true, paint: { _ in }, keep: { _ in }, remove: { _ in }, rename: { _, _ in })
                 }
             } else if screen == .namePageGuest {
-                // The player's own character's page on a joined phone: look, photo, faces, arc card, stepping away.
-                NavigationStack { GuestNamePage(guest: Self.guest, id: nil) }
+                // The player's own character's page on a joined phone: ties, look, photo, faces, arc card, stepping away.
+                GuestNamePageWindow(guest: Self.guest, id: "mira")
             } else if screen == .rowWindows {
                 // Pieces that open a window or ask from inside a form's rows.
                 Form {
@@ -598,9 +598,11 @@ struct LayoutGallery: View {
         now: ["Chapter 3, at the Salt Gate, at low tide, with the guards changing watch."],
         threads: ["Who cut the portcullis chain?", "What does Lord Bram really want from the knight's family?"])
 
-    /// A made-up story with a character, a shared design he shows and a place. Kept in memory only.
+    /// A made-up story with a character, a shared design he shows, a place, and who and what they're tied to. Kept in
+    /// memory, all but its one picture file; the story's id is fixed, so that has one folder.
     @MainActor fileprivate static let session: GameSession = {
-        let s = GameSession(story: StoryMeta(title: "Sample story"), settings: AppSettings())
+        let s = GameSession(story: StoryMeta(id: UUID(uuidString: "5A3B1E60-0000-4000-8000-000000000001") ?? UUID(), title: "Sample story"),
+                            settings: AppSettings())
         s.visualGuide = VisualGuide(style: "Painterly fantasy art", entries: [
             VisualEntry(key: "aldous", kind: "character", name: "Ser Aldous Brook", look: longLook,
                         shares: [SharedUse(key: "corrin")]),
@@ -613,21 +615,38 @@ struct LayoutGallery: View {
         s.world.entries = [WorldEntry(id: "house-corrin", kind: .house, name: "House Corrin",
                                       known: "Keepers of the Salt Gate for nine generations, and lords of very little else.",
                                       common: true,
-                                      links: [WorldLink(rel: .flies, to: "corrin"), WorldLink(rel: .wears, to: "livery")])]
+                                      links: [WorldLink(rel: .flies, to: "corrin"), WorldLink(rel: .wears, to: "livery")]),
+                           WorldEntry(id: "aldous", kind: .person, name: "Ser Aldous Brook",
+                                      known: "A knight without a lord, and the last to leave the ferry.", common: true,
+                                      links: [WorldLink(rel: .swornTo, to: "house-corrin"), WorldLink(rel: .enemyOf, to: "ysolde")]),
+                           WorldEntry(id: "gate", kind: .place, name: "The Salt Gate", known: "A sea wall of black stone.", common: true,
+                                      links: [WorldLink(rel: .seatOf, to: "house-corrin")]),
+                           WorldEntry(id: "ysolde", kind: .person, name: "Captain Ysolde Wexcombe-Hallow", known: "She kept the keys.",
+                                      common: true, links: [WorldLink(rel: .memberOf, to: "house-corrin")], status: .dead)]
+        let picture = s.imageURL(file: "scene.png")
+        try? FileManager.default.createDirectory(at: picture.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? FileManager.default.copyItem(at: LayoutGallery.sample(.scene), to: picture)
+        s.illustrations = [0, 4, 6, 9].map { turn in
+            Illustration(chapter: 1, turn: turn, scene: "", cast: ["aldous"], place: "gate", file: "scene.png", backend: "sample", chosen: true)
+        }
         s.party.players = [PartyPlayer(name: "Anastasia", character: "Ser Aldous Brook", characterKey: "aldous"),
                            PartyPlayer(name: "Ben", character: "Mira of the Fens")]
         return s
     }()
 
-    /// A joined phone seated as Mira, with no card for her yet.
+    /// A joined phone seated as Mira, who serves a house she knows of.
     @MainActor private static let guest: TableGuest = {
-        let g = TableGuest()
         let me = PartyPlayer(name: "Ben", character: "Mira of the Fens")
-        g.state = TableState(storyID: UUID(), title: "Sample story", chapter: 2, entries: [], live: "", busy: false,
+        let state = TableState(storyID: UUID(), title: "Sample story", chapter: 2, entries: [], live: "", busy: false,
                              seats: [TableSeat(id: me.id, name: "Ben", character: "Mira of the Fens", present: true, active: true,
                                                declared: false, taken: true)],
                              mode: .narrative, spotlight: nil, reaction: nil, you: me, yourMove: nil, skipVote: nil)
-        return g
+        return TableGuest(sample: state, world: [
+            WorldCard(id: "mira", kind: "person", name: "Mira of the Fens",
+                      text: "A ferry pilot who knows every channel of the marsh.",
+                      links: [.init(rel: WorldLink.Relation.serves.rawValue, to: "house-corrin")]),
+            WorldCard(id: "house-corrin", kind: "house", name: "House Corrin", text: "Keepers of the Salt Gate."),
+        ])
     }()
 
     /// A joined phone in the middle of a chapter: two turns with their pictures, and moves waiting for the DM, long

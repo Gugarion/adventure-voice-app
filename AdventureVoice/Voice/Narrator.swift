@@ -67,6 +67,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     /// on this phone. Not set: the key itself is said.
     var optionsHeader: ((String) -> String?)?
     private var skippingOptions = false        // inside another player's options block, on a joined phone
+    private var optionOwner = OptionOwner()
     /// Short, readable messages, such as "Downloading the Kokoro voice".
     var onNotice: ((String) -> Void)?
     /// Party mode: a shared screen in the room reads the story, so this phone says nothing (SharedScreen). Turns
@@ -290,6 +291,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     }
 
     private func startOptions(for key: String) {
+        optionOwner.beginBlock()
         let name: String? = optionsHeader.map { $0(key) } ?? key.capitalized
         skippingOptions = name == nil || !readOptions
         guard let name, readOptions else { return }
@@ -458,7 +460,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     private func enqueue(_ raw: String) {
         guard !Self.speakable(raw).isEmpty else { return }
         let option = Self.isOptionLine(raw)
-        if option && (!readOptions || skippingOptions) { return }        // they still show on screen
+        if option && (!readOptions || isSkipped(raw)) { return }        // they still show on screen
         guard !option, let key = speaker, let character = resolveVoice?(key) else {
             add(raw, profile: narratorProfile, mood: option ? nil : mood, narrator: true, pause: option ? 0.35 : 0)
             return
@@ -493,9 +495,16 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
 
     private static let quoteMarks: Set<Character> = ["\"", "\u{201C}"]
 
+    /// Whether an option is another player's. The table's own, written after such a block, are read.
+    private func isSkipped(_ line: String) -> Bool {
+        guard skippingOptions, let m = OptionLine.match(line) else { return false }
+        if !optionOwner.isOwn(m.letter) { skippingOptions = false }
+        return skippingOptions
+    }
+
     /// A whole option line: "B. Hide in the crates.", in the narrator's voice, a short breath before it.
     private func enqueueOption(_ line: String) {
-        guard readOptions, !skippingOptions, let spoken = OptionLine.spoken(line) else { return }   // still shown on screen
+        guard readOptions, !isSkipped(line), let spoken = OptionLine.spoken(line) else { return }   // still shown on screen
         add(spoken, profile: narratorProfile, mood: nil, narrator: true, pause: 0.35, option: true)
     }
 

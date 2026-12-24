@@ -68,6 +68,29 @@ enum ChapterPages {
         }
     }
 
+    /// A look's pictures in one chapter, for its name's page.
+    struct SeenIn: Equatable, Identifiable {
+        let chapter: Int
+        var scenes: [Scene]
+        var id: Int { chapter }
+
+        /// What VoiceOver says for a picture. Its words belong to the chapter's page, which it opens.
+        func label(of i: Int) -> String {
+            scenes.count == 1 ? "Chapter \(chapter), its picture" : "Chapter \(chapter), picture \(i + 1) of \(scenes.count)"
+        }
+    }
+
+    /// The pictures a look is in, by chapter: the ones in use, where the storyteller named it among who was there or as
+    /// the place. `key` is a look the reader may see (Codex.visibleLooks).
+    static func seenIn(_ key: String, chapter: Int, pictures: [Illustration], maySee: @escaping MaySee) -> [SeenIn] {
+        let shown = inUse(pictures, maySee: maySee).filter { p in
+            p.draft != true && p.chapter >= 1 && p.chapter <= chapter && (p.cast.contains(key) || p.place == key)
+        }
+        return Dictionary(grouping: shown, by: \.chapter).sorted { $0.key < $1.key }.map { n, found in
+            SeenIn(chapter: n, scenes: found.map { Scene(turn: Turn(chapter: n, turn: $0.turn), file: $0.file) })
+        }
+    }
+
     /// Every chapter begun, in order. The one being played has no cover, as on Home (CoverRules.finished).
     static func rows(chapter: Int, complete: Bool, pictures: [Illustration], maySee: @escaping MaySee) -> [Row] {
         let used = Dictionary(grouping: inUse(pictures, maySee: maySee), by: \.chapter)

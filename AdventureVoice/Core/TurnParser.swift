@@ -37,6 +37,7 @@ struct OptionOwner {
     private var inBlock = false, begun = false
 
     mutating func beginBlock() { inBlock = true; begun = false }
+    mutating func endBlock() { inBlock = false }
 
     /// Whether the line belongs to the player's block being read. Otherwise it's for the whole table.
     mutating func isOwn(_ letter: String) -> Bool {
@@ -190,7 +191,7 @@ enum TurnParser {
     /// (`keys`: this phone's player's) and without the scene line, which names who is in the picture.
     static func spoken(_ text: String, keys: [String]) -> String {
         let mine = Set(keys.map { $0.lowercased() })
-        var out: [String] = [], skipping = false, inScene = false
+        var out: [String] = [], owner = OptionOwner(), ownBlock = false, hasOwn = false, inCall = false, inScene = false
         for tagged in text.components(separatedBy: "\n") {
             let line = StoryText.stripTags(tagged).trimmingCharacters(in: .whitespaces)
             if inScene {
@@ -199,17 +200,22 @@ enum TurnParser {
             }
             if line.hasPrefix("[[") {
                 if let key = optionsMarker(line) {
-                    skipping = !mine.contains(key)
-                    if skipping { continue }
+                    owner.beginBlock()
+                    inCall = false
+                    ownBlock = mine.contains(key)
+                    if !ownBlock { continue }
+                    hasOwn = true
                 } else if YourCallRules.marker(line) != nil {
-                    skipping = false            // the options after it are that question's
+                    owner.endBlock()
+                    inCall = true               // the options after it are that question's
                 } else if line.firstMatch(of: #/(\[\[|\|)\s*scene\s*:/#.ignoresCase()) != nil {
                     inScene = !line.contains("]]")
                     continue
                 }
             }
-            // Only another player's options go: anything else after them is told to everyone, as on screen.
-            if skipping, OptionLine.match(line) != nil { continue }
+            // Only options this phone doesn't show go: another player's, and the table's for someone with their own.
+            // Anything else after them is told to everyone, as on screen.
+            if let m = OptionLine.match(line), !inCall, owner.isOwn(m.letter) ? !ownBlock : hasOwn { continue }
             out.append(tagged)
         }
         return out.joined(separator: "\n").trimmingCharacters(in: .newlines)

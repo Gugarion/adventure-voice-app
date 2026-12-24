@@ -63,6 +63,8 @@ struct PartyPlayer: Codable, Identifiable, Hashable {
         if new.faceOfPlayer != old.faceOfPlayer { faceOfPlayer = new.faceOfPlayer }
         if new.aboutMe != old.aboutMe { aboutMe = new.aboutMe }
         if new.myFace != old.myFace { myFace = new.myFace }
+        let deleted = Set(old.held).subtracting(new.held)       // one that arrived meanwhile still waits
+        if !deleted.isEmpty { held.removeAll { deleted.contains($0) } }
     }
 
     var label: String { character.isEmpty ? name : "\(name) (\(character))" }

@@ -33,6 +33,26 @@ final class ChapterPagesTests: XCTestCase {
         ChapterPages.page(n, chapter: chapter, complete: complete, pictures: pictures, storySoFar: recap, reading: reading, maySee: ChapterPages.everything)
     }
 
+    // MARK: Seen in
+
+    /// The pictures in use that show a name, by chapter: none kept back, waiting to be kept, or from a chapter to come.
+    func testSeenIn() {
+        func shot(_ c: Int, _ t: Int, _ file: String, cast: [String] = [], place: String = "", draft: Bool? = nil) -> Illustration {
+            Illustration(chapter: c, turn: t, scene: "", cast: cast, place: place, file: file, backend: "test", chosen: true, draft: draft)
+        }
+        let all = [shot(2, 3, "d", cast: ["kit"]), shot(1, 4, "b", cast: ["bram", "kit"]), shot(1, 0, "a", cast: ["kit"]),
+                   shot(1, 6, "c", place: "kit"), shot(1, 7, "x", cast: ["bram"]), shot(1, 8, "y", cast: ["kit"], draft: true),
+                   shot(3, 0, "z", cast: ["kit"])]
+        let seen = ChapterPages.seenIn("kit", chapter: 2, pictures: all, maySee: ChapterPages.everything)
+        XCTAssertEqual(seen.map(\.chapter), [1, 2])
+        XCTAssertEqual(seen.first?.scenes.map(\.file), ["a", "b", "c"], "in story order")
+        XCTAssertEqual(seen.first?.label(of: 1), "Chapter 1, picture 2 of 3")
+        XCTAssertEqual(seen.last?.label(of: 0), "Chapter 2, its picture")
+        let part = ChapterPages.seenIn("kit", chapter: 2, pictures: all) { $0.turn != 4 }
+        XCTAssertEqual(part.first?.scenes.map(\.file), ["a", "c"], "a turn this phone may not see")
+        XCTAssertTrue(ChapterPages.seenIn("nobody", chapter: 2, pictures: all, maySee: ChapterPages.everything).isEmpty)
+    }
+
     // MARK: Rows
 
     func testRowsListEveryChapterAndTheOneBeingPlayedHasNoCover() {

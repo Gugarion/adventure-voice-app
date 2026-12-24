@@ -49,6 +49,8 @@ enum Codex {
         var claim = false
         /// The host chose to see this entry in full (a spoiler, on their phone only).
         var unlocked = false
+        /// "Dead" or "Gone", as far as its reader knows.
+        var status: String? = nil
     }
 
     struct ShelfItems: Equatable, Identifiable {
@@ -80,16 +82,20 @@ enum Codex {
     /// unlocked shows all its aliases. `hidden` are the entries the host can't see. `guide` adds the visual guide's
     /// characters, places, peoples and creatures, vehicles and objects that have no entry the host can see (id
     /// "guide:<key>", opening the look's page), never a look of an entry hidden from the host (visibleLooks).
+    /// `ties` is the list the pages' status words and ties come from (GameSession.pageView).
     static func host(seen: [WorldRules.Seen], cards: [WorldCard], world: World, hidden: [WorldEntry],
-                     unlocked: Set<String>, guide: [VisualEntry], unseen: [WorldEntry]? = nil) -> Contents {
+                     unlocked: Set<String>, guide: [VisualEntry], unseen: [WorldEntry]? = nil,
+                     ties: [NameTies.Known] = []) -> Contents {
         // `unseen`: every entry the host can't see, retired ones too (default: `hidden`). No look of one shows.
         let unseen = unseen ?? hidden
         let seenIDs = Set(seen.map(\.id))
         let cardAliases = Dictionary(cards.map { ($0.id, $0.aliases ?? []) }, uniquingKeysWith: { a, _ in a })
+        let statuses = Dictionary(ties.map { ($0.id, $0.status) }, uniquingKeysWith: { a, _ in a })
         var items: [(Shelf, Item)] = seen.map { s in
             let open = unlocked.contains(s.id)
             let aliases = open ? (world.entry(s.id)?.aliases ?? []) : (cardAliases[s.id] ?? [])
-            return (shelf(of: s.kind), Item(id: s.id, name: s.name, about: s.text, aliases: aliases, claim: s.claim, unlocked: open))
+            return (shelf(of: s.kind), Item(id: s.id, name: s.name, about: s.text, aliases: aliases, claim: s.claim, unlocked: open,
+                                         status: statuses[s.id].flatMap(NameTies.word)))
         }
         var taken = Set(items.flatMap { [$0.1.name] + $0.1.aliases }.map(WorldRules.fold))
         // A hidden entry's names, so a guide look never names it.
@@ -134,7 +140,8 @@ enum Codex {
     /// A joined phone's lists, from the cards the host sent it.
     static func guest(cards: [WorldCard]) -> Contents {
         Contents(shelves: shelve(cards.map { c in
-            (shelf(of: c.entryKind), Item(id: c.id, name: c.name, about: c.text, aliases: c.aliases ?? [], claim: c.isClaim))
+            (shelf(of: c.entryKind), Item(id: c.id, name: c.name, about: c.text, aliases: c.aliases ?? [], claim: c.isClaim,
+                                         status: WorldEntry.Status(rawValue: c.status).flatMap(NameTies.word)))
         }))
     }
 

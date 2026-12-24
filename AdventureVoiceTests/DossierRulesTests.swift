@@ -240,16 +240,17 @@ final class DossierRulesTests: XCTestCase {
 
     /// A design changed, so the anchor's sheet was painted again: the sheets edited from it follow.
     func testChangesFollowTheAnchorsNewSheet() {
-        func layer(_ id: String, _ paint: LookLayer.Paint, sheet: String?, end: StoryMoment? = nil) -> LookLayer {
+        func layer(_ id: String, _ paint: LookLayer.Paint, sheet: String?, end: StoryMoment? = nil, secret: Bool? = nil) -> LookLayer {
             var l = LookLayer(id: id, label: id, start: at(2), lasts: .until, paint: paint)
-            l.sheet = sheet; l.end = end
+            l.sheet = sheet; l.end = end; l.secret = secret
             return l
         }
         let layers = [layer("wolf-eyes", .swap, sheet: "a.png"), layer("scarred", .restated, sheet: "b.png"),
                       layer("raven", .replace, sheet: "c.png"), layer("sling", .onTop, sheet: nil),
                       layer("not-painted-yet", .swap, sheet: nil), layer("healed", .swap, sheet: "d.png", end: at(4)),
-                      layer("ends-later", .swap, sheet: "e.png", end: at(9))]
-        XCTAssertEqual(LayerSheetRules.followTheAnchor(layers, now: at(5)), ["wolf-eyes", "scarred", "ends-later"])
+                      layer("ends-later", .swap, sheet: "e.png", end: at(9)), layer("hidden", .swap, sheet: "f.png", secret: true)]
+        XCTAssertEqual(LayerSheetRules.followTheAnchor(layers, now: at(5)), ["wolf-eyes", "ends-later"],
+                       "a look from an older story keeps the picture it came with, and a secret change shows nothing")
     }
 
     func testAnOlderStoryIsBroughtUpToDate() {

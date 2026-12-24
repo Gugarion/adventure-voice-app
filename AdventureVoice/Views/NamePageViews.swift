@@ -16,6 +16,7 @@ struct NamePageView: View {
     @ObservedObject var session: GameSession
     let target: NamePageTarget
     var mine = false                          // opened from My character: the player on this phone
+    let open: (CodexPage) -> Void             // the picture it's seen in, on the window's stack (CodexStack)
     @State private var draft: PartyPlayer?    // the Player section's edits, saved when the page closes
     @State private var original: PartyPlayer? // the player as the page opened, to save only what changed
     @State private var editingLook: VisualEntry?
@@ -26,10 +27,11 @@ struct NamePageView: View {
     @Environment(\.windows) private var windows
     @Environment(\.dismiss) private var dismiss
 
-    init(session: GameSession, target: NamePageTarget, mine: Bool = false) {
+    init(session: GameSession, target: NamePageTarget, mine: Bool = false, open: @escaping (CodexPage) -> Void) {
         _session = ObservedObject(wrappedValue: session)
         self.target = target
         self.mine = mine
+        self.open = open
         let player = Self.resolve(session, target).player
         _draft = State(initialValue: player)
         _original = State(initialValue: player)
@@ -46,6 +48,7 @@ struct NamePageView: View {
         var player: PartyPlayer?               // the one whose Player section shows
         var hidden = false                     // opened on an entry hidden from the host
         var name = ""
+        var world: [WorldRules.Seen] = []      // the host's view it was joined from, for its ties and pictures
     }
 
     static func resolve(_ session: GameSession, _ target: NamePageTarget) -> Page {
@@ -55,6 +58,7 @@ struct NamePageView: View {
         let looks = Codex.visibleLooks(session.visualGuide.entries, hidden: unseen,
                                        withheld: WorldRules.withheldNames(session.world, shown: view.flatMap { [$0.name] + $0.aliases }))
         var page = Page()
+        page.world = view
         switch target {
         case .name(let id):
             if id.hasPrefix("guide:") {
@@ -94,20 +98,28 @@ struct NamePageView: View {
 
     var body: some View {
         let page = Self.resolve(session, target)
+        let known = session.pageView(page.world)
+        let ties = NameTies.known(known)
         Form {
             if page.hidden {
                 Text("This entry is hidden from you.").foregroundStyle(.secondary)
             } else {
                 pictureSection(page)
-                knownSection(page)
+                knownSection(page, status: page.seen.flatMap { NameTies.status(of: $0.id, in: ties) })
                 if let s = page.seen, let secret = s.secret, !secret.isEmpty {
                     Section("Only the DM knows") {
                         Text(secret)
                         Button("Hide this again", systemImage: "eye.slash") { session.hideFromHost(s.id) }
                     }
                 }
+                if let s = page.seen { NameTiesSection(groups: NameTies.groups(for: s.id, in: ties)) }
                 lookSection(page)
                 designsSection(page)
+                if let key = page.look?.key {
+                    SeenInSection(chapters: session.seenIn(key, in: known), picture: { session.imageURL(file: $0) }) {
+                        open(.picture(chapter: $0.chapter, turn: $0.turn))
+                    }
+                }
                 photoSection(page)
                 paintingSection(page)
                 if let look = page.look, look.kind == "place" { PlaceViewsSection(session: session, key: look.key) }
@@ -127,6 +139,7 @@ struct NamePageView: View {
         }
         .navigationTitle(page.hidden ? Codex.hiddenName : page.name.isEmpty ? "New character" : page.name)
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear(perform: refresh)
         .onDisappear(perform: save)
         // The sections' windows and questions open from here, the page's root (WindowHost says why).
         .window(item: $editingLook) { LookEditor(session: session, entry: $0) }
@@ -160,7 +173,7 @@ struct NamePageView: View {
         }
     }
 
-    @ViewBuilder private func knownSection(_ page: Page) -> some View {
+    @ViewBuilder private func knownSection(_ page: Page, status: String?) -> some View {
         // A player with no character yet has only the Player section.
         let playedBy = page.players.filter { !$0.character.isEmpty }
         if !playedBy.isEmpty || page.seen != nil {
@@ -169,6 +182,7 @@ struct NamePageView: View {
                     LabeledContent("Played by", value: playedBy.map(\.name).joined(separator: ", "))
                 }
                 if let s = page.seen {
+                    if let status { Text(status).font(.subheadline).foregroundStyle(.secondary) }
                     if s.claim { ClaimMark() }
                     if !s.text.isEmpty { Text(s.text) }
                     if DMDescribe.isThin(s.text), let e = page.entry { describeRow(e) }
@@ -321,17 +335,22 @@ struct NamePageView: View {
         }
     }
 
-    /// The Player section's edits go back to the party when the page closes: only the fields changed here, so
-    /// what a joined phone or the DM changed while the page was open stays (just reading a page changes nothing).
+    /// Back from a page this one led to: what changed meanwhile shows. Edits were saved when that page opened.
+    private func refresh() {
+        guard let id = original?.id, draft == original else { return }
+        draft = session.party.player(id)
+        original = draft
+    }
+
+    /// The Player section's edits go back to the party when the page closes or another opens on top: only the fields
+    /// changed here, so what a joined phone or the DM changed while the page was open stays (just reading a page
+    /// changes nothing).
     private func save() {
         guard let draft, let original, draft != original, session.party.player(draft.id) != nil else { return }
+        self.original = draft
         if draft.present != original.present { session.setPresent(draft.id, draft.present) }
         guard var p = session.party.player(draft.id) else { return }
-        func take<T: Equatable>(_ path: WritableKeyPath<PartyPlayer, T>) {
-            if draft[keyPath: path] != original[keyPath: path] { p[keyPath: path] = draft[keyPath: path] }
-        }
-        take(\.name); take(\.character); take(\.characterKey); take(\.autopilot); take(\.dials)
-        take(\.hardLines); take(\.profile); take(\.aboutMe); take(\.face); take(\.faceOfPlayer); take(\.myFace)
+        p.takeEdits(from: original, to: draft)
         guard p != session.party.player(draft.id) else { return }
         session.updatePlayer(p)
     }
@@ -343,16 +362,93 @@ struct NamePageView: View {
     }
 }
 
-/// A name's page in its own window: a name tapped in the story, My character, Characters and places.
+/// The names this one is tied to, under plain labels; each opens its own page. Only names the reader can see are here
+/// (NameTies), and with none there's no section.
+struct NameTiesSection: View {
+    let groups: [NameTies.Group]
+
+    var body: some View {
+        if !groups.isEmpty {
+            Section("Ties") {
+                ForEach(groups) { g in
+                    ForEach(g.names) { n in
+                        NavigationLink(value: CodexPage.card(n.id)) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                if n == g.names.first { Text(g.label).font(.caption).foregroundStyle(.secondary) }
+                                Text(n.name)
+                            }
+                        }
+                        .accessibilityLabel("\(g.label): \(n.name)")
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The pictures a name is seen in, the latest first, in one row that scrolls sideways: a main character can have a
+/// hundred of them, and the page goes on below. Each opens with the words it was painted for.
+struct SeenInSection: View {
+    let chapters: [ChapterPages.SeenIn]
+    let picture: (String) -> URL
+    let open: (ChapterPages.Turn) -> Void
+    @ScaledMetric(relativeTo: .caption) private var scaled: CGFloat = 128
+    @ScaledMetric(relativeTo: .caption) private var line: CGFloat = 18
+
+    private struct Shot: Identifiable {
+        let scene: ChapterPages.Scene
+        let label: String
+        var id: ChapterPages.Turn { scene.turn }
+    }
+
+    private var shots: [Shot] {
+        chapters.reversed().flatMap { c in c.scenes.indices.reversed().map { Shot(scene: c.scenes[$0], label: c.label(of: $0)) } }
+    }
+
+    var body: some View {
+        let width = min(scaled, 240)
+        if !chapters.isEmpty {
+            Section("Seen in") {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(alignment: .top, spacing: 12) {
+                        ForEach(shots) { s in
+                            Button { open(s.scene.turn) } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    // Hidden from VoiceOver: the button's own label says it, and readable it would give
+                                    // the button the picture's identifier (HomeCard).
+                                    StoredImage(url: picture(s.scene.file), corner: 8)
+                                        .frame(width: width, height: width * 0.75)
+                                        .accessibilityHidden(true)
+                                    Text("Chapter \(s.scene.turn.chapter)").font(.caption).foregroundStyle(.secondary)
+                                        .lineLimit(1).minimumScaleFactor(0.7)
+                                }
+                                .frame(width: width, alignment: .leading)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(s.label)
+                        }
+                    }
+                    .padding(.horizontal)
+                }
+                .accessibilityIdentifier("sidewaysRow")        // the layout check knows its pictures go on past the edge
+                .frame(height: width * 0.75 + 4 + line)        // a lazy row in a form has no height of its own
+                .padding(.vertical, 10)
+                .listRowInsets(EdgeInsets())
+            }
+        }
+    }
+}
+
+/// A name's page in its own window: a name tapped in the story.
 struct NamePageWindow: View {
     @ObservedObject var session: GameSession
     let target: NamePageTarget
-    var mine = false
     @Environment(\.dismiss) private var dismiss
+    @State private var path: [CodexPage] = []
 
     var body: some View {
-        NavigationStack {
-            NamePageView(session: session, target: target, mine: mine)
+        CodexStack(session: session, path: $path) {
+            NamePageView(session: session, target: target) { path.append($0) }
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
         .onAppear { session.ensureHost() }
@@ -498,6 +594,7 @@ struct GuestNamePage: View {
         let me = guest.state?.you
         let own = me.map { me in card.map { NamePages.isOwn($0, character: me.character) } ?? (id == nil) } ?? false
         let name = card?.name ?? me.map { $0.character.isEmpty ? "My character" : $0.character } ?? ""
+        let ties = NameTies.known(guest.world)
         Form {
             if id != nil, card == nil {
                 Text("This entry isn't here any more.").foregroundStyle(.secondary)
@@ -514,6 +611,9 @@ struct GuestNamePage: View {
                     Section {
                         if !playedBy.isEmpty { LabeledContent("Played by", value: playedBy.joined(separator: ", ")) }
                         if let card {
+                            if let status = NameTies.status(of: card.id, in: ties) {
+                                Text(status).font(.subheadline).foregroundStyle(.secondary)
+                            }
                             if card.isClaim { ClaimMark() }
                             if !card.text.isEmpty { Text(card.text) }
                             if let aliases = card.aliases, !aliases.isEmpty {
@@ -522,6 +622,7 @@ struct GuestNamePage: View {
                         }
                     }
                 }
+                if let card { NameTiesSection(groups: NameTies.groups(for: card.id, in: ties)) }
                 if own, let me {
                     lookSections(me)
                     playerSections(me)
@@ -667,6 +768,10 @@ struct GuestNamePageWindow: View {
         NavigationStack {
             GuestNamePage(guest: guest, id: id)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+                // A tie opens the other name's page.
+                .navigationDestination(for: CodexPage.self) { page in
+                    if case .card(let id) = page { GuestNamePage(guest: guest, id: id) }
+                }
         }
     }
 
