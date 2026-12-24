@@ -4369,7 +4369,7 @@ extension SessionPortsTests {
         for n in 1...2 {
             let reading = n == 1 ? ChapterPages.read(1, of: story, store: store, names: [:], maySee: session.maySee) : nil
             let page = try XCTUnwrap(session.chapterPage(n, reading: reading, names: [:]))
-            XCTAssertEqual(page.scenes.map { $0.words?.body.hasPrefix($0.turn == 0 ? "The mill burns." : "The bridge holds.") }, [true, true], "chapter \(n)")
+            XCTAssertEqual(page.scenes.map { $0.words?.body.hasPrefix($0.turn.turn == 0 ? "The mill burns." : "The bridge holds.") }, [true, true], "chapter \(n)")
             let all = String(describing: page) + page.scenes.compactMap(\.caption).joined()
             for marker in ["SCENEWORD", "CASTWORD", "HIDDENPLACE", "KITONLY", "SECRETMOVE"] {
                 XCTAssertFalse(all.contains(marker), "chapter \(n) tells \(marker)")
