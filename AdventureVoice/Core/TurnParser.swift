@@ -30,6 +30,22 @@ struct ParsedTurn: Hashable {
     }
 }
 
+/// Says whose a lettered line is while a turn is read. A player's block holds one A): a second one begins the options
+/// for everyone else, which the DM sometimes writes after the blocks. Taken as one list the two would make no clean
+/// set, and the whole table would read that player's options in the story text.
+struct OptionOwner {
+    private var inBlock = false, begun = false
+
+    mutating func beginBlock() { inBlock = true; begun = false }
+
+    /// Whether the line belongs to the player's block being read. Otherwise it's for the whole table.
+    mutating func isOwn(_ letter: String) -> Bool {
+        if letter == "A", begun { inBlock = false }
+        if inBlock, letter == "A" { begun = true }
+        return inBlock
+    }
+}
+
 /// One player's options in an encounter or planning round: `[[options: key]]` followed by A) B) and maybe C).
 struct PlayerOptions: Hashable {
     var key: String                          // lowercased, as the DM wrote it
@@ -61,6 +77,7 @@ enum TurnParser {
         var options: [(letter: String, text: String, raw: String)] = []
         var scene: SceneLine?
         var blocks: [(key: String, options: [(String, String)])] = []
+        var owner = OptionOwner()
         var call: YourCallCheck?
         var snap = false
         var interviews = false
@@ -71,7 +88,7 @@ enum TurnParser {
         for tagged in withoutOutOfCharacterBrackets(text).components(separatedBy: "\n") {
             let (raw, speech) = SpeechMarks.line(tagged)    // {speaker|mood} tags never show
             let line = raw.trimmingCharacters(in: .whitespaces)
-            if let key = optionsMarker(line) { blocks.append((key, [])); continue }
+            if let key = optionsMarker(line) { blocks.append((key, [])); owner.beginBlock(); continue }
             if let m = YourCallRules.marker(line) { call = YourCallCheck(key: m.key, text: m.text); continue }
             if isSnapMarker(line) { snap = true; continue }
             if LobbyRules.isInterviewsMarker(line) { interviews = true; continue }
@@ -90,11 +107,11 @@ enum TurnParser {
                 let letter = m.letter, optionText = m.text
                 if call != nil {
                     call?.alternatives.append(TurnOption(letter: letter, text: optionText))
-                } else if blocks.isEmpty {
+                } else if owner.isOwn(letter) {
+                    blocks[blocks.count - 1].options.append((letter, optionText))
+                } else {
                     lines.append(.option(options.count))
                     options.append((letter, optionText, raw))
-                } else {
-                    blocks[blocks.count - 1].options.append((letter, optionText))
                 }
                 continue
             }

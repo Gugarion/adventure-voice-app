@@ -86,15 +86,15 @@ enum ApplyNow {
         guard read.count == original.count else { return text }
         var drop = Set<Int>()
         var shared: [(index: Int, letter: String)] = []
-        var inBlocks = false, inCall = false
+        var owner = OptionOwner(), inCall = false
         for (i, tagged) in read.enumerated() {
             let line = StoryText.stripTags(tagged).trimmingCharacters(in: .whitespaces)
-            if TurnParser.optionsMarker(line) != nil { inBlocks = true; drop.insert(i); continue }
+            if TurnParser.optionsMarker(line) != nil { owner.beginBlock(); drop.insert(i); continue }
             if YourCallRules.marker(line) != nil { inCall = true; continue }
             if line.hasPrefix("[[") { continue }                             // the scene line and the app's other markers
             guard let m = OptionLine.match(line) else { continue }
             if inCall { continue }
-            if inBlocks { drop.insert(i) } else { shared.append((i, m.letter)) }
+            if owner.isOwn(m.letter) { drop.insert(i) } else { shared.append((i, m.letter)) }
         }
         if shared.count >= 3 {
             for start in stride(from: shared.count - 3, through: 0, by: -1)
