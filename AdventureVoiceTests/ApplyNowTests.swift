@@ -91,7 +91,10 @@ final class ApplyNowTests: XCTestCase {
         XCTAssertFalse(ApplyNow.isRequest(DMMessage(.table, [.said("[[apply now]] me", by: nil)])), "a player's words never pass for it")
         XCTAssertTrue(ApplyNow.dmNote(rulesChanged: true).contains("table rules"))
         XCTAssertFalse(ApplyNow.dmNote(rulesChanged: false).contains("changed the table rules"))
-        XCTAssertTrue(ApplyNow.dmNote(rulesChanged: false).contains("DM Vault"))
+        // The note is the only place that says how the answer to Apply now is written.
+        for step in ["DM Vault", "Do not advance the story", "don't end the chapter", "Otherwise write no options", "No scene, no scene line"] {
+            XCTAssertTrue(ApplyNow.dmNote(rulesChanged: false).contains(step), step)
+        }
     }
 
     func testWhenItCanBeUsed() {

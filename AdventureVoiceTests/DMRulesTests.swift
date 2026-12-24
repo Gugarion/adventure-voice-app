@@ -74,7 +74,8 @@ final class DMRulesTests: XCTestCase {
     func testTheTurnAndChapterRulesHaveOneHome() throws {
         let core = try text("dm-core"), framework = try text("framework")
         for rule in ["Telling the story", "80 to 150 words", "second person", "Previously...", "Chapter N complete.",
-                     "every 10 to 15 turns", "End a chapter when"] {
+                     "every 10 to 15 turns", "End a chapter when", "Play a big moment out", "the same three never come back",
+                     "An image that keeps coming back", "only once, unless a rule says"] {
             XCTAssertEqual(core.components(separatedBy: rule).count, 2, rule)
             XCTAssertFalse(framework.contains(rule), rule)
         }
