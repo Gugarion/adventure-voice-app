@@ -224,6 +224,34 @@ final class DossierRulesTests: XCTestCase {
         XCTAssertTrue(g.contains { $0.contains("Ael and Bryn look the same") })
     }
 
+    func testAnOpenQuestionIsAskedOnce() {
+        var kind = VisualEntry(key: "sillari-people", kind: KindRules.kind, name: "Sillari", look: "Tall people")
+        var card = KindCard(source: "new"); card.questions = [KindCard.KindQuestion(question: "Do they sleep?")]
+        kind.card = card
+        let guide = VisualGuide(style: "", entries: [kind])
+        let standing = LookUpkeep.standing(guide: guide, now: at(1), focus: []) ?? ""
+        XCTAssertTrue(standing.contains("Do they sleep?"))
+        XCTAssertTrue(standing.contains(LookUpkeep.askOnce))
+        kind.card?.source = "new"; kind.card?.mustShow = ["long ears"]; kind.card?.varies = ["build": "slight to broad"]
+        kind.card?.questions = []
+        let settled = LookUpkeep.standing(guide: VisualGuide(style: "", entries: [kind]), now: at(1), focus: []) ?? ""
+        XCTAssertFalse(settled.contains(LookUpkeep.askOnce), "nothing is missing, so nothing is said")
+    }
+
+    /// A design changed, so the anchor's sheet was painted again: the sheets edited from it follow.
+    func testChangesFollowTheAnchorsNewSheet() {
+        func layer(_ id: String, _ paint: LookLayer.Paint, sheet: String?, end: StoryMoment? = nil) -> LookLayer {
+            var l = LookLayer(id: id, label: id, start: at(2), lasts: .until, paint: paint)
+            l.sheet = sheet; l.end = end
+            return l
+        }
+        let layers = [layer("wolf-eyes", .swap, sheet: "a.png"), layer("scarred", .restated, sheet: "b.png"),
+                      layer("raven", .replace, sheet: "c.png"), layer("sling", .onTop, sheet: nil),
+                      layer("not-painted-yet", .swap, sheet: nil), layer("healed", .swap, sheet: "d.png", end: at(4)),
+                      layer("ends-later", .swap, sheet: "e.png", end: at(9))]
+        XCTAssertEqual(LayerSheetRules.followTheAnchor(layers, now: at(5)), ["wolf-eyes", "scarred", "ends-later"])
+    }
+
     func testAnOlderStoryIsBroughtUpToDate() {
         var e = VisualEntry(key: "kit", kind: "character", name: "Kit", look: "short copper hair, green eyes")
         e.layers = [LookLayer(id: "scarred", label: "Scarred", start: at(4), lasts: .permanent, paint: .restated, text: "scarred")]

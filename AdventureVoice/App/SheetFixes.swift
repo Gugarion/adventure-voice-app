@@ -144,6 +144,7 @@ extension GameSession {
         saveSheetDrafts()
         store.saveVisualGuide(visualGuide, for: story)
         if lookChanged { repaintMembers(of: key) }   // members are painted from the kind's look, not its sheet
+        repaintChanges(of: key)
         offerRedraw(key: key)
     }
 

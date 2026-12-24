@@ -622,6 +622,14 @@ extension GameSession {
             if visualGuide.entries[i].look == look { staleSheets.remove(key) }
         }
         store.saveVisualGuide(visualGuide, for: story)
+        if role == .turnaround { repaintChanges(of: key) }
+    }
+
+    /// The anchor's sheet is a new picture: the changes whose sheets were edited from the old one are painted again.
+    /// Each keeps its old sheet until its new one is there (keepLayerSheet).
+    func repaintChanges(of key: String) {
+        guard canMakeSheets, phoneSettings.autoSheets, let e = visualGuide.entry(key) else { return }
+        for id in LayerSheetRules.followTheAnchor(e.layers ?? [], now: storyNow) { queueLayerSheet(key, layer: id) }
     }
 
     /// Characters without a reference picture get a sheet, once, when the PC draws the pictures.
@@ -681,6 +689,7 @@ extension GameSession {
         visualGuide.entries[i].sheet = true
         if visualGuide.entries[i].look == look { staleSheets.remove(key) }
         store.saveVisualGuide(visualGuide, for: story)
+        repaintChanges(of: key)
     }
 
     /// Called when Apple's Image Playground sheet hands back a picture.

@@ -500,6 +500,15 @@ enum DossierRules {
 /// raven with her green eyes; the anchor's head as picture 1 added nothing. So a replaced body is painted from
 /// words only, which also works on every painter, picture or not.
 enum LayerSheetRules {
+    /// The changes whose own sheet was edited from the anchor's sheet, so it goes out of date with it: the anchor
+    /// was painted again (a new emblem on the cloak, a fixed face) and theirs still shows the old one. Left alone:
+    /// changes on top (no sheet), a whole new body (painted from words), and changes that are over.
+    static func followTheAnchor(_ layers: [LookLayer], now: StoryMoment) -> [String] {
+        layers.filter { l in
+            l.sheet != nil && (l.paint == .swap || l.paint == .restated) && (l.end.map { now < $0 } ?? true)
+        }.map(\.id)
+    }
+
     /// The sheet of a whole new body (a raven, a wolf, an illusion of someone else).
     static func formPrompt(_ look: String, style: String) -> String {
         let what = trimmed(look)

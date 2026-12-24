@@ -55,10 +55,14 @@ enum LookUpkeep {
         return Array(out.prefix(limit))
     }
 
-    /// The gaps for the DM, as one note.
+    /// The gaps for the DM, as one note. It comes with every request until they are filled, so it says itself that
+    /// a question is asked once.
     static func note(_ gaps: [Gap]) -> String {
         "Still to fill in the visual guide (do it now when the story allows, never in the narration): " + gaps.map(\.message).joined(separator: " ")
+            + " " + askOnce
     }
+
+    static let askOnce = "This list comes back every turn; a question on it is asked once. If you have asked it before, don't ask again: leave it open and tell the story without settling it."
 
     static let lookTag = "[[looks now]]"
 
