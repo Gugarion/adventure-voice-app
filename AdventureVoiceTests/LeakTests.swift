@@ -259,10 +259,10 @@ final class LeakTests: XCTestCase {
                        "what everyone sees after the options is read to everyone")
         XCTAssertEqual(TurnParser.spoken("Rain.\nA) Run\nB) Hide\nC) Wait", keys: []), "Rain.\nA) Run\nB) Hide\nC) Wait")
         // Options for the whole table after one player's: read to everyone who sees them, and only to them.
-        let both = "Rain.\n[[options: kit]]\nA) KITRUN\nB) KITHIDE\nA) Swim\nB) Float"
-        XCTAssertEqual(TurnParser.spoken(both, keys: ["mira"]), "Rain.\nA) Swim\nB) Float")
+        let both = "Rain.\n[[options: kit]]\nA) KITRUN\nB) KITHIDE\nA) Swim\nB) Float\nC) Dive"
+        XCTAssertEqual(TurnParser.spoken(both, keys: ["mira"]), "Rain.\nA) Swim\nB) Float\nC) Dive")
         XCTAssertEqual(TurnParser.spoken(both, keys: ["kit"]), "Rain.\n[[options: kit]]\nA) KITRUN\nB) KITHIDE")
-        XCTAssertEqual(TurnParser.parse(both).options(for: ["mira"]).map(\.text), ["Swim", "Float"], "as on screen")
+        XCTAssertEqual(TurnParser.parse(both).options(for: ["mira"]).map(\.text), ["Swim", "Float", "Dive"], "as on screen")
         XCTAssertEqual(TurnParser.parse(both).options(for: ["kit"]).map(\.text), ["KITRUN", "KITHIDE"])
     }
 
@@ -329,7 +329,7 @@ final class LeakTests: XCTestCase {
         var kit = PartyPlayer(name: "Ana", character: "Kit")
         kit.inbox = [PrivateBeat(text: "PRIVATEBEAT")]
         var party = Party()
-        party.players = [kit, PartyPlayer(name: "Bo", character: "Bram")]
+        party.players = [PartyPlayer(name: "Bo", character: "Bram"), kit]       // the host's Bram never learned the rider's true name
         store.saveParty(party, for: s)
         store.saveWorld(world(), for: s)
         store.saveVisualGuide(VisualGuide(style: "", entries: [VisualEntry(key: "mask", kind: "character", name: "TRUENAME", look: "a scar")]), for: s)

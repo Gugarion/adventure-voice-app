@@ -315,12 +315,12 @@ final class ChapterPagesTests: XCTestCase {
     }
 
     /// An older build's lore says which names are hidden only once it has been moved over, and Home moves nothing.
-    func testHomeNamesNobodyInAStoryThatStillHasItsOldLore() throws {
+    func testHomeNamesNobodyInAStoryThatStillHasItsOldLore() {
         let s = story(turns: ["{mira}\u{201C}Wait.\u{201D}{narrator} The door shuts."])
         store.saveVisualGuide(VisualGuide(style: "", entries: [VisualEntry(key: "mira", kind: "character", name: "Mira", look: "a smith")]), for: s)
         func names() -> [String: String] { ChapterPages.fromFiles(1, of: s, store: store, maySee: ChapterPages.everything).names }
         XCTAssertEqual(names(), ["mira": "Mira"])
-        try JSONEncoder().encode([LoreEntry(term: "Mira", description: "The smith.")]).write(to: store.loreURL(for: s))
+        store.store([LoreEntry(term: "Mira", description: "The smith.", key: "mira")], store.loreURL(for: s))
         XCTAssertEqual(names(), [:])
         XCTAssertTrue(FileManager.default.fileExists(atPath: store.loreURL(for: s).path), "reading a page writes nothing")
         XCTAssertFalse(FileManager.default.fileExists(atPath: store.worldURL(for: s).path))
