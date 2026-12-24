@@ -383,8 +383,9 @@ enum WorldRules {
 
     /// Keeps the world record in step with the visual guide's designs: every design gets a design entry (made by
     /// the DM, open to the table, as the guide is) and keeps its form; every entry that both the guide and the
-    /// world know links to the designs it shares. Nothing is removed: a design the guide no longer has stays as it
-    /// was, and links are only added. Before this, only stories moved over from 1.0 had design entries, so the
+    /// world know links to the designs it shares. It only adds: the storyteller may link a design to an entry with no
+    /// look (a house), so a link the guide doesn't have isn't a mistake. What is taken off or deleted goes by name
+    /// (`dropDesigns`, `deleteDesign`). Before this, only stories moved over from 1.0 had design entries, so the
     /// hierarchy (kingdom > house > knight) never passed a design on in a new story.
     static func syncDesigns(_ designs: [GuideDesign], uses: [(key: String, shares: [SharedUse])], in world: World) -> World {
         var w = world
@@ -409,6 +410,38 @@ enum WorldRules {
                 w.entries[i].links.append(WorldLink(rel: designRelation(forms[use.key] ?? target.form), to: use.key, on: use.on))
             }
         }
+        return w
+    }
+
+    /// Designs taken off an entry come off its world entry too: pictures follow the world's links, so one left behind
+    /// kept being painted. A link only some characters know of stays: no picture shows it.
+    static func dropDesigns(_ designs: Set<String>, from id: String, in world: World) -> World {
+        var w = world
+        guard let i = w.entries.firstIndex(where: { $0.id == id }) else { return w }
+        w.entries[i].links.removeAll { $0.rel.isDesign && !$0.isPrivate && designs.contains($0.to) }
+        return w
+    }
+
+    /// Puts a design on an entry (a house, a realm), by the link its form asks for.
+    static func addDesign(_ design: String, to id: String, in world: World) -> World {
+        var w = world
+        guard let i = w.entries.firstIndex(where: { $0.id == id }), w.entries[i].kind != .design,
+              let d = w.entry(design), d.kind == .design, !showsDesign(design, on: w.entries[i]) else { return w }
+        w.entries[i].links.append(WorldLink(rel: designRelation(d.form), to: design))
+        return w
+    }
+
+    /// Whether an entry itself shows a design, as pictures see it.
+    static func showsDesign(_ design: String, on e: WorldEntry) -> Bool {
+        e.links.contains { $0.rel.isDesign && !$0.isPrivate && $0.to == design }
+    }
+
+    /// A deleted design leaves the world with every link to it. A dead link took the design's place in pictures
+    /// (`designs(for:)` gives each form once), so the realm's own emblem never came back.
+    static func deleteDesign(_ design: String, in world: World) -> World {
+        var w = world
+        w.entries.removeAll { $0.id == design && $0.kind == .design }
+        for i in w.entries.indices { w.entries[i].links.removeAll { $0.rel.isDesign && $0.to == design } }
         return w
     }
 

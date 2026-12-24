@@ -33,6 +33,7 @@ final class LayoutGalleryUITests: XCTestCase {
     func testSheetFix() throws { try check("sheetFix") }
     func testNamePage() throws { try check("namePage") }
     func testNamePageGuest() throws { try check("namePageGuest") }
+    func testGroupPage() throws { try check("groupPage") }
     func testPlaceViews() throws { try check("placeViews") }
     func testTableRules() throws { try check("tableRules") }
     func testTableRulesGuest() throws { try check("tableRulesGuest") }

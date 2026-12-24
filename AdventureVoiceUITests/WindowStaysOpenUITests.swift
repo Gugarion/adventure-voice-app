@@ -44,26 +44,23 @@ final class WindowStaysOpenUITests: XCTestCase {
         app.terminate()
     }
 
-    /// A character's page: Designs > New shared design; the look editor from Change the look...; Add a shared
-    /// design > New shared design... inside it (build 47 closed it at once); and Where on... for a design the
-    /// character shows.
+    /// A design's line on a name's page opens the design.
+    func testADesignOpensFromAPage() throws {
+        let app = launch("lookWindows")
+        XCTAssertTrue(app.navigationBars["Ser Aldous Brook"].waitForExistence(timeout: 10), "the name's page didn't open")
+        let sigil = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Emblem' AND label CONTAINS 'House Corrin sigil'")).firstMatch
+        scrollTo(sigil, in: app)
+        sigil.tap()
+        staysOpen(app.navigationBars["House Corrin sigil"], "the design's window")
+        app.terminate()
+    }
+
+    /// A character's page: the look editor from Change the look...; Add a design > New design... inside it (build 47
+    /// closed it at once); and Where on... for a design the character shows.
     func testLookWindowsStayOpen() throws {
         let app = launch("lookWindows")
         let change = app.buttons["Change the look..."].firstMatch
         XCTAssertTrue(app.navigationBars["Ser Aldous Brook"].waitForExistence(timeout: 10), "the name's page didn't open")
-
-        app.navigationBars["Ser Aldous Brook"].buttons["Designs"].tap()
-        let designs = app.navigationBars["Designs"]
-        XCTAssertTrue(designs.waitForExistence(timeout: 5), "Designs didn't open")
-        let newDesign = app.buttons["New design"].firstMatch
-        scrollTo(newDesign, in: app)
-        newDesign.tap()
-        let designSheet = app.navigationBars["New design"]
-        staysOpen(designSheet, "New design from Designs")
-        designSheet.buttons["Cancel"].tap()
-        XCTAssertTrue(designSheet.waitForNonExistence(timeout: 5), "Cancel didn't close New design")
-        XCTAssertTrue(designs.exists, "Designs closed too")
-        designs.buttons.firstMatch.tap()               // back to the page
 
         scrollTo(change, in: app)
         change.tap()
@@ -74,6 +71,7 @@ final class WindowStaysOpenUITests: XCTestCase {
         let fromMenu = app.buttons["New design..."].firstMatch
         XCTAssertTrue(fromMenu.waitForExistence(timeout: 5), "the Add a design menu didn't open")
         fromMenu.tap()
+        let designSheet = app.navigationBars["New design"]
         staysOpen(designSheet, "New design from a look")
         designSheet.buttons["Cancel"].tap()
         XCTAssertTrue(designSheet.waitForNonExistence(timeout: 5), "Cancel didn't close New design")

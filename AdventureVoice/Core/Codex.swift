@@ -104,7 +104,7 @@ enum Codex {
             case "place": shelf = .places
             case KindRules.kind: shelf = .peoplesAndCreatures
             case "vehicle", "object": shelf = .things
-            default: continue                     // designs (their own Designs row) and new kinds: not listed
+            default: continue                     // designs (on the pages of what shows them) and new kinds: not listed
             }
             taken.insert(WorldRules.fold(name))
             items.append((shelf, Item(id: "guide:" + e.key, name: name)))

@@ -37,6 +37,16 @@ enum SharedDesignRules {
             }
         }
 
+        /// Its line on the page of what shows it. A group or a place flies its emblem; a person or a ship wears it.
+        func pageLabel(entryKind: String?) -> String {
+            switch self {
+            case .emblem: entryKind == nil || entryKind == "place" ? "Banner" : "Emblem"
+            case .clothing: "Uniform"
+            case .building: "Building style"
+            case .pattern: "Pattern"
+            }
+        }
+
         /// What to write, with an example, for the editor.
         var hint: String {
             switch self {

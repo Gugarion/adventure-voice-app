@@ -19,6 +19,7 @@ struct NamePageView: View {
     @State private var draft: PartyPlayer?    // the Player section's edits, saved when the page closes
     @State private var original: PartyPlayer? // the player as the page opened, to save only what changed
     @State private var editingLook: VisualEntry?
+    @State private var makingDesign = false
     @State private var editingArc = false
     @State private var confirmRemove = false
     @State private var redrawAsked = false
@@ -39,6 +40,8 @@ struct NamePageView: View {
         var entry: WorldEntry?
         var seen: WorldRules.Seen?
         var look: VisualEntry?
+        var designs: [VisualEntry] = []        // the shared designs it shows
+        var otherDesigns: [VisualEntry] = []   // the ones it could show too
         var players: [PartyPlayer] = []
         var player: PartyPlayer?               // the one whose Player section shows
         var hidden = false                     // opened on an entry hidden from the host
@@ -78,6 +81,8 @@ struct NamePageView: View {
             }
         }
         if case .name = target, page.entry == nil, page.look == nil { page.hidden = true }    // gone, or hidden
+        page.designs = session.visualGuide.pageDesigns(look: page.look, entry: page.entry, among: looks)
+        page.otherDesigns = looks.filter { d in d.kind == SharedDesignRules.kind && !page.designs.contains { $0.key == d.key } }
         let names = (page.entry?.names ?? []) + [page.look?.name, page.player?.character].compactMap { $0 }
         page.players = NamePages.players(key: page.look?.key, names: names, in: session.party.players)
         if let p = page.player, !page.players.contains(where: { $0.id == p.id }) { page.players.insert(p, at: 0) }
@@ -102,6 +107,7 @@ struct NamePageView: View {
                     }
                 }
                 lookSection(page)
+                designsSection(page)
                 photoSection(page)
                 paintingSection(page)
                 if let look = page.look, look.kind == "place" { PlaceViewsSection(session: session, key: look.key) }
@@ -124,6 +130,7 @@ struct NamePageView: View {
         .onDisappear(perform: save)
         // The sections' windows and questions open from here, the page's root (WindowHost says why).
         .window(item: $editingLook) { LookEditor(session: session, entry: $0) }
+        .window(isPresented: $makingDesign) { NewDesignSheet(session: session, forKey: page.entry?.id) }
         .window(isPresented: $editingArc) {
             if let p = draft {
                 ArcCardEditor(character: p.character, others: session.arcOthers(for: p.id),
@@ -205,6 +212,46 @@ struct NamePageView: View {
         }
     }
 
+    /// What it shares with others: the banner it flies, the uniform it wears, how it's built. A name with a look gets
+    /// its designs in the look's window, which also says where on it they show; a house or a realm has only this page.
+    @ViewBuilder private func designsSection(_ page: Page) -> some View {
+        let group = page.look == nil && page.entry?.kind.givesDesigns == true
+        if !page.designs.isEmpty || group {
+            Section {
+                ForEach(page.designs) { d in
+                    Button { editingLook = d } label: {
+                        LabeledContent(SharedDesignRules.Form(d.form).pageLabel(entryKind: page.look?.kind), value: d.name)
+                    }
+                    .rowActions(d.name, takeOff(d, page))
+                }
+                if group {
+                    Menu {
+                        ForEach(page.otherDesigns) { d in
+                            Button(d.name) { if let id = page.entry?.id { session.setDesign(d.key, for: id) } }
+                        }
+                        Button("New design...", systemImage: "plus") { makingDesign = true }
+                    } label: {
+                        // The whole row opens the menu, not just the words.
+                        Label("Add a design", systemImage: "seal").frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                    }
+                }
+            } header: {
+                Text("Shared designs")
+            } footer: {
+                Text(group ? "A sigil, uniform, pattern or building style. Everyone and everything that belongs to \(page.name) is painted with it."
+                           : "Painted the same on everything that shows them.")
+            }
+        }
+    }
+
+    /// A design from its people comes off in that people's look, not here.
+    private func takeOff(_ d: VisualEntry, _ page: Page) -> [RowAction] {
+        guard let key = page.look?.key ?? page.entry?.id,
+              page.look?.shares?.contains(where: { $0.key == d.key }) == true
+                || page.entry.map({ WorldRules.showsDesign(d.key, on: $0) }) == true else { return [] }
+        return [RowAction(title: "Take it off", systemImage: "minus.circle") { session.removeDesign(d.key, from: key) }]
+    }
+
     /// The one place a character's photo is set: on its look once there is one, else waiting with the player.
     @ViewBuilder private func photoSection(_ page: Page) -> some View {
         let key = page.look?.kind == "character" ? page.look?.key : nil
@@ -283,17 +330,10 @@ struct NamePageView: View {
         session.updatePlayer(p)
     }
 
-    /// The small line under a look: its kind and the designs it shows, or who shows a design.
+    /// The small line under a look: the people it's one of, or what a design is.
     static func kindLine(_ e: VisualEntry, in guide: VisualGuide) -> String? {
-        if e.kind == SharedDesignRules.kind {
-            let users = guide.users(of: e.key).map(\.name)
-            let form = SharedDesignRules.Form(e.form).label
-            return users.isEmpty ? form : form + " · Shown by " + users.joined(separator: ", ")
-        }
-        let parts = [guide.kind(of: e).map { "One of the \($0.name)" },
-                     guide.designUses(e).isEmpty ? nil : "Shows " + guide.designUses(e).map(\.design.name).joined(separator: ", ")]
-        let line = parts.compactMap { $0 }.joined(separator: " · ")
-        return line.isEmpty ? nil : line
+        if e.kind == SharedDesignRules.kind { return SharedDesignRules.Form(e.form).label }
+        return guide.kind(of: e).map { "One of the \($0.name)" }
     }
 }
 

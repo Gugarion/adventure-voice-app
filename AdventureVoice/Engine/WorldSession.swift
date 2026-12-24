@@ -157,6 +157,17 @@ extension GameSession {
         store.saveWorld(w, for: story)
     }
 
+    /// Changes which designs the world's entries show. Everyone whose pictures take on others because of it (a
+    /// house's knights) gets their painted sheet again.
+    func changeWorldDesigns(_ change: (World) -> World) {
+        let before = world, after = change(world)
+        guard after != before else { return }
+        world = after
+        store.saveWorld(after, for: story)
+        func shown(_ e: VisualEntry, in w: World) -> [String] { visualGuide.inheritedDesigns(e, world: w).map(\.look) }
+        paintSheetsAgain(visualGuide.entries.filter { $0.sheet == true && shown($0, in: before) != shown($0, in: after) })
+    }
+
     /// A name a player looked up (Ask the DM's look-up), answered from what that player has seen: a new entry.
     /// With several players only the one who asked gets it, since the answer may rest on what they alone know. A name
     /// the world already has is left as the DM wrote it (one only some characters know too), except that a name another

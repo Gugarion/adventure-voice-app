@@ -265,6 +265,22 @@ struct VisualGuide: Codable, Hashable {
     func users(of key: String) -> [VisualEntry] {
         entries.filter { $0.key != key && shows($0, design: key) }
     }
+
+    /// The designs a name's page lists: what its look shows (its kind's first), then what its world entry flies,
+    /// wears or is built in. Each once, and only those among the looks the reader may see.
+    func pageDesigns(look: VisualEntry?, entry: WorldEntry?, among visible: [VisualEntry]) -> [VisualEntry] {
+        var keys = look.map { designUses($0).map(\.design.key) } ?? []
+        for l in entry?.links ?? [] where l.rel.isDesign && !l.isPrivate && !keys.contains(l.to) { keys.append(l.to) }
+        return keys.compactMap { key in visible.first { $0.key == key && $0.kind == SharedDesignRules.kind } }
+    }
+
+    /// The designs nothing shows, neither a look nor a world entry. One that only something hidden shows isn't among
+    /// them: listing it would give the hidden thing away.
+    func looseDesigns(in world: World, among visible: [VisualEntry]) -> [VisualEntry] {
+        let holding = world.entries.filter { !$0.isRetired || !($0.common || $0.tableKnows) }
+        let linked = Set(holding.flatMap(\.links).filter(\.rel.isDesign).map(\.to))
+        return visible.filter { $0.kind == SharedDesignRules.kind && !linked.contains($0.key) && users(of: $0.key).isEmpty }
+    }
 }
 
 struct Illustration: Codable, Identifiable, Hashable {

@@ -157,6 +157,7 @@ extension GameSession {
         var changedSheets: [String] = []
         var locked: [String] = []
         var lockedDesigns: [String] = []
+        var takenOff: [(key: String, designs: Set<String>)] = []
         var written: [(name: String, kind: String, look: String)] = []
         var count = 0
         for e in raw {
@@ -179,6 +180,8 @@ extension GameSession {
             if let w = LookTools.strings(e["worn_by"]), !w.isEmpty { entry.wornBy = w }
             if let st = e["setting"]?.stringValue, !st.isEmpty { entry.setting = st }
             entry.shares = shares
+            let gone = Set((old?.shares ?? []).map(\.key)).subtracting((shares ?? []).map(\.key))
+            if !gone.isEmpty { takenOff.append((key, gone)) }
             let lockedLook = old.map { ($0.kind == KindRules.kind || $0.kind == SharedDesignRules.kind) && KindRules.isLockedChange(old: $0.look, new: look) } ?? false
             if lockedLook, let old {
                 // Kinds and designs are locked once written: everything that shows them keeps matching. Only the
@@ -213,6 +216,7 @@ extension GameSession {
         let check = DescriptionCheck.dmNote(changed: written, style: newStyle.isEmpty || newStyle == visualGuide.style ? nil : newStyle)
         if guide.style.isEmpty, !newStyle.isEmpty { guide.style = newStyle }
         replaceVisualGuide(guide, changedSheets: changedSheets)
+        for t in takenOff { changeWorldDesigns { WorldRules.dropDesigns(t.designs, from: t.key, in: $0) } }
         if !newStyle.isEmpty, newStyle != visualGuide.style { changeStyle(newStyle, byHost: false) }
         for key in fixed { reimagining.remove(key); offerRedraw(key: key) }
         let gaps = LookUpkeep.gaps(guide: visualGuide, now: storyNow)

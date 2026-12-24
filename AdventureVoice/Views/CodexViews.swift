@@ -10,7 +10,6 @@ enum CodexPage: Hashable {
     case shelf(Codex.Shelf)
     case hidden
     case card(String)       // a name's page: a world entry's id, or "guide:<key>" for a look
-    case designs            // the host's shared designs
 }
 
 /// Where the Codex opens: its contents, or straight at Story so far (from a notice about a correction).
@@ -190,7 +189,6 @@ struct CodexView: View {
                     case .hidden:
                         CodexShelfPage(title: "Hidden from you", hidden: contents.hidden, reveal: ask)
                     case .card(let id): NamePageView(session: session, target: .name(id))
-                    case .designs: DesignsView(session: session)
                     }
                 }
         }
@@ -240,9 +238,6 @@ struct CodexView: View {
             .badge(session.hostLooks.filter { session.lookTip($0.key) != nil }.count)
         }
         Section {
-            NavigationLink(value: CodexPage.designs) {
-                Label("Designs", systemImage: "seal").oneLine()
-            }
             Button { windows.show { PronunciationsView(session: session) } } label: {
                 Label("Pronunciations", systemImage: "character.bubble").oneLine()
             }
@@ -349,7 +344,6 @@ struct GuestCodexView: View {
                         CodexShelfPage(title: s.title, items: contents.shelves.first { $0.shelf == s }?.items ?? [])
                     case .hidden: CodexShelfPage(title: "Hidden from you")
                     case .card(let id): GuestNamePage(guest: guest, id: id)
-                    case .designs: EmptyView()          // host only
                     }
                 }
         }

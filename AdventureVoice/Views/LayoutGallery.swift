@@ -23,6 +23,7 @@ struct LayoutGallery: View {
         case eraPicker                    // New story's choice of era
         case rowActions                   // rows with their "…" button
         case namePage, namePageGuest      // a name's page on the host's phone and on a joined phone
+        case groupPage                    // a house's page: no look, but the designs its people share
         case placeViews                   // a place's views on its page
         case lookWindows, rowWindows      // the window tests (WindowStaysOpenUITests), not the layout pictures
     }
@@ -140,12 +141,11 @@ struct LayoutGallery: View {
                 }
             } else if screen == .namePage || screen == .lookWindows {
                 // A character's page on the host's phone: who plays them, the look, the photo place, painting and
-                // the player's sections. The window tests open the look editor (its New shared design and Where
-                // on...) from here, and Designs from the bar.
-                NavigationStack {
-                    NamePageView(session: Self.session, target: .name("guide:aldous"))
-                        .toolbar { NavigationLink("Designs") { DesignsView(session: Self.session) } }
-                }
+                // the player's sections. The window tests open a design's window and the look editor (its New
+                // design... and Where on...) from here.
+                NavigationStack { NamePageView(session: Self.session, target: .name("guide:aldous")) }
+            } else if screen == .groupPage {
+                NavigationStack { NamePageView(session: Self.session, target: .name("house-corrin")) }
             } else if screen == .placeViews {
                 // A place's views: a draft to keep, two kept ones with their "…", one painting, and Paint a view.
                 Form {
@@ -270,7 +270,7 @@ struct LayoutGallery: View {
                     }
                 }
             } else if screen == .looks {
-                // Look rows (Check every look, Designs): reference pictures of every shape beside long and short looks.
+                // Look rows (Check every look): reference pictures of every shape beside long and short looks.
                 List {
                     Section("Characters") {
                         LookRow(name: "Ser Aldous Brook", look: Self.longLook, changes: 2, tips: 2, picture: Self.sample(.sheet))
@@ -280,11 +280,11 @@ struct LayoutGallery: View {
                         LookRow(name: "Wren", look: "A small girl in a patched red coat.")
                     }
                     Section("Peoples and creatures") {
-                        LookRow(name: "Tidewalker", kindLine: "One of the Drowned · Shows House Corrin sigil, Salt Watch uniform",
+                        LookRow(name: "Tidewalker", kindLine: "One of the Drowned",
                                 look: Self.longLook, picture: Self.sample(.tall))
                     }
-                    Section("Designs") {
-                        LookRow(name: "House Corrin sigil", kindLine: "Emblem or sigil · Shown by Ser Aldous Brook, Mira of the Fens, The Salt Gate",
+                    Section("Designs nothing shows") {
+                        LookRow(name: "House Corrin sigil", kindLine: "Emblem or sigil",
                                 look: "A large silver crescent moon above three wavy black lines, on a deep blue field.")
                     }
                     // A look's own shared designs, as the look editor shows them.
@@ -368,7 +368,7 @@ struct LayoutGallery: View {
             // A guided tour's card: a first step (no Back), a step waiting for the player and the
             // longest step, with an outlined spot under them.
             ForEach(Self.tourCards, id: \.self) { run in TourCard(run: run) }
-        case .play, .playNoPicture, .playGroup, .playSpeakers, .playJoined, .longChapter, .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .namePage, .namePageGuest, .placeViews, .lookWindows, .rowWindows, .tableRules, .tableRulesGuest, .tableRulesWizard, .codex, .codexGuest, .storySoFar,
+        case .play, .playNoPicture, .playGroup, .playSpeakers, .playJoined, .longChapter, .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .namePage, .namePageGuest, .groupPage, .placeViews, .lookWindows, .rowWindows, .tableRules, .tableRulesGuest, .tableRulesWizard, .codex, .codexGuest, .storySoFar,
              .privacy, .statsQuestion, .sharedScreen, .themes, .themeEditor, .storyTheme, .home, .homeFirst, .homeAll, .welcome, .universe, .universeUpdate, .universeEraGone, .eraPicker, .rowActions:
             EmptyView()
         }
@@ -533,7 +533,6 @@ struct LayoutGallery: View {
             }
         }
         Section {
-            if host { Label("Designs", systemImage: "seal").oneLine() }
             Label("Pronunciations", systemImage: "character.bubble").oneLine()
         }
     }
@@ -553,8 +552,14 @@ struct LayoutGallery: View {
                         shares: [SharedUse(key: "corrin")]),
             VisualEntry(key: "corrin", kind: SharedDesignRules.kind, name: "House Corrin sigil",
                         look: "A large silver crescent moon above three wavy black lines, on a deep blue field.", form: "emblem"),
+            VisualEntry(key: "livery", kind: SharedDesignRules.kind, name: "Livery of the Corrin household guard",
+                        look: "A deep blue tabard with silver edging over plain mail.", form: "clothing"),
             VisualEntry(key: "gate", kind: "place", name: "The Salt Gate", look: "A sea wall of black stone with a rusted portcullis."),
         ])
+        s.world.entries = [WorldEntry(id: "house-corrin", kind: .house, name: "House Corrin",
+                                      known: "Keepers of the Salt Gate for nine generations, and lords of very little else.",
+                                      common: true,
+                                      links: [WorldLink(rel: .flies, to: "corrin"), WorldLink(rel: .wears, to: "livery")])]
         s.party.players = [PartyPlayer(name: "Anastasia", character: "Ser Aldous Brook", characterKey: "aldous"),
                            PartyPlayer(name: "Ben", character: "Mira of the Fens")]
         return s

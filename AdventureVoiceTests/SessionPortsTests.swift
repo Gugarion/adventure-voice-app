@@ -212,6 +212,115 @@ final class SessionPortsTests: XCTestCase {
                            records: SessionRecords(usage: usage, telemetry: stats, once: flags), store: store)
     }
 
+    /// A house's sigil on a knight, in the looks and in the world, as the storyteller saves them.
+    private func sessionWithASigil() -> GameSession {
+        let session = makeSession()
+        session.updateWorld([WorldRules.Patch(id: "ione", kind: .person, name: "Ser Ione", known: "A knight.", common: true),
+                             WorldRules.Patch(id: "house-ash", kind: .house, name: "House Ash", known: "An old house.", common: true)], by: .dm)
+        saveLooks(session, [
+            ["key": "ash-sigil", "kind": "design", "name": "Ash sigil", "form": "emblem", "look": "a silver tree on grey"],
+            ["key": "ione", "kind": "character", "name": "Ser Ione", "look": "a tall knight", "shares": ["ash-sigil"]],
+        ])
+        XCTAssertEqual(session.world.entry("ione")?.links, [WorldLink(rel: .flies, to: "ash-sigil")], "the world knows what the look shows")
+        return session
+    }
+
+    private func saveLooks(_ session: GameSession, _ entries: JSON) {
+        XCTAssertFalse(session.runTool(DMToolCall(id: "t", name: "save_looks", input: ["entries": entries]), invalid: [], truncated: false).isError)
+    }
+
+    private func painted(_ key: String, _ session: GameSession) -> [String] {
+        let e = session.visualGuide.entry(key)!
+        return session.visualGuide.designUses(e).map(\.design.look) + session.visualGuide.inheritedDesigns(e, world: session.world).map(\.look)
+    }
+
+    /// A design taken off a name comes off its world entry too: pictures follow the world's links, so one left behind
+    /// kept painting the design.
+    func testADesignTakenOffIsNoLongerPainted() {
+        let session = sessionWithASigil()
+        XCTAssertEqual(painted("ione", session), ["a silver tree on grey"])
+        session.removeDesign("ash-sigil", from: "ione")
+        XCTAssertEqual(painted("ione", session), [], "taken off by the player")
+        session.syncWorldDesigns()
+        XCTAssertEqual(painted("ione", session), [], "and it doesn't come back")
+    }
+
+    /// The same when the storyteller leaves it out of a later save.
+    func testADesignTheStorytellerTakesOffIsNoLongerPainted() {
+        let session = sessionWithASigil()
+        saveLooks(session, [["key": "ione", "shares": []]])
+        XCTAssertEqual(painted("ione", session), [])
+    }
+
+    /// A house has no look, so its designs are links in the world record. Everyone who serves it is painted with them.
+    func testAHouseShowsADesignWithoutALookOfItsOwn() throws {
+        let session = sessionWithASigil()
+        session.removeDesign("ash-sigil", from: "ione")
+        session.updateWorld([WorldRules.Patch(id: "ione", addLinks: [WorldLink(rel: .serves, to: "house-ash")])], by: .dm)
+        XCTAssertEqual(painted("ione", session), [])
+        session.setDesign("ash-sigil", for: "house-ash")
+        XCTAssertEqual(session.world.entry("house-ash")?.links, [WorldLink(rel: .flies, to: "ash-sigil")])
+        XCTAssertNotEqual(session.world.entry("house-ash")?.source, .host, "the storyteller may still write about the house")
+        XCTAssertEqual(painted("ione", session), ["a silver tree on grey"])
+        session.newDesign(named: "Ash livery", form: .clothing, look: "a grey tabard", for: "house-ash")
+        XCTAssertEqual(painted("ione", session), ["a silver tree on grey", "a grey tabard"], "a new one shows at once")
+        XCTAssertEqual(session.designUsers("ash-sigil").entries.map(\.id), ["house-ash"])
+        session.removeDesign("ash-sigil", from: "house-ash")
+        XCTAssertEqual(painted("ione", session), ["a grey tabard"])
+        XCTAssertTrue(session.designUsers("ash-sigil").entries.isEmpty)
+    }
+
+    /// The player adds a design to a keep that has a look: those who serve there are painted with it from then on, not
+    /// only once the storyteller next writes about the world.
+    func testADesignThePlayerAddsReachesThoseWhoServeAtOnce() {
+        let session = sessionWithASigil()
+        session.updateWorld([WorldRules.Patch(id: "keep", kind: .place, name: "The Keep", known: "A keep.", common: true),
+                             WorldRules.Patch(id: "ione", addLinks: [WorldLink(rel: .serves, to: "keep")])], by: .dm)
+        saveLooks(session, [["key": "keep", "kind": "place", "name": "The Keep", "look": "a square tower"],
+                            ["key": "keep-livery", "kind": "design", "name": "Keep livery", "form": "clothing", "look": "a red coat"]])
+        session.setDesign("keep-livery", for: "keep")
+        XCTAssertEqual(session.world.entry("keep")?.links, [WorldLink(rel: .wears, to: "keep-livery")])
+        XCTAssertEqual(painted("ione", session), ["a silver tree on grey", "a red coat"])
+    }
+
+    /// The lines on a name's page: its look's designs, then its world entry's, once each and only what may be seen.
+    func testAPageListsItsDesignsOnce() throws {
+        let session = sessionWithASigil()
+        saveLooks(session, [["key": "ash-livery", "kind": "design", "name": "Ash livery", "form": "clothing", "look": "a grey tabard"]])
+        session.updateWorld([WorldRules.Patch(id: "ione", addLinks: [WorldLink(rel: .wears, to: "ash-livery")])], by: .dm)
+        let guide = session.visualGuide, ione = try XCTUnwrap(guide.entry("ione")), entry = try XCTUnwrap(session.world.entry("ione"))
+        XCTAssertEqual(guide.pageDesigns(look: ione, entry: entry, among: guide.entries).map(\.key), ["ash-sigil", "ash-livery"])
+        XCTAssertEqual(guide.pageDesigns(look: nil, entry: entry, among: guide.entries.filter { $0.key != "ash-sigil" }).map(\.key),
+                       ["ash-livery"], "one named after something hidden isn't listed")
+        XCTAssertEqual(guide.pageDesigns(look: nil, entry: session.world.entry("house-ash"), among: guide.entries).map(\.key), [])
+    }
+
+    /// A design nothing shows is found in Check every look. One only a hidden name shows isn't: that would tell.
+    func testLooseDesigns() {
+        let session = sessionWithASigil()
+        func loose() -> [String] { session.visualGuide.looseDesigns(in: session.world, among: session.visualGuide.entries).map(\.key) }
+        XCTAssertEqual(loose(), [])
+        session.removeDesign("ash-sigil", from: "ione")
+        XCTAssertEqual(loose(), ["ash-sigil"])
+        session.updateWorld([WorldRules.Patch(id: "cult", kind: .faction, name: "The Grey Hand", secret: "A cult.",
+                                              addLinks: [WorldLink(rel: .flies, to: "ash-sigil")])], by: .dm)
+        XCTAssertEqual(loose(), [], "shown by something, though the host can't see it")
+        XCTAssertTrue(session.designUsers("ash-sigil").entries.isEmpty, "and the design's window doesn't name it")
+    }
+
+    /// A deleted design leaves nothing behind in the world: its link would keep the realm's own emblem away.
+    func testADeletedDesignLeavesTheWorldToo() {
+        let session = sessionWithASigil()
+        session.updateWorld([WorldRules.Patch(id: "realm", kind: .realm, name: "Brenn", known: "A kingdom."),
+                             WorldRules.Patch(id: "ione", addLinks: [WorldLink(rel: .serves, to: "realm")])], by: .dm)
+        saveLooks(session, [["key": "brenn-arms", "kind": "design", "name": "Brenn arms", "form": "emblem", "look": "a gold bridge on blue"]])
+        session.updateWorld([WorldRules.Patch(id: "realm", addLinks: [WorldLink(rel: .flies, to: "brenn-arms")])], by: .dm)
+        XCTAssertEqual(painted("ione", session), ["a silver tree on grey"], "the nearest emblem wins")
+        session.deleteDesign("ash-sigil")
+        XCTAssertNil(session.world.entry("ash-sigil"))
+        XCTAssertEqual(painted("ione", session), ["a gold bridge on blue"])
+    }
+
     func testLooksAreAddedNeverDroppedAndChangesGoOnTheTimeline() {
         let session = makeSession()
         func call(_ name: String, _ input: JSON) -> DMToolResult { session.runTool(DMToolCall(id: "t", name: name, input: input), invalid: [], truncated: false) }

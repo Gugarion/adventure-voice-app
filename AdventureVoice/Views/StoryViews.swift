@@ -31,6 +31,7 @@ struct LookChecksView: View {
 
     var body: some View {
         let looks = session.hostLooks
+        let loose = session.visualGuide.looseDesigns(in: session.world, among: looks)
         let marked = looks.filter { session.lookTip($0.key) != nil || session.sheetDrafts[$0.key] != nil || session.paintingSheets.contains($0.key) }
         NavigationStack {
             List {
@@ -99,6 +100,18 @@ struct LookChecksView: View {
                         }
                     }
                 }
+                if !loose.isEmpty {
+                    Section {
+                        ForEach(loose) { e in
+                            Button { editing = e } label: { LookRow.of(e, session: session) }
+                                .buttonStyle(.plain)
+                        }
+                    } header: {
+                        Text("Designs nothing shows")
+                    } footer: {
+                        Text("Add one on the page of a character, people, house, realm or place, or open it to delete it.")
+                    }
+                }
             }
             .navigationTitle("Check every look")
             .navigationBarTitleDisplayMode(.inline)
@@ -114,46 +127,6 @@ struct LookChecksView: View {
         guard n > 0, !session.settings.apiKey.isEmpty else { return "" }
         return " Describe the empty looks has the DM write the " + (n == 1 ? "one look" : "\(n) looks")
             + " with little or no description, to fit the story."
-    }
-}
-
-/// Shared designs (Codex, host only): sigils, uniforms, patterns and building styles several characters, peoples
-/// or places share, painted the same everywhere. A design has no world entry, so it is edited and deleted here.
-struct DesignsView: View {
-    @ObservedObject var session: GameSession
-    @State private var editing: VisualEntry?
-    @State private var makingDesign = false
-    @State private var deletingDesign: VisualEntry?
-
-    var body: some View {
-        List {
-            Section {
-                ForEach(session.visualGuide.entries.filter { $0.kind == SharedDesignRules.kind }) { e in
-                    Button { editing = e } label: { LookRow.of(e, session: session) }
-                        .buttonStyle(.plain)
-                        // The screen asks first (deletingDesign).
-                        .rowActions(e.name, [.removeAsked("Delete design") { deletingDesign = e }])
-                }
-                Button("New design", systemImage: "plus") { makingDesign = true }
-            } footer: {
-                Text("A sigil, uniform, pattern or building style that several characters, peoples or places share, painted the same everywhere.")
-            }
-        }
-        .navigationTitle("Designs")
-        .navigationBarTitleDisplayMode(.inline)
-        .window(isPresented: $makingDesign) { NewDesignSheet(session: session) }
-        .window(item: $editing) { e in LookEditor(session: session, entry: e) }
-        .confirmationDialog("Delete \(deletingDesign?.name ?? "this design")?",
-                            isPresented: Binding(get: { deletingDesign != nil }, set: { if !$0 { deletingDesign = nil } }),
-                            titleVisibility: .visible) {
-            Button("Delete design", role: .destructive) {
-                if let d = deletingDesign { session.deleteDesign(d.key) }
-                deletingDesign = nil
-            }
-            Button("Cancel", role: .cancel) { deletingDesign = nil }
-        } message: {
-            Text("It comes off every character, people and place that shows it, and their reference sheets are painted again without it.")
-        }
     }
 }
 
@@ -486,9 +459,12 @@ extension LookEditor {
     /// it shows in its usual place for this kind of entry, and tapping it can say where else.
     @ViewBuilder func designsSection(_ current: VisualEntry?) -> some View {
         let guide = session.visualGuide
-        let mine = current?.shares ?? []
-        let fromKind = current.flatMap { guide.kind(of: $0) }.map { k in (k.shares ?? []).filter { u in !mine.contains { $0.key == u.key } } } ?? []
-        let designs = guide.entries.filter { $0.kind == SharedDesignRules.kind && !mine.map(\.key).contains($0.key) }
+        let visible = session.hostLooks.filter { $0.kind == SharedDesignRules.kind }     // none named after something hidden
+        let mine = (current?.shares ?? []).filter { u in visible.contains { $0.key == u.key } }
+        let fromKind = current.flatMap { guide.kind(of: $0) }.map { k in
+            (k.shares ?? []).filter { u in visible.contains { $0.key == u.key } && !mine.contains { $0.key == u.key } }
+        } ?? []
+        let designs = visible.filter { d in !mine.contains { $0.key == d.key } }
         Section {
             ForEach(mine, id: \.key) { use in
                 let name = guide.entry(use.key)?.name ?? use.key
@@ -547,11 +523,16 @@ extension LookEditor {
     /// For a shared design: everything that shows it.
     @ViewBuilder func designUsersSection() -> some View {
         let guide = session.visualGuide
-        let users = guide.users(of: entry.key)
+        let users = session.designUsers(entry.key)
         Section {
-            if users.isEmpty { Text("Nothing shows it yet. Add it to a character, people, place or vehicle from their own look.").font(.caption) }
-            ForEach(users) { u in
+            if users.looks.isEmpty, users.entries.isEmpty {
+                Text("Nothing shows it yet. Add it on the page of a character, people, house, realm or place.").font(.caption)
+            }
+            ForEach(users.looks) { u in
                 LabeledContent(u.name, value: Self.whereShown(entry.key, by: u.key, in: guide))
+            }
+            ForEach(users.entries) { e in
+                LabeledContent(e.name, value: SharedDesignRules.Form(guide.entry(entry.key)?.form).pageLabel(entryKind: nil))
             }
         } header: {
             Text("Shown by")
@@ -559,7 +540,7 @@ extension LookEditor {
         Section {
             Button("Delete design", systemImage: "trash", role: .destructive) { confirmingDelete = true }
         } footer: {
-            Text("It comes off everything above, and their reference sheets are painted again without it. To take it off just one, use the red button in that one's own look.")
+            Text("It comes off everything above, and their reference sheets are painted again without it. To take it off just one, open that one's own page.")
         }
     }
 
