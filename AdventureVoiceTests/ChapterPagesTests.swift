@@ -332,9 +332,9 @@ final class ChapterPagesTests: XCTestCase {
     func testTheChapterBeingPlayedDoesNotReadTheNotes() {
         var asked = 0
         func notes() -> StorySoFar.Page { asked += 1; return recap }
-        _ = ChapterPages.page(2, chapter: 2, complete: false, pictures: pictures, storySoFar: notes(), maySee: ChapterPages.everything)
+        _ = ChapterPages.page(2, chapter: 2, complete: false, pictures: [], storySoFar: notes(), maySee: ChapterPages.everything)
         XCTAssertEqual(asked, 0)
-        _ = ChapterPages.page(1, chapter: 2, complete: false, pictures: pictures, storySoFar: notes(), maySee: ChapterPages.everything)
+        _ = ChapterPages.page(1, chapter: 2, complete: false, pictures: [], storySoFar: notes(), maySee: ChapterPages.everything)
         XCTAssertEqual(asked, 1)
     }
 
