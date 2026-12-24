@@ -153,7 +153,7 @@ enum SharedDesignRules {
 
     /// What the DM is told when it tried to reword a design that's already written.
     static func lockedNote(_ names: [String]) -> String {
-        "The look of \(names.joined(separator: ", ")) is locked and wasn't changed, so everything that shows it keeps matching. If the story truly changes it from now on, save it again with the new look and `changed` set; otherwise only the player changes it, in Looks."
+        "The look of \(names.joined(separator: ", ")) is locked and wasn't changed, so everything that shows it keeps matching. If the story truly changes it, tell the host; only they can change it, in Looks."
     }
 
     /// What Claude is asked when the player picks a picture to describe a design from. Only the words are kept:

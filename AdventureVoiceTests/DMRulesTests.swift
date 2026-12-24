@@ -84,6 +84,18 @@ final class DMRulesTests: XCTestCase {
         }
     }
 
+    /// Each of these came out of pictures that went wrong without it. How to word one look goes with the tool that
+    /// writes looks.
+    func testTheRulesThePainterNeedsAreTold() throws {
+        let core = try text("dm-core")
+        for rule in ["no colours and nothing to show", "is never reworded", "never writing", "never by a body part it resembles",
+                     "One being per entry", "as a person first", "has no people in it", "put nothing in it they haven't seen"] {
+            XCTAssertTrue(core.contains(rule), rule)
+        }
+        let looks = "\(try XCTUnwrap(DMTools.tools(multiplayer: false).first { $0.name == "save_looks" }))"
+        for rule in ["one to three of anything", "only when its wearer really has it"] { XCTAssertTrue(looks.contains(rule), rule) }
+    }
+
     /// The template's sections are the ones the notes are split and hidden by (NotesSections).
     func testTheBibleTemplateNamesSectionsTheNotesKnow() throws {
         let lines = try text("framework").replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
@@ -99,8 +111,8 @@ final class DMRulesTests: XCTestCase {
 
     /// A rule about a tool the DM isn't given would send it after something it can't do.
     func testEveryToolAPartNamesIsInItsStories() throws {
-        let fields: Set<String> = ["ask_player", "chapter_complete", "must_show", "on_top", "worn_by", "held_decisions", "plan_span",
-                                   "reaction_beat", "resolved_decisions", "universe_summary"]
+        let fields: Set<String> = ["chapter_complete", "held_decisions", "plan_span", "reaction_beat", "resolved_decisions",
+                                   "universe_summary"]
         let word = try NSRegularExpression(pattern: "\\b[a-z]+(?:_[a-z]+)+\\b")
         for part in Self.all {
             let t = try text(part)
