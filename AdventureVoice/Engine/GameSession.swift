@@ -1163,11 +1163,14 @@ extension GameSession {
     }
 
     private func directorNote() -> String? {
-        DirectorNote.note(turns: entries.filter { $0.role == .dm && !$0.setup }.compactMap(\.parsed).map(DirectorNote.Turn.init),
-                          said: entries.filter { $0.role == .player }.suffix(8).map(\.text),
-                          threads: DirectorNote.threads(in: store.bible(for: story)),
-                          players: party.present.map(\.character).filter { !$0.isEmpty },
-                          names: world.entries.flatMap(\.names))
+        let told = entries.filter { $0.role == .dm && !$0.setup }
+        // Someone busy elsewhere in story time is out of the scene on purpose.
+        let here = party.present.filter { !$0.character.isEmpty && $0.activity.isEmpty }
+        return DirectorNote.note(turns: told.compactMap { entry in entry.parsed.flatMap { DirectorNote.Turn(entry.text, $0) } },
+                                 said: entries.filter { $0.role == .player }.suffix(8).map(\.text),
+                                 threads: DirectorNote.threads(in: store.bible(for: story)),
+                                 players: here.map { DirectorNote.Player(name: $0.character, key: $0.characterKey) },
+                                 names: world.entries.flatMap(\.names) + visualGuide.entries.map(\.name))
     }
 }
 

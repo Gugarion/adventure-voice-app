@@ -225,6 +225,36 @@ final class SessionPortsTests: XCTestCase {
         XCTAssertFalse("\(session.standingBlock())".contains(DirectorNote.noteTag))
     }
 
+    func testTheDirectorsNoteKnowsWhoIsHere() {
+        let session = makeSession()
+        let names = ["Kit", "Ael", "Tamsin", "Orlo", "Wen"]
+        session.updateParty {
+            $0.players = names.map { var p = PartyPlayer(name: "P" + $0); p.character = $0; p.characterKey = $0.lowercased(); return p }
+            $0.players[2].present = false
+            $0.players[3].activity = "asleep until dawn"
+        }
+        for (n, body) in ["Rain drums.", "Kit lifts the lamp.", "Smoke drifts in.", "Somewhere a bell rings.\n\n[[scene: a dock | cast: ael]]"].enumerated() {
+            session.entries.append(.init(id: 900 + n, role: .dm, text: body, parsed: TurnParser.parse(body), dmTurn: n))
+        }
+        let note = "\(session.standingBlock())"
+        XCTAssertTrue(note.contains("Not in the last 4 turns: Wen."), note)
+    }
+
+    func testTheDirectorsNoteGoesWithTheRequestAndIsNeverSaved() async throws {
+        let client = playing(Array(repeating: .text(Self.turnReply), count: 4))
+        let session = makeSession()
+        for move in ["I walk.", "I wait.", "I look.", "I sit."] {
+            session.send(move)
+            await session.turnTask?.value
+        }
+        XCTAssertNil(session.error)
+        let last = try XCTUnwrap(client.requests.last)
+        XCTAssertTrue("\(last.standing)".contains("The last 3 turns all opened with"), "\(last.standing)")
+        XCTAssertFalse("\(last.messages)".contains(DirectorNote.noteTag))
+        XCTAssertFalse("\(store.messages(for: session.story, chapter: 1))".contains(DirectorNote.noteTag))
+        XCTAssertFalse(session.entries.contains { $0.text.contains(DirectorNote.noteTag) })
+    }
+
     func testLooksAreAddedNeverDroppedAndChangesGoOnTheTimeline() {
         let session = makeSession()
         func call(_ name: String, _ input: JSON) -> DMToolResult { session.runTool(DMToolCall(id: "t", name: name, input: input), invalid: [], truncated: false) }

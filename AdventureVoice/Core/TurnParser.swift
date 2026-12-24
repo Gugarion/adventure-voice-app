@@ -74,6 +74,7 @@ enum TurnParser {
             if let key = optionsMarker(line) { blocks.append((key, [])); continue }
             if let m = YourCallRules.marker(line) { call = YourCallCheck(key: m.key, text: m.text); continue }
             if isSnapMarker(line) { snap = true; continue }
+            if line.hasPrefix(DirectorNote.noteTag) { continue }        // for the DM alone, should it ever repeat it
             if LobbyRules.isInterviewsMarker(line) { interviews = true; continue }
             if let r = TogetherRules.reconcileMarker(line) {
                 reconcile = Reconciliation(keys: r.keys, text: r.text)
@@ -180,6 +181,7 @@ enum TurnParser {
                 if line.contains("]]") { inScene = false }
                 continue
             }
+            if line.hasPrefix(DirectorNote.noteTag) { continue }
             if line.hasPrefix("[[") {
                 if let key = optionsMarker(line) {
                     skipping = !mine.contains(key)
