@@ -212,6 +212,19 @@ final class SessionPortsTests: XCTestCase {
                            records: SessionRecords(usage: usage, telemetry: stats, once: flags), store: store)
     }
 
+    func testTheDirectorsNoteGoesWithAStoryTurnButNotWithApplyNow() {
+        let session = makeSession()
+        XCTAssertFalse("\(session.standingBlock())".contains(DirectorNote.noteTag), "nothing to say yet")
+        for (n, body) in ["Kit lifts the lamp.", "Kit listens.", "Kit runs."].enumerated() {
+            session.entries.append(.init(id: 900 + n, role: .dm, text: body, parsed: TurnParser.parse(body), dmTurn: n))
+        }
+        XCTAssertTrue("\(session.standingBlock())".contains(DirectorNote.noteTag))
+        XCTAssertFalse("\(session.standingBlock(telling: false))".contains(DirectorNote.noteTag))
+        // Session zero is no storytelling.
+        for i in session.entries.indices { session.entries[i].setup = true }
+        XCTAssertFalse("\(session.standingBlock())".contains(DirectorNote.noteTag))
+    }
+
     func testLooksAreAddedNeverDroppedAndChangesGoOnTheTimeline() {
         let session = makeSession()
         func call(_ name: String, _ input: JSON) -> DMToolResult { session.runTool(DMToolCall(id: "t", name: name, input: input), invalid: [], truncated: false) }

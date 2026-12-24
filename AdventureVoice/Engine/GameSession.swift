@@ -1152,14 +1152,22 @@ extension GameSession {
         return [.text(note)]
     }
 
-    /// What goes with every request of a turn and is never kept in the chapter: the table rules and the looks
-    /// now (LookUpkeep.standing), as one block.
-    func standingBlock() -> [DMPart] {
+    /// What goes with every request of a turn and is never kept in the chapter, as one block: the table rules, the
+    /// looks now (LookUpkeep.standing) and, when the DM is about to tell a turn, what the last ones had in common.
+    func standingBlock(telling: Bool = true) -> [DMPart] {
         let rules = tableRulesNote().compactMap { part -> String? in if case .text(let t) = part { return t }; return nil }
         let scenes = entries.filter { $0.role == .dm }.suffix(2).compactMap { $0.parsed?.scene }
         let focus = scenes.reversed().flatMap { $0.cast + [$0.place].compactMap { $0 } } + partyKeys
         let looks = LookUpkeep.standing(guide: visualGuide, now: storyNow, focus: focus)
-        return ContextBuilder.standing(rules + [looks].compactMap { $0 }).map { [.text($0)] } ?? []
+        return ContextBuilder.standing(rules + [looks, telling ? directorNote() : nil].compactMap { $0 }).map { [.text($0)] } ?? []
+    }
+
+    private func directorNote() -> String? {
+        DirectorNote.note(turns: entries.filter { $0.role == .dm && !$0.setup }.compactMap(\.parsed).map(DirectorNote.Turn.init),
+                          said: entries.filter { $0.role == .player }.suffix(8).map(\.text),
+                          threads: DirectorNote.threads(in: store.bible(for: story)),
+                          players: party.present.map(\.character).filter { !$0.isEmpty },
+                          names: world.entries.flatMap(\.names))
     }
 }
 

@@ -65,7 +65,7 @@ final class DMRulesTests: XCTestCase {
         for part in Self.all where part != "dm-table" {
             XCTAssertFalse(try text(part).lowercased().contains("multiplayer"), part)
         }
-        for marker in ["{narrator}", "[[scene:", "[[your call", "[[host note]]", "[[table rules]]"] {
+        for marker in ["{narrator}", "[[scene:", "[[your call", "[[host note]]", "[[table rules]]", DirectorNote.noteTag] {
             XCTAssertTrue(try text("dm-core").contains(marker), marker)
         }
     }
