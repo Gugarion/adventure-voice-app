@@ -3,6 +3,10 @@ import Foundation
 // A scene painted again lands as a draft beside the picture in use; the host keeps one and the other is deleted
 // at once (RepaintRules). Older stories that kept every attempt are tidied when they open.
 extension GameSession {
+    func pictures(chapter: Int, turn: Int) -> [Illustration] {
+        illustrations.filter { $0.chapter == chapter && $0.turn == turn }
+    }
+
     /// Picture files the story uses outside its scene list: looks (the anchors and each change's own sheet), world entries, photos.
     var picturesInUse: Set<String> {
         var used = Set(visualGuide.entries.compactMap(\.referenceImage))

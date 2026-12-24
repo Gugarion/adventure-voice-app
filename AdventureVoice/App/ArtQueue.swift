@@ -720,10 +720,6 @@ extension GameSession {
                                      file: file, backend: backend), redraw: redraw)
     }
 
-    func pictures(chapter: Int, turn: Int) -> [Illustration] {
-        illustrations.filter { $0.chapter == chapter && $0.turn == turn }
-    }
-
     /// Makes a picture the reference for a character, place or vehicle, so later scenes match it.
     func useAsReference(_ picture: Illustration, for key: String) {
         guard let i = visualGuide.entries.firstIndex(where: { $0.key == key }) else { return }

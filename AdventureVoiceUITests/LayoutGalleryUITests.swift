@@ -219,6 +219,12 @@ final class LayoutGalleryUITests: XCTestCase {
     /// button of its own, whose frame can be rounded a point off the outer one.
     private func holds(_ outer: CGRect, _ inner: CGRect) -> Bool { outer.insetBy(dx: -1.5, dy: -1.5).contains(inner) }
 
+    /// A button with one line of words and a picture (a finished chapter's card on Home): the line is reported as big as
+    /// the whole button, so its real place isn't known, and the picture inside isn't covering it.
+    private func isWholeButton(_ text: CGRect, around picture: CGRect, _ app: XCUIApplication) -> Bool {
+        holds(text, picture) && app.buttons.allElementsBoundByIndex.contains { $0.exists && holds($0.frame, text) && holds(text, $0.frame) }
+    }
+
     /// No picture (StoredImage, found by its identifier) covers any text or runs off the side of the screen.
     private func checkPictures(_ app: XCUIApplication, where place: String) {
         let screen = app.windows.firstMatch.frame
@@ -239,7 +245,7 @@ final class LayoutGalleryUITests: XCTestCase {
             }
             for (text, t) in texts {
                 let overlap = p.intersection(t)
-                if !overlap.isNull, overlap.width > 2, overlap.height > 2 {
+                if !overlap.isNull, overlap.width > 2, overlap.height > 2, !isWholeButton(t, around: p, app) {
                     XCTFail("\(place): picture \"\(picture)\" \(box(p)) covers \"\(text.prefix(40))\" \(box(t))")
                 }
             }
