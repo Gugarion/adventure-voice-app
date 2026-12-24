@@ -4317,4 +4317,48 @@ extension SessionPortsTests {
         XCTAssertEqual(client.requests[1].instructions, client.requests[0].instructions)
         XCTAssertEqual(client.requests[1].tools, client.requests[0].tools)
     }
+
+    // MARK: Chapter pages of the open story
+
+    /// The Codex's own way to a chapter: the one being played from memory, an earlier one from its file.
+    func testTheOpenStorysChapterPagesHoldOnlyWhatThePlayersRead() throws {
+        let first = makeSession()
+        var story = first.story
+        let turn = """
+            The mill burns.
+
+            [[options: kit]]
+            A) KITONLY
+            B) Hide
+            C) Shout
+
+            A) Run
+            B) Hide
+            C) Shout
+
+            [[scene: SCENEWORD at the mill | cast: CASTWORD | place: HIDDENPLACE]]
+            """
+        for n in 1...2 {
+            store.saveMessages([.table("Begin Chapter \(n)"), DMMessage(.dm, [.text(turn)]),
+                                .table("[[secret from Ana]] Kit does this in secret: SECRETMOVE"), DMMessage(.dm, [.text("The bridge holds.")])],
+                               for: story, chapter: n)
+        }
+        story.chapter = 2
+        store.save(story)
+        store.saveIllustrations((1...2).flatMap { n in
+            (0...1).map { Illustration(chapter: n, turn: $0, scene: "SCENEWORD", cast: ["CASTWORD"], place: "HIDDENPLACE", file: "\(n)-\($0).jpg", backend: "test", chosen: true) }
+        }, for: story)
+        first.story = story
+        let session = reopened(first)
+        XCTAssertEqual(session.chapterRows.map(\.number).sorted(), [1, 2])
+        for n in 1...2 {
+            let reading = n == 1 ? ChapterPages.read(1, of: story, store: store, names: [:], maySee: session.maySee) : nil
+            let page = try XCTUnwrap(session.chapterPage(n, reading: reading, names: [:]))
+            XCTAssertEqual(page.scenes.map { $0.words?.body.hasPrefix($0.turn == 0 ? "The mill burns." : "The bridge holds.") }, [true, true], "chapter \(n)")
+            let all = String(describing: page) + page.scenes.compactMap(\.caption).joined()
+            for marker in ["SCENEWORD", "CASTWORD", "HIDDENPLACE", "KITONLY", "SECRETMOVE"] {
+                XCTAssertFalse(all.contains(marker), "chapter \(n) tells \(marker)")
+            }
+        }
+    }
 }

@@ -294,23 +294,31 @@ final class LeakTests: XCTestCase {
 
             [[scene: SCENEWORD at the mill | cast: mask, CASTWORD | place: HIDDENPLACE]]
             """
-        store.saveMessages([.table("Kit, in secret: SECRETMOVE"), DMMessage(.dm, [.text(turn)]),
+        store.saveMessages([.table("Begin Chapter 1"), DMMessage(.dm, [.text(turn)]),
+                            .table("[[secret from Ana]] Kit does this in secret: SECRETMOVE"), DMMessage(.dm, [.text("The bridge holds.")]),
                             .table("Go on."), DMMessage(.dm, [.text("PRIVATETURN, for one player.")])], for: s, chapter: 1)
+        var kit = PartyPlayer(name: "Ana", character: "Kit")
+        kit.inbox = [PrivateBeat(text: "PRIVATEBEAT")]
+        var party = Party()
+        party.players = [kit, PartyPlayer(name: "Bo", character: "Bram")]
+        store.saveParty(party, for: s)
         store.saveWorld(world(), for: s)
         store.saveVisualGuide(VisualGuide(style: "", entries: [VisualEntry(key: "mask", kind: "character", name: "TRUENAME", look: "a scar")]), for: s)
-        for f in ["mill.jpg", "private.jpg"] { try Data([1]).write(to: store.artDir(s).appendingPathComponent(f)) }
+        for f in ["mill.jpg", "bridge.jpg", "private.jpg"] { try Data([1]).write(to: store.artDir(s).appendingPathComponent(f)) }
         store.saveIllustrations([
             Illustration(chapter: 1, turn: 0, scene: "SCENEWORD", cast: ["CASTWORD"], place: "HIDDENPLACE", file: "mill.jpg", backend: "test", chosen: true),
-            Illustration(chapter: 1, turn: 1, scene: "SCENEWORD", cast: [], place: nil, file: "private.jpg", backend: "test", chosen: true),
+            Illustration(chapter: 1, turn: 1, scene: "SCENEWORD", cast: [], place: nil, file: "bridge.jpg", backend: "test", chosen: true),
+            Illustration(chapter: 1, turn: 2, scene: "SCENEWORD", cast: [], place: nil, file: "private.jpg", backend: "test", chosen: true),
         ], for: s)
 
-        let found = ChapterPages.fromFiles(1, of: s, store: store, maySee: { $0.turn != 1 })
+        let found = ChapterPages.fromFiles(1, of: s, store: store, maySee: { $0.turn != 2 })
         let page = try XCTUnwrap(found.page)
-        XCTAssertEqual(page.scenes.count, 1)
+        XCTAssertEqual(page.scenes.map(\.file), ["mill.jpg", "bridge.jpg"])
+        XCTAssertEqual(page.scenes[1].words?.body, "The bridge holds.", "a secret move leaves no gap in the turns")
         XCTAssertEqual(page.happened, ["Kit leaves the mill."])
         XCTAssertTrue(try XCTUnwrap(page.scenes[0].words).body.hasPrefix("The mill burns."))
-        let all = String(describing: found) + (page.scenes[0].caption ?? "")
-        for marker in ["SCENEWORD", "CASTWORD", "HIDDENPLACE", "KITONLY", "SECRETMOVE", "VAULTWORD", "PRIVATETURN", "private.jpg", "TRUENAME", "SECRETWORD"] {
+        let all = String(describing: found) + page.scenes.compactMap(\.caption).joined()
+        for marker in ["SCENEWORD", "CASTWORD", "HIDDENPLACE", "KITONLY", "SECRETMOVE", "PRIVATEBEAT", "VAULTWORD", "PRIVATETURN", "private.jpg", "TRUENAME", "SECRETWORD"] {
             XCTAssertFalse(all.contains(marker), "the page tells \(marker)")
         }
     }

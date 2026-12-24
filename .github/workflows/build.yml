@@ -101,7 +101,8 @@ jobs:
           # Parts 1 and 2 run only their own list; part 3 skips both, so it gets every other test, a newly added one too.
           PART_1="testPictures testSummary testLobby testFaces testFaceSection testTips testSheetFix
             testNamePageGuest testTableRules testTableRulesWizard testCodexGuest testPrivacy testSharedScreen
-            testThemeEditor testTours testUniverse testUniverseEraGone testRowActions testSharedScreenInStarlight"
+            testThemeEditor testTours testUniverse testUniverseEraGone testRowActions testSharedScreenInStarlight
+            testChapterPage testChapterPageThin testChapterPicture testChapterEnd testChapterEndSolo testGroupPage"
           PART_2="testHome testHomeFirst testHomeAll testHomeInParchment testPlay testPlayNoPicture testPlayGroup
             testPlaySpeakers testPlayJoined testLongChapter testPlayInParchment testPlayInStarlight"
           case "$PART" in

@@ -71,7 +71,7 @@ struct HomeShelf: Equatable {
         return out
     }
 
-    static func full(store: StoryStore, maySee: @escaping ChapterPages.MaySee = ChapterPages.everything) -> HomeShelf {
+    static func full(store: StoryStore, maySee: @escaping ChapterPages.MaySee) -> HomeShelf {
         var out = titles(store: store)
         var newest: [UUID: URL] = [:]               // each universe's newest story picture
         var pictures: [Illustration] = []           // the first story's
@@ -109,7 +109,7 @@ struct HomeShelf: Equatable {
 
     /// The finished chapters with their covers, then the one being played without. None in Chapter 1.
     static func chapters(of s: StoryMeta, pictures: [Illustration], store: StoryStore,
-                         maySee: @escaping ChapterPages.MaySee = ChapterPages.everything) -> [Chapter] {
+                         maySee: @escaping ChapterPages.MaySee) -> [Chapter] {
         guard s.chapter > 1 else { return [] }
         var out = CoverRules.finished(chapter: s.chapter, complete: s.chapterComplete).map { n in
             Chapter(number: n, cover: CoverRules.chapter(n, of: pictures, maySee: ChapterPages.shows(maySee)).map { store.imageURL($0.file, story: s) }, finished: true)

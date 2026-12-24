@@ -19,8 +19,11 @@ struct StoryPeople {
         isOpen = openWorld
     }
 
-    init(_ s: StoryMeta, in store: StoryStore) {
-        self.init(world: store.world(for: s), party: store.party(for: s), looks: store.visualGuide(for: s).entries,
+    /// A story that isn't open, from its files. Nil when its world hasn't been moved over from an older build yet:
+    /// then nobody can say which names are secret.
+    init?(_ s: StoryMeta, in store: StoryStore) {
+        guard let world = store.keptWorld(for: s) else { return nil }
+        self.init(world: world, party: store.party(for: s), looks: store.visualGuide(for: s).entries,
                   bible: { store.bible(for: s) }, openWorld: { store.tableRules(for: s)?.isOpenWorld ?? false })
     }
 

@@ -15,6 +15,13 @@ extension StoryStore {
         return load(World.self, worldURL(for: s)) ?? World()
     }
 
+    /// The world of a story that isn't being opened, as it's kept: nothing is moved over or written. Nil while an older
+    /// build's lore still waits to be moved, since which names it hides isn't known yet.
+    func keptWorld(for s: StoryMeta) -> World? {
+        guard !FileManager.default.fileExists(atPath: loreURL(for: s).path) else { return nil }
+        return load(World.self, worldURL(for: s)) ?? World()
+    }
+
     func saveWorld(_ w: World, for s: StoryMeta) {
         store(w, worldURL(for: s))
     }

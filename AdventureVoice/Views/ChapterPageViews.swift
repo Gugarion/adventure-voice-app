@@ -164,36 +164,60 @@ struct ChapterPictureView: View {
 struct ChapterReader<Content: View>: View {
     @ObservedObject var session: GameSession
     let chapter: Int
-    /// The page, whether it's all there, and who speaks in it.
-    @ViewBuilder let content: (ChapterPages.Page, Bool, [String: String], [String: URL]) -> Content
-    @State private var reading: ChapterPages.Reading?
-
-    /// What an earlier chapter's words hang on: who may be named, and whether the chapter is over.
-    private struct Key: Hashable {
-        let playing: Int
-        let over: Bool
-        let names: [String: String]
-    }
+    /// The window's, so a chapter's page and its pictures' pages read the chapter once between them.
+    @Binding var readings: ChapterReadings
+    /// The page, whether it's all there, and who its words may name.
+    @ViewBuilder let content: (ChapterPages.Page, Bool, ChapterNames) -> Content
 
     var body: some View {
-        let speakers = session.speakers(for: session.hostWorldCards)
+        let cards = session.hostWorldCards
+        let speakers = session.speakers(for: cards)
         let over = chapter < session.story.chapter || session.story.chapterComplete
+        let key = ChapterReadings.Key(playing: session.story.chapter, over: over, names: speakers.names)
+        let reading = readings.read[chapter]?.reading
         Group {
             if let page = session.chapterPage(chapter, reading: reading, names: speakers.names) {
-                content(page, !over || reading != nil, speakers.names, speakers.sheets.mapValues { session.imageURL(file: $0) })
+                content(page, !over || reading != nil,
+                        ChapterNames(speakers: speakers.names, sheets: speakers.sheets.mapValues { session.imageURL(file: $0) },
+                                     links: WorldWire.nameLinks(cards)))
             } else {
                 Text("The story stepped back. This chapter is gone.").foregroundStyle(.theme(.quietText)).padding()
                     .frame(maxWidth: .infinity, maxHeight: .infinity).background(.theme(.background))
             }
         }
-        .task(id: Key(playing: session.story.chapter, over: over, names: speakers.names)) {
-            guard over else { return reading = nil }
-            let story = session.story, store = session.store, number = chapter, names = speakers.names
+        .task(id: key) {
+            guard over else { return readings.read[chapter] = nil }
+            guard readings.read[chapter]?.key != key else { return }
+            let story = session.story, store = session.store, number = chapter, maySee = session.maySee
             let read = await Task.detached(priority: .userInitiated) {
-                ChapterPages.read(number, of: story, store: store, names: names)
+                ChapterPages.read(number, of: story, store: store, names: key.names, maySee: maySee)
             }.value
-            if !Task.isCancelled { reading = read }
+            if !Task.isCancelled { readings.read[chapter] = ChapterReadings.Kept(key: key, reading: read) }
         }
+    }
+}
+
+/// Who a chapter's words may name: the speakers, the sheets their faces are cut from, and the names that open a page.
+struct ChapterNames {
+    let speakers: [String: String]
+    let sheets: [String: URL]
+    let links: [NameLink]
+}
+
+/// The finished chapters read while a window is open.
+struct ChapterReadings {
+    fileprivate var read: [Int: Kept] = [:]
+
+    fileprivate struct Kept {
+        let key: Key
+        let reading: ChapterPages.Reading
+    }
+
+    /// What an earlier chapter's words hang on: who may be named, and whether the chapter is over.
+    fileprivate struct Key: Hashable {
+        let playing: Int
+        let over: Bool
+        let names: [String: String]
     }
 }
 
@@ -219,11 +243,13 @@ struct StoredChapterView: View {
                     ProgressView()
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(.theme(.background))
             .toolbar { Button("Done") { dismiss() } }
         }
         .task {
             let s = story, n = chapter
-            found = await Task.detached(priority: .userInitiated) { ChapterPages.fromFiles(n, of: s, store: .shared) }.value
+            found = await Task.detached(priority: .userInitiated) { ChapterPages.fromFiles(n, of: s, store: .shared, maySee: ChapterPages.everything) }.value
         }
     }
 

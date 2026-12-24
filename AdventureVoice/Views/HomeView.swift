@@ -22,7 +22,7 @@ import UniformTypeIdentifiers
         guard !loading else { again = true; return }
         loading = true
         Task {
-            let full = await Task.detached(priority: .userInitiated) { HomeShelf.full(store: .shared) }.value
+            let full = await Task.detached(priority: .userInitiated) { HomeShelf.full(store: .shared, maySee: ChapterPages.everything) }.value
             loading = false
             if again { again = false; load(); return }
             if full != shelf { withAnimation(.easeInOut(duration: 0.25)) { shelf = full } }

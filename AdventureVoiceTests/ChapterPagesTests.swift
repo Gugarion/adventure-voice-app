@@ -30,29 +30,29 @@ final class ChapterPagesTests: XCTestCase {
 
     private func page(_ n: Int, chapter: Int, complete: Bool = false, pictures: [Illustration] = [],
                       reading: ChapterPages.Reading? = nil) -> ChapterPages.Page? {
-        ChapterPages.page(n, chapter: chapter, complete: complete, pictures: pictures, storySoFar: recap, reading: reading)
+        ChapterPages.page(n, chapter: chapter, complete: complete, pictures: pictures, storySoFar: recap, reading: reading, maySee: ChapterPages.everything)
     }
 
     // MARK: Rows
 
     func testRowsListEveryChapterAndTheOneBeingPlayedHasNoCover() {
         let pictures = [picture(1, 0, "a.jpg"), picture(1, 3, "b.jpg"), picture(3, 0, "c.jpg")]
-        let rows = ChapterPages.rows(chapter: 3, complete: false, pictures: pictures)
+        let rows = ChapterPages.rows(chapter: 3, complete: false, pictures: pictures, maySee: ChapterPages.everything)
         XCTAssertEqual(rows.map(\.number), [1, 2, 3])
         XCTAssertEqual(rows.map(\.now), [false, false, true])
         XCTAssertNotNil(rows[0].cover)
         XCTAssertNil(rows[1].cover)
         XCTAssertNil(rows[2].cover, "its cover comes when it's finished")
         XCTAssertEqual(rows.map(\.about), ["2 pictures", nil, "Now, 1 picture so far"])
-        let done = ChapterPages.rows(chapter: 3, complete: true, pictures: pictures)
+        let done = ChapterPages.rows(chapter: 3, complete: true, pictures: pictures, maySee: ChapterPages.everything)
         XCTAssertEqual(done.map(\.now), [false, false, false])
         XCTAssertEqual(done.last?.cover, "c.jpg")
-        XCTAssertEqual(ChapterPages.rows(chapter: 1, complete: false, pictures: []).map(\.about), ["Now"])
+        XCTAssertEqual(ChapterPages.rows(chapter: 1, complete: false, pictures: [], maySee: ChapterPages.everything).map(\.about), ["Now"])
     }
 
     func testARowCountsOnlyPicturesInUse() {
         let pictures = [picture(1, 0, "old.jpg", chosen: false), picture(1, 0, "new.jpg"), picture(1, 2, "draft.jpg", chosen: false, draft: true)]
-        XCTAssertEqual(ChapterPages.rows(chapter: 2, complete: false, pictures: pictures)[0].about, "1 picture")
+        XCTAssertEqual(ChapterPages.rows(chapter: 2, complete: false, pictures: pictures, maySee: ChapterPages.everything)[0].about, "1 picture")
     }
 
     // MARK: Pages
@@ -101,7 +101,7 @@ final class ChapterPagesTests: XCTestCase {
     }
 
     func testAChapterWithNothingKept() throws {
-        let p = try XCTUnwrap(ChapterPages.page(1, chapter: 2, complete: false, pictures: [], storySoFar: StorySoFar.page(notes: "")))
+        let p = try XCTUnwrap(ChapterPages.page(1, chapter: 2, complete: false, pictures: [], storySoFar: StorySoFar.page(notes: ""), maySee: ChapterPages.everything))
         XCTAssertTrue(p.isEmpty)
     }
 
@@ -129,7 +129,7 @@ final class ChapterPagesTests: XCTestCase {
 
     func testTheWordsAreWhatPlayShowed() throws {
         let s = story(turns: ["The mill burns.\n\nA) Run\nB) Hide\nC) Shout\n\n[[scene: SCENELINE | cast: kit]]", "Kit runs."])
-        let r = ChapterPages.read(1, of: s, store: store, names: [:])
+        let r = ChapterPages.read(1, of: s, store: store, names: [:], maySee: ChapterPages.everything)
         XCTAssertEqual(r.words.keys.sorted(), [0, 1])
         XCTAssertEqual(r.words[0]?.body, "The mill burns.", "no options and no scene line")
         XCTAssertEqual(r.words[1]?.body, "Kit runs.")
@@ -140,20 +140,21 @@ final class ChapterPagesTests: XCTestCase {
         let s = story(turns: ["The mill burns.", "Kit runs."])
         try Data([1]).write(to: store.artDir(s).appendingPathComponent("kept.jpg"))
         store.saveIllustrations([picture(1, 0, "kept.jpg"), picture(1, 1, "lost.jpg")], for: s)
-        let found = ChapterPages.fromFiles(1, of: s, store: store)
+        let found = ChapterPages.fromFiles(1, of: s, store: store, maySee: ChapterPages.everything)
         let p = try XCTUnwrap(found.page)
         XCTAssertEqual(p.scenes.map(\.file), ["kept.jpg"])
         XCTAssertEqual(p.scenes.first?.words?.body, "The mill burns.")
         XCTAssertEqual(p.happened, ["Kit leaves the mill."])
-        XCTAssertNil(ChapterPages.fromFiles(3, of: s, store: store).page)
+        XCTAssertNil(ChapterPages.fromFiles(3, of: s, store: store, maySee: ChapterPages.everything).page)
     }
 
     func testAnUnknownSpeakerStaysNameless() throws {
         let s = story(turns: ["{mira}\u{201C}Wait.\u{201D}{narrator} The door shuts."])
-        let r = ChapterPages.read(1, of: s, store: store, names: [:])
-        XCTAssertFalse(try XCTUnwrap(r.words[0]).speech.contains { $0.key == "mira" })
-        let known = ChapterPages.read(1, of: s, store: store, names: ["mira": "Mira"])
-        XCTAssertEqual(try XCTUnwrap(known.words[0]).speech.map(\.key), try XCTUnwrap(r.words[0]).speech.map { _ in "mira" })
+        func speakers(_ names: [String: String]) throws -> [String] {
+            try XCTUnwrap(ChapterPages.read(1, of: s, store: store, names: names, maySee: ChapterPages.everything).words[0]).speech.map(\.key)
+        }
+        XCTAssertEqual(try speakers([:]), ["?1"])
+        XCTAssertEqual(try speakers(["mira": "Mira"]), ["mira"])
     }
 
     func testHighlightsOfATableAndOfAChapterTheLogHasPartlyLost() {
@@ -170,7 +171,7 @@ final class ChapterPagesTests: XCTestCase {
         }
         XCTAssertTrue(Crawl.holds(log, chapter: 1))
         store.saveEvents(log, for: s)
-        XCTAssertEqual(ChapterPages.read(1, of: s, store: store, names: [:]).highlights,
+        XCTAssertEqual(ChapterPages.read(1, of: s, store: store, names: [:], maySee: ChapterPages.everything).highlights,
                        Crawl.awards(log, chapter: 1) { party.player($0)?.name })
         XCTAssertFalse(Crawl.awards(log, chapter: 1) { party.player($0)?.name }.isEmpty)
         // A full log: the chapter it begins in may have lost some, a later one hasn't.
@@ -178,14 +179,50 @@ final class ChapterPagesTests: XCTestCase {
         XCTAssertFalse(Crawl.holds(full, chapter: 1))
         XCTAssertTrue(Crawl.holds(full, chapter: 2))
         store.saveEvents(full, for: s)
-        XCTAssertTrue(ChapterPages.read(1, of: s, store: store, names: [:]).highlights.isEmpty, "left out, not told wrong")
+        XCTAssertTrue(ChapterPages.read(1, of: s, store: store, names: [:], maySee: ChapterPages.everything).highlights.isEmpty, "left out, not told wrong")
+        // Stepping back makes that log shorter. The half chapter doesn't pass for a whole one then.
+        let back = TableLog.steppedBack(full, chapter: 2, turn: 10)
+        XCTAssertEqual(back.count, 10)
+        store.saveEvents(back, for: s)
+        XCTAssertTrue(ChapterPages.read(1, of: s, store: store, names: [:], maySee: ChapterPages.everything).highlights.isEmpty)
+    }
+
+    /// An older build's lore says which names are hidden only once it has been moved over, and Home moves nothing.
+    func testHomeNamesNobodyInAStoryThatStillHasItsOldLore() throws {
+        let s = story(turns: ["{mira}\u{201C}Wait.\u{201D}{narrator} The door shuts."])
+        store.saveVisualGuide(VisualGuide(style: "", entries: [VisualEntry(key: "mira", kind: "character", name: "Mira", look: "a smith")]), for: s)
+        func names() -> [String: String] { ChapterPages.fromFiles(1, of: s, store: store, maySee: ChapterPages.everything).names }
+        XCTAssertEqual(names(), ["mira": "Mira"])
+        try JSONEncoder().encode([LoreEntry(term: "Mira", description: "The smith.")]).write(to: store.loreURL(for: s))
+        XCTAssertEqual(names(), [:])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: store.loreURL(for: s).path), "reading a page writes nothing")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: store.worldURL(for: s).path))
+        _ = store.world(for: s)                                             // the story is opened
+        XCTAssertEqual(names(), ["mira": "Mira"])
+    }
+
+    /// The chapter being played is on the Play screen: its page never asks for the DM's notes.
+    func testTheChapterBeingPlayedDoesNotReadTheNotes() {
+        var asked = 0
+        func notes() -> StorySoFar.Page { asked += 1; return recap }
+        _ = ChapterPages.page(2, chapter: 2, complete: false, pictures: pictures, storySoFar: notes(), maySee: ChapterPages.everything)
+        XCTAssertEqual(asked, 0)
+        _ = ChapterPages.page(1, chapter: 2, complete: false, pictures: pictures, storySoFar: notes(), maySee: ChapterPages.everything)
+        XCTAssertEqual(asked, 1)
     }
 
     func testALongChapterReadsQuickly() {
         let long = Array(repeating: "Rain falls on the mill road and Kit walks on through the dark, counting the lamps as they go out. ", count: 8).joined()
         let s = story(turns: (0..<150).map { "Turn \($0). \(long)\n\nA) Walk\nB) Rest\nC) Turn back" })
+        let kit = PartyPlayer(name: "Ana", character: "Kit"), bram = PartyPlayer(name: "Bo", character: "Bram")
+        var party = Party()
+        party.players = [kit, bram]
+        store.saveParty(party, for: s)
+        store.saveEvents((0..<TableLog.kept - 1).map { i in
+            TableEvent(chapter: 1, turn: i / 17, kind: .vote, player: i % 2 == 0 ? kit.id : bram.id, text: "choice", detail: i % 3 == 0 ? "A" : "B")
+        }, for: s)
         let began = Date()
-        let r = ChapterPages.read(1, of: s, store: store, names: [:])
+        let r = ChapterPages.read(1, of: s, store: store, names: [:], maySee: ChapterPages.everything)
         XCTAssertEqual(r.words.count, 150)
         XCTAssertLessThan(Date().timeIntervalSince(began), 3)
     }

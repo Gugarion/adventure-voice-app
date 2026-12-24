@@ -3,8 +3,8 @@ import Foundation
 /// The end-of-chapter Crawl: a few light awards from the table's event log ("Lone wolf: Sam voted against the
 /// party 4 times"). Plain rules over the log, so they're under test. Nothing here changes the story.
 enum Crawl {
-    /// Whether the log still has all of a chapter. A full log has dropped its oldest events, so the chapter it now
-    /// begins in may have lost some.
+    /// Whether the log still has all of a chapter. A full log from an older build may begin partway through one
+    /// (TableLog now drops whole chapters).
     static func holds(_ log: [TableEvent], chapter: Int) -> Bool {
         guard log.count >= TableLog.kept, let oldest = log.first else { return true }
         return chapter > oldest.chapter

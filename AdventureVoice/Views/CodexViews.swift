@@ -193,6 +193,7 @@ struct CodexView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.windows) private var windows
     @State private var path: [CodexPage] = []
+    @State private var readings = ChapterReadings()
     @State private var search = ""
     @State private var asked: String?
     @State private var answer: String?
@@ -241,8 +242,8 @@ struct CodexView: View {
     }
 
     private func chapter(_ n: Int) -> some View {
-        ChapterReader(session: session, chapter: n) { page, complete, _, _ in
-            ChapterPageView(page: page, complete: complete, picture: { session.imageURL(file: $0) }, links: session.worldLinks) {
+        ChapterReader(session: session, chapter: n, readings: $readings) { page, complete, names in
+            ChapterPageView(page: page, complete: complete, picture: { session.imageURL(file: $0) }, links: names.links) {
                 path.append(.picture(chapter: n, turn: $0.turn))
             }
         }
@@ -250,9 +251,9 @@ struct CodexView: View {
     }
 
     private func picture(chapter n: Int, turn: Int) -> some View {
-        ChapterReader(session: session, chapter: n) { page, _, names, sheets in
-            ChapterPictureView(page: page, start: .init(chapter: n, turn: turn), names: names, sheets: sheets,
-                               links: session.worldLinks, picture: { session.imageURL(file: $0) })
+        ChapterReader(session: session, chapter: n, readings: $readings) { page, _, names in
+            ChapterPictureView(page: page, start: .init(chapter: n, turn: turn), names: names.speakers, sheets: names.sheets,
+                               links: names.links, picture: { session.imageURL(file: $0) })
         }
         .environment(\.openURL, openName)
     }

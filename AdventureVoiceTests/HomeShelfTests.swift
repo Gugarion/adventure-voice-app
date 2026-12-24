@@ -25,7 +25,7 @@ final class HomeShelfTests: XCTestCase {
     }
 
     func testAnEmptyPhone() {
-        let shelf = HomeShelf.full(store: store)
+        let shelf = HomeShelf.full(store: store, maySee: ChapterPages.everything)
         XCTAssertTrue(shelf.isEmpty)
         XCTAssertNil(shelf.hero)
         XCTAssertTrue(shelf.chapters.isEmpty)
@@ -36,14 +36,14 @@ final class HomeShelfTests: XCTestCase {
         var s = store.createStory(title: "The Long Winter", bible: "# Bible")
         s.chapter = 3
         let pictures = [picture(1, "one.jpg"), picture(3, "three.jpg")]
-        let playing = HomeShelf.chapters(of: s, pictures: pictures, store: store)
+        let playing = HomeShelf.chapters(of: s, pictures: pictures, store: store, maySee: ChapterPages.everything)
         XCTAssertEqual(playing.map(\.number), [1, 2, 3])
         XCTAssertEqual(playing.map(\.finished), [true, true, false])
         XCTAssertEqual(playing.map { $0.cover?.lastPathComponent }, ["one.jpg", nil, nil])
         s.chapterComplete = true
-        XCTAssertEqual(HomeShelf.chapters(of: s, pictures: pictures, store: store).last?.cover?.lastPathComponent, "three.jpg")
+        XCTAssertEqual(HomeShelf.chapters(of: s, pictures: pictures, store: store, maySee: ChapterPages.everything).last?.cover?.lastPathComponent, "three.jpg")
         s.chapter = 1
-        XCTAssertTrue(HomeShelf.chapters(of: s, pictures: pictures, store: store).isEmpty)
+        XCTAssertTrue(HomeShelf.chapters(of: s, pictures: pictures, store: store, maySee: ChapterPages.everything).isEmpty)
     }
 
     func testStoriesAndUniverses() throws {
@@ -59,7 +59,7 @@ final class HomeShelfTests: XCTestCase {
         XCTAssertEqual(titles.universes.map(\.stories), [1])
         XCTAssertNil(titles.stories.first { $0.id == tide.id }?.cover, "pictures come with the full read")
 
-        let full = HomeShelf.full(store: store)
+        let full = HomeShelf.full(store: store, maySee: ChapterPages.everything)
         XCTAssertEqual(full.stories.first { $0.id == tide.id }?.cover?.lastPathComponent, "tide.jpg")
         XCTAssertEqual(full.universes.first?.cover?.lastPathComponent, "tide.jpg", "a universe without its own picture takes its newest story's")
         XCTAssertEqual(HomeShelf.titles(store: store, before: full).stories.first { $0.id == tide.id }?.cover?.lastPathComponent,
@@ -102,7 +102,7 @@ final class HomeShelfTests: XCTestCase {
         store.save(s)
         try Data([1]).write(to: store.artDir(s).appendingPathComponent("private.jpg"))
         store.saveIllustrations([picture(1, "private.jpg")], for: s)
-        XCTAssertNotNil(HomeShelf.full(store: store).chapters.first?.cover)
+        XCTAssertNotNil(HomeShelf.full(store: store, maySee: ChapterPages.everything).chapters.first?.cover)
         let shelf = HomeShelf.full(store: store, maySee: { $0.chapter != 1 })
         XCTAssertEqual(shelf.chapters.count, 2)
         XCTAssertNil(shelf.chapters.first?.cover)

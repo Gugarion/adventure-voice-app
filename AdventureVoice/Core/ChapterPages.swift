@@ -5,7 +5,8 @@ import Foundation
 /// stored, so a page can't outlive what it shows, and it can't say more than play did.
 enum ChapterPages {
     typealias Turn = RepaintRules.Turn
-    /// Whether the person holding the phone may see a turn. Every turn and picture on a page passes it.
+    /// Whether the person holding the phone may see a turn. Every turn and picture on a page passes it, so whoever
+    /// asks for a page, a chapter's row or a cover has to say which rule holds.
     typealias MaySee = (Turn) -> Bool
     /// The whole table hears every turn, so nothing is held back.
     static let everything: MaySee = { _ in true }
@@ -68,7 +69,7 @@ enum ChapterPages {
     }
 
     /// Every chapter begun, in order. The one being played has no cover, as on Home (CoverRules.finished).
-    static func rows(chapter: Int, complete: Bool, pictures: [Illustration], maySee: @escaping MaySee = everything) -> [Row] {
+    static func rows(chapter: Int, complete: Bool, pictures: [Illustration], maySee: @escaping MaySee) -> [Row] {
         let used = Dictionary(grouping: inUse(pictures, maySee: maySee), by: \.chapter)
         let finished = CoverRules.finished(chapter: chapter, complete: complete).map { n in
             Row(number: n, now: false, cover: CoverRules.chapter(n, of: used[n] ?? [])?.file, pictures: used[n]?.count ?? 0)
@@ -77,16 +78,17 @@ enum ChapterPages {
     }
 
     /// One chapter's page, or nil when the story hasn't got that far (or stepped back before it). `reading` fills in
-    /// the words and highlights once they've been read.
-    static func page(_ number: Int, chapter: Int, complete: Bool, pictures: [Illustration], storySoFar: StorySoFar.Page,
-                     reading: Reading? = nil, maySee: @escaping MaySee = everything) -> Page? {
+    /// the words and highlights once they've been read. `storySoFar` is worked out from the DM's notes, so only a
+    /// finished chapter asks for it.
+    static func page(_ number: Int, chapter: Int, complete: Bool, pictures: [Illustration],
+                     storySoFar: @autoclosure () -> StorySoFar.Page, reading: Reading? = nil, maySee: @escaping MaySee) -> Page? {
         guard number >= 1, number <= chapter else { return nil }
         let used = inUse(pictures.filter { $0.chapter == number }, maySee: maySee)
         let words = reading?.chapter == number ? reading?.words ?? [:] : [:]
         let scenes = used.map { Scene(turn: Turn(chapter: number, turn: $0.turn), file: $0.file, words: words[$0.turn]) }
         guard number < chapter || complete else { return Page(chapter: number, now: true, scenes: scenes) }
         return Page(chapter: number, now: false, cover: CoverRules.chapter(number, of: used)?.file,
-                    happened: storySoFar.chapters.filter { $0.chapter == number }.flatMap(\.lines),
+                    happened: storySoFar().chapters.filter { $0.chapter == number }.flatMap(\.lines),
                     scenes: scenes, highlights: reading?.chapter == number ? reading?.highlights ?? [] : [])
     }
 
