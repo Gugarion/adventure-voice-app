@@ -1,8 +1,8 @@
 import Foundation
 
 // Shared designs (SharedDesignRules): a sigil, uniform, pattern or building style that several characters,
-// peoples, places and vehicles show. The player can link any entry to a design in Looks, name a new one, and
-// rewrite a design's look; the reference sheets that show it then get the new design by a fix, which the host
+// peoples, places and vehicles show. The player can link any entry to a design on its page, name a new one,
+// and rewrite a design's look; the reference sheets that show it then get the new design by a fix, which the host
 // compares before it's used (fixUsers in SheetFixes.swift).
 extension GameSession {
     /// The player links an entry to a design, or says where on it the design shows (nil: its usual place).
@@ -48,7 +48,7 @@ extension GameSession {
         let list = i.flatMap { visualGuide.entries[$0].shares } ?? []
         let onLook = list.contains { $0.key == designKey }
         guard onLook || known.map({ WorldRules.showsDesign(designKey, on: $0) }) == true else { return }
-        if let i {
+        if let i, onLook {
             let kept = list.filter { $0.key != designKey }
             visualGuide.entries[i].shares = kept.isEmpty ? nil : kept
             sharesChanged(at: i)
@@ -56,7 +56,7 @@ extension GameSession {
         if let known { changeWorldDesigns { WorldRules.dropDesigns([designKey], from: known.id, in: $0) } }
         let name = visualGuide.entry(designKey)?.name ?? designKey
         addHostNote("The player says \(i.map { visualGuide.entries[$0].name } ?? known?.name ?? key) no longer shows \(name). It's saved.")
-        offerRedraw(key: key)                       // scenes painted with it can be painted again
+        if i != nil { offerRedraw(key: key) }       // scenes painted with it can be painted again
     }
 
     /// A new design the player made: its name, what it is and how it looks, shown on `key` if they made it from

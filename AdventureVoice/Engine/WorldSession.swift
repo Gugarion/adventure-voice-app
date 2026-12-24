@@ -161,15 +161,17 @@ extension GameSession {
         return WorldRules.syncDesigns(designs, uses: uses, in: world)
     }
 
-    /// Changes which designs the world's entries show. Everyone whose pictures take on others because of it (a
-    /// house's knights) gets their painted sheet again.
+    /// Changes which designs the world's entries show. Everyone who is painted differently because of it (a house's
+    /// knights, but not one with a sigil of their own) gets their painted sheet again.
     func changeWorldDesigns(_ change: (World) -> World) {
         let before = world, after = change(world)
         guard after != before else { return }
         world = after
         store.saveWorld(after, for: story)
-        func shown(_ e: VisualEntry, in w: World) -> [String] { visualGuide.inheritedDesigns(e, world: w).map(\.look) }
-        paintSheetsAgain(visualGuide.entries.filter { $0.sheet == true && shown($0, in: before) != shown($0, in: after) })
+        let guide = visualGuide
+        paintSheetsAgain(guide.entries.filter {
+            $0.sheet == true && guide.pictureLook($0, world: before) != guide.pictureLook($0, world: after)
+        })
     }
 
     /// A name a player looked up (Ask the DM's look-up), answered from what that player has seen: a new entry.

@@ -526,13 +526,13 @@ extension LookEditor {
         let users = session.designUsers(entry.key)
         Section {
             if users.looks.isEmpty, users.entries.isEmpty {
-                Text("Nothing shows it yet. Add it on the page of a character, people, house, realm or place.").font(.caption)
+                Text("Nothing you know of shows it. Add it on the page of a character, people, house, realm or place.").font(.caption)
             }
             ForEach(users.looks) { u in
                 LabeledContent(u.name, value: Self.whereShown(entry.key, by: u.key, in: guide))
             }
             ForEach(users.entries) { e in
-                LabeledContent(e.name, value: SharedDesignRules.Form(guide.entry(entry.key)?.form).pageLabel(entryKind: nil))
+                LabeledContent(e.name, value: SharedDesignRules.Form(guide.entry(entry.key)?.form).pageLabel(flies: e.kind.givesDesigns))
             }
         } header: {
             Text("Shown by")

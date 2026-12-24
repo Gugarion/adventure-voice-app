@@ -216,13 +216,18 @@ struct NamePageView: View {
     /// its designs in the look's window, which also says where on it they show; a house or a realm has only this page.
     @ViewBuilder private func designsSection(_ page: Page) -> some View {
         let group = page.look == nil && page.entry?.kind.givesDesigns == true
+        let fromPeople = page.designs.contains { takeOff($0, page).isEmpty }
         if !page.designs.isEmpty || group {
             Section {
                 ForEach(page.designs) { d in
+                    let actions = takeOff(d, page)
                     Button { editingLook = d } label: {
-                        LabeledContent(SharedDesignRules.Form(d.form).pageLabel(entryKind: page.look?.kind), value: d.name)
+                        HStack {
+                            LabeledContent(SharedDesignRules.Form(d.form).pageLabel(flies: group || page.look?.kind == "place"), value: d.name)
+                            if !actions.isEmpty { RowActionsButton(name: d.name, actions: actions) }
+                        }
                     }
-                    .rowActions(d.name, takeOff(d, page))
+                    .rowActions(d.name, actions, button: false)
                 }
                 if group {
                     Menu {
@@ -239,6 +244,7 @@ struct NamePageView: View {
                 Text("Shared designs")
             } footer: {
                 Text(group ? "A sigil, uniform, pattern or building style. Everyone and everything that belongs to \(page.name) is painted with it."
+                           : fromPeople ? "Painted the same on everything that shows them. One that a whole people shows comes off on that people's page."
                            : "Painted the same on everything that shows them.")
             }
         }

@@ -229,9 +229,18 @@ final class SessionPortsTests: XCTestCase {
         XCTAssertFalse(session.runTool(DMToolCall(id: "t", name: "save_looks", input: ["entries": entries]), invalid: [], truncated: false).isError)
     }
 
+    /// The designs in the words the painter gets for an entry now, in the guide's order.
     private func painted(_ key: String, _ session: GameSession) -> [String] {
-        let e = session.visualGuide.entry(key)!
-        return session.visualGuide.designUses(e).map(\.design.look) + session.visualGuide.inheritedDesigns(e, world: session.world).map(\.look)
+        let guide = session.visualGuide, words = guide.pictureLook(guide.entry(key)!, at: session.storyNow, world: session.world)
+        return guide.entries.filter { $0.kind == SharedDesignRules.kind && words.contains($0.look) }.map(\.look)
+    }
+
+    /// Every look has a painted sheet that matches it.
+    private func withSheets(_ session: GameSession) {
+        for i in session.visualGuide.entries.indices where session.visualGuide.entries[i].kind != SharedDesignRules.kind {
+            session.visualGuide.entries[i].sheet = true
+        }
+        session.staleSheets = []
     }
 
     /// A design taken off a name comes off its world entry too: pictures follow the world's links, so one left behind
@@ -239,8 +248,11 @@ final class SessionPortsTests: XCTestCase {
     func testADesignTakenOffIsNoLongerPainted() {
         let session = sessionWithASigil()
         XCTAssertEqual(painted("ione", session), ["a silver tree on grey"])
+        saveLooks(session, [["key": "kit", "kind": "character", "name": "Kit", "look": "a thin squire"]])
+        withSheets(session)
         session.removeDesign("ash-sigil", from: "ione")
         XCTAssertEqual(painted("ione", session), [], "taken off by the player")
+        XCTAssertEqual(session.staleSheets, ["ione"], "only the sheet that showed it is painted again")
         session.syncWorldDesigns()
         XCTAssertEqual(painted("ione", session), [], "and it doesn't come back")
     }
@@ -250,6 +262,53 @@ final class SessionPortsTests: XCTestCase {
         let session = sessionWithASigil()
         saveLooks(session, [["key": "ione", "shares": []]])
         XCTAssertEqual(painted("ione", session), [])
+    }
+
+    /// A look from an older story has its later looks on the timeline. What's put on or taken off changes the newest one;
+    /// the earlier ones keep what they showed.
+    func testADesignChangesOnTheNewestLookOfAnOlderStory() throws {
+        let session = sessionWithASigil()
+        let i = try XCTUnwrap(session.visualGuide.entries.firstIndex { $0.key == "ione" })
+        var ione = session.visualGuide.entries[i]
+        ione.since = 1
+        ione.earlier = [LegacyLookEra(from: 1, look: "a young squire", referenceImage: nil, sheet: nil, why: "Knighted", shares: nil)]
+        session.visualGuide.entries[i] = DossierMigration.migrate(ione)
+        XCTAssertEqual(painted("ione", session), ["a silver tree on grey"])
+        session.removeDesign("ash-sigil", from: "ione")
+        XCTAssertEqual(painted("ione", session), [], "taken off by the player")
+        session.setDesign("ash-sigil", for: "ione")
+        XCTAssertEqual(painted("ione", session), ["a silver tree on grey"], "and put back on")
+        saveLooks(session, [["key": "ione", "shares": []]])
+        XCTAssertEqual(painted("ione", session), [], "taken off by the storyteller")
+    }
+
+    /// Only those who are painted differently get their sheet again: not one whose people have an emblem of their own.
+    func testAHousesNewDesignRepaintsOnlyThoseItShowsOn() {
+        let session = sessionWithASigil()
+        let serves = [WorldLink(rel: .serves, to: "house-ash")]
+        session.updateWorld([WorldRules.Patch(id: "kit", kind: .person, name: "Kit", known: "A squire.", common: true, addLinks: serves),
+                             WorldRules.Patch(id: "orla", kind: .person, name: "Orla", known: "A guide.", common: true, addLinks: serves)], by: .dm)
+        saveLooks(session, [["key": "ash-banner", "kind": "design", "name": "Ash banner", "form": "emblem", "look": "a black tower on white"],
+                            ["key": "fenfolk", "kind": "species", "name": "Fenfolk", "look": "grey skin", "shares": ["ash-sigil"]],
+                            ["key": "orla", "kind": "character", "name": "Orla", "look": "a tall guide", "species": "fenfolk"],
+                            ["key": "kit", "kind": "character", "name": "Kit", "look": "a thin squire"]])
+        withSheets(session)
+        session.setDesign("ash-banner", for: "house-ash")
+        XCTAssertEqual(painted("kit", session), ["a black tower on white"])
+        XCTAssertEqual(painted("orla", session), ["a silver tree on grey"])
+        XCTAssertEqual(session.staleSheets, ["kit"])
+    }
+
+    /// A design that was only a link in the world, behind the one the look shows, comes off without painting anything.
+    func testTakingOffADesignThatWasNotPaintedPaintsNothing() {
+        let session = sessionWithASigil()
+        saveLooks(session, [["key": "brenn-arms", "kind": "design", "name": "Brenn arms", "form": "emblem", "look": "a gold bridge on blue"]])
+        session.updateWorld([WorldRules.Patch(id: "ione", addLinks: [WorldLink(rel: .flies, to: "brenn-arms")])], by: .dm)
+        XCTAssertEqual(painted("ione", session), ["a silver tree on grey"])
+        withSheets(session)
+        session.removeDesign("brenn-arms", from: "ione")
+        XCTAssertEqual(session.world.entry("ione")?.links, [WorldLink(rel: .flies, to: "ash-sigil")])
+        XCTAssertEqual(session.staleSheets, [])
     }
 
     /// A house has no look, so its designs are links in the world record. Everyone who serves it is painted with them.
@@ -295,13 +354,18 @@ final class SessionPortsTests: XCTestCase {
         XCTAssertEqual(guide.pageDesigns(look: nil, entry: session.world.entry("house-ash"), among: guide.entries).map(\.key), [])
     }
 
-    /// A design nothing shows is found in Check every look. One only a hidden name shows isn't: that would tell.
+    /// A design nothing shows now is found in Check every look, also when an earlier look shows it. One only a hidden
+    /// name shows isn't: that would tell.
     func testLooseDesigns() {
         let session = sessionWithASigil()
         func loose() -> [String] { session.visualGuide.looseDesigns(in: session.world, among: session.visualGuide.entries).map(\.key) }
         XCTAssertEqual(loose(), [])
         session.removeDesign("ash-sigil", from: "ione")
         XCTAssertEqual(loose(), ["ash-sigil"])
+        let i = session.visualGuide.entries.firstIndex { $0.key == "ione" }!
+        session.visualGuide.entries[i].anchorShares = [SharedUse(key: "ash-sigil")]
+        XCTAssertEqual(loose(), ["ash-sigil"])
+        XCTAssertEqual(session.designUsers("ash-sigil").looks.map(\.key), ["ione"], "its window says which look showed it")
         session.updateWorld([WorldRules.Patch(id: "cult", kind: .faction, name: "The Grey Hand", secret: "A cult.",
                                               addLinks: [WorldLink(rel: .flies, to: "ash-sigil")])], by: .dm)
         XCTAssertEqual(loose(), [], "shown by something, though the host can't see it")

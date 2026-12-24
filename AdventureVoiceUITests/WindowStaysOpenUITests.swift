@@ -55,6 +55,21 @@ final class WindowStaysOpenUITests: XCTestCase {
         app.terminate()
     }
 
+    /// The "..." on that line takes the design off without opening it.
+    func testADesignComesOffOnAPage() throws {
+        let app = launch("lookWindows")
+        XCTAssertTrue(app.navigationBars["Ser Aldous Brook"].waitForExistence(timeout: 10), "the name's page didn't open")
+        let actions = app.buttons["Actions for House Corrin sigil"].firstMatch
+        scrollTo(actions, in: app)
+        actions.tap()
+        let off = app.buttons["Take it off"].firstMatch
+        XCTAssertTrue(off.waitForExistence(timeout: 5), "the design's menu didn't open")
+        XCTAssertFalse(app.navigationBars["House Corrin sigil"].exists, "the menu opened the design too")
+        off.tap()
+        XCTAssertTrue(actions.waitForNonExistence(timeout: 5), "the design is still on the page")
+        app.terminate()
+    }
+
     /// A character's page: the look editor from Change the look...; Add a design > New design... inside it (build 47
     /// closed it at once); and Where on... for a design the character shows.
     func testLookWindowsStayOpen() throws {

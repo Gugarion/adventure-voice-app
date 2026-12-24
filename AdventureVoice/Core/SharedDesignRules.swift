@@ -38,9 +38,9 @@ enum SharedDesignRules {
         }
 
         /// Its line on the page of what shows it. A group or a place flies its emblem; a person or a ship wears it.
-        func pageLabel(entryKind: String?) -> String {
+        func pageLabel(flies: Bool) -> String {
             switch self {
-            case .emblem: entryKind == nil || entryKind == "place" ? "Banner" : "Emblem"
+            case .emblem: flies ? "Banner" : "Emblem"
             case .clothing: "Uniform"
             case .building: "Building style"
             case .pattern: "Pattern"

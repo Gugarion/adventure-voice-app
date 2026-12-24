@@ -87,14 +87,22 @@ struct VisualEntry: Codable, Identifiable, Hashable {
         return layers?.first { $0.id == id }?.sheet ?? (r.replacedBy == nil ? referenceImage : nil)
     }
 
-    /// The shared designs in effect at a moment: a restated look from an older story keeps the designs it had.
+    /// An older story's later looks, oldest first.
+    private var restatedLooks: [LookLayer] { (layers ?? []).filter { $0.paint == .restated }.sorted { $0.start < $1.start } }
+
+    /// The shared designs in effect at a moment. `shares` are the newest look's, so what's put on or taken off shows
+    /// from there on; an earlier look from an older story keeps the designs it had.
     func sharesAt(_ m: StoryMoment) -> [SharedUse] {
-        let restated = (layers ?? []).filter { $0.paint == .restated && $0.applies(at: m) }.max { $0.start < $1.start }
-        if let r = restated, let s = r.shares { return s }
-        if let first = (layers ?? []).filter({ $0.paint == .restated }).min(by: { $0.start < $1.start }), m < first.start,
-           let s = anchorShares { return s }
+        let restated = restatedLooks
+        if let r = restated.last(where: { $0.applies(at: m) }) {
+            return (r.id == restated.last?.id ? shares : r.shares ?? shares) ?? []
+        }
+        if let first = restated.first, m < first.start, let s = anchorShares { return s }
         return shares ?? []
     }
+
+    /// The designs only its earlier looks may show.
+    var earlierShares: [SharedUse] { (anchorShares ?? []) + restatedLooks.dropLast().flatMap { $0.shares ?? [] } }
 }
 
 /// A picture asked for and not in yet, kept with the story until it arrives.
@@ -257,8 +265,7 @@ struct VisualGuide: Codable, Hashable {
 
     /// Whether an entry shows a design, itself or through its kind, in any of its looks.
     func shows(_ e: VisualEntry, design key: String) -> Bool {
-        let all = (e.shares ?? []) + (e.anchorShares ?? []) + (e.layers ?? []).flatMap { $0.shares ?? [] } + (kind(of: e)?.shares ?? [])
-        return all.contains { $0.key == key }
+        ((e.shares ?? []) + e.earlierShares + (kind(of: e)?.shares ?? [])).contains { $0.key == key }
     }
 
     /// The entries that show a design.
@@ -274,12 +281,13 @@ struct VisualGuide: Codable, Hashable {
         return keys.compactMap { key in visible.first { $0.key == key && $0.kind == SharedDesignRules.kind } }
     }
 
-    /// The designs nothing shows, neither a look nor a world entry. One that only something hidden shows isn't among
-    /// them: listing it would give the hidden thing away.
+    /// The designs nothing shows now, neither a look nor a world entry. One that only something hidden shows isn't
+    /// among them: listing it would give the hidden thing away.
     func looseDesigns(in world: World, among visible: [VisualEntry]) -> [VisualEntry] {
         let holding = world.entries.filter { !$0.isRetired || !($0.common || $0.tableKnows) }
         let linked = Set(holding.flatMap(\.links).filter(\.rel.isDesign).map(\.to))
-        return visible.filter { $0.kind == SharedDesignRules.kind && !linked.contains($0.key) && users(of: $0.key).isEmpty }
+        let shown = Set(entries.flatMap { designUses($0).map(\.design.key) })
+        return visible.filter { $0.kind == SharedDesignRules.kind && !linked.contains($0.key) && !shown.contains($0.key) }
     }
 }
 
