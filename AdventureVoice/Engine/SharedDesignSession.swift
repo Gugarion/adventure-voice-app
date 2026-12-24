@@ -120,9 +120,11 @@ extension GameSession {
         addHostNote("The player set how \(d.name) looks (form \(SharedDesignRules.Form(d.form).rawValue)): \(d.look). Everything that shows it is painted with this. It's saved and locked.")
     }
 
-    /// An entry's designs changed: save, and paint its sheet again (members of a kind show the kind's designs).
+    /// An entry's designs changed: save, tell the world record (those who serve it take them on), and paint its sheet
+    /// again (members of a kind show the kind's designs).
     private func sharesChanged(at i: Int) {
         store.saveVisualGuide(visualGuide, for: story)
+        changeWorldDesigns(designsSynced)
         let e = visualGuide.entries[i]
         let affected = [e] + (e.kind == KindRules.kind ? visualGuide.entries.filter { $0.species == e.key && $0.key != e.key } : [])
         paintSheetsAgain(affected.filter { $0.sheet == true || ($0.referenceImage == nil && $0.kind != SharedDesignRules.kind) })
