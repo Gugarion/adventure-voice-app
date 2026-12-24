@@ -96,4 +96,16 @@ final class HomeShelfTests: XCTestCase {
         store.saveWorld(World(entries: [entry]), for: s)
         XCTAssertEqual(store.universeCover(u, latest: s)?.lastPathComponent, "vault.jpg")
     }
+    func testAPictureThePlayerMayNotSeeIsNoCover() throws {
+        var s = store.createStory(title: "The Mill Road", bible: "# The Mill Road", universe: nil)
+        s.chapter = 2
+        store.save(s)
+        try Data([1]).write(to: store.artDir(s).appendingPathComponent("private.jpg"))
+        store.saveIllustrations([picture(1, "private.jpg")], for: s)
+        XCTAssertNotNil(HomeShelf.full(store: store).chapters.first?.cover)
+        let shelf = HomeShelf.full(store: store, maySee: { $0.chapter != 1 })
+        XCTAssertEqual(shelf.chapters.count, 2)
+        XCTAssertNil(shelf.chapters.first?.cover)
+        XCTAssertNil(shelf.stories.first?.cover)
+    }
 }

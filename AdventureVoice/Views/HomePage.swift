@@ -4,6 +4,7 @@ import SwiftUI
 struct HomeActions {
     var open: (StoryMeta) -> Void = { _ in }
     var story: (StoryMeta) -> [RowAction] = { _ in [] }
+    var chapter: (Int) -> Void = { _ in }          // a chapter of the story on top
     var all: (UUID?) -> Void = { _ in }            // every story, from the top or from this universe
     var newStory: () -> Void = {}
     var join: () -> Void = {}
@@ -140,15 +141,9 @@ struct HomePage: View {
             title("The story so far")
             cards {
                 ForEach(shelf.chapters) { c in
-                    VStack(alignment: .leading, spacing: 6) {
-                        CoverPicture(url: c.cover, viewable: true, description: "Chapter \(c.number)")
-                            .frame(height: Self.pictureHeight)
-                        Text("Chapter \(c.number)").font(.subheadline.bold()).foregroundStyle(.theme(.text))
-                        if !c.finished {
-                            Text("Its cover comes when you finish it").font(.caption).foregroundStyle(.theme(.quietText))
-                        }
-                    }
-                    .frame(width: sideways ? Self.cardWidth : nil, alignment: .leading)
+                    HomeCard(cover: c.cover, title: "Chapter \(c.number)",
+                             line: c.finished ? nil : "Its cover comes when you finish it",
+                             width: sideways ? Self.cardWidth : nil) { actions.chapter(c.number) }
                 }
             }
         }
@@ -270,12 +265,12 @@ private struct HomeHero: View {
     private var edge: SceneStageRules.Edge { SceneStageRules.edge(theme.type) }
 }
 
-/// A story's or a universe's card: its picture with the words underneath, all of it one button, and "..." beside the
-/// words when there are actions.
+/// A story's, a chapter's or a universe's card: its picture with the words underneath, all of it one button, and "..."
+/// beside the words when there are actions.
 private struct HomeCard: View {
     let cover: URL?
     let title: String
-    let line: String
+    let line: String?
     var news = false                // its universe has a newer version
     let width: CGFloat?
     var menu: [RowAction] = []
@@ -291,7 +286,7 @@ private struct HomeCard: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.headline).foregroundStyle(.theme(.text)).lineLimit(3)
                     if news { UniverseNewsLabel() }
-                    Text(line).font(.caption).foregroundStyle(.theme(.quietText))
+                    if let line { Text(line).font(.caption).foregroundStyle(.theme(.quietText)) }
                 }
                 .multilineTextAlignment(.leading)
                 .padding(.trailing, menu.isEmpty ? 0 : max(44, dots))
@@ -318,12 +313,11 @@ struct UniverseNewsLabel: View {
 struct CoverPicture: View {
     let url: URL?
     var corner: CGFloat = 12
-    var viewable = false
     var description: String? = nil
 
     var body: some View {
         if let url {
-            StoredImage(url: url, viewable: viewable, description: description, corner: corner)
+            StoredImage(url: url, description: description, corner: corner)
         } else {
             ZStack {
                 Rectangle().fill(.theme(.card))

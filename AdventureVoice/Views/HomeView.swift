@@ -103,6 +103,10 @@ struct HomeView: View {
         HomeActions(
             open: { if path.isEmpty { path.append($0) } },         // a second tap while it opens does nothing
             story: storyActions,
+            chapter: { n in
+                guard let s = model.shelf.hero?.story else { return }
+                windows.show { StoredChapterView(story: s, chapter: n) }
+            },
             all: { if path.isEmpty { path.append(AllStories(universe: $0)) } },
             newStory: { newStoryIn = NewStoryTarget(universe: nil) },
             join: { invite = nil; joiningTable = true },

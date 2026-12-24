@@ -1,0 +1,61 @@
+import Foundation
+
+/// A chapter's words and highlights, read from the story's files or taken from the open story (Core/ChapterPages.swift).
+extension ChapterPages {
+    /// Reads a chapter's conversation and its share of the event log. A long chapter takes a moment: call it off the
+    /// main thread. `names` are the speakers this phone may name; anyone else stays nameless, as in play.
+    static func read(_ number: Int, of s: StoryMeta, store: StoryStore, names: [String: String], maySee: MaySee = everything) -> Reading {
+        let messages = store.messages(for: s, chapter: number)
+        let zero = SessionZero.state(chapter: number, messages: messages, bibleWasEmpty: store.bibleWasEmpty(atStartOf: number, in: s))
+        let turns = GameSession.entries(of: messages, chapter: number, zero: zero, results: [:])
+        let party = store.party(for: s), log = store.events(for: s)
+        // The highlights compare the players with each other, and a chapter the log has partly dropped would be told wrong.
+        let highlights = party.isMultiplayer && Crawl.holds(log, chapter: number)
+            ? Crawl.awards(SessionZero.chapterEvents(log, chapter: number, state: zero), chapter: number) { party.player($0)?.name } : []
+        return Reading(chapter: number, words: words(turns, chapter: number, names: names, maySee: maySee), highlights: highlights)
+    }
+
+    /// The words of each turn of the story, by turn. The setup's talk isn't the story, so its turns have none here.
+    static func words(_ turns: [GameSession.Entry], chapter: Int, names: [String: String], maySee: MaySee = everything) -> [Int: Words] {
+        var out: [Int: Words] = [:]
+        for e in turns where e.role == .dm && !e.setup {
+            guard let n = e.dmTurn, maySee(Turn(chapter: chapter, turn: n)) else { continue }
+            let turn = e.parsed ?? TurnParser.parse(e.text)
+            guard SceneStageRules.hasWords(turn.body) else { continue }
+            out[n] = Words(body: turn.body, speech: SpeechMarks.known(turn.speech, to: names))
+        }
+        return out
+    }
+
+    /// A chapter's page and its speakers for Home, where the story isn't open: all of it from the story's files. Call
+    /// it off the main thread.
+    static func fromFiles(_ number: Int, of s: StoryMeta, store: StoryStore, maySee: @escaping MaySee = everything)
+        -> (page: Page?, names: [String: String], sheets: [String: URL]) {
+        let people = StoryPeople(s, in: store), speakers = people.speakers(for: people.hostCards())
+        // A picture whose file is gone stands for nothing.
+        let pictures = store.illustrations(for: s).filter { $0.chapter == number && store.hasPicture($0.file, in: s) }
+        let found = page(number, chapter: s.chapter, complete: s.chapterComplete, pictures: pictures,
+                         storySoFar: StorySoFar.page(notes: store.bible(for: s)),
+                         reading: read(number, of: s, store: store, names: speakers.names, maySee: maySee), maySee: maySee)
+        return (found, speakers.names, speakers.sheets.mapValues { store.imageURL($0, story: s) })
+    }
+}
+
+extension GameSession {
+    /// The chapters in the Codex's contents, from the picture index alone.
+    var chapterRows: [ChapterPages.Row] {
+        ChapterPages.rows(chapter: story.chapter, complete: story.chapterComplete, pictures: illustrations)
+    }
+
+    /// A chapter's page as it stands now. The chapter on the Play screen has its words in memory; an earlier one's come
+    /// with `reading`, and so do the highlights.
+    func chapterPage(_ number: Int, reading: ChapterPages.Reading?, names: [String: String]) -> ChapterPages.Page? {
+        var known = reading?.chapter == number ? reading : nil
+        if number == story.chapter {
+            known = ChapterPages.Reading(chapter: number, words: ChapterPages.words(entries, chapter: number, names: names),
+                                         highlights: known?.highlights ?? [])
+        }
+        return ChapterPages.page(number, chapter: story.chapter, complete: story.chapterComplete, pictures: illustrations,
+                                 storySoFar: storySoFar, reading: known)
+    }
+}

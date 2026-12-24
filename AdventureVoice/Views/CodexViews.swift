@@ -10,12 +10,26 @@ enum CodexPage: Hashable {
     case shelf(Codex.Shelf)
     case hidden
     case card(String)       // a name's page: a world entry's id, or "guide:<key>" for a look
+    case chapter(Int)
+    case picture(chapter: Int, turn: Int)       // a picture with the words it was painted for
 }
 
-/// Where the Codex opens: its contents, or straight at Story so far (from a notice about a correction).
-enum CodexStart: String, Identifiable {
+/// Where the Codex opens: its contents, straight at Story so far (from a notice about a correction), or at a chapter
+/// or one of its pictures (from a notice about a scene).
+enum CodexStart: Hashable, Identifiable {
     case contents, storySoFar
-    var id: String { rawValue }
+    case chapter(Int, picture: Int?)
+    var id: Self { self }
+
+    var path: [CodexPage] {
+        switch self {
+        case .contents: return []
+        case .storySoFar: return [.storySoFar]
+        case .chapter(let n, let turn):
+            guard let turn else { return [.chapter(n)] }
+            return [.chapter(n), .picture(chapter: n, turn: turn)]
+        }
+    }
 }
 
 extension Codex.Shelf {
@@ -42,6 +56,9 @@ struct CodexList: View {
     /// The DM's answer (or that it's coming), once asked.
     var answer: AnyView? = nil
     var reveal: (Codex.Hidden) -> Void = { _ in }
+    /// The story's chapters, and where a cover is kept.
+    var chapters: [ChapterPages.Row] = []
+    var picture: (String) -> URL? = { _ in nil }
     /// Pictures, looks and pronunciations: different on the host's phone and a joined one.
     var more: AnyView = AnyView(EmptyView())
 
@@ -65,6 +82,13 @@ struct CodexList: View {
         Section {
             NavigationLink(value: CodexPage.storySoFar) {
                 Label("Story so far", systemImage: "text.book.closed").oneLine()
+            }
+        }
+        if !chapters.isEmpty {
+            Section("Chapters") {
+                ForEach(chapters) { c in
+                    NavigationLink(value: CodexPage.chapter(c.number)) { ChapterRow(row: c, cover: c.cover.flatMap(picture)) }
+                }
             }
         }
         Section("Names") {
@@ -177,7 +201,7 @@ struct CodexView: View {
         let contents = session.codex
         NavigationStack(path: $path) {
             CodexList(contents: contents, search: $search, lookUp: lookUp, answer: answerRow, reveal: ask,
-                      more: AnyView(more))
+                      chapters: session.chapterRows, picture: { session.imageURL(file: $0) }, more: AnyView(more))
                 .navigationTitle("Codex")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { Button("Done") { dismiss() } }
@@ -189,10 +213,12 @@ struct CodexView: View {
                     case .hidden:
                         CodexShelfPage(title: "Hidden from you", hidden: contents.hidden, reveal: ask)
                     case .card(let id): NamePageView(session: session, target: .name(id))
+                    case .chapter(let n): chapter(n)
+                    case .picture(let n, let turn): picture(chapter: n, turn: turn)
                     }
                 }
         }
-        .onAppear { if start == .storySoFar && path.isEmpty { path = [.storySoFar] } }
+        .onAppear { if path.isEmpty { path = start.path } }
         .onChange(of: path) { old, new in
             if new.count > old.count, new.last == .storySoFar { PhoneStats.used(.storySoFar) }
         }
@@ -214,6 +240,32 @@ struct CodexView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
+    private func chapter(_ n: Int) -> some View {
+        ChapterReader(session: session, chapter: n) { page, complete, _, _ in
+            ChapterPageView(page: page, complete: complete, picture: { session.imageURL(file: $0) }, links: session.worldLinks) {
+                path.append(.picture(chapter: n, turn: $0.turn))
+            }
+        }
+        .environment(\.openURL, openName)
+    }
+
+    private func picture(chapter n: Int, turn: Int) -> some View {
+        ChapterReader(session: session, chapter: n) { page, _, names, sheets in
+            ChapterPictureView(page: page, start: .init(chapter: n, turn: turn), names: names, sheets: sheets,
+                               links: session.worldLinks, picture: { session.imageURL(file: $0) })
+        }
+        .environment(\.openURL, openName)
+    }
+
+    /// A name in a chapter's words opens its page.
+    private var openName: OpenURLAction {
+        OpenURLAction { url in
+            guard let id = GameSession.loreID(url) else { return .systemAction }
+            path.append(.card(id))
+            return .handled
+        }
+    }
+
     @ViewBuilder private var more: some View {
         Section("Pictures") {
             if !session.artJobs.isEmpty {
@@ -221,9 +273,6 @@ struct CodexView: View {
                     Label("Painting now", systemImage: "paintbrush").oneLine()
                 }
                 .badge(session.artJobs.count)
-            }
-            Button { windows.show { MemoriesView(session: session) } } label: {
-                Label("Scenes", systemImage: "photo.stack").oneLine()
             }
             Button { windows.show { CodexSheetsView(session: session) } } label: {
                 Label("Characters and places", systemImage: "person.crop.rectangle.stack").oneLine()
@@ -344,6 +393,7 @@ struct GuestCodexView: View {
                         CodexShelfPage(title: s.title, items: contents.shelves.first { $0.shelf == s }?.items ?? [])
                     case .hidden: CodexShelfPage(title: "Hidden from you")
                     case .card(let id): GuestNamePage(guest: guest, id: id)
+                    case .chapter, .picture: EmptyView()        // its contents list no chapters
                     }
                 }
         }

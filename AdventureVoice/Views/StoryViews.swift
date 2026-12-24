@@ -681,34 +681,3 @@ struct StyleEditor: View {
         }
     }
 }
-
-/// A timeline of the chosen picture for each scene, chapter by chapter.
-struct MemoriesView: View {
-    @ObservedObject var session: GameSession
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        let chosen = session.illustrations.filter(\.chosen).sorted { ($0.chapter, $0.turn) < ($1.chapter, $1.turn) }
-        let chapters = Array(Set(chosen.map(\.chapter))).sorted()
-        NavigationStack {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 20) {
-                    if chosen.isEmpty { Text("Painted scenes collect here as you play.").foregroundStyle(.secondary) }
-                    ForEach(chapters, id: \.self) { ch in
-                        Text("Chapter \(ch)").font(.title2.bold())
-                        ForEach(chosen.filter { $0.chapter == ch }) { p in
-                            VStack(alignment: .leading, spacing: 6) {
-                                StoredImage(url: session.imageURL(p), fit: true, viewable: true, description: p.scene).frame(height: 260)
-                                Text(p.scene).font(.callout)
-                                Text(p.created, style: .date).font(.caption2).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                }
-                .padding()
-            }
-            .navigationTitle("Scenes")
-            .toolbar { Button("Done") { dismiss() } }
-        }
-    }
-}

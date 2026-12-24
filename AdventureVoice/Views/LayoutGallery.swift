@@ -21,6 +21,8 @@ struct LayoutGallery: View {
         case universeUpdate               // Update from universe, with something in every section
         case universeEraGone              // Update from universe when the story's era is gone, with an Undo left
         case eraPicker                    // New story's choice of era
+        case chapterPage, chapterPageThin // a chapter's page: a long chapter, and one with nothing kept
+        case chapterPicture               // a picture with the words it was painted for
         case rowActions                   // rows with their "…" button
         case namePage, namePageGuest      // a name's page on the host's phone and on a joined phone
         case groupPage                    // a house's page: no look, but the designs its people share
@@ -113,13 +115,28 @@ struct LayoutGallery: View {
                 SharedScreenBoard(view: SharedScreen.view(Self.screenState), picture: Self.sample(.sheet),
                                   joinCode: Invite(.nearby).qrImage())
             } else if screen == .codex || screen == .codexGuest {
-                // The Codex's contents: Story so far, the shelves with counts, on the host's phone the hidden
+                // The Codex's contents: Story so far, on the host's phone the chapters, the shelves with counts, on the host's phone the hidden
                 // entries and the pictures, looks and pronunciations; on a joined phone the pictures it was sent.
                 NavigationStack {
                     CodexList(contents: screen == .codex ? Self.codexHost : Self.codexGuest, search: .constant(""),
-                              lookUp: { _ in }, more: AnyView(Self.codexMore(host: screen == .codex)))
+                              lookUp: { _ in }, chapters: screen == .codex ? Self.chapterRows : [],
+                              picture: Self.chapterPicture, more: AnyView(Self.codexMore(host: screen == .codex)))
                         .navigationTitle("Codex")
                         .navigationBarTitleDisplayMode(.inline)
+                }
+            } else if screen == .chapterPage || screen == .chapterPageThin {
+                // A long chapter with pictures of every shape (one of them lost) and highlights; and a chapter from
+                // before anything was kept.
+                NavigationStack {
+                    ChapterPageView(page: screen == .chapterPage ? Self.chapter : ChapterPages.Page(chapter: 1, now: false),
+                                    picture: Self.chapterPicture, open: { _ in })
+                }
+            } else if screen == .chapterPicture {
+                // The turn with eight speakers under its picture, with a picture before it and more after.
+                NavigationStack {
+                    ChapterPictureView(page: Self.chapter, start: Self.chapter.scenes[1].turn, names: PlayStageSample.speakers,
+                                       sheets: ["mira": Self.sample(.sheet), "captain": Self.sample(.sheet)],
+                                       picture: Self.chapterPicture)
                 }
             } else if screen == .storySoFar {
                 // The Story so far page: about this story, chapters, where things stand, open threads and a
@@ -369,7 +386,7 @@ struct LayoutGallery: View {
             // longest step, with an outlined spot under them.
             ForEach(Self.tourCards, id: \.self) { run in TourCard(run: run) }
         case .play, .playNoPicture, .playGroup, .playSpeakers, .playJoined, .longChapter, .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .namePage, .namePageGuest, .groupPage, .placeViews, .lookWindows, .rowWindows, .tableRules, .tableRulesGuest, .tableRulesWizard, .codex, .codexGuest, .storySoFar,
-             .privacy, .statsQuestion, .sharedScreen, .themes, .themeEditor, .storyTheme, .home, .homeFirst, .homeAll, .welcome, .universe, .universeUpdate, .universeEraGone, .eraPicker, .rowActions:
+             .privacy, .statsQuestion, .sharedScreen, .themes, .themeEditor, .storyTheme, .home, .homeFirst, .homeAll, .welcome, .chapterPage, .chapterPageThin, .chapterPicture, .universe, .universeUpdate, .universeEraGone, .eraPicker, .rowActions:
             EmptyView()
         }
     }
@@ -525,7 +542,7 @@ struct LayoutGallery: View {
     @ViewBuilder private static func codexMore(host: Bool) -> some View {
         Section("Pictures") {
             if host { Label("Painting now", systemImage: "paintbrush").oneLine().badge(2) }
-            Label("Scenes", systemImage: "photo.stack").oneLine()
+            if !host { Label("Scenes", systemImage: "photo.stack").oneLine() }
             Label("Characters and places", systemImage: "person.crop.rectangle.stack").oneLine()
             if host {
                 Label("Art style", systemImage: "paintpalette").oneLine()
@@ -536,6 +553,32 @@ struct LayoutGallery: View {
             Label("Pronunciations", systemImage: "character.bubble").oneLine()
         }
     }
+
+    /// A chapter's pictures are named by their shape.
+    private static func chapterPicture(_ file: String) -> URL { sample(Sample(rawValue: file) ?? .missing) }
+
+    private static let chapterRows = [
+        ChapterPages.Row(number: 1, now: false, cover: "scene", pictures: 14),
+        ChapterPages.Row(number: 2, now: false, cover: "tall", pictures: 1),
+        ChapterPages.Row(number: 3, now: false),
+        ChapterPages.Row(number: 4, now: true, pictures: 4),
+    ]
+
+    private static let chapter: ChapterPages.Page = {
+        let shapes: [Sample] = [.scene, .scene, .tall, .square, .missing, .scene, .sheet, .scene, .square, .scene, .scene, .tall, .scene, .scene]
+        let scenes = shapes.enumerated().map { i, shape in
+            ChapterPages.Scene(turn: .init(chapter: 3, turn: i * 2), file: shape.rawValue,
+                               words: i == 1 ? .init(body: PlayStageSample.talk.body, speech: PlayStageSample.talk.speech)
+                                   : .init(body: PlayStageSample.turns[i % PlayStageSample.turns.count]))
+        }
+        return ChapterPages.Page(
+            chapter: 3, now: false, cover: "scene",
+            happened: ["Mira takes the knight across the marsh at night, and the ferry comes back without its lantern.",
+                       "The Salt Gate is shut to them.",
+                       "Lord Bram offers help, at a price nobody names, and Captain Wexcombe-Hallow counts the keys twice.",
+                       "Someone inside the watch house cut the portcullis chain."],
+            scenes: scenes, highlights: ["Lone wolf: Ben voted against the party 4 times", "Peacemaker: Ana changed their vote twice"])
+    }()
 
     private static let storyPage = StorySoFar.Page(
         about: ["A ferry pilot and a disgraced knight search the drowned coast for the bell that keeps the sea back."],

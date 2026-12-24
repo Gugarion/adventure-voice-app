@@ -19,12 +19,6 @@ extension GameSession {
         Dictionary(visualGuide.entries.compactMap { e in e.referenceImage.map { (e.key, $0) } }, uniquingKeysWith: { a, _ in a })
     }
 
-    /// The host's own character, by the id known-by lists use: the host's seat, or the story's main character.
-    var hostCharacterID: String? {
-        if let p = party.player(party.hostID) { return WorldWire.characterID(key: p.characterKey, name: p.character) }
-        return mainCharacter.flatMap { WorldWire.characterID(key: $0.key, name: $0.name) }
-    }
-
     /// Every way the DM may name a player character in a known-by list (name, character name, key), folded, to
     /// the id that character goes by.
     var worldCharacterIDs: [String: String] {
@@ -44,12 +38,6 @@ extension GameSession {
     /// and the table's copy in iCloud).
     func worldCards(for playerID: UUID?) -> [WorldCard] {
         let reader = playerID.map { WorldWire.reader(for: party.player($0)) } ?? .table
-        return WorldWire.cards(world, for: reader, openWorld: openWorld, pictures: guidePictures)
-    }
-
-    /// The cards for this phone's own screens (Story so far, the story's links): the host's character's view.
-    var hostWorldCards: [WorldCard] {
-        let reader: WorldWire.Reader = hostCharacterID.map { .player(character: $0) } ?? .table
         return WorldWire.cards(world, for: reader, openWorld: openWorld, pictures: guidePictures)
     }
 
@@ -80,19 +68,6 @@ extension GameSession {
         return looks(shown: Set(seen.map(\.id)), withheld: withheldNames(shown: seen.flatMap { [$0.name] + $0.aliases }))
     }
 
-    /// The names a reader of these cards mustn't come across. The players' own characters sit at the table, so
-    /// everyone knows theirs.
-    func withheldNames(for cards: [WorldCard]) -> Set<String> {
-        withheldNames(shown: cards.flatMap { [$0.name] + ($0.aliases ?? []) })
-    }
-
-    func withheldNames(shown: [String]) -> Set<String> {
-        var known = shown
-        for p in party.players { known += [p.name, p.character] }
-        if let m = mainCharacter { known.append(m.name) }
-        return WorldRules.withheldNames(world, shown: known)
-    }
-
     /// Whether the story has let this character speak, in any of these texts as the DM wrote them ({key} or
     /// {key|mood}, read the way the narrator reads them: spaces and capitals don't count).
     static func hasSpoken(_ key: String, in texts: [String]) -> Bool {
@@ -103,19 +78,6 @@ extension GameSession {
                 return part[..<end].trimmingCharacters(in: .whitespaces).lowercased() == key
             }
         }
-    }
-
-    /// The looks a reader of these cards may know of: none of an entry the cards leave out, except the players' own
-    /// characters, whom the whole table sees.
-    func looks(for cards: [WorldCard]) -> [VisualEntry] {
-        looks(shown: Set(cards.map(\.id)), withheld: withheldNames(for: cards))
-    }
-
-    func looks(shown: Set<String>, withheld: Set<String>) -> [VisualEntry] {
-        let hidden = world.entries.filter { $0.kind != .design && !shown.contains($0.id) }
-        let own = Set(party.players.compactMap { NamePages.look(of: $0, in: visualGuide.entries)?.key } + [mainCharacter?.key].compactMap { $0 })
-        let visible = Set(Codex.visibleLooks(visualGuide.entries, hidden: hidden, withheld: withheld).map(\.key))
-        return visualGuide.entries.filter { visible.contains($0.key) || own.contains($0.key) }
     }
 
     /// "Reveal to me (spoiler)": the host chose to see one entry in full, secret included. Only on this phone.

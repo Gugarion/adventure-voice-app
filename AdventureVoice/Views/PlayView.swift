@@ -553,19 +553,17 @@ struct PlayView: View {
     }
 
     /// Nobody can join the tutorial story: the menu's Invite and Players say so instead.
-    /// Opens what a tapped notice names. A scene's picture opens at its turn in this chapter, or on its own when
-    /// it's from an earlier one; anything gone since opens the list it was in.
+    /// Opens what a tapped notice names. A scene's picture opens at its turn in this chapter, or on its page in the
+    /// Codex when it's from an earlier one; anything gone since opens the list it was in.
     private func open(_ link: NoticeLink) {
         switch link {
         case .scene(let chapter, let turn):
             if chapter == session.story.chapter, let e = session.entries.first(where: { $0.dmTurn == turn && $0.role == .dm }) {
                 if e.setup { setupOpen = true }
                 scrollTarget = e.id
-            } else if let p = RepaintRules.current(session.pictures(chapter: chapter, turn: turn)),
-                      let image = UIImage(contentsOfFile: session.imageURL(p).path) {
-                windows.show { PictureViewer(image: image) }
             } else {
-                windows.show { MemoriesView(session: session) }
+                let there = RepaintRules.current(session.pictures(chapter: chapter, turn: turn)) != nil
+                codexAt = .chapter(chapter, picture: there ? turn : nil)
             }
         case .look(let key):
             if let e = session.hostLooks.first(where: { $0.key == key }) { lookShown = e } else { windows.show { LookChecksView(session: session) } }

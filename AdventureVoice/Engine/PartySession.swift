@@ -147,14 +147,6 @@ extension GameSession {
         linkCharacters()                            // their character's story-guide entry, for their reaction faces
     }
 
-    /// The story's player character: their name from the bible and, if they have one, their visual guide key.
-    var mainCharacter: (name: String, key: String)? {
-        guard let name = StoryStore.mainCharacter(in: store.bible(for: story)) else { return nil }
-        let first = name.split(separator: " ").first.map(String.init)?.lowercased() ?? ""
-        let entry = visualGuide.entries.first { $0.kind == "character" && ($0.name.lowercased() == name.lowercased() || $0.key == first) }
-        return (entry?.name ?? name, entry?.key ?? "")
-    }
-
     static var hostName: String {
         get { UserDefaults.standard.string(forKey: "table.hostName") ?? "Me" }
         set { UserDefaults.standard.set(newValue, forKey: "table.hostName") }

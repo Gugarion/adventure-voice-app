@@ -259,4 +259,59 @@ final class LeakTests: XCTestCase {
         let own = UniverseLibrary.exportGuide(guide, players: ["cellar"], readyMade: ["cellar"], pictures: [], hidden: hidden)
         XCTAssertTrue(own.guide.entries.contains { $0.key == "cellar" })
     }
+    // MARK: Chapter pages
+
+    func testAChapterPageHoldsOnlyWhatThePlayersRead() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("leaks-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = StoryStore(root: folder.appendingPathComponent("Stories"))
+        var s = store.createStory(title: "The Mill Road", bible: """
+            # The Mill Road
+
+            Kit walks the road.
+
+            ## Chapter log
+            ### Chapter 1
+            - Kit leaves the mill.
+
+            ## DM Vault
+            ### Chapter 1
+            - VAULTWORD runs the mill.
+            """)
+        s.chapter = 2
+        store.save(s)
+        let turn = """
+            The mill burns. {mask}\u{201C}Run,\u{201D}{narrator} says the rider.
+
+            [[options: kit]]
+            A) KITONLY
+            B) Hide
+            C) Shout
+
+            A) Run
+            B) Hide
+            C) Shout
+
+            [[scene: SCENEWORD at the mill | cast: mask, CASTWORD | place: HIDDENPLACE]]
+            """
+        store.saveMessages([.table("Kit, in secret: SECRETMOVE"), DMMessage(.dm, [.text(turn)]),
+                            .table("Go on."), DMMessage(.dm, [.text("PRIVATETURN, for one player.")])], for: s, chapter: 1)
+        store.saveWorld(world(), for: s)
+        store.saveVisualGuide(VisualGuide(style: "", entries: [VisualEntry(key: "mask", kind: "character", name: "TRUENAME", look: "a scar")]), for: s)
+        for f in ["mill.jpg", "private.jpg"] { try Data([1]).write(to: store.artDir(s).appendingPathComponent(f)) }
+        store.saveIllustrations([
+            Illustration(chapter: 1, turn: 0, scene: "SCENEWORD", cast: ["CASTWORD"], place: "HIDDENPLACE", file: "mill.jpg", backend: "test", chosen: true),
+            Illustration(chapter: 1, turn: 1, scene: "SCENEWORD", cast: [], place: nil, file: "private.jpg", backend: "test", chosen: true),
+        ], for: s)
+
+        let found = ChapterPages.fromFiles(1, of: s, store: store, maySee: { $0.turn != 1 })
+        let page = try XCTUnwrap(found.page)
+        XCTAssertEqual(page.scenes.count, 1)
+        XCTAssertEqual(page.happened, ["Kit leaves the mill."])
+        XCTAssertTrue(try XCTUnwrap(page.scenes[0].words).body.hasPrefix("The mill burns."))
+        let all = String(describing: found) + (page.scenes[0].caption ?? "")
+        for marker in ["SCENEWORD", "CASTWORD", "HIDDENPLACE", "KITONLY", "SECRETMOVE", "VAULTWORD", "PRIVATETURN", "private.jpg", "TRUENAME", "SECRETWORD"] {
+            XCTAssertFalse(all.contains(marker), "the page tells \(marker)")
+        }
+    }
 }

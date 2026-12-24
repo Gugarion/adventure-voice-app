@@ -71,7 +71,7 @@ struct HomeShelf: Equatable {
         return out
     }
 
-    static func full(store: StoryStore) -> HomeShelf {
+    static func full(store: StoryStore, maySee: @escaping ChapterPages.MaySee = ChapterPages.everything) -> HomeShelf {
         var out = titles(store: store)
         var newest: [UUID: URL] = [:]               // each universe's newest story picture
         var pictures: [Illustration] = []           // the first story's
@@ -84,7 +84,7 @@ struct HomeShelf: Equatable {
             // A picture whose file is gone stands for nothing.
             let all = store.illustrations(for: s).filter { store.hasPicture($0.file, in: s) }
             if i == 0 { pictures = all }
-            if let cover = CoverRules.story(all) {
+            if let cover = CoverRules.story(all, maySee: ChapterPages.shows(maySee)) {
                 let url = store.imageURL(cover.file, story: s)
                 out.stories[i].cover = url
                 if let u = s.universeID, newest[u] == nil { newest[u] = url }
@@ -101,17 +101,18 @@ struct HomeShelf: Equatable {
             out.stories[i].cover = out.stories[i].story.universeID.flatMap { own[$0] }
         }
         if let s = out.hero?.story {
-            out.chapters = chapters(of: s, pictures: pictures, store: store)
+            out.chapters = chapters(of: s, pictures: pictures, store: store, maySee: maySee)
             out.now = whereThingsStand(in: s, store: store)
         }
         return out
     }
 
     /// The finished chapters with their covers, then the one being played without. None in Chapter 1.
-    static func chapters(of s: StoryMeta, pictures: [Illustration], store: StoryStore) -> [Chapter] {
+    static func chapters(of s: StoryMeta, pictures: [Illustration], store: StoryStore,
+                         maySee: @escaping ChapterPages.MaySee = ChapterPages.everything) -> [Chapter] {
         guard s.chapter > 1 else { return [] }
         var out = CoverRules.finished(chapter: s.chapter, complete: s.chapterComplete).map { n in
-            Chapter(number: n, cover: CoverRules.chapter(n, of: pictures).map { store.imageURL($0.file, story: s) }, finished: true)
+            Chapter(number: n, cover: CoverRules.chapter(n, of: pictures, maySee: ChapterPages.shows(maySee)).map { store.imageURL($0.file, story: s) }, finished: true)
         }
         if !s.chapterComplete { out.append(Chapter(number: s.chapter, finished: false)) }
         return out

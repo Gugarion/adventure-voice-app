@@ -38,18 +38,6 @@ extension GameSession {
     /// The names story text may show beside a speaker's words, by key: only people a reader of these cards may know.
     func speakerNames(for cards: [WorldCard]) -> [String: String] { speakers(for: cards).names }
 
-    /// Those names, and the sheet each one's face is cut from (a file in the story's art folder), by key.
-    func speakers(for cards: [WorldCard]) -> (names: [String: String], sheets: [String: String]) {
-        var names: [String: String] = [:], sheets: [String: String] = [:]
-        for v in looks(for: cards) where !v.name.trimmingCharacters(in: .whitespaces).isEmpty {
-            let key = v.key.lowercased()
-            guard names[key] == nil else { continue }
-            names[key] = v.name
-            sheets[key] = v.faceSheet
-        }
-        return (names, sheets)
-    }
-
     /// The names every phone may show: the whole table's, so the turns are the same for everyone.
     var tableSpeakers: [String: String] { speakerNames(for: worldCards(for: nil)) }
 
