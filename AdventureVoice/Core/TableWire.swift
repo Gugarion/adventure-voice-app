@@ -6,12 +6,18 @@ import Foundation
 enum TableWire {
     static let service = "adv-table"           // also listed under NSBonjourServices in project.yml
     /// Raise when phones on different builds could misunderstand each other. Builds before this had none (1).
-    static let version = 14                    // 3: planning rounds; 4: undo with objections; 6: character photos; 7: iCloud only; 8: undo asks the players it affects; 9: Party choice, Your call, arc cards; 10: reaction faces drawn from recipes; 11: a reaction face of the player themself; 12: reactions on options outside a vote; 13: the world record instead of the lore glossary, table rules, corrections, the display role, fate results, the Story so far page instead of the story notes; 14: moves over iCloud are sealed for the host
+    static let version = 15                    // 3: planning rounds; 4: undo with objections; 6: character photos; 7: iCloud only; 8: undo asks the players it affects; 9: Party choice, Your call, arc cards; 10: reaction faces drawn from recipes; 11: a reaction face of the player themself; 12: reactions on options outside a vote; 13: the world record instead of the lore glossary, table rules, corrections, the display role, fate results, the Story so far page instead of the story notes; 14: moves over iCloud are sealed for the host; 15: finished chapters' pages
     static let mismatch = "The phones at this table have different versions of Adventure Together. Update every phone to the latest build so nothing goes missing."
 
     /// Whether a host on this version opens sealed moves. An older one would throw them away, so they wait on the
     /// player's phone until it's updated; they are never sent unsealed.
     static func hostOpensMoves(_ hostVersion: Int?) -> Bool { (hostVersion ?? 1) >= 14 }
+
+    /// Whether a host on this version sends a finished chapter's page when a phone asks for it.
+    static func hostSendsChapters(_ hostVersion: Int?) -> Bool { (hostVersion ?? 1) >= 15 }
+
+    /// The key a world entry's own picture goes by at the table.
+    static func worldKey(_ id: String) -> String { "world:" + id }
 
     static func encode(_ m: TableMessage) -> Data? {
         let e = JSONEncoder(); e.dateEncodingStrategy = .iso8601
@@ -130,6 +136,8 @@ struct TableState: Codable {
     var display: Bool? = nil                     // this device is the room's shared screen (TableWire.forDisplay)
     var screenPlaysSound: Bool? = nil            // a shared screen in the room plays every sound: phones in the room stay silent (SharedScreen)
     var theme: TableTheme? = nil                 // the story's theme and whether the host suggests or locks it (ThemeChoice)
+    var turn: Int? = nil                         // the latest DM turn's number in this chapter, -1 before the first (nil: an older host)
+    var chapters: [ChapterPages.Row]? = nil      // the chapters begun, each cover by its picture's id (nil: an older host)
 }
 
 extension TableWire {
@@ -162,6 +170,7 @@ enum TableMessage: Codable {
     case state(TableState)
     case notice(String)
     case picture(id: String, jpeg: Data)
+    case chapter(TableChapter)                   // a finished chapter's page, asked for with wantChapter
     case voiceClip(TableVoiceClip)
     // phone -> host
     case claim(UUID)
@@ -172,6 +181,7 @@ enum TableMessage: Codable {
     case skip
     case skipVote(Bool)
     case wantPictures([String])
+    case wantChapter(Int)                        // this finished chapter's page, please
     case wantVoices([String])
     case ask(question: String, term: String?)   // a question for the DM (or a look-up of a name), answered privately
     case readInbox
@@ -210,6 +220,17 @@ struct TablePicture: Codable, Hashable, Identifiable {
     var key: String?             // the visual guide entry it shows, for reference sheets
     var name: String?            // that entry's name
     var sheet: Bool? = nil       // it's a character's sheet, so their face can be cut from it (FaceCropRules)
+    var chapter: Int? = nil      // a scene picture's place in the story (nil: an older host, or not a scene)
+    var turn: Int? = nil
+    var shows: [String]? = nil   // the world cards of the people and the place in it, of those this reader may know
+}
+
+/// A finished chapter as other phones get it: its page, with each picture named by its id (TablePicture) and not by
+/// the host's file. It holds only what the whole table read as it played.
+struct TableChapter: Codable, Equatable {
+    var page: ChapterPages.Page
+    var speakers: [String: String]? = nil    // the names of the speakers in its words, by key
+    var shows: [String: [String]]? = nil     // by picture id: the world cards of who and where it shows, as in TablePicture
 }
 
 /// A picture at a table shared over iCloud: the JPEG rides inside a small JSON file (base64).

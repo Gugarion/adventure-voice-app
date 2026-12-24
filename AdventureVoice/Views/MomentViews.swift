@@ -95,8 +95,8 @@ struct MoodRow: View {
     }
 }
 
-/// The end of a chapter: its cover, how many pictures and choices it has, the highlights of how the table played, and on the
-/// host's phone the way back into it and on to the next.
+/// The end of a chapter: its cover, how many pictures and choices it has, the highlights of how the table played, the way
+/// back into it, and on the host's phone the way on to the next.
 struct ChapterEndCard: View {
     let chapter: Int
     var cover: URL? = nil
@@ -128,6 +128,7 @@ struct ChapterEndCard: View {
                     Button("Begin Chapter \(chapter + 1)", action: begin).pill(prominent: true)
                 }
             } else {
+                if let lookBack { Button("Look back", action: lookBack).pill() }
                 Text("Chapter \(chapter + 1) starts when the host begins it.").font(.subheadline).foregroundStyle(.theme(.quietText))
             }
         }

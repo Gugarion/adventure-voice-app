@@ -45,6 +45,26 @@ enum CloudRules {
         "\(phone)-\(Int(date.timeIntervalSince1970 * 1000)).json"
     }
 
+    /// The name of a finished chapter's page: its number and a mark of what's in it. A page that changes is a new file,
+    /// so a phone sees by the name alone whether it has it.
+    static func chapterFile(_ number: Int, _ data: Data) -> String {
+        "\(number)-" + SHA256.hash(data: data).prefix(6).map { String(format: "%02x", $0) }.joined() + ".json"
+    }
+
+    /// The chapter a page's file is of. A page from a host nearby has only the number ("3.json").
+    static func chapter(ofFile name: String) -> Int? {
+        name.hasSuffix(".json") ? Int(name.dropLast(5).prefix { $0 != "-" }) : nil
+    }
+
+    /// The shared pages to remove: of chapters that aren't finished any more, and older ones of a chapter whose page
+    /// has been made since (`made`, its file by chapter).
+    static func staleChapters(_ shared: Set<String>, finished: Set<Int>, made: [Int: String]) -> [String] {
+        shared.filter { file in
+            guard let n = chapter(ofFile: file), finished.contains(n) else { return true }
+            return made[n].map { $0 != file } ?? false
+        }.sorted()
+    }
+
     /// The phone a move file is from: everything before the last dash of its name (a phone's id can hold dashes).
     /// Nil when the name has no time.
     static func moveSender(_ path: String) -> String? {

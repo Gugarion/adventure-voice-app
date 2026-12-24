@@ -116,7 +116,10 @@ extension GameSession {
 
     /// A chapter's page as it stands now. The chapter on the Play screen has its words in memory; an earlier one's come
     /// with `reading`, and so do the highlights.
-    func chapterPage(_ number: Int, reading: ChapterPages.Reading?, names: [String: String]) -> ChapterPages.Page? {
+    /// `maySee`: another reader than the host.
+    func chapterPage(_ number: Int, reading: ChapterPages.Reading?, names: [String: String],
+                     maySee reader: ChapterPages.MaySee? = nil) -> ChapterPages.Page? {
+        let maySee = reader ?? self.maySee
         var known = reading?.chapter == number ? reading : nil
         if number == story.chapter {
             known = ChapterPages.Reading(chapter: number, words: ChapterPages.words(entries, chapter: number, names: names, maySee: maySee),

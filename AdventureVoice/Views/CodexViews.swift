@@ -402,6 +402,7 @@ struct CodexSheetsView: View {
 /// shows it to the host, passes it to the DM, and shows it back here until it has gone.
 struct GuestCodexView: View {
     @ObservedObject var guest: TableGuest
+    var start: CodexStart = .contents
     @Environment(\.dismiss) private var dismiss
     @Environment(\.windows) private var windows
     @State private var path: [CodexPage] = []
@@ -410,22 +411,22 @@ struct GuestCodexView: View {
 
     var body: some View {
         let contents = Codex.guest(cards: guest.world)
-        NavigationStack(path: $path) {
-            CodexList(contents: contents, search: $search, lookUp: lookUp, answer: answerRow, more: AnyView(more))
+        GuestCodexStack(guest: guest, path: $path) {
+            CodexList(contents: contents, search: $search, lookUp: lookUp, answer: answerRow,
+                      chapters: guest.chapterRows, picture: guest.coverFile, more: AnyView(more))
                 .navigationTitle("Codex")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { Button("Done") { dismiss() } }
-                .navigationDestination(for: CodexPage.self) { page in
-                    switch page {
-                    case .storySoFar: storySoFar
-                    case .shelf(let s):
-                        CodexShelfPage(title: s.title, items: contents.shelves.first { $0.shelf == s }?.items ?? [])
-                    case .hidden: CodexShelfPage(title: "Hidden from you")
-                    case .card(let id): GuestNamePage(guest: guest, id: id)
-                    case .player, .chapter, .picture: EmptyView()        // its contents list neither
-                    }
-                }
+        } lists: { page in
+            switch page {
+            case .storySoFar: storySoFar
+            case .shelf(let s):
+                CodexShelfPage(title: s.title, items: contents.shelves.first { $0.shelf == s }?.items ?? [])
+            case .hidden: CodexShelfPage(title: "Hidden from you")
+            case .card, .player, .chapter, .picture: EmptyView()        // the stack's own
+            }
         }
+        .onAppear { if path.isEmpty { path = start.path } }
         .onChange(of: path) { old, new in
             if new.count > old.count, new.last == .storySoFar { PhoneStats.used(.storySoFar) }
         }
@@ -452,11 +453,13 @@ struct GuestCodexView: View {
     @ViewBuilder private var more: some View {
         if let story = guest.state?.storyID {
             Section("Pictures") {
-                Button { windows.show { GuestPictureList(guest: guest, story: story, sheets: false) } } label: {
-                    Label("Scenes", systemImage: "photo.stack").oneLine()
-                }
-                Button { windows.show { GuestPictureList(guest: guest, story: story, sheets: true) } } label: {
+                Button { windows.show { GuestPictureList(guest: guest, story: story) } } label: {
                     Label("Characters and places", systemImage: "person.crop.rectangle.stack").oneLine()
+                }
+                if !guest.earlierPictures.isEmpty {
+                    Button { windows.show { GuestPictureList(guest: guest, story: story, earlier: true) } } label: {
+                        Label("Earlier pictures", systemImage: "photo.stack").oneLine()
+                    }
                 }
             }
         }
@@ -482,16 +485,16 @@ struct GuestCodexView: View {
     }
 }
 
-/// The pictures that came from the host's phone: the scenes, newest first, or the characters' and places' sheets.
+/// The pictures that came from the host's phone: the characters' and places' sheets, or the scenes from before hosts
+/// said which chapter a picture belongs to, by date. The others are on their chapters' pages.
 struct GuestPictureList: View {
     @ObservedObject var guest: TableGuest
     let story: UUID
-    let sheets: Bool
+    var earlier = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        let all = TablePictures.saved(story)
-        let shown = sheets ? all.filter { $0.key != nil } : all.filter { $0.key == nil }.sorted { $0.saved > $1.saved }
+        let shown = earlier ? guest.earlierPictures : TablePictures.saved(story).filter { !$0.isScene }
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 16) {
@@ -499,16 +502,20 @@ struct GuestPictureList: View {
                     ForEach(shown) { p in
                         VStack(alignment: .leading, spacing: 4) {
                             StoredImage(url: TablePictures.url(p.id, story: story), fit: true, viewable: true,
-                                        description: sheets ? p.name : p.caption).frame(height: sheets ? 200 : 240)
-                            if sheets, let n = p.name { Text(n).font(.headline) }
-                            if !sheets, let c = p.caption { Text(c).font(.caption).foregroundStyle(.secondary).lineLimit(3) }
+                                        description: earlier ? p.caption : p.name).frame(height: earlier ? 240 : 200)
+                            if earlier {
+                                Text(p.saved, format: .dateTime.day().month(.wide).year()).font(.headline)
+                                if let c = p.caption { Text(c).font(.caption).foregroundStyle(.secondary).lineLimit(3) }
+                            } else if let n = p.name {
+                                Text(n).font(.headline)
+                            }
                         }
                     }
                 }
                 .padding()
                 .id(guest.pictureTick)
             }
-            .navigationTitle(sheets ? "Characters and places" : "Scenes")
+            .navigationTitle(earlier ? "Earlier pictures" : "Characters and places")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
         }

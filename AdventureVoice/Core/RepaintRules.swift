@@ -6,7 +6,7 @@ import Foundation
 /// since the old one shows the old look. Stories from before kept every attempt; `tidy` drops all but the
 /// picture in use and the newest draft.
 enum RepaintRules {
-    struct Turn: Hashable { let chapter: Int; let turn: Int }
+    struct Turn: Codable, Hashable { let chapter: Int; let turn: Int }
 
     /// The picture in use for a turn: the chosen one, else the newest that isn't a draft.
     static func current(_ pics: [Illustration]) -> Illustration? {

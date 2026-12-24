@@ -12,13 +12,13 @@ enum ChapterPages {
     static let everything: MaySee = { _ in true }
 
     /// A turn as play showed it: never its scene line, its options or anything meant for one player.
-    struct Words: Equatable {
+    struct Words: Codable, Equatable {
         var body: String
         var speech: [SpeechMark] = []
     }
 
     /// A picture and the turn it was painted for. No words when that turn can't be found: the picture shows alone.
-    struct Scene: Equatable, Identifiable {
+    struct Scene: Codable, Equatable, Identifiable {
         let turn: Turn
         let file: String
         var words: Words? = nil
@@ -31,7 +31,7 @@ enum ChapterPages {
     }
 
     /// A turn that offered the whole table the same options, and what was done with them.
-    struct Choice: Equatable, Identifiable {
+    struct Choice: Codable, Equatable, Identifiable {
         let turn: Turn
         /// The turn's words, as play showed them.
         let words: String
@@ -56,7 +56,7 @@ enum ChapterPages {
     }
 
     /// The chapter being played shows its pictures so far and nothing else; the rest comes when it ends.
-    struct Page: Equatable {
+    struct Page: Codable, Equatable {
         let chapter: Int
         let now: Bool
         var cover: String? = nil
@@ -72,7 +72,7 @@ enum ChapterPages {
     }
 
     /// A chapter in the Codex's contents.
-    struct Row: Equatable, Identifiable {
+    struct Row: Codable, Equatable, Identifiable {
         let number: Int
         let now: Bool
         var cover: String? = nil

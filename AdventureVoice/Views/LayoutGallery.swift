@@ -23,6 +23,8 @@ struct LayoutGallery: View {
         case eraPicker                    // New story's choice of era
         case chapterPage, chapterPageThin // a chapter's page: a long chapter, and one with nothing kept
         case chapterPageNoPictures // a chapter played without pictures: what happened, its choices, highlights
+        case chapterPageGuest, chapterNotHere // on a joined phone: with some of its pictures, and before its page has come
+        case codexGuestOlderHost          // a joined phone's Codex when the host's app doesn't send chapters
         case chapterPicture               // a picture with the words it was painted for
         case chapterEnd, chapterEndSolo   // the card at a chapter's end, a joined phone's under the host's; and in solo play
         case rowActions                   // rows with their "…" button
@@ -116,13 +118,14 @@ struct LayoutGallery: View {
                 // whose turn it is and the options with live votes.
                 SharedScreenBoard(view: SharedScreen.view(Self.screenState), picture: Self.sample(.sheet),
                                   joinCode: Invite(.nearby).qrImage())
-            } else if screen == .codex || screen == .codexGuest {
-                // The Codex's contents: Story so far, on the host's phone the chapters, the shelves with counts, on the host's phone the hidden
-                // entries and the pictures, looks and pronunciations; on a joined phone the pictures it was sent.
+            } else if screen == .codex || screen == .codexGuest || screen == .codexGuestOlderHost {
+                // The Codex's contents: Story so far, the chapters (under an older host only the one in play), the shelves with
+                // counts, on the host's phone the hidden entries, then the pictures, looks and pronunciations.
                 NavigationStack {
                     CodexList(contents: screen == .codex ? Self.codexHost : Self.codexGuest, search: .constant(""),
-                              lookUp: { _ in }, chapters: screen == .codex ? Self.chapterRows : [],
-                              picture: Self.chapterPicture, more: AnyView(Self.codexMore(host: screen == .codex)))
+                              lookUp: { _ in }, chapters: screen == .codexGuestOlderHost ? Array(Self.chapterRows.suffix(1)) : Self.chapterRows,
+                              picture: Self.chapterPicture,
+                              more: AnyView(Self.codexMore(host: screen == .codex, earlier: screen == .codexGuestOlderHost)))
                         .navigationTitle("Codex")
                         .navigationBarTitleDisplayMode(.inline)
                 }
@@ -134,6 +137,13 @@ struct LayoutGallery: View {
                                         ? ChapterPages.Page(chapter: 1, now: false) : Self.chapterNoPictures,
                                     picture: Self.chapterPicture, open: { _ in })
                 }
+            } else if screen == .chapterPageGuest {
+                NavigationStack {
+                    ChapterPageView(page: Self.chapterPartlyHere, more: GuestChapter.Missing.picturesOnHost.line, picture: Self.chapterPicture,
+                                    open: { _ in })
+                }
+            } else if screen == .chapterNotHere {
+                NavigationStack { ChapterNotHere(chapter: 12, why: .coming) }
             } else if screen == .chapterPicture {
                 // The turn with eight speakers under its picture, with a picture before it and more after.
                 NavigationStack {
@@ -147,7 +157,7 @@ struct LayoutGallery: View {
                         PreviouslyRow(chapter: 11) {}
                         ChapterEndCard(chapter: 12, cover: Self.sample(.scene), pictures: 14, choices: 9,
                                        highlights: screen == .chapterEnd ? Self.chapter.highlights : [], lookBack: {}, begin: {})
-                        if screen == .chapterEnd { ChapterEndCard(chapter: 12, highlights: Self.chapter.highlights) }
+                        if screen == .chapterEnd { ChapterEndCard(chapter: 12, pictures: 14, highlights: Self.chapter.highlights, lookBack: {}) }
                     }
                     .padding()
                 }
@@ -399,7 +409,7 @@ struct LayoutGallery: View {
             // longest step, with an outlined spot under them.
             ForEach(Self.tourCards, id: \.self) { run in TourCard(run: run) }
         case .play, .playNoPicture, .playGroup, .playSpeakers, .playJoined, .longChapter, .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .namePage, .namePageGuest, .groupPage, .placeViews, .lookWindows, .rowWindows, .tableRules, .tableRulesGuest, .tableRulesWizard, .codex, .codexGuest, .storySoFar,
-             .privacy, .statsQuestion, .sharedScreen, .themes, .themeEditor, .storyTheme, .home, .homeFirst, .homeAll, .welcome, .chapterPage, .chapterPageThin, .chapterPageNoPictures, .chapterPicture, .chapterEnd, .chapterEndSolo, .universe, .universeUpdate, .universeEraGone, .eraPicker, .rowActions:
+             .privacy, .statsQuestion, .sharedScreen, .themes, .themeEditor, .storyTheme, .home, .homeFirst, .homeAll, .welcome, .chapterPage, .chapterPageThin, .chapterPageNoPictures, .chapterPageGuest, .chapterNotHere, .codexGuestOlderHost, .chapterPicture, .chapterEnd, .chapterEndSolo, .universe, .universeUpdate, .universeEraGone, .eraPicker, .rowActions:
             EmptyView()
         }
     }
@@ -552,11 +562,11 @@ struct LayoutGallery: View {
     }
 
     /// The Codex's own rows below the names, as CodexView and GuestCodexView show them.
-    @ViewBuilder private static func codexMore(host: Bool) -> some View {
+    @ViewBuilder private static func codexMore(host: Bool, earlier: Bool) -> some View {
         Section("Pictures") {
             if host { Label("Painting now", systemImage: "paintbrush").oneLine().badge(2) }
-            if !host { Label("Scenes", systemImage: "photo.stack").oneLine() }
             Label("Characters and places", systemImage: "person.crop.rectangle.stack").oneLine()
+            if earlier { Label("Earlier pictures", systemImage: "photo.stack").oneLine() }
             if host {
                 Label("Art style", systemImage: "paintpalette").oneLine()
                 Label("Check every look", systemImage: "lightbulb").oneLine().badge(3)
@@ -576,6 +586,13 @@ struct LayoutGallery: View {
         ChapterPages.Row(number: 3, now: false),
         ChapterPages.Row(number: 4, now: true, pictures: 4),
     ]
+
+    /// The same chapter on a phone that has four of its pictures.
+    private static let chapterPartlyHere: ChapterPages.Page = {
+        var page = chapter
+        page.scenes = Array(page.scenes.prefix(4))
+        return page
+    }()
 
     private static let chapter: ChapterPages.Page = {
         let shapes: [Sample] = [.scene, .scene, .tall, .square, .missing, .scene, .sheet, .scene, .square, .scene, .scene, .tall, .scene, .scene]

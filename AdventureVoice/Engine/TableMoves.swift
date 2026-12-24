@@ -32,7 +32,8 @@ extension TableMove {
         case .wantPicture(let e): self = .wantPicture(e)
         case .pronounce(let t): self = .pronounce(t)
         case .correct(let t): self = .correct(t)
-        case .state, .notice, .picture, .voiceClip, .claim, .newPlayer, .wantPictures, .wantVoices, .display, .leave: return nil
+        case .state, .notice, .picture, .voiceClip, .chapter, .claim, .newPlayer, .wantPictures, .wantVoices, .wantChapter, .display, .leave:
+            return nil
         }
     }
 }

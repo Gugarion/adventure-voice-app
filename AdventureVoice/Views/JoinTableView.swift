@@ -317,7 +317,7 @@ struct GuestPlayView: View {
     @State private var showCommands = false
     @AccessibilityFocusState private var focusedTurn: Int?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var showCodex = false
+    @State private var codexAt: CodexStart?     // the Codex, and where it opens
     @State private var asking: AskRequest?
     @State private var showVoices = false
     @State private var statsAsked = false
@@ -345,6 +345,15 @@ struct GuestPlayView: View {
     @EnvironmentObject private var settings: AppSettings
 
     private var me: PartyPlayer? { state.you }
+
+    /// The chapter that just ended, with the way back into it once the host's phone has made its page.
+    private func chapterEnd(_ highlights: [String]) -> some View {
+        let n = state.chapter
+        let done = state.chapters?.first { $0.number == n && !$0.now }
+        return ChapterEndCard(chapter: n, cover: done?.cover.flatMap(guest.coverFile), pictures: done?.pictures ?? 0, highlights: highlights,
+                              lookBack: done == nil ? nil : { codexAt = .chapter(n, picture: nil) })
+    }
+
     private var seatNames: [UUID: String] { Dictionary(state.seats.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }) }
     private var myCharacter: String { me.map { $0.character.isEmpty ? $0.name : $0.character } ?? "your character" }
     struct RetouchTarget: Identifiable { let id: Int }
@@ -370,6 +379,9 @@ struct GuestPlayView: View {
                             if state.lobby == true {
                                 LobbyCard(players: state.seats.map { (name: $0.name, here: $0.present, ownPhone: $0.taken && $0.host != true) })
                             }
+                            if state.chapters?.contains(where: { $0.number == state.chapter - 1 }) == true {
+                                PreviouslyRow(chapter: state.chapter - 1) { codexAt = .chapter(state.chapter - 1, picture: nil) }
+                            }
                             ForEach(state.entries) { e in
                                 if let seen = lastSeen, e.id == seen + 1 {
                                     Label("New since you last looked", systemImage: "sparkles")
@@ -379,7 +391,7 @@ struct GuestPlayView: View {
                                 }
                                 entryView(e, sheets: sheets, links: links, replies: replies)
                             }
-                            if let crawl = state.crawl { ChapterEndCard(chapter: state.chapter, highlights: crawl) }
+                            if let crawl = state.crawl { chapterEnd(crawl) }
                             if !state.live.isEmpty {
                                 TurnText(text: state.live, speech: state.liveSpeech ?? [], names: state.speakers ?? [:], sheets: sheets,
                                          narrator: guest.narrator, active: false)
@@ -479,7 +491,7 @@ struct GuestPlayView: View {
         }
         .tourCard()                                    // a guided tour's step, above the story (TourViews)
         .toolbar {
-            Button("Codex", systemImage: "books.vertical") { PhoneStats.used(.codex); showCodex = true }
+            Button("Codex", systemImage: "books.vertical") { PhoneStats.used(.codex); codexAt = .contents }
                 .tourSpot(.codex)
             // Built only from the few values it shows, so narration moving on doesn't rebuild it while it's open.
             GuestStoryMenu(chapter: state.chapter, unread: me?.unread.count ?? 0, handsFree: settings.handsFree, canTakeBack: state.takeBack == true,
@@ -505,7 +517,7 @@ struct GuestPlayView: View {
         .window(item: $asking) { GuestAskView(guest: guest, request: $0) }
         .window(isPresented: $showVoices) { GuestVoicesView(guest: guest) }
         .window(isPresented: $showSettings) { SettingsView(inStory: true, joined: true).environmentObject(settings) }
-        .window(isPresented: $showCodex) { GuestCodexView(guest: guest) }
+        .window(item: $codexAt) { GuestCodexView(guest: guest, start: $0) }
         .window(item: $loreShown) { GuestNamePageWindow(guest: guest, id: $0.id) }
         .window(isPresented: $showPlayers) { GuestPlayersView(seats: state.seats, me: me?.id) }
         .window(isPresented: $showTableRules) {
@@ -685,7 +697,7 @@ struct GuestPlayView: View {
         if let section {
             if pictureComing(section.id) { content.status = "Picture on its way" }
             content.actions = pictureActions(section.id)
-            content.openCodex = { showCodex = true }
+            content.openCodex = { codexAt = .contents }
             let names = state.speakers ?? [:]
             let speech = state.entries.first { $0.id == section.id }?.speech ?? []
             content.speakers = SpeechLines.speakers(speech, known: names).map { key in
@@ -694,7 +706,7 @@ struct GuestPlayView: View {
                     if let page = SpeechLines.page(of: key, name: name, in: guest.world) {
                         loreShown = PlayView.LoreLink(id: page)
                     } else {
-                        showCodex = true
+                        codexAt = .contents
                     }
                 }
             }

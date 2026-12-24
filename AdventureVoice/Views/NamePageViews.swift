@@ -579,6 +579,8 @@ struct PlayerSections: View {
 struct GuestNamePage: View {
     @ObservedObject var guest: TableGuest
     let id: String?
+    /// Opens another of the story's pages in the same window.
+    let open: (CodexPage) -> Void
     @Environment(\.windows) private var windows
     @State private var editingArc = false
     @State private var picked: Data?                 // a photo chosen and not yet sent: the player is asked first
@@ -622,7 +624,12 @@ struct GuestNamePage: View {
                         }
                     }
                 }
-                if let card { NameTiesSection(groups: NameTies.groups(for: card.id, in: ties)) }
+                if let card {
+                    NameTiesSection(groups: NameTies.groups(for: card.id, in: ties))
+                    SeenInSection(chapters: guest.seenIn(card.id), picture: guest.pictureFile) {
+                        open(.picture(chapter: $0.chapter, turn: $0.turn))
+                    }
+                }
                 if own, let me {
                     lookSections(me)
                     playerSections(me)
@@ -751,7 +758,7 @@ struct GuestNamePage: View {
     /// Its own picture, or its character's or place's reference picture, once it has arrived from the host.
     private func pictureURL(_ c: WorldCard) -> URL? {
         guard let state = guest.state, let story = state.storyID else { return nil }
-        let match = state.pictures.first { $0.key == TablePictures.worldKey(c.id) } ?? state.pictures.first { $0.key == c.id }
+        let match = state.pictures.first { $0.key == TableWire.worldKey(c.id) } ?? state.pictures.first { $0.key == c.id }
         guard let p = match, TablePictures.has(p.id, story: story) else { return nil }
         return TablePictures.url(p.id, story: story)
     }
@@ -763,15 +770,12 @@ struct GuestNamePageWindow: View {
     @ObservedObject var guest: TableGuest
     let id: String?
     @Environment(\.dismiss) private var dismiss
+    @State private var path: [CodexPage] = []
 
     var body: some View {
-        NavigationStack {
-            GuestNamePage(guest: guest, id: id)
+        GuestCodexStack(guest: guest, path: $path) {
+            GuestNamePage(guest: guest, id: id) { path.append($0) }
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-                // A tie opens the other name's page.
-                .navigationDestination(for: CodexPage.self) { page in
-                    if case .card(let id) = page { GuestNamePage(guest: guest, id: id) }
-                }
         }
     }
 

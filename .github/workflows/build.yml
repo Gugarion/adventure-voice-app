@@ -141,7 +141,7 @@ jobs:
             testNamePageGuest testTableRules testTableRulesWizard testCodexGuest testPrivacy testSharedScreen
             testThemeEditor testTours testUniverse testUniverseEraGone testRowActions testSharedScreenInStarlight
             testChapterPage testChapterPageThin testChapterPageNoPictures testChapterPicture testChapterEnd testChapterEndSolo
-            testGroupPage"
+            testChapterPageGuest testChapterNotHere testCodexGuestOlderHost testGroupPage"
           PART_2="testHome testHomeFirst testHomeAll testHomeInParchment testPlay testPlayNoPicture testPlayGroup
             testPlaySpeakers testPlayJoined testLongChapter testPlayInParchment testPlayInStarlight"
           case "$PART" in

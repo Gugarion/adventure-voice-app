@@ -28,6 +28,8 @@ struct ChapterPageView: View {
     let page: ChapterPages.Page
     /// Whether its words, choices and highlights have been read. Until then an empty page doesn't say so.
     var complete = true
+    /// Under the pictures: that there are more than this phone has.
+    var more: String? = nil
     let picture: (String) -> URL
     var links: [NameLink] = []
     /// Opens a picture's page.
@@ -40,6 +42,7 @@ struct ChapterPageView: View {
                 if let cover = page.cover { coverPicture(cover) }
                 if !page.happened.isEmpty { happened }
                 if !page.scenes.isEmpty { pictures }
+                if let more { Text(more).foregroundStyle(.theme(.quietText)) }
                 if !page.choices.isEmpty { choices }
                 if !page.highlights.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
@@ -47,7 +50,7 @@ struct ChapterPageView: View {
                         HighlightLines(lines: page.highlights).foregroundStyle(.theme(.text))
                     }
                 }
-                if page.isEmpty && complete {
+                if page.isEmpty && complete && more == nil {
                     Text(page.now ? "Its pictures show here as they're painted." : "Nothing was kept for this chapter.")
                         .foregroundStyle(.theme(.quietText))
                 }

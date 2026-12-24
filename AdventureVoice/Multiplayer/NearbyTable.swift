@@ -260,8 +260,16 @@ final class TableHost: NSObject, ObservableObject {
         case .wantPictures(let ids):
             // Pictures go only to a phone at the table, and only ones that phone may see.
             let theirs = Set(s.tablePictures(for: Array(s.entries.suffix(GameSession.tableEntryCount)), cards: s.worldCards(for: pid)).map(\.id))
+                .union(s.chapterPictures)
             for id in ids.prefix(6) where theirs.contains(id) {
                 if let data = s.tablePictureData(id) { send(.picture(id: id, jpeg: data), to: peer) }
+            }
+            return
+        case .wantChapter(let number):
+            Task { @MainActor in
+                guard let c = await s.tableChapter(number, cards: s.worldCards(for: pid)), self.session === s,
+                      self.phones.contains(where: { $0.peer == peer && $0.playerID == pid }) else { return }
+                self.send(.chapter(c), to: peer)
             }
             return
         case .wantVoices(let ids):
@@ -439,8 +447,13 @@ final class TableGuest: NSObject, ObservableObject {
     private var rejoin: (host: String, token: String)?
     private var rejoinDeadline: Task<Void, Never>?
     @Published private(set) var reconnecting = false
-    @Published private(set) var pictureTick = 0          // bumps when a shared picture arrives
+    @Published var pictureTick = 0                       // bumps when a shared picture arrives or goes
     var pictureTries = FetchTries()                       // pictures asked of the host and not in yet
+    @Published var pages: [Int: TableChapter] = [:]       // the finished chapters opened here (GuestChapters.swift)
+    var readingChapter: Int?                              // the one opened last: nearby, its pictures are asked for too
+    var chapterTries = FetchTries()                       // chapters' pages asked for and not in yet, by file name
+    var cloudChapters: [String] = []                      // the pages the host has in iCloud, by file name
+    var settledFor: TableMarks?                           // what the kept pictures and pages were last settled for
     let narrator = Narrator()                             // reads the story aloud on this phone
     let talk = TalkInput()                                // the mic, held replies and hands-free (GuestTalk.swift)
     @Published var draft = ""                             // the text box
@@ -517,7 +530,8 @@ final class TableGuest: NSObject, ObservableObject {
     }
 
     /// Shows a new table state, with a banner when the DM answered while this app was in the background.
-    func applyState(_ incoming: TableState) {
+    /// `updated`: when the host wrote it, over iCloud.
+    func applyState(_ incoming: TableState, updated: Date? = nil) {
         // The host sends the latest 40 turns. Keep the earlier ones already here, so the story doesn't
         // shift up under the reader each time a turn is added.
         if case .ended = status { return }
@@ -550,15 +564,16 @@ final class TableGuest: NSObject, ObservableObject {
             if draftStory != nil { secretDraft = ""; confessDraft = "" }
             draftStory = story
         }
-        if s.storyID != state?.storyID { storySoFar = nil; world = [] }    // another table's story so far and world never stay
+        if s.storyID != state?.storyID { storySoFar = nil; world = []; forgetChapters() }    // another table's story so far and world never stay
         if let w = s.world { world = WorldWire.merge(w, into: world) }
         if let story = s.storyID, story != state?.storyID { removePaintedFaces(story: story) }
         if let p = s.storySoFar, p != storySoFar { storySoFar = p }
+        settleChapters(incoming, updated: updated)
         state = s
         updateQuiet()
         showNotices(s)
         refreshActivity()
-        if !usesCloud { askForPictures(); askForVoices() }
+        if !usesCloud { askForPictures(); askForVoices(); askForChapter() }
         readNewTurn(s)
         readAnswerIfAsked(s)
     }
@@ -569,8 +584,8 @@ final class TableGuest: NSObject, ObservableObject {
         return s.pictures.filter { !TablePictures.has($0.id, story: story) }
     }
 
-    private func askForPictures() {
-        let ids = pictureTries.next(from: missingPictures.map(\.id), limit: 4)
+    func askForPictures() {
+        let ids = pictureTries.next(from: (missingPictures + missingChapterPictures).map(\.id), limit: 4)
         guard !ids.isEmpty else { return }
         send(.wantPictures(Array(ids)))
     }
@@ -583,10 +598,12 @@ final class TableGuest: NSObject, ObservableObject {
     }
 
     /// Keeps a picture from the host in this phone's copy of the story's pictures.
-    func keepPicture(_ id: String, jpeg: Data) {
-        guard let s = state, let story = s.storyID, let p = s.pictures.first(where: { $0.id == id }) else { return }
-        let caption = p.entry.flatMap { e in s.entries.first { $0.id == e }?.text }.map { String($0.prefix(160)) }
-        TablePictures.save(jpeg, for: p, caption: caption, story: story)
+    /// `updated`: as in applyState.
+    func keepPicture(_ id: String, jpeg: Data, updated: Date? = nil) {
+        guard let s = state, let story = s.storyID,
+              let p = s.pictures.first(where: { $0.id == id }) ?? missingChapterPictures.first(where: { $0.id == id }) else { return }
+        let caption = p.entry.flatMap { e in s.entries.first { $0.id == e }?.text }.map { String($0.prefix(KeptPictures.captionLength)) }
+        TablePictures.save(jpeg, for: p, caption: caption, at: updated ?? Date(), story: story)
         pictureTries.done(id)
         pictureTick += 1
         if !usesCloud { askForPictures() }
@@ -653,6 +670,7 @@ final class TableGuest: NSObject, ObservableObject {
         lastRejoin = nil
         state = nil
         world = []
+        forgetChapters()
         status = .ended(RejoinRules.removed)
         browser?.stopBrowsingForPeers()
         mc?.disconnect()
@@ -745,6 +763,8 @@ final class TableGuest: NSObject, ObservableObject {
         rejoin = nil
         pictureTries = FetchTries()
         voiceTries = FetchTries()
+        chapterTries = FetchTries()
+        forgetChapters()
         lastRead = nil
         narrator.stop()
         talk.stop()
@@ -828,6 +848,7 @@ extension TableGuest: MCNearbyServiceBrowserDelegate, MCSessionDelegate {
             case .state(let s): self.applyState(s)
             case .notice(let n): self.hostSays(n)
             case .picture(let id, let jpeg): self.keepPicture(id, jpeg: jpeg)
+            case .chapter(let c): self.keepChapter(c, file: "\(c.page.chapter).json")
             case .voiceClip(let c): self.keepVoice(c)
             default: break
             }
@@ -866,6 +887,8 @@ extension GameSession {
         let cards = worldCards(for: playerID)          // nil: what the whole table knows
         state.world = WorldUpdate(full: true, cards: cards)   // TableHost sends only the changes
         state.pictures = tablePictures(for: Array(entries.suffix(Self.tableEntryCount)), cards: cards)
+        state.turn = entries.last { $0.role == .dm && $0.dmTurn != nil }?.dmTurn ?? -1
+        state.chapters = tableChapters
         state.tableRules = tableRules
         state.theme = tableTheme
         let waiting = waitingCorrections(by: playerID)

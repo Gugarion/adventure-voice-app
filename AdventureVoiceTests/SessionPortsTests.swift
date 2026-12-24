@@ -4414,4 +4414,100 @@ extension SessionPortsTests {
             XCTAssertEqual(session.caption(of: p), "A picture from chapter \(chapter)")
         }
     }
+
+    // MARK: Chapter pages for joined phones (Engine/TableChapters.swift)
+
+    /// Two chapters of the same shape, the first finished, with a marker in everything other phones may not get.
+    private func tableOfTwoChapters() throws -> GameSession {
+        let first = makeSession(world: World(entries: [
+            WorldEntry(id: "kit", kind: .person, name: "Kit", known: "A ferryman.", common: true),
+            WorldEntry(id: "mira", kind: .person, name: "NOTMET", known: "", secret: "UNKNOWNCARD"),
+        ]))
+        var story = first.story
+        let opening = """
+            {kit} "The mill burns," Kit says. LATERWORDS follow.
+
+            [[options: kit]]
+            A) KITONLY
+            B) Hide
+            C) Shout
+
+            A) Run
+            B) Hide
+            C) Shout
+
+            [[scene: SCENEWORD at the mill | cast: kit, mira | place: HIDDENPLACE]]
+            """
+        for n in 1...2 {
+            store.saveMessages([.table("Begin Chapter \(n)"), DMMessage(.dm, [.text(opening)]),
+                                .table("[[secret from Ana]] Kit does this in secret: SECRETMOVE"),
+                                DMMessage(.dm, [.text("The bridge holds. MORETOLD.\n\nA) Cross\nB) Wait\nC) Swim")]),
+                                .table("B) Wait"), DMMessage(.dm, [.text("Night falls.")])],
+                               for: story, chapter: n)
+        }
+        story.chapter = 2
+        store.save(story)
+        func picture(_ chapter: Int, _ turn: Int, _ file: String, _ cast: [String], chosen: Bool = true) -> Illustration {
+            Illustration(chapter: chapter, turn: turn, scene: "SCENEWORD", cast: cast, place: "HIDDENPLACE", file: file, backend: "test", chosen: chosen)
+        }
+        store.saveIllustrations([picture(1, 0, "p1.jpg", ["kit", "mira"]), picture(1, 1, "unused.jpg", [], chosen: false),
+                                 picture(1, 1, "p3.jpg", ["mira"]), picture(2, 0, "p2.jpg", ["kit"])], for: story)
+        store.saveVisualGuide(VisualGuide(style: "", entries: [VisualEntry(key: "kit", kind: "character", name: "Kit", look: "short"),
+                                                               VisualEntry(key: "mira", kind: "character", name: "NOTMET", look: "tall")]), for: story)
+        first.story = story
+        let session = reopened(first)
+        session.updateParty { $0.players = [PartyPlayer(name: "Ana", character: "Kit", characterKey: "kit"), PartyPlayer(name: "Ben", character: "Sol")] }
+        return session
+    }
+
+    func testAJoinedPhonesChapterHoldsOnlyWhatTheTableRead() async throws {
+        let session = try tableOfTwoChapters()
+        let cards = session.worldCards(for: nil)
+        XCTAssertEqual(cards.map(\.id), ["kit"])
+        let made = await session.tableChapter(1, cards: cards)
+        let chapter = try XCTUnwrap(made)
+        XCTAssertEqual(chapter.page.scenes.map(\.file), ["p1", "p3"], "pictures go by their ids")
+        XCTAssertEqual(chapter.shows, ["p1": ["kit"]], "only cards the reader has, and nothing about the rest")
+        XCTAssertEqual(chapter.page.choices.map(\.chosen), ["B"])
+        XCTAssertEqual(chapter.page.choices.map(\.words), ["The bridge holds."], "a choice needs only its turn's first sentence")
+        let sent = String(decoding: try XCTUnwrap(TableWire.encode(.chapter(chapter))), as: UTF8.self)
+        XCTAssertTrue(sent.contains("LATERWORDS"), "the words beside a picture go whole")
+        for marker in ["SCENEWORD", "HIDDENPLACE", "KITONLY", "SECRETMOVE", "NOTMET", "UNKNOWNCARD", "mira", ".jpg"] {
+            XCTAssertFalse(sent.contains(marker), "the page tells \(marker)")
+        }
+        for (n, mark) in session.chapterMarks(cards: cards) {
+            XCTAssertEqual(n, 1)
+            XCTAssertEqual(mark.page.scenes.map(\.file), ["p1", "p3"])
+        }
+    }
+
+    func testOnlyFinishedChaptersGoToJoinedPhones() async throws {
+        let session = try tableOfTwoChapters()
+        let playing = await session.tableChapter(2, cards: [])
+        XCTAssertNil(playing, "the chapter in play")
+        let ahead = await session.tableChapter(3, cards: [])
+        XCTAssertNil(ahead)
+        XCTAssertEqual(session.chapterPictures, ["p1", "p3"])
+        XCTAssertEqual(session.tableChapters.map(\.number).sorted(), [1, 2])
+        XCTAssertEqual(session.tableChapters.first { $0.number == 1 }?.cover, "p3")
+        XCTAssertNil(session.tableChapters.first { $0.number == 2 }?.cover)
+        session.updateStory { $0.chapterComplete = true }
+        let ended = await session.tableChapter(2, cards: [])
+        XCTAssertEqual(ended?.page.scenes.map(\.file), ["p2"])
+        XCTAssertEqual(session.chapterPictures, ["p1", "p2", "p3"])
+        XCTAssertEqual(Set(session.chapterMarks(cards: []).keys), [1, 2])
+    }
+
+    /// The marks are how the host sees that a page it shared has to be made again.
+    func testAPagesMarkChangesWithItsPictures() throws {
+        let session = try tableOfTwoChapters()
+        let before = session.chapterMarks(cards: [])
+        XCTAssertEqual(session.chapterMarks(cards: []), before)
+        session.illustrations = session.illustrations.map { p in
+            guard p.file == "p1.jpg" else { return p }
+            return Illustration(chapter: 1, turn: 0, scene: p.scene, cast: p.cast, place: "", file: "again.jpg", backend: "test", chosen: true)
+        }
+        XCTAssertNotEqual(session.chapterMarks(cards: []), before)
+        XCTAssertEqual(session.chapterMarks(cards: [])[1]?.page.scenes.map(\.file), ["again", "p3"])
+    }
 }

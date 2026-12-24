@@ -58,7 +58,7 @@ struct PlayerOptions: Hashable {
     var options: [TurnOption]
 }
 
-struct TurnOption: Hashable {
+struct TurnOption: Codable, Hashable {
     var letter: String
     var text: String
 

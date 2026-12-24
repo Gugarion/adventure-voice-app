@@ -30,4 +30,67 @@ final class TableWireTests: XCTestCase {
         let set = TableVoiceSet(locked: true, narrator: voice, characters: ["mara": voice], names: ["mara": "Mara"], clips: [])
         XCTAssertEqual(try JSONDecoder().decode(TableVoiceSet.self, from: JSONEncoder().encode(set)), set)
     }
+
+    // MARK: Chapter pages on joined phones
+
+    func testOnlyAHostThatSendsChaptersIsAskedForThem() {
+        XCTAssertTrue(TableWire.hostSendsChapters(TableWire.version))
+        XCTAssertTrue(TableWire.hostSendsChapters(15))
+        XCTAssertFalse(TableWire.hostSendsChapters(14))
+        XCTAssertFalse(TableWire.hostSendsChapters(nil))
+    }
+
+    private func turn(_ n: Int) -> ChapterPages.Turn { ChapterPages.Turn(chapter: 1, turn: n) }
+
+    func testAChapterSurvivesTheTrip() throws {
+        let page = ChapterPages.Page(chapter: 1, now: false, cover: "p0", happened: ["The bridge fell."],
+                                     scenes: [ChapterPages.Scene(turn: turn(0), file: "p0", words: .init(body: "Mara waits.", speech: [SpeechMark(key: "mara", start: 0, length: 4)]))],
+                                     choices: [ChapterPages.Choice(turn: turn(0), words: "Mara waits.", options: [TurnOption(letter: "A", text: "Wait")], chosen: "A")],
+                                     highlights: ["Ana: the lone wolf"])
+        let chapter = TableChapter(page: page, speakers: ["mara": "Mara"], shows: ["p0": ["mara"]])
+        let data = try XCTUnwrap(TableWire.encode(.chapter(chapter)))
+        guard case .chapter(let back)? = TableWire.decode(data) else { return XCTFail("not read back as a chapter") }
+        XCTAssertEqual(back, chapter)
+        XCTAssertEqual(back.pictures, [TablePicture(id: "p0", chapter: 1, turn: 0, shows: ["mara"])])
+        let asked = try XCTUnwrap(TableWire.encode(.wantChapter(3)))
+        guard case .wantChapter(let n)? = TableWire.decode(asked) else { return XCTFail("not read back as a request") }
+        XCTAssertEqual(n, 3)
+    }
+
+    /// A state from an older host names no turn and no chapters, and its pictures have no place.
+    func testAnOlderHostsStateStillReads() throws {
+        var state = TableState(storyID: UUID(), title: "The Lantern Road", chapter: 2, entries: [], live: "", busy: false, seats: [], mode: .narrative,
+                               spotlight: nil, reaction: nil, you: nil, yourMove: nil, skipVote: nil)
+        state.turn = 4
+        state.chapters = [ChapterPages.Row(number: 1, now: false, cover: "p0", pictures: 2)]
+        state.pictures = [TablePicture(id: "p9", entry: 7, chapter: 2, turn: 4, shows: ["mara"])]
+        let new = try JSONEncoder().encode(state)
+        let back = try JSONDecoder().decode(TableState.self, from: new)
+        XCTAssertEqual(back.turn, 4)
+        XCTAssertEqual(back.chapters, state.chapters)
+        XCTAssertEqual(back.pictures, state.pictures)
+        var old = try XCTUnwrap(JSONSerialization.jsonObject(with: new) as? [String: Any])
+        old["turn"] = nil
+        old["chapters"] = nil
+        old["pictures"] = [["id": "p9", "entry": 7] as [String: Any]]
+        let read = try JSONDecoder().decode(TableState.self, from: JSONSerialization.data(withJSONObject: old))
+        XCTAssertNil(read.turn)
+        XCTAssertNil(read.chapters)
+        XCTAssertEqual(read.pictures, [TablePicture(id: "p9", entry: 7)])
+    }
+
+    /// A very long chapter's page still fits in one record at a table in iCloud: 150 turns, a third of them pictured.
+    func testALongChaptersPageStaysSmall() throws {
+        let words = (0..<150).map { "word\($0 % 9)" }.joined(separator: " ")
+        let speech = (0..<8).map { SpeechMark(key: "mara", start: $0 * 40, length: 30) }
+        let options = ["A", "B", "C"].map { TurnOption(letter: $0, text: "Walk on along the river until the lights are gone") }
+        let page = ChapterPages.Page(chapter: 1, now: false, cover: "p0", happened: (0..<12).map { "Line \($0): the travellers cross another bridge before dark." },
+                                     scenes: (0..<50).map { ChapterPages.Scene(turn: turn($0 * 3), file: UUID().uuidString, words: .init(body: words, speech: speech)) },
+                                     choices: (0..<150).map {
+                                         ChapterPages.Choice(turn: turn($0), words: "The river bends once more, and the lights go out.", options: options, chosen: "B",
+                                                             outcome: "The table chose B, 2 of 3 votes.")
+                                     })
+        let size = try XCTUnwrap(TableWire.encode(.chapter(TableChapter(page: page, speakers: ["mara": "Mara"])))).count
+        XCTAssertLessThan(size, CloudRules.inlineLimit, "\(size) bytes")
+    }
 }
