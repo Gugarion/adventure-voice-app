@@ -1,6 +1,6 @@
 import Foundation
 
-/// A chapter's words and highlights, read from the story's files or taken from the open story (Core/ChapterPages.swift).
+/// A chapter's words, choices and highlights, read from the story's files or taken from the open story (Core/ChapterPages.swift).
 extension ChapterPages {
     /// Reads a chapter's conversation and its share of the event log. A long chapter takes a moment: call it off the
     /// main thread. `names` are the speakers this phone may name; anyone else stays nameless, as in play.
@@ -9,6 +9,7 @@ extension ChapterPages {
         let zero = SessionZero.state(chapter: number, messages: messages, bibleWasEmpty: store.bibleWasEmpty(atStartOf: number, in: s))
         let turns = GameSession.entries(of: messages, chapter: number, zero: zero, results: [:])
         return Reading(chapter: number, words: words(turns, chapter: number, names: names, maySee: maySee),
+                       choices: choices(turns, chapter: number, maySee: maySee),
                        highlights: highlights(number, party: store.party(for: s), log: store.events(for: s), zero: zero))
     }
 
@@ -32,6 +33,33 @@ extension ChapterPages {
         return out
     }
 
+    /// The choices the whole table was given and answered in the open, in story order. A turn with options for one
+    /// player isn't here, nor one answered in secret, in a round where everyone made their own move, or by asking to
+    /// skip the moment. Read from the conversation alone, never from the event log.
+    static func choices(_ turns: [GameSession.Entry], chapter: Int, maySee: MaySee) -> [Choice] {
+        var out: [Choice] = []
+        var offered: Choice?, answered: Choice?
+        for e in turns where !e.setup {
+            if e.role == .player {
+                if e.text == GameSession.skippedMoment { offered = nil; answered = nil }
+                if answered == nil { answered = offered.flatMap { $0.answered(by: e) } }
+            } else if ChapterHandover.isOutOfCharacter(e.text) {
+                answered = nil                    // a question about the game, answered: the options still stand,
+                if !TurnParser.parse(e.text).options.isEmpty { offered = nil }     // unless it asked something back
+            } else {
+                if let answered { out.append(answered) }
+                offered = nil
+                answered = nil
+                let turn = e.parsed ?? TurnParser.parse(e.text)
+                guard turn.offersTheTable, SceneStageRules.hasWords(turn.body), let n = e.dmTurn,
+                      maySee(Turn(chapter: chapter, turn: n)) else { continue }
+                offered = Choice(turn: Turn(chapter: chapter, turn: n), words: turn.body, options: turn.options)
+            }
+        }
+        if let answered { out.append(answered) }
+        return out
+    }
+
     /// A chapter's page and its speakers for Home, where the story isn't open: all of it from the story's files. Call
     /// it off the main thread. The speakers of a story from an older build stay nameless until it has been opened
     /// once (StoryPeople).
@@ -44,6 +72,23 @@ extension ChapterPages {
                          storySoFar: StorySoFar.page(notes: store.bible(for: s)),
                          reading: read(number, of: s, store: store, names: speakers.names, maySee: maySee), maySee: maySee)
         return (found, speakers.names, speakers.sheets.mapValues { store.imageURL($0, story: s) })
+    }
+}
+
+private extension ChapterPages.Choice {
+    /// This choice with what the table did. Nil for a round of moves or a note of the app's, which choose nothing.
+    func answered(by e: GameSession.Entry) -> Self? {
+        guard !GameSession.isHiddenMove(e.text) else { return nil }
+        var c = self
+        let picked = TurnOption.picked(options, reply: e.text) ?? (e.vote ? nil : TurnOption.bare(options, reply: e.text))
+        c.chosen = picked?.letter
+        if e.vote {
+            // The option stands right above the line, so its letter is enough there.
+            c.outcome = picked.map { e.text.replacingOccurrences(of: "\($0.letter)) \($0.text)", with: $0.letter) } ?? e.text
+        } else if picked == nil {
+            c.instead = e.text
+        }
+        return c
     }
 }
 
@@ -66,12 +111,16 @@ extension GameSession {
         ChapterPages.rows(chapter: story.chapter, complete: story.chapterComplete, pictures: illustrations, maySee: maySee)
     }
 
+    /// How many choices the chapter on the Play screen lists on its page.
+    var choicesMade: Int { ChapterPages.choices(entries, chapter: story.chapter, maySee: maySee).count }
+
     /// A chapter's page as it stands now. The chapter on the Play screen has its words in memory; an earlier one's come
     /// with `reading`, and so do the highlights.
     func chapterPage(_ number: Int, reading: ChapterPages.Reading?, names: [String: String]) -> ChapterPages.Page? {
         var known = reading?.chapter == number ? reading : nil
         if number == story.chapter {
             known = ChapterPages.Reading(chapter: number, words: ChapterPages.words(entries, chapter: number, names: names, maySee: maySee),
+                                         choices: story.chapterComplete ? ChapterPages.choices(entries, chapter: number, maySee: maySee) : [],
                                          highlights: known?.highlights ?? [])
         }
         return ChapterPages.page(number, chapter: story.chapter, complete: story.chapterComplete, pictures: illustrations,

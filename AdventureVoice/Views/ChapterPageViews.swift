@@ -23,10 +23,10 @@ struct ChapterRow: View {
     }
 }
 
-/// A chapter's page: its cover, what happened, its pictures in story order and the highlights.
+/// A chapter's page: its cover, what happened, its pictures in story order, the choices made and the highlights.
 struct ChapterPageView: View {
     let page: ChapterPages.Page
-    /// Whether its words and highlights have been read. Until then an empty page doesn't say so.
+    /// Whether its words, choices and highlights have been read. Until then an empty page doesn't say so.
     var complete = true
     let picture: (String) -> URL
     var links: [NameLink] = []
@@ -40,6 +40,7 @@ struct ChapterPageView: View {
                 if let cover = page.cover { coverPicture(cover) }
                 if !page.happened.isEmpty { happened }
                 if !page.scenes.isEmpty { pictures }
+                if !page.choices.isEmpty { choices }
                 if !page.highlights.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
                         title("Highlights")
@@ -78,11 +79,7 @@ struct ChapterPageView: View {
 
     private var pictures: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                title("Pictures")
-                Text(page.scenes.count, format: .number).foregroundStyle(.theme(.quietText)).monospacedDigit()
-            }
-            .accessibilityElement(children: .combine)
+            title("Pictures", count: page.scenes.count)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: textSize >= .xxxLarge ? 1 : 3), spacing: 8) {
                 ForEach(Array(page.scenes.enumerated()), id: \.element.id) { i, scene in
                     Button { open(scene.turn) } label: {
@@ -96,8 +93,69 @@ struct ChapterPageView: View {
         }
     }
 
+    private var choices: some View {
+        LazyVStack(alignment: .leading, spacing: 20) {
+            title("Choices", count: page.choices.count)
+            ForEach(page.choices) { ChoiceTaken(choice: $0) }
+        }
+    }
+
     private func title(_ words: String) -> some View {
         Text(words).font(.title3.bold()).foregroundStyle(.theme(.text)).accessibilityAddTraits(.isHeader)
+    }
+
+    private func title(_ words: String, count: Int) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            title(words)
+            Text(count, format: .number).foregroundStyle(.theme(.quietText)).monospacedDigit()
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A choice the table was given: where it was made, the options, and the one taken or what was done instead.
+struct ChoiceTaken: View {
+    let choice: ChapterPages.Choice
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(choice.told).foregroundStyle(.theme(.text)).padding(.bottom, 4)
+            ForEach(choice.options, id: \.letter) { option($0, taken: $0.letter == choice.chosen) }
+            if let line = choice.outcome { note(line) }
+            if let move = choice.instead {
+                note("Went another way:")
+                Text(move).foregroundStyle(.theme(.text)).padding(.horizontal, 10)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func option(_ o: TurnOption, taken: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            OptionLetter(o.letter)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(o.text)
+                // At the largest text sizes it goes under the option, so the option keeps the width.
+                if taken && textSize.isAccessibilitySize { mark }
+            }
+            Spacer(minLength: 0)
+            if taken && !textSize.isAccessibilitySize { mark }
+        }
+        .foregroundStyle(.theme(taken ? .text : .quietText))
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(.theme(.accent, taken ? 0.18 : 0), in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    /// A word and a tick: which one was taken never hangs on colour alone.
+    private var mark: some View {
+        Label("Chosen", systemImage: "checkmark").font(.subheadline.bold()).fixedSize()
+    }
+
+    private func note(_ words: String) -> some View {
+        Text(words).font(.subheadline).foregroundStyle(.theme(.quietText)).padding(.horizontal, 10).padding(.top, 4)
     }
 }
 

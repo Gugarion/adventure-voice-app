@@ -22,6 +22,7 @@ struct LayoutGallery: View {
         case universeEraGone              // Update from universe when the story's era is gone, with an Undo left
         case eraPicker                    // New story's choice of era
         case chapterPage, chapterPageThin // a chapter's page: a long chapter, and one with nothing kept
+        case chapterPageNoPictures // a chapter played without pictures: what happened, its choices, highlights
         case chapterPicture               // a picture with the words it was painted for
         case chapterEnd, chapterEndSolo   // the card at a chapter's end, a joined phone's under the host's; and in solo play
         case rowActions                   // rows with their "…" button
@@ -125,11 +126,12 @@ struct LayoutGallery: View {
                         .navigationTitle("Codex")
                         .navigationBarTitleDisplayMode(.inline)
                 }
-            } else if screen == .chapterPage || screen == .chapterPageThin {
-                // A long chapter with pictures of every shape (one of them lost) and highlights; and a chapter from
-                // before anything was kept.
+            } else if screen == .chapterPage || screen == .chapterPageThin || screen == .chapterPageNoPictures {
+                // A long chapter with pictures of every shape (one of them lost), choices and highlights; a chapter
+                // from before anything was kept; and one without pictures, so its choices come first.
                 NavigationStack {
-                    ChapterPageView(page: screen == .chapterPage ? Self.chapter : ChapterPages.Page(chapter: 1, now: false),
+                    ChapterPageView(page: screen == .chapterPage ? Self.chapter : screen == .chapterPageThin
+                                        ? ChapterPages.Page(chapter: 1, now: false) : Self.chapterNoPictures,
                                     picture: Self.chapterPicture, open: { _ in })
                 }
             } else if screen == .chapterPicture {
@@ -143,7 +145,7 @@ struct LayoutGallery: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         PreviouslyRow(chapter: 11) {}
-                        ChapterEndCard(chapter: 12, cover: Self.sample(.scene), pictures: 14,
+                        ChapterEndCard(chapter: 12, cover: Self.sample(.scene), pictures: 14, choices: 9,
                                        highlights: screen == .chapterEnd ? Self.chapter.highlights : [], lookBack: {}, begin: {})
                         if screen == .chapterEnd { ChapterEndCard(chapter: 12, highlights: Self.chapter.highlights) }
                     }
@@ -588,7 +590,31 @@ struct LayoutGallery: View {
                        "The Salt Gate is shut to them.",
                        "Lord Bram offers help, at a price nobody names, and Captain Wexcombe-Hallow counts the keys twice.",
                        "Someone inside the watch house cut the portcullis chain."],
-            scenes: scenes, highlights: ["Lone wolf: Ben voted against the party 4 times", "Peacemaker: Ana changed their vote twice"])
+            scenes: scenes, choices: choices,
+            highlights: ["Lone wolf: Ben voted against the party 4 times", "Peacemaker: Ana changed their vote twice"])
+    }()
+
+    private static let chapterNoPictures = ChapterPages.Page(chapter: 3, now: false, happened: chapter.happened, choices: choices,
+                                                             highlights: chapter.highlights)
+
+    /// An option taken, votes settled three ways and a long move of the player's own.
+    private static let choices: [ChapterPages.Choice] = {
+        let gate = [TurnOption(letter: "A", text: "Talk to the guard"), TurnOption(letter: "B", text: "Climb the wall"),
+                    TurnOption(letter: "C", text: "Wait for dark, count the lanterns on the wall and slip in behind the last cart of the evening")]
+        let ford = [TurnOption(letter: "A", text: "Swim"), TurnOption(letter: "B", text: "Follow the bank north, whatever Captain Wexcombe-Hallow says about it"),
+                    TurnOption(letter: "C", text: "Turn back")]
+        func choice(_ turn: Int, _ words: String, _ options: [TurnOption], chosen: String? = nil, outcome: String? = nil,
+                    instead: String? = nil) -> ChapterPages.Choice {
+            ChapterPages.Choice(turn: .init(chapter: 3, turn: turn), words: words, options: options, chosen: chosen,
+                                outcome: outcome, instead: instead)
+        }
+        return [choice(0, "The gate is shut, and the guard won't look up.", gate, chosen: "B"),
+                choice(2, "The river runs high under the broken bridge, and the far bank is only a line of reeds in the rain.", ford,
+                       chosen: "B", outcome: "Tie: the party attempts B."),
+                choice(4, "The captain waits.", gate, outcome: "The party goes with D) Ask what the keys are worth (Ben's idea)."),
+                choice(6, "Lord Bram pours the wine himself.", ford, outcome: "The party lets the DM pick."),
+                choice(9, "The chain is cut clean through.", gate,
+                       instead: "Mira: We build a raft from the ferry's doors, leave the lantern burning on the pier so they think we're still here, and drift past the Salt Gate with the tide.")]
     }()
 
     private static let storyPage = StorySoFar.Page(

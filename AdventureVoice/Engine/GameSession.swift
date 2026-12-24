@@ -12,7 +12,8 @@ final class GameSession: ObservableObject {
         var text: String
         var parsed: ParsedTurn?
         var dmTurn: Int?               // 0-based index of this DM turn in the chapter
-        var result: ChoiceResult?      // a closed Party choice, shown as its options rather than as text
+        var vote = false               // a closed Party choice
+        var result: ChoiceResult?      // its card, shown rather than the text; kept for the chapter being played
         var fate: FateOutcome?         // the fate check drawn for this move, shown with it
         var notes: [String] = []       // the DM's short out-of-turn answers to Apply now, shown under the turn
         var setup = false              // part of session zero (SessionZero), folded away once the story begins
@@ -984,12 +985,12 @@ final class GameSession: ObservableObject {
                 return
             }
             if m.role == .table {
-                let result = text.hasPrefix("[[party choice]]")
-                    ? results[Party.resultKey(chapter: chapter, message: index)] : nil
+                let vote = text.hasPrefix("[[party choice]]")
+                let result = vote ? results[Party.resultKey(chapter: chapter, message: index)] : nil
                 let fate = m.texts.lazy.compactMap(FateCheck.outcome(inNote:)).first
                 if text.hasPrefix("[[secret from ") { afterSecretMove = true }
                 text = publicView(of: text)
-                if !text.isEmpty { out.append(Entry(id: out.count, role: .player, text: text, result: result, fate: fate, setup: setup)) }
+                if !text.isEmpty { out.append(Entry(id: out.count, role: .player, text: text, vote: vote, result: result, fate: fate, setup: setup)) }
             } else if !text.isEmpty {
                 let newTurn = afterSecretMove
                 afterSecretMove = false

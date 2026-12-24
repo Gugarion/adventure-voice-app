@@ -22,6 +22,11 @@ struct ParsedTurn: Hashable {
     var clock: String? = nil                 // a split scene's story-time countdown, "the guards return in 3 minutes"
     var stakes: FateStakes? = nil            // the next move's outcome is in doubt: the app may draw a fate check for it
 
+    /// The whole table got the same options: none written for one player, and no question put to some of them.
+    var offersTheTable: Bool {
+        !options.isEmpty && playerOptions.isEmpty && yourCall == nil && !snap && reconcile == nil
+    }
+
     /// The options for a player, found by any of their keys (character key, character or player name),
     /// or the shared ones when this turn has none for them.
     func options(for keys: [String]) -> [TurnOption] {
@@ -60,6 +65,13 @@ struct TurnOption: Hashable {
     /// The option a reply picked ("B) Run", possibly after a speaker's name), or nil for anything typed freely.
     static func picked(_ options: [TurnOption], reply: String) -> TurnOption? {
         options.first { reply.contains("\($0.letter)) \($0.text)") }
+    }
+
+    /// The option of a reply that's only its letter ("b", "B.", "Mira: B"), or nil.
+    static func bare(_ options: [TurnOption], reply: String) -> TurnOption? {
+        let said = reply.range(of: ": ", options: .backwards).map { reply[$0.upperBound...] } ?? reply[...]
+        let letter = said.trimmingCharacters(in: CharacterSet(charactersIn: " \n().")).uppercased()
+        return options.first { $0.letter == letter }
     }
 }
 

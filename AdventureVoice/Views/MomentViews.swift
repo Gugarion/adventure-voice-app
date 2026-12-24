@@ -95,12 +95,13 @@ struct MoodRow: View {
     }
 }
 
-/// The end of a chapter: its cover, how many pictures it has, the highlights of how the table played, and on the
+/// The end of a chapter: its cover, how many pictures and choices it has, the highlights of how the table played, and on the
 /// host's phone the way back into it and on to the next.
 struct ChapterEndCard: View {
     let chapter: Int
     var cover: URL? = nil
     var pictures = 0
+    var choices = 0
     let highlights: [String]
     var lookBack: (() -> Void)? = nil
     /// Nil on a joined phone: the host begins a chapter.
@@ -112,8 +113,8 @@ struct ChapterEndCard: View {
             if let cover {
                 StoredImage(url: cover, description: "The chapter's cover").aspectRatio(16.0 / 9, contentMode: .fit)
             }
-            if pictures > 0 {
-                Text(pictures == 1 ? "1 picture" : "\(pictures) pictures").font(.subheadline).foregroundStyle(.theme(.quietText))
+            if let counts = ChapterPages.counts(pictures: pictures, choices: choices) {
+                Text(counts).font(.subheadline).foregroundStyle(.theme(.quietText))
             }
             if !highlights.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {

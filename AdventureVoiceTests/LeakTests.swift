@@ -324,7 +324,8 @@ final class LeakTests: XCTestCase {
             """
         store.saveMessages([.table("Begin Chapter 1"), DMMessage(.dm, [.text(turn)]),
                             .table("[[secret from Ana]] Kit does this in secret: SECRETMOVE"), DMMessage(.dm, [.text("The bridge holds.")]),
-                            .table("Go on."), DMMessage(.dm, [.text("PRIVATETURN, for one player.")])], for: s, chapter: 1)
+                            .table("Go on."), DMMessage(.dm, [.text("PRIVATETURN, for one player.\n\nA) PRIVATEOPTION\nB) Hide\nC) Shout")]),
+                            .table("A) PRIVATEOPTION"), DMMessage(.dm, [.text("It is done.")])], for: s, chapter: 1)
         var kit = PartyPlayer(name: "Ana", character: "Kit")
         kit.inbox = [PrivateBeat(text: "PRIVATEBEAT")]
         var party = Party()
@@ -344,9 +345,10 @@ final class LeakTests: XCTestCase {
         XCTAssertEqual(page.scenes.map(\.file), ["mill.jpg", "bridge.jpg"])
         XCTAssertEqual(page.scenes[1].words?.body, "The bridge holds.", "a secret move leaves no gap in the turns")
         XCTAssertEqual(page.happened, ["Kit leaves the mill."])
+        XCTAssertEqual(page.choices, [])
         XCTAssertTrue(try XCTUnwrap(page.scenes[0].words).body.hasPrefix("The mill burns."))
         let all = String(describing: found) + page.scenes.compactMap(\.caption).joined()
-        for marker in ["SCENEWORD", "CASTWORD", "HIDDENPLACE", "KITONLY", "SECRETMOVE", "PRIVATEBEAT", "VAULTWORD", "PRIVATETURN", "private.jpg", "TRUENAME", "SECRETWORD"] {
+        for marker in ["SCENEWORD", "CASTWORD", "HIDDENPLACE", "KITONLY", "SECRETMOVE", "PRIVATEBEAT", "VAULTWORD", "PRIVATETURN", "PRIVATEOPTION", "private.jpg", "TRUENAME", "SECRETWORD"] {
             XCTAssertFalse(all.contains(marker), "the page tells \(marker)")
         }
     }

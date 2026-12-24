@@ -4353,7 +4353,9 @@ extension SessionPortsTests {
             """
         for n in 1...2 {
             store.saveMessages([.table("Begin Chapter \(n)"), DMMessage(.dm, [.text(turn)]),
-                                .table("[[secret from Ana]] Kit does this in secret: SECRETMOVE"), DMMessage(.dm, [.text("The bridge holds.")])],
+                                .table("[[secret from Ana]] Kit does this in secret: SECRETMOVE"),
+                                DMMessage(.dm, [.text("The bridge holds.\n\nA) Cross\nB) Wait\nC) Swim")]),
+                                .table("B) Wait"), DMMessage(.dm, [.text("Night falls.")])],
                                for: story, chapter: n)
         }
         story.chapter = 2
@@ -4372,7 +4374,11 @@ extension SessionPortsTests {
             for marker in ["SCENEWORD", "CASTWORD", "HIDDENPLACE", "KITONLY", "SECRETMOVE"] {
                 XCTAssertFalse(all.contains(marker), "chapter \(n) tells \(marker)")
             }
+            XCTAssertEqual(page.choices.map(\.chosen), n == 1 ? ["B"] : [], "a chapter lists its choices once it's finished")
         }
+        XCTAssertEqual(session.choicesMade, 1)
+        session.updateStory { $0.chapterComplete = true }
+        XCTAssertEqual(session.chapterPage(2, reading: nil, names: [:])?.choices.map(\.told), ["The bridge holds."])
     }
 
     /// On a phone that's passed around, a name's page shows only what the whole table knows, whatever its owner's

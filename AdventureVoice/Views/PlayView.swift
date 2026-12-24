@@ -555,7 +555,7 @@ struct PlayView: View {
         let n = session.story.chapter
         let done = session.chapterRows.last { $0.number == n }
         return ChapterEndCard(chapter: n, cover: done?.cover.map { session.imageURL(file: $0) }, pictures: done?.pictures ?? 0,
-                              highlights: session.chapterHighlights, lookBack: { codexAt = .chapter(n, picture: nil) },
+                              choices: session.choicesMade, highlights: session.chapterHighlights, lookBack: { codexAt = .chapter(n, picture: nil) },
                               begin: { session.beginNextChapter() })
     }
 

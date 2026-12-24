@@ -1,7 +1,7 @@
 import Foundation
 
 /// A chapter's page, in the Codex and from Home: its cover, what happened, each picture with the words it was painted
-/// for, and the highlights. Made from the conversation as play showed it and the pictures in use. Nothing here is
+/// for, the choices made and the highlights. Made from the conversation as play showed it and the pictures in use. Nothing here is
 /// stored, so a page can't outlive what it shows, and it can't say more than play did.
 enum ChapterPages {
     typealias Turn = RepaintRules.Turn
@@ -30,10 +30,28 @@ enum ChapterPages {
         }
     }
 
-    /// What takes a moment to read from the story's files: a chapter's words by turn, and its highlights.
+    /// A turn that offered the whole table the same options, and what was done with them.
+    struct Choice: Equatable, Identifiable {
+        let turn: Turn
+        /// The turn's words, as play showed them.
+        let words: String
+        let options: [TurnOption]
+        /// The letter of the option taken. Nil when the table did something else, or left it to the storyteller.
+        var chosen: String? = nil
+        /// How a vote was settled, in one line.
+        var outcome: String? = nil
+        /// A move of the player's own, taken instead of an option.
+        var instead: String? = nil
+        var id: Turn { turn }
+        /// The turn's first sentence, which says where the choice was made.
+        var told: String { SceneStageRules.caption(words) }
+    }
+
+    /// What takes a moment to read from the story's files: a chapter's words by turn, its choices and its highlights.
     struct Reading: Equatable {
         let chapter: Int
         var words: [Int: Words] = [:]
+        var choices: [Choice] = []
         var highlights: [String] = []
     }
 
@@ -44,8 +62,9 @@ enum ChapterPages {
         var cover: String? = nil
         var happened: [String] = []
         var scenes: [Scene] = []
+        var choices: [Choice] = []
         var highlights: [String] = []
-        var isEmpty: Bool { happened.isEmpty && scenes.isEmpty && highlights.isEmpty }
+        var isEmpty: Bool { happened.isEmpty && scenes.isEmpty && choices.isEmpty && highlights.isEmpty }
         var title: String { now ? "Pictures so far" : "Chapter \(chapter)" }
 
         /// Where a picture is on the page, from 0. Nil when it's gone.
@@ -62,11 +81,19 @@ enum ChapterPages {
 
         /// "14 pictures", or "Now, 4 pictures so far" for the chapter being played. Nil when there's nothing to say.
         var about: String? {
-            let count = pictures == 1 ? "1 picture" : "\(pictures) pictures"
+            let count = ChapterPages.count(pictures, "picture")
             if now { return pictures == 0 ? "Now" : "Now, \(count) so far" }
             return pictures == 0 ? nil : count
         }
     }
+
+    /// "12 pictures, 9 choices", for the card at a chapter's end. Nil when it has neither.
+    static func counts(pictures: Int, choices: Int) -> String? {
+        let parts = [(pictures, "picture"), (choices, "choice")].filter { $0.0 > 0 }.map { count($0.0, $0.1) }
+        return parts.isEmpty ? nil : parts.joined(separator: ", ")
+    }
+
+    private static func count(_ n: Int, _ thing: String) -> String { n == 1 ? "1 \(thing)" : "\(n) \(thing)s" }
 
     /// A look's pictures in one chapter, for its name's page.
     struct SeenIn: Equatable, Identifiable {
@@ -101,18 +128,18 @@ enum ChapterPages {
     }
 
     /// One chapter's page, or nil when the story hasn't got that far (or stepped back before it). `reading` fills in
-    /// the words and highlights once they've been read. `storySoFar` is worked out from the DM's notes, so only a
+    /// the words, choices and highlights once they've been read. `storySoFar` is worked out from the DM's notes, so only a
     /// finished chapter asks for it.
     static func page(_ number: Int, chapter: Int, complete: Bool, pictures: [Illustration],
                      storySoFar: @autoclosure () -> StorySoFar.Page, reading: Reading? = nil, maySee: @escaping MaySee) -> Page? {
         guard number >= 1, number <= chapter else { return nil }
         let used = inUse(pictures.filter { $0.chapter == number }, maySee: maySee)
-        let words = reading?.chapter == number ? reading?.words ?? [:] : [:]
-        let scenes = used.map { Scene(turn: Turn(chapter: number, turn: $0.turn), file: $0.file, words: words[$0.turn]) }
+        let read = reading?.chapter == number ? reading : nil
+        let scenes = used.map { Scene(turn: Turn(chapter: number, turn: $0.turn), file: $0.file, words: read?.words[$0.turn]) }
         guard number < chapter || complete else { return Page(chapter: number, now: true, scenes: scenes) }
         return Page(chapter: number, now: false, cover: CoverRules.chapter(number, of: used)?.file,
                     happened: storySoFar().chapters.filter { $0.chapter == number }.flatMap(\.lines),
-                    scenes: scenes, highlights: reading?.chapter == number ? reading?.highlights ?? [] : [])
+                    scenes: scenes, choices: read?.choices ?? [], highlights: read?.highlights ?? [])
     }
 
     private static func inUse(_ pictures: [Illustration], maySee: @escaping MaySee) -> [Illustration] {

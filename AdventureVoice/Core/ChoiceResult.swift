@@ -66,32 +66,38 @@ extension PartyChoice {
 
 extension PartyChoice {
     /// The short line a closed round shows when its ChoiceResult isn't there (rounds closed before results were
-    /// kept): only how it was decided, never the votes spelled out or what the DM is told to do with them.
+    /// kept, and a finished chapter's page): only how it was decided, never the votes spelled out or what the DM is
+    /// told to do with them. The rest of the message holds what players typed for the DM alone, so a line counts by
+    /// how it begins and where it stands, never by words inside it.
     static func publicSummary(_ text: String) -> String {
-        var out: [String] = []
-        for raw in text.split(separator: "\n").map(String.init) {
+        var decider: String?
+        for (i, raw) in text.split(separator: "\n").map(String.init).enumerated() {
             let line = raw.replacingOccurrences(of: "[[party choice]] ", with: "")
-            if line.hasPrefix("Tied between"), let r = line.range(of: "the party attempts ") {
-                out.append("Tie: the party attempts " + line[r.upperBound...])
+            if ["Leans from the table", "Help or hinder", "Meanwhile moves", "Table reactions"].contains(where: line.hasPrefix) { break }
+            if i == 0, line.hasPrefix("It was "), let r = line.range(of: "'s call (Spotlight)") {
+                decider = String(line[..<r.lowerBound].dropFirst("It was ".count))
+                continue
+            }
+            if line.hasPrefix("Tied between"), let r = line.range(of: "the party attempts ", options: .backwards) {
+                return "Tie: the party attempts " + line[r.upperBound...]
             } else if line.hasPrefix("The party attempts") {
-                out.append(line)
+                return "The party goes with" + line.dropFirst("The party attempts".count)
             } else if line.hasPrefix("The party lets you pick") {
-                out.append("The party lets the DM pick.")
+                return "The party lets the DM pick."
             } else if line.hasPrefix("Nobody voted") {
-                out.append("Nobody voted, so the DM picks.")
-            } else if let r = line.range(of: " didn't decide in time") {
-                let who = line[..<r.lowerBound]
-                if let lean = line.range(of: "table's leaning: ") {
-                    out.append("\(who) didn't decide, so the table's lean goes ahead: " + line[lean.upperBound...])
-                } else {
-                    out.append("\(who) didn't decide, so the DM picks for them.")
-                }
-            } else if line.hasSuffix(" lets you pick.") {
-                out.append(line.replacingOccurrences(of: " lets you pick.", with: " lets the DM pick."))
-            } else if line.contains(" chose ") && !line.hasPrefix("It was ") {
-                out.append(line)
+                return "Nobody voted, so the DM picks."
+            }
+            guard let who = decider, line.hasPrefix(who + " ") else { continue }
+            let did = line.dropFirst(who.count)
+            if did.hasPrefix(" didn't decide in time") {
+                guard let lean = did.range(of: "table's leaning: ") else { return "\(who) didn't decide, so the DM picks for them." }
+                return "\(who) didn't decide, so the table's lean goes ahead: " + did[lean.upperBound...]
+            } else if did == " lets you pick." {
+                return "\(who) lets the DM pick."
+            } else if did.hasPrefix(" chose ") {
+                return line
             }
         }
-        return out.isEmpty ? "The table decided." : out.joined(separator: " ")
+        return "The table decided."
     }
 }

@@ -4,10 +4,10 @@ import Foundation
 
 extension GameSession {
     /// What goes to the DM for players on their own time; their moves are in the party.
-    static let ownTimeRound = "The players on their own time have moved."
+    nonisolated static let ownTimeRound = "The players on their own time have moved."
 
     /// Messages that aren't a player's own words, so they aren't given back in the text box when undone.
-    static func isHiddenMove(_ text: String) -> Bool {
+    nonisolated static func isHiddenMove(_ text: String) -> Bool {
         ["[[", "Begin Chapter", "Moves this round:", "Plans for ", "Montage lines for ", "Reconciliation", ownTimeRound,
          "Everyone has reacted."]
             .contains { text.hasPrefix($0) }

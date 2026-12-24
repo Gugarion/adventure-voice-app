@@ -156,6 +156,113 @@ final class ChapterPagesTests: XCTestCase {
         XCTAssertTrue(r.highlights.isEmpty, "one player has nobody to be compared with")
     }
 
+    // MARK: Choices
+
+    private static let gate = "The gate is shut. Nobody looks up.\n\nA) Knock\nB) Climb\nC) Wait"
+
+    /// The choices on chapter 1's page, from a conversation of the players' and the storyteller's messages in turn.
+    private func choices(_ said: String..., maySee: @escaping ChapterPages.MaySee = ChapterPages.everything) -> [ChapterPages.Choice] {
+        let s = story(turns: [])
+        store.saveMessages(said.enumerated().map { i, t in i % 2 == 0 ? .table(t) : DMMessage(.dm, [.text(t)]) }, for: s, chapter: 1)
+        return ChapterPages.read(1, of: s, store: store, names: [:], maySee: maySee).choices
+    }
+
+    func testAnOptionTakenIsMarked() throws {
+        let all = choices("Begin Chapter 1", Self.gate, "Mira: B) Climb", "The wall is wet.\n\nA) Jump\nB) Hang on\nC) Shout")
+        XCTAssertEqual(all.count, 1, "nobody has answered the last turn yet")
+        let c = try XCTUnwrap(all.first)
+        XCTAssertEqual(c.told, "The gate is shut.")
+        XCTAssertEqual(c.options.map(\.text), ["Knock", "Climb", "Wait"])
+        XCTAssertEqual(c.chosen, "B")
+        XCTAssertNil(c.outcome)
+        XCTAssertNil(c.instead)
+    }
+
+    func testALetterAloneTakesItsOption() throws {
+        for said in ["b", "B.", "(B)", "Mira: B", "Mira: b) "] {
+            let c = try XCTUnwrap(choices("Begin Chapter 1", Self.gate, said, "The wall is wet.").first)
+            XCTAssertEqual(c.chosen, "B", said)
+            XCTAssertNil(c.instead, said)
+        }
+        let own = try XCTUnwrap(choices("Begin Chapter 1", Self.gate, "Mira: B, but quietly", "The wall is wet.").first)
+        XCTAssertNil(own.chosen)
+        XCTAssertEqual(own.instead, "Mira: B, but quietly", "their own words stay as said")
+    }
+
+    func testAMoveOfTheirOwnIsShownAsTheySaidIt() throws {
+        let c = try XCTUnwrap(choices("Begin Chapter 1", Self.gate, "Mira: I sing until someone opens.", "The gate opens.").first)
+        XCTAssertNil(c.chosen)
+        XCTAssertEqual(c.instead, "Mira: I sing until someone opens.")
+    }
+
+    /// The votes' cards aren't kept past their chapter, so a finished chapter goes by the message alone.
+    func testAVoteSaysHowItWasSettled() throws {
+        func vote(_ line: String) throws -> ChapterPages.Choice {
+            try XCTUnwrap(choices("Begin Chapter 1", Self.gate, "[[party choice]] The table voted.\n" + line, "On it goes.").first)
+        }
+        let plain = try vote("The party attempts B) Climb.")
+        XCTAssertEqual(plain.chosen, "B")
+        XCTAssertEqual(plain.outcome, "The party goes with B.")
+        let left = try vote("The party lets you pick.")
+        XCTAssertNil(left.chosen)
+        XCTAssertEqual(left.outcome, "The party lets the DM pick.")
+        let own = try vote("The party attempts D) Bribe them (Ben's idea).")
+        XCTAssertNil(own.chosen, "an option a player added isn't one of the storyteller's")
+        XCTAssertEqual(own.outcome, "The party goes with D) Bribe them (Ben's idea).")
+        for c in [plain, left, own] { XCTAssertNil(c.instead, "a vote never went another way") }
+    }
+
+    /// A question about the game doesn't use up the turn: its options still stand, and the next move answers them.
+    func testAQuestionAboutTheGameLeavesTheOptionsStanding() throws {
+        let all = choices("Begin Chapter 1", Self.gate, "Can I climb in the rain?", "[Yes, but slowly.]", "C) Wait", "Night falls.")
+        XCTAssertEqual(all.map(\.chosen), ["C"])
+        XCTAssertEqual(all.first?.turn.turn, 0)
+        XCTAssertEqual(choices("Begin Chapter 1", Self.gate, "Can we stop here?", "[Shall I close the chapter?\nA) Yes\nB) No\nC) Later]", "A) Yes", "Night falls."), [],
+                       "the answer was to the question about the game, not to the story's options")
+    }
+
+    func testTurnsThatWereNoChoiceForTheTableAreLeftOut() {
+        XCTAssertEqual(choices("Begin Chapter 1", "Rain falls.", "I walk on.", "The road bends."), [], "no options")
+        XCTAssertEqual(choices("Begin Chapter 1", "[[options: kit]]\nA) Knock\nB) Climb\nC) Wait\n\nThe gate is shut.", "A) Knock", "It opens."), [],
+                       "options for one player")
+        XCTAssertEqual(choices("Begin Chapter 1", "The gate is shut.\n\n[[options: kit]]\nA) Knock\nB) Climb\nA) Wait\nB) Leave\nC) Listen", "Mira: B) Leave", "It opens."), [],
+                       "some had their own")
+        XCTAssertEqual(choices("Begin Chapter 1", "The gate is shut.\n\n[[reconcile: kit, mira]] What do you make of it?\nA) Knock\nB) Climb\nC) Wait", "A) Knock", "It opens."), [],
+                       "a moment for two")
+        XCTAssertEqual(choices("Begin Chapter 1", Self.gate + "\n\n[[snap]]", "A) Knock", "It opens."), [], "one player's call")
+        XCTAssertEqual(choices("Begin Chapter 1", Self.gate, "Moves this round:\nKit: knocks\nBram: waits", "It opens."), [],
+                       "everyone made their own move")
+        XCTAssertEqual(choices("Begin Chapter 1", Self.gate, "[[skip]] Move past this.", "Morning comes."), [], "a moment someone asked to skip")
+    }
+
+    /// That someone answered in secret is itself a secret: the turn leaves no row, not even an unanswered one.
+    func testAChoiceAnsweredInSecretLeavesNoTrace() {
+        XCTAssertEqual(choices("Begin Chapter 1", Self.gate, "[[secret from Ana]] Kit does this in secret: B) Climb", "The gate opens."), [])
+    }
+
+    func testAChoiceThisReaderMayNotSeeIsLeftOut() {
+        let all = choices("Begin Chapter 1", Self.gate, "A) Knock", "It opens.\n\nA) Enter\nB) Leave\nC) Listen", "B) Leave", "The road again.",
+                          maySee: { $0.turn != 0 })
+        XCTAssertEqual(all.map(\.chosen), ["B"])
+    }
+
+    func testAFinishedChapterListsItsChoicesAndTheOneBeingPlayedDoesNot() throws {
+        let c = ChapterPages.Choice(turn: .init(chapter: 2, turn: 0), words: "The gate is shut.", options: [TurnOption(letter: "A", text: "Knock")], chosen: "A")
+        let reading = ChapterPages.Reading(chapter: 2, choices: [c])
+        XCTAssertEqual(try XCTUnwrap(page(2, chapter: 2, complete: true, reading: reading)).choices, [c])
+        XCTAssertEqual(try XCTUnwrap(page(2, chapter: 2, reading: reading)).choices, [])
+        XCTAssertEqual(try XCTUnwrap(page(1, chapter: 2, reading: reading)).choices, [], "another chapter's")
+        XCTAssertFalse(ChapterPages.Page(chapter: 2, now: false, choices: [c]).isEmpty)
+    }
+
+    func testTheCardCountsPicturesAndChoices() {
+        XCTAssertEqual(ChapterPages.counts(pictures: 12, choices: 9), "12 pictures, 9 choices")
+        XCTAssertEqual(ChapterPages.counts(pictures: 1, choices: 1), "1 picture, 1 choice")
+        XCTAssertEqual(ChapterPages.counts(pictures: 0, choices: 2), "2 choices")
+        XCTAssertEqual(ChapterPages.counts(pictures: 3, choices: 0), "3 pictures")
+        XCTAssertNil(ChapterPages.counts(pictures: 0, choices: 0))
+    }
+
     func testAChapterFromTheFilesLeavesOutLostPictures() throws {
         let s = story(turns: ["The mill burns.", "Kit runs."])
         try Data([1]).write(to: store.artDir(s).appendingPathComponent("kept.jpg"))

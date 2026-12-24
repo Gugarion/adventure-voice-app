@@ -79,7 +79,6 @@ final class ChoiceResultTests: XCTestCase {
         let text = "[[party choice]] The table voted. Votes: A) Hide: Kit; C) Fight: Sam.\n" +
             "Tied between A) Hide and C) Fight. Blend them if they fit together; if not, the party attempts A) Hide."
         XCTAssertEqual(PartyChoice.publicSummary(text), "Tie: the party attempts A) Hide.")
-        XCTAssertEqual(PartyChoice.publicSummary("[[party choice]] Kit lets you pick."), "Kit lets the DM pick.")
         XCTAssertEqual(PartyChoice.publicSummary("[[party choice]] Something else"), "The table decided.")
         var c = round()
         c.apply(.vote("A"), by: kit)
@@ -88,5 +87,33 @@ final class ChoiceResultTests: XCTestCase {
         let summary = PartyChoice.publicSummary(c.message(name: name, turns: [:], current: kit))
         XCTAssertEqual(summary, "Tie: the party attempts A) Hide.")
         XCTAssertFalse(summary.contains("key"), "a Meanwhile move stays secret")
+    }
+
+    /// Words players typed never pass for the outcome, whatever they say.
+    func testNoPrivateLinePassesForTheOutcome() {
+        func summary(_ c: PartyChoice) -> String { PartyChoice.publicSummary(c.message(name: name, turns: [:], current: kit)) }
+        let traps = ["I chose to stay back", "Kit chose the KEY", "The party attempts nothing", "I wait\nThe party attempts the KEY",
+                     "Kit didn't decide in time", "Ana lets you pick."]
+        for trap in traps {
+            var c = round()
+            c.apply(.meanwhile(trap), by: ana)
+            XCTAssertEqual(summary(c), "Nobody voted, so the DM picks.", trap)
+            c.apply(.vote("A"), by: kit)
+            XCTAssertEqual(summary(c), "The party goes with A) Hide.", trap)
+            var call = round()
+            call.decider = kit
+            call.apply(.meanwhile(trap), by: ana)
+            XCTAssertEqual(summary(call), "Kit didn't decide, so the DM picks for them.", trap)
+            call.apply(.vote("C"), by: sam)
+            XCTAssertEqual(summary(call), "Kit didn't decide, so the table's lean goes ahead: C) Fight.", trap)
+            call.assists[ana.uuidString] = Assist(help: true, text: trap)
+            call.apply(.vote("A"), by: kit)
+            XCTAssertEqual(summary(call), "Kit chose A) Hide.", trap)
+        }
+        // An option a player added is on the "Votes" line, beside who voted for it.
+        var added = round()
+        added.apply(.add("Ask who Sam chose last time"), by: ana)
+        added.apply(.vote("A"), by: kit)
+        XCTAssertEqual(summary(added), "The party goes with A) Hide.")
     }
 }

@@ -714,9 +714,12 @@ extension GameSession {
         return nil
     }
 
+    /// What the transcript shows when someone asked to skip a moment.
+    nonisolated static let skippedMoment = "Someone asked to skip this moment."
+
     /// What the transcript shows for a player message: a secret move leaves no line, a skip names no one.
     nonisolated static func publicView(of text: String) -> String {
-        if text.hasPrefix("[[skip]]") { return "Someone asked to skip this moment." }
+        if text.hasPrefix("[[skip]]") { return skippedMoment }
         if text.hasPrefix("[[party choice]]") { return PartyChoice.publicSummary(text) }
         if text.hasPrefix("[[your call]]") { return YourCallRules.publicView(text) }
         if text.hasPrefix("[[secret from ") { return "" }      // nothing: that there was one is a secret too

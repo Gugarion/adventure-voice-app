@@ -43,6 +43,7 @@ final class LayoutGalleryUITests: XCTestCase {
     func testStorySoFar() throws { try check("storySoFar") }
     func testChapterPage() throws { try check("chapterPage") }
     func testChapterPageThin() throws { try check("chapterPageThin") }
+    func testChapterPageNoPictures() throws { try check("chapterPageNoPictures") }
     func testChapterPicture() throws { try check("chapterPicture") }
     func testChapterEnd() throws { try check("chapterEnd") }
     func testChapterEndSolo() throws { try check("chapterEndSolo") }

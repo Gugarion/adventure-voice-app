@@ -9,8 +9,7 @@ extension GameSession {
     /// hinder. A Snap turn (split-second) and a check-in have no table round at all.
     func startPartyChoice() {
         guard party.isMultiplayer, party.reaction == nil, !story.chapterComplete,
-              let turn = latestDMTurn, let parsed = turn.parsed, !parsed.options.isEmpty, parsed.playerOptions.isEmpty,
-              parsed.yourCall == nil, !parsed.snap, parsed.reconcile == nil,
+              let turn = latestDMTurn, let parsed = turn.parsed, parsed.offersTheTable,
               !PartyChoice.answered(since: messages) else { return }
         let decider: UUID?
         switch party.mode {
