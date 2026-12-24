@@ -155,7 +155,7 @@ struct PreviouslyRow: View {
     var body: some View {
         Button(action: open) {
             HStack(spacing: 6) {
-                Text("Previously: Chapter \(chapter)").font(.headline)
+                FitLabel(long: "Previously: Chapter \(chapter)", short: "Chapter \(chapter)").font(.headline)
                 Image(systemName: "chevron.right").font(.caption.bold())
                 Spacer(minLength: 0)
             }

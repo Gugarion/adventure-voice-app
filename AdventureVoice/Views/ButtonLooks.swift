@@ -26,16 +26,21 @@ extension View {
 /// An icon right beside its words. A list spreads a plain `Label` over its wide icon column, which is right for a
 /// row that is one label, and wrong for a small label under a row's title or inside a button: those are `snug`.
 struct SnugLabelStyle: LabelStyle {
+    var iconLast = false
+
     func makeBody(configuration: Configuration) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 7) {
-            configuration.icon
+            if !iconLast { configuration.icon }
             configuration.title
+            if iconLast { configuration.icon }
         }
     }
 }
 
 extension LabelStyle where Self == SnugLabelStyle {
     static var snug: SnugLabelStyle { SnugLabelStyle() }
+    /// The icon after the words, for an arrow that points onward.
+    static var snugIconLast: SnugLabelStyle { SnugLabelStyle(iconLast: true) }
 }
 
 extension View {

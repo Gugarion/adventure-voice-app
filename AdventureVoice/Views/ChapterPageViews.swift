@@ -194,7 +194,8 @@ struct ChapterPictureView: View {
                     if page.scenes.count > 1 {
                         ButtonRow {
                             Button("Previous", systemImage: "chevron.left") { go(to: i - 1) }.pill().disabled(i == 0)
-                            Button("Next", systemImage: "chevron.right") { go(to: i + 1) }.pill().disabled(i == page.scenes.count - 1)
+                            Button("Next", systemImage: "chevron.right") { go(to: i + 1) }.labelStyle(.snugIconLast).pill()
+                                .disabled(i == page.scenes.count - 1)
                         }
                     }
                     if let words = scene.words {
