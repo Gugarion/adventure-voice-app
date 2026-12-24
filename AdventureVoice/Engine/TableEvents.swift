@@ -5,6 +5,7 @@ extension GameSession {
     func logEvent(_ kind: TableEvent.Kind, player: UUID?, _ text: String, detail: String? = nil, turn: Int? = nil) {
         let e = TableEvent(chapter: story.chapter, turn: turn ?? messages.count, kind: kind, player: player, text: text, detail: detail)
         store.saveEvents(TableLog.appending(e, to: store.events(for: story)), for: story)
+        logVersion += 1
     }
 
     /// A player's move, with the option letter it picked from the latest DM turn, if any.
@@ -34,6 +35,7 @@ extension GameSession {
     /// A turn that failed takes its move out of the log again.
     func unlogTurn(from turn: Int) {
         store.saveEvents(TableLog.steppedBack(store.events(for: story), chapter: story.chapter, turn: turn), for: story)
+        logVersion += 1
     }
 
     /// The story stepped back to `turn` messages into `chapter`: the events from then on go, and the undo is noted.
@@ -41,5 +43,6 @@ extension GameSession {
         var log = TableLog.steppedBack(store.events(for: story), chapter: chapter, turn: turn)
         log = TableLog.appending(TableEvent(chapter: chapter, turn: turn, kind: .undo, player: party.hostID, text: label, detail: reason), to: log)
         store.saveEvents(log, for: story)
+        logVersion += 1
     }
 }

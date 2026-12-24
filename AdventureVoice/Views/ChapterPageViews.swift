@@ -40,7 +40,12 @@ struct ChapterPageView: View {
                 if let cover = page.cover { coverPicture(cover) }
                 if !page.happened.isEmpty { happened }
                 if !page.scenes.isEmpty { pictures }
-                CrawlCard(chapter: page.chapter, awards: page.highlights)
+                if !page.highlights.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        title("Highlights")
+                        HighlightLines(lines: page.highlights).foregroundStyle(.theme(.text))
+                    }
+                }
                 if page.isEmpty && complete {
                     Text(page.now ? "Its pictures show here as they're painted." : "Nothing was kept for this chapter.")
                         .foregroundStyle(.theme(.quietText))

@@ -8,11 +8,15 @@ extension ChapterPages {
         let messages = store.messages(for: s, chapter: number)
         let zero = SessionZero.state(chapter: number, messages: messages, bibleWasEmpty: store.bibleWasEmpty(atStartOf: number, in: s))
         let turns = GameSession.entries(of: messages, chapter: number, zero: zero, results: [:])
-        let party = store.party(for: s), log = store.events(for: s)
-        // The highlights compare the players with each other, and a chapter the log has partly dropped would be told wrong.
-        let highlights = party.isMultiplayer && Crawl.holds(log, chapter: number)
-            ? Crawl.awards(SessionZero.chapterEvents(log, chapter: number, state: zero), chapter: number) { party.player($0)?.name } : []
-        return Reading(chapter: number, words: words(turns, chapter: number, names: names, maySee: maySee), highlights: highlights)
+        return Reading(chapter: number, words: words(turns, chapter: number, names: names, maySee: maySee),
+                       highlights: highlights(number, party: store.party(for: s), log: store.events(for: s), zero: zero))
+    }
+
+    /// How the table played a chapter. None in solo play, since they compare the players with each other, and none for
+    /// a chapter the log has partly dropped, which would be told wrong.
+    static func highlights(_ number: Int, party: Party, log: [TableEvent], zero: SessionZero.State) -> [String] {
+        guard party.isMultiplayer, Crawl.holds(log, chapter: number) else { return [] }
+        return Crawl.awards(SessionZero.chapterEvents(log, chapter: number, state: zero), chapter: number) { party.player($0)?.name }
     }
 
     /// The words of each turn of the story, by turn. The setup's talk isn't the story, so its turns have none here.

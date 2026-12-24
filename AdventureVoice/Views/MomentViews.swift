@@ -95,21 +95,73 @@ struct MoodRow: View {
     }
 }
 
-/// The end-of-chapter Crawl: a few light awards from how the table played.
-struct CrawlCard: View {
+/// The end of a chapter: its cover, how many pictures it has, the highlights of how the table played, and on the
+/// host's phone the way back into it and on to the next.
+struct ChapterEndCard: View {
     let chapter: Int
-    let awards: [String]
+    var cover: URL? = nil
+    var pictures = 0
+    let highlights: [String]
+    var lookBack: (() -> Void)? = nil
+    /// Nil on a joined phone: the host begins a chapter.
+    var begin: (() -> Void)? = nil
 
     var body: some View {
-        if !awards.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
-                Label("Chapter \(chapter) highlights", systemImage: "trophy").font(.headline)
-                ForEach(awards, id: \.self) { Text($0).font(.callout) }
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Chapter \(chapter) is done").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+            if let cover {
+                StoredImage(url: cover, description: "The chapter's cover").aspectRatio(16.0 / 9, contentMode: .fit)
             }
-            .padding()
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.theme(.accent, 0.12), in: RoundedRectangle(cornerRadius: 14))
+            if pictures > 0 {
+                Text(pictures == 1 ? "1 picture" : "\(pictures) pictures").font(.subheadline).foregroundStyle(.theme(.quietText))
+            }
+            if !highlights.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Label("Highlights", systemImage: "trophy").font(.headline)
+                    HighlightLines(lines: highlights)
+                }
+            }
+            if let begin {
+                ButtonRow {
+                    if let lookBack { Button("Look back", action: lookBack).pill() }
+                    Button("Begin Chapter \(chapter + 1)", action: begin).pill(prominent: true)
+                }
+            } else {
+                Text("Chapter \(chapter + 1) starts when the host begins it.").font(.subheadline).foregroundStyle(.theme(.quietText))
+            }
         }
+        .padding()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.theme(.accent, 0.12), in: RoundedRectangle(cornerRadius: 14))
+    }
+}
+
+/// A few light awards from how the table played a chapter (Core/Crawl.swift).
+struct HighlightLines: View {
+    let lines: [String]
+
+    var body: some View {
+        ForEach(lines, id: \.self) { Text($0).font(.callout) }
+    }
+}
+
+/// The row a new chapter starts with: a way back to the one before it.
+struct PreviouslyRow: View {
+    let chapter: Int
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: 6) {
+                Text("Previously: Chapter \(chapter)").font(.headline)
+                Image(systemName: "chevron.right").font(.caption.bold())
+                Spacer(minLength: 0)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .oneLine()
+        .foregroundStyle(.theme(.quietText))
     }
 }
 

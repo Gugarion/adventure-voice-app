@@ -103,6 +103,8 @@ final class GameSession: ObservableObject {
     var awaited: Set<UUID> = []
     @Published var privateScreen: PrivateScreen?             // pass-the-phone screen for one player
     @Published var turnRunning = false          // a DM turn is on its way (it can be cancelled)
+    var logVersion = 0                          // counts changes to the event log (TableEvents.swift)
+    var lastHighlights: (from: HighlightsSource, lines: [String])?      // the last ones read (MomentSession.swift)
     @Published var pendingSend: String?         // a spoken reply waiting a moment before it goes
     @Published var pendingSecondsLeft = 0
     @Published var listenSoon = false            // automatic listening is about to start

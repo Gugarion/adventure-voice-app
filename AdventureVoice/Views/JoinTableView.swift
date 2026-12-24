@@ -379,7 +379,7 @@ struct GuestPlayView: View {
                                 }
                                 entryView(e, sheets: sheets, links: links, replies: replies)
                             }
-                            if let crawl = state.crawl { CrawlCard(chapter: state.chapter, awards: crawl) }
+                            if let crawl = state.crawl { ChapterEndCard(chapter: state.chapter, highlights: crawl) }
                             if !state.live.isEmpty {
                                 TurnText(text: state.live, speech: state.liveSpeech ?? [], names: state.speakers ?? [:], sheets: sheets,
                                          narrator: guest.narrator, active: false)

@@ -902,7 +902,7 @@ extension GameSession {
         state.picturesOn = settings.autoIllustrate && settings.backendKind.isAutomatic
         state.takeBack = playerID.map { canUndo && lastMove(by: $0) != nil }
         state.mood = party.tableMood && !party.mood.isEmpty ? party.mood : nil
-        if story.chapterComplete, phase != .thinking { state.crawl = crawlAwards }
+        if story.chapterComplete, phase != .thinking { state.crawl = chapterHighlights }
         state.reconciling = pendingReconcile?.players.map(\.id)
         if let id = playerID, let i = party.interviews[id.uuidString] {
             state.interview = i.lines.map { InterviewLine(dm: $0.dm, text: $0.dm ? LobbyRules.visible($0.text) : $0.text) }

@@ -215,6 +215,9 @@ struct PlayView: View {
                                           invite: { showInvite = true }, start: { session.startFromLobby() })
                                     .tourSpot(.invite, active: !session.party.isMultiplayer)   // else it's in the players' row
                             }
+                            if session.story.chapter > 1 {
+                                PreviouslyRow(chapter: session.story.chapter - 1) { codexAt = .chapter(session.story.chapter - 1, picture: nil) }
+                            }
                             // Session zero isn't part of Chapter 1: once the story begins it folds away under its own heading.
                             let setup = GameSession.setupEntries(session.entries)
                             if !setup.isEmpty {
@@ -232,14 +235,9 @@ struct PlayView: View {
                             } else if session.phase == .thinking {
                                 ProgressView("The DM is thinking...").id("live")
                             }
-                            if session.awaitingNextChapter && session.phase != .thinking && session.party.isMultiplayer {
-                                CrawlCard(chapter: session.story.chapter, awards: session.crawlAwards)
-                            }
-                            if session.awaitingNextChapter && session.phase == .idle {
-                                Button("Begin Chapter \(session.story.chapter + 1)") { session.beginNextChapter() }
-                                    .pill(prominent: true)
-                                    .frame(maxWidth: .infinity)
-                            }
+                            // The whole of it once the turn is in: the last lines may still be read aloud, and beginning
+                            // the next chapter stops them.
+                            if session.awaitingNextChapter && !session.turnRunning { chapterEnd }
                             Color.clear.frame(height: 1).id("bottom")
                         }
                         .padding()
@@ -553,6 +551,14 @@ struct PlayView: View {
     }
 
     /// Nobody can join the tutorial story: the menu's Invite and Players say so instead.
+    private var chapterEnd: some View {
+        let n = session.story.chapter
+        let done = session.chapterRows.last { $0.number == n }
+        return ChapterEndCard(chapter: n, cover: done?.cover.map { session.imageURL(file: $0) }, pictures: done?.pictures ?? 0,
+                              highlights: session.chapterHighlights, lookBack: { codexAt = .chapter(n, picture: nil) },
+                              begin: { session.beginNextChapter() })
+    }
+
     /// Opens what a tapped notice names. A scene's picture opens at its turn in this chapter, or on its page in the
     /// Codex when it's from an earlier one; anything gone since opens the list it was in.
     private func open(_ link: NoticeLink) {

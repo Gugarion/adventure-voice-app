@@ -101,11 +101,20 @@ extension GameSession {
         updateParty { $0.mood[id.uuidString] = list }
     }
 
-    /// The Crawl for the chapter that just ended.
-    var crawlAwards: [String] {
-        let roster = party
-        let log = SessionZero.chapterEvents(store.events(for: story), chapter: story.chapter, state: sessionZero)   // not the setup's votes
-        return Crawl.awards(log, chapter: story.chapter) { id in roster.player(id)?.name }
+    /// The highlights of the chapter on the Play screen, for the card at its end here and on joined phones. They're
+    /// asked for with every change on screen, so the log is read again only when it or the players changed.
+    var chapterHighlights: [String] {
+        let from = HighlightsSource(chapter: story.chapter, log: logVersion, players: party.players.map { [$0.id.uuidString, $0.name] })
+        if let last = lastHighlights, last.from == from { return last.lines }
+        let lines = ChapterPages.highlights(story.chapter, party: party, log: store.events(for: story), zero: sessionZero)
+        lastHighlights = (from, lines)
+        return lines
+    }
+
+    struct HighlightsSource: Equatable {
+        let chapter: Int
+        let log: Int
+        let players: [[String]]
     }
 }
 

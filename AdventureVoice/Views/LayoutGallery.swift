@@ -23,6 +23,7 @@ struct LayoutGallery: View {
         case eraPicker                    // New story's choice of era
         case chapterPage, chapterPageThin // a chapter's page: a long chapter, and one with nothing kept
         case chapterPicture               // a picture with the words it was painted for
+        case chapterEnd, chapterEndSolo   // the card at a chapter's end, a joined phone's under the host's; and in solo play
         case rowActions                   // rows with their "…" button
         case namePage, namePageGuest      // a name's page on the host's phone and on a joined phone
         case groupPage                    // a house's page: no look, but the designs its people share
@@ -137,6 +138,16 @@ struct LayoutGallery: View {
                     ChapterPictureView(page: Self.chapter, start: Self.chapter.scenes[1].turn, names: PlayStageSample.speakers,
                                        sheets: ["mira": Self.sample(.sheet), "captain": Self.sample(.sheet)],
                                        picture: Self.chapterPicture)
+                }
+            } else if screen == .chapterEnd || screen == .chapterEndSolo {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        PreviouslyRow(chapter: 11) {}
+                        ChapterEndCard(chapter: 12, cover: Self.sample(.scene), pictures: 14,
+                                       highlights: screen == .chapterEnd ? Self.chapter.highlights : [], lookBack: {}, begin: {})
+                        if screen == .chapterEnd { ChapterEndCard(chapter: 12, highlights: Self.chapter.highlights) }
+                    }
+                    .padding()
                 }
             } else if screen == .storySoFar {
                 // The Story so far page: about this story, chapters, where things stand, open threads and a
@@ -386,7 +397,7 @@ struct LayoutGallery: View {
             // longest step, with an outlined spot under them.
             ForEach(Self.tourCards, id: \.self) { run in TourCard(run: run) }
         case .play, .playNoPicture, .playGroup, .playSpeakers, .playJoined, .longChapter, .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .namePage, .namePageGuest, .groupPage, .placeViews, .lookWindows, .rowWindows, .tableRules, .tableRulesGuest, .tableRulesWizard, .codex, .codexGuest, .storySoFar,
-             .privacy, .statsQuestion, .sharedScreen, .themes, .themeEditor, .storyTheme, .home, .homeFirst, .homeAll, .welcome, .chapterPage, .chapterPageThin, .chapterPicture, .universe, .universeUpdate, .universeEraGone, .eraPicker, .rowActions:
+             .privacy, .statsQuestion, .sharedScreen, .themes, .themeEditor, .storyTheme, .home, .homeFirst, .homeAll, .welcome, .chapterPage, .chapterPageThin, .chapterPicture, .chapterEnd, .chapterEndSolo, .universe, .universeUpdate, .universeEraGone, .eraPicker, .rowActions:
             EmptyView()
         }
     }
