@@ -280,6 +280,68 @@ final class SessionPortsTests: XCTestCase {
         XCTAssertEqual(store.failedSheets(for: session.story), [])
     }
 
+    /// A sheet that failed gets another try as the same job; one whose words changed meanwhile is a new sheet, so its
+    /// tries start over.
+    func testAFailedSheetGetsAnotherTryWithTheWordsOfNow() {
+        let session = makeSession()
+        saveLooks(session, [["key": "kit", "kind": "character", "name": "Kit", "look": "a thin squire"]])
+        session.artJobs = [PendingArt(key: "kit", look: "a thin squire")]
+        let first = session.notePaintedFrom(session.artJobs[0])
+        XCTAssertNotNil(first.paintedFrom)
+        XCTAssertEqual(session.artJobs, [first], "kept with the job")
+        XCTAssertEqual(session.sheetFate(first, writing: false, uneven: false, mended: false), .keep)
+
+        guard case .again(let second) = session.sheetFate(first, writing: false, uneven: true, mended: false) else { return XCTFail("no second try") }
+        XCTAssertEqual(second.repaints, 1)
+        session.artJobs = [second]
+        XCTAssertEqual(session.notePaintedFrom(second).repaints, 1, "the same words, so the count goes on")
+
+        var third = second.again()
+        session.artJobs = [third]
+        XCTAssertEqual(session.sheetFate(third, writing: false, uneven: true, mended: true), .giveUp)
+        XCTAssertEqual(session.sheetFate(third, writing: true, uneven: false, mended: true), .keep)
+
+        saveLooks(session, [["key": "kit", "kind": "character", "name": "Kit", "look": "a stout squire"]])
+        guard case .again(let fresh) = session.sheetFate(third, writing: false, uneven: true, mended: true) else { return XCTFail("given up on its old words") }
+        XCTAssertNil(fresh.repaints)
+        XCTAssertNil(fresh.paintedFrom)
+        third = session.notePaintedFrom(third)
+        XCTAssertNil(third.repaints, "changed while it waited for its next try")
+        XCTAssertEqual(third.look, "a stout squire")
+    }
+
+    /// A failed sheet nobody needs any more is let go without a word.
+    func testAFailedSheetNobodyNeedsIsLetGo() {
+        let session = makeSession()
+        saveLooks(session, [["key": "kit", "kind": "character", "name": "Kit", "look": "a thin squire"]])
+        let job = PendingArt(key: "kit", look: "a thin squire"), other = PendingArt(key: "kit", look: "a stout squire")
+        session.artJobs = [job, other]
+        XCTAssertEqual(session.sheetFate(job, writing: false, uneven: true, mended: false), .drop, "the same sheet is on the list already")
+        XCTAssertEqual(session.sheetFate(job, writing: false, uneven: false, mended: false), .keep, "a good one is used all the same")
+        var ofAChange = PendingArt(key: "kit")
+        ofAChange.layer = "fever"
+        session.artJobs = [job, ofAChange]
+        guard case .again = session.sheetFate(job, writing: false, uneven: true, mended: false) else { return XCTFail("another picture isn't its twin") }
+        XCTAssertEqual(session.sheetFate(ofAChange, writing: false, uneven: true, mended: false), .drop, "that change is gone")
+        XCTAssertEqual(session.sheetFate(PendingArt(key: "nobody"), writing: false, uneven: true, mended: false), .drop)
+    }
+
+    /// The note names the change whose sheet failed, and never tells of a secret one.
+    func testTheNoteAboutAFailedSheetKeepsSecrets() {
+        let session = makeSession()
+        saveLooks(session, [["key": "kit", "kind": "character", "name": "Kit", "look": "a thin squire"]])
+        guard let i = session.visualGuide.entries.firstIndex(where: { $0.key == "kit" }) else { return XCTFail("no look") }
+        var curse = LookLayer(id: "curse", label: "Cursed", type: .curse, start: StoryMoment(chapter: 1), paint: .onTop, text: "black veins")
+        curse.secret = true
+        session.visualGuide.entries[i].layers = [LookLayer(id: "fever", label: "Fever", type: .illness, start: StoryMoment(chapter: 1),
+                                                           paint: .onTop, text: "pale and sweating"), curse]
+        XCTAssertEqual(session.failedSheetNotice("kit", layer: nil), "Kit's new reference sheet didn't come out right, so it wasn't kept.")
+        XCTAssertEqual(session.failedSheetNotice("kit", layer: "fever"), "Kit's new sheet for \"Fever\" didn't come out right, so it wasn't kept.")
+        XCTAssertNil(session.failedSheetNotice("kit", layer: "curse"))
+        XCTAssertNil(session.failedSheetNotice("kit", layer: "gone"))
+        XCTAssertNil(session.failedSheetNotice("nobody", layer: nil))
+    }
+
     /// A design taken off a name comes off its world entry too: pictures follow the world's links, so one left behind
     /// kept painting the design.
     func testADesignTakenOffIsNoLongerPainted() {

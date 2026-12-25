@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 /// Runs one story: the conversation with Claude, narration, hands-free listening and illustrations.
 @MainActor
@@ -315,6 +318,9 @@ final class GameSession: ObservableObject {
     @Published var sheetDrafts: [String: SheetDraft] = [:]   // new sheets the host compares before use (SheetFixes.swift)
     @Published var fixingSheets: Set<String> = []             // fixes the asking model is reading the sheet for
     @Published var failedSheets: [FailedSheet] = []           // sheets that failed the picture check (FailedSheets.swift)
+    #if canImport(CoreGraphics)
+    var rejectedSheets: [UUID: CGImage] = [:]  // sheets set aside for their background, by the job that edits them; never stored
+    #endif
     var reimagining: Set<String> = []          // looks a player asked to fix: the DM's next change brings the redraw card
     @Published var wakingPC = false           // the PC helper is starting ComfyUI
     @Published var pcUnreachable = false      // the last try couldn't reach the PC: pictures wait for it (PCReachRules)

@@ -45,6 +45,16 @@ final class PictureCheckRulesTests: XCTestCase {
         XCTAssertTrue(PictureCheckRules.isUneven(share(picture([(150..<300, 0..<200)], [60, 60, 70]))), "a dark panel behind one half")
     }
 
+    func testWhereTheLineIsDrawn() {
+        let ground: [UInt8] = [200, 200, 200]
+        func half(_ v: UInt8) -> Double { share(picture([(0..<100, 0..<200)], [v, v, v], on: ground)) }
+        XCTAssertEqual(half(164), 0, "a shade of 36 is still the same background")
+        XCTAssertGreaterThan(half(163), 0, "one more isn't")
+        XCTAssertFalse(PictureCheckRules.isUneven(PictureCheckRules.unevenLimit), "a sheet right on the limit passes")
+        XCTAssertFalse(PictureCheckRules.isUneven(0.193), "the least plain of the good sheets")
+        XCTAssertTrue(PictureCheckRules.isUneven(0.243), "a painted forge")
+    }
+
     func testAPictureTooSmallToReadPasses() {
         XCTAssertEqual(PictureCheckRules.unevenness([], width: 300, height: 200), 0)
         XCTAssertEqual(PictureCheckRules.unevenness([UInt8](repeating: 9, count: 100 * 50 * 4), width: 100, height: 50), 0)
@@ -69,6 +79,17 @@ final class PictureCheckRulesTests: XCTestCase {
         XCTAssertEqual(after(2, writing: true, uneven: true), .giveUp)
     }
 
+    /// A sheet whose background was edited is used once that's plain: painted anew it would get its scenery back.
+    func testAnEditedSheetIsCheckedAgain() {
+        func after(_ done: Int, writing: Bool = false, uneven: Bool = false) -> PictureCheckRules.Outcome {
+            PictureCheckRules.outcome(writing: writing, uneven: uneven, done: done, plate: false, mended: true)
+        }
+        XCTAssertEqual(after(1), .keep)
+        XCTAssertEqual(after(1, writing: true), .keep)
+        XCTAssertEqual(after(1, uneven: true), .repaint, "edited once more")
+        XCTAssertEqual(after(2, uneven: true), .giveUp)
+    }
+
     func testTheTryIsNamed() {
         XCTAssertNil(PictureCheckRules.tryName(repaints: nil))
         XCTAssertNil(PictureCheckRules.tryName(repaints: 0))
@@ -80,6 +101,9 @@ final class PictureCheckRulesTests: XCTestCase {
         var job = PendingArt(key: "wren", look: "a small girl")
         job.layer = "fever"
         job.plate = .turnaround
+        job.viewLabel = "gate"
+        job.fromPicture = "photo.png"
+        job.paintedFrom = "mark"
         job.promptID = "p1"
         job.sent = Date()
         let again = job.again()
@@ -91,8 +115,27 @@ final class PictureCheckRulesTests: XCTestCase {
         XCTAssertEqual(again.look, "a small girl")
         XCTAssertEqual(again.layer, "fever")
         XCTAssertEqual(again.plate, .turnaround)
+        XCTAssertEqual(again.viewLabel, "gate")
+        XCTAssertEqual(again.fromPicture, "photo.png")
+        XCTAssertEqual(again.paintedFrom, "mark")
         XCTAssertEqual(again.repaints, 1)
         XCTAssertEqual(again.again().repaints, 2)
+    }
+
+    /// A list saved by an earlier build still loads, with the count it kept under another name left out.
+    func testAPictureSavedByAnEarlierBuildStillLoads() throws {
+        var job = PendingArt(key: "wren", look: "a small girl")
+        job.repaints = 1
+        job.paintedFrom = "mark"
+        var saved = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(job)) as? [String: Any])
+        saved["repaints"] = nil
+        saved["paintedFrom"] = nil
+        saved["textRepaints"] = 1
+        let old = try JSONDecoder().decode(PendingArt.self, from: JSONSerialization.data(withJSONObject: saved))
+        XCTAssertEqual(old.id, job.id)
+        XCTAssertEqual(old.key, "wren")
+        XCTAssertNil(old.repaints)
+        XCTAssertNil(old.paintedFrom)
     }
 
     // MARK: Remembering a sheet that was given up

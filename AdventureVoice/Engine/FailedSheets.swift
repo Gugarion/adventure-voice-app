@@ -1,7 +1,8 @@
 import Foundation
 
-// Character sheets that failed the picture check every time (Core/PictureCheckRules.swift). They're remembered with
-// the story, so they aren't painted again at every start, and the look's page says so and offers "Paint again".
+// What happens to a character sheet that fails the picture check (Core/PictureCheckRules.swift). One that failed every
+// time is remembered with the story, so it isn't painted again at every start, and the look's page says so and offers
+// "Paint again".
 extension GameSession {
     /// The failed sheet of a look, or of one of its changes, while the record still counts.
     func failedSheet(_ key: String, layer: String? = nil) -> FailedSheet? {
@@ -28,6 +29,60 @@ extension GameSession {
         let kept = store.failedSheets(for: story)
         failedSheets = kept.filter(stillHolds)
         if failedSheets != kept { store.saveFailedSheets(failedSheets, for: story) }
+    }
+
+    // MARK: A sheet that failed just now
+
+    /// What a sheet would be painted from now, as one mark; nil when the look or the change is gone.
+    func sheetMark(_ key: String, layer: String?) -> String? {
+        paintedFrom(key, layer: layer).map { FailedSheet.mark(look: $0.look, style: visualGuide.style) + "|" + ($0.picture ?? "") }
+    }
+
+    /// Notes on a sheet's job what it's painted from, right before its words are made. If that changed since its last
+    /// try, it's a new sheet: its tries start over.
+    func notePaintedFrom(_ job: PendingArt) -> PendingArt {
+        guard let key = job.key, job.fix == nil, job.draft != true, job.plate == nil || job.plate == .turnaround,
+              let i = artJobs.firstIndex(where: { $0.id == job.id }), let now = sheetMark(key, layer: job.layer) else { return job }
+        if let before = artJobs[i].paintedFrom, before != now { artJobs[i].repaints = nil }
+        artJobs[i].paintedFrom = now
+        if artJobs[i].look != nil { artJobs[i].look = visualGuide.entry(key)?.look }
+        return artJobs[i]
+    }
+
+    enum SheetFate: Equatable {
+        case keep, drop, giveUp
+        case again(PendingArt)
+    }
+
+    /// What becomes of a checked sheet or plate. One that failed is let go when its look or change is gone, or when
+    /// another job paints the same picture; and when its words, style or pictures changed meanwhile, its tries start over.
+    func sheetFate(_ job: PendingArt, writing: Bool, uneven: Bool, mended: Bool) -> SheetFate {
+        let outcome = PictureCheckRules.outcome(writing: writing, uneven: uneven, done: job.repaints ?? 0,
+                                                plate: job.plate != nil, mended: mended)
+        if outcome == .keep { return .keep }
+        guard outcome != .drop, let key = job.key, let now = sheetMark(key, layer: job.layer), !hasTwin(job) else { return .drop }
+        if let before = job.paintedFrom, before != now {
+            var new = job.again()
+            new.repaints = nil
+            new.paintedFrom = nil
+            return .again(new)
+        }
+        return outcome == .repaint ? .again(job.again()) : .giveUp
+    }
+
+    private func hasTwin(_ job: PendingArt) -> Bool {
+        artJobs.contains {
+            $0.id != job.id && $0.key == job.key && $0.layer == job.layer && $0.plate == job.plate && $0.viewLabel == job.viewLabel
+                && $0.fromPicture == job.fromPicture && $0.fix == nil && $0.draft != true
+        }
+    }
+
+    /// The host's note about a sheet that was given up. None about a look or a change they don't know of.
+    func failedSheetNotice(_ key: String, layer id: String?) -> String? {
+        guard let e = hostLooks.first(where: { $0.key == key }) else { return nil }
+        guard let id else { return "\(e.name)'s new reference sheet didn't come out right, so it wasn't kept." }
+        guard let l = visualGuide.entry(key)?.layers?.first(where: { $0.id == id }), l.secret != true else { return nil }
+        return "\(e.name)'s new sheet for \"\(l.label)\" didn't come out right, so it wasn't kept."
     }
 
     private func stillHolds(_ f: FailedSheet) -> Bool {

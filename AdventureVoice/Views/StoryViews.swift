@@ -33,7 +33,7 @@ struct LookChecksView: View {
         let looks = session.hostLooks
         let loose = session.visualGuide.looseDesigns(in: session.world, among: looks)
         let marked = looks.filter { session.lookTip($0.key) != nil || session.sheetDrafts[$0.key] != nil || session.paintingSheets.contains($0.key)
-            || session.sheetFailed($0.key) }
+            || session.failedSheetNote($0) != nil }
         NavigationStack {
             List {
                 Section {
@@ -142,7 +142,7 @@ struct LookRow: View {
     var tips: Int? = nil
     var painting = false
     var draft = false                   // a new sheet waits for the host to compare (SheetFixes.swift)
-    var failed = false                  // its last sheet failed the picture check (FailedSheets.swift)
+    var failed: String? = nil           // what it says when a sheet failed the picture check (FailedSheets.swift)
     var picture: URL? = nil
 
     /// The size of a character sheet (1248 by 832) at the height of a row's first two lines.
@@ -156,7 +156,7 @@ struct LookRow: View {
                 tips: session.lookTip(e.key)?.tips.count,
                 painting: session.paintingSheets.contains(e.key),
                 draft: session.sheetDrafts[e.key] != nil,
-                failed: session.sheetFailed(e.key),
+                failed: session.failedSheetNote(e),
                 picture: e.referenceImage.map { StoryStore.shared.imageURL($0, story: session.story) })
     }
 
@@ -178,8 +178,8 @@ struct LookRow: View {
                 } else if draft {
                     Label("New sheet to compare", systemImage: "square.on.square")
                         .font(.caption2.bold()).foregroundStyle(.theme(.accent))
-                } else if failed {
-                    Label("Its sheet didn't come out right", systemImage: "exclamationmark.triangle")
+                } else if let failed {
+                    Label(failed, systemImage: "exclamationmark.triangle")
                         .font(.caption2.bold()).foregroundStyle(.theme(.alert))
                 }
             }
@@ -313,7 +313,7 @@ struct LookEditor: View {
                         } else if session.canMakeSheets {
                             let failed = session.sheetFailed(entry.key)
                             if failed {
-                                SheetFailedRows(hasOlder: current?.sheet == true) {
+                                SheetFailedRows(hasOlder: current?.referenceImage != nil) {
                                     if session.phoneHoldsPictures { return windows.explainHeld(.pictures) }
                                     session.updateLook(key: entry.key, look: look)
                                     session.paintAgain(entry.key)

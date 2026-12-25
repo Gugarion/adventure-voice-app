@@ -4,17 +4,18 @@ import CoreGraphics
 #endif
 
 /// Checks on a finished sheet or plate before it's used: writing in it (TextCheckRules), and for a character sheet
-/// from the PC a background that isn't plain. A picture that fails is painted again with a new seed, at most
-/// `repaints` times.
+/// from the PC a background that isn't plain. A picture with writing is painted again with a new seed; a sheet with a
+/// painted background is edited, since the words that brought the scenery bring it back every time. At most
+/// `repaints` tries more, each checked like the first.
 enum PictureCheckRules {
     static let repaints = 2
 
     // MARK: The background
 
     /// A character sheet's top edge and upper sides are plain background. More than this share of them off the usual
-    /// colour means a painted scene, a floor or a panel behind the figure. (Measured on 524 marked sheets: good ones
-    /// stay under .20, bad ones start at .42.)
-    static let unevenLimit = 0.25
+    /// colour means a painted scene, a floor or a panel behind the figure. (Measured on 524 marked sheets and 33
+    /// painted for it: good ones reach .19; bad ones start at .42, but for two at .17 and .24.)
+    static let unevenLimit = 0.22
     /// How far a spot may be off, in any of red, green and blue.
     static let off = 36
 
@@ -58,16 +59,24 @@ enum PictureCheckRules {
               let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: space,
                                   bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue),
               let data = ctx.data else { return false }
-        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
         let count = w * h * 4
-        let pixels = Array(UnsafeBufferPointer(start: data.bindMemory(to: UInt8.self, capacity: count), count: count))
+        // `data` belongs to the context, which has to outlive the reading of it.
+        let pixels = withExtendedLifetime(ctx) { () -> [UInt8] in
+            ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return Array(UnsafeBufferPointer(start: data.bindMemory(to: UInt8.self, capacity: count), count: count))
+        }
         return isUneven(unevenness(pixels, width: w, height: h))
     }
     #endif
 
     // MARK: What to do about it
 
+    /// What the PC is asked to do with a sheet whose background isn't plain, with that sheet as its picture. (Painted
+    /// anew from the same words, 0 of 11 came out plain; edited with this, 16 of 16, and the figure stayed itself.)
+    static let mendPrompt = "Edit picture 1, a sheet showing the same figure in three views (front, side profile and back): replace everything around and behind the three figures. \(PlateRules.grey) Everything on the figures stays exactly as it is: the same poses, faces, hair, bodies, clothing, footwear, colours, what they hold and wear, lighting and painting style."
+
     enum Outcome: Equatable {
+        /// `repaint`: one more try, an edit for a background (`mendPrompt`) and a new seed for writing.
         case keep, repaint
         /// The plate isn't kept: its entry stays words only.
         case drop
@@ -77,9 +86,12 @@ enum PictureCheckRules {
 
     /// What to do with a picture after `done` repaints. With writing in the last one a plate is dropped, and a sheet
     /// is kept: a story needs its people's sheets, and a false read would otherwise take one away for good. An uneven
-    /// background is measured, not guessed, and every scene painted from the sheet would copy it.
-    static func outcome(writing: Bool, uneven: Bool, done: Int, plate: Bool) -> Outcome {
+    /// background is measured, not guessed, and every scene painted from the sheet would copy it. `mended`: its
+    /// background was edited. Once that is plain a sheet stays, writing or not: painting it anew would bring the
+    /// scenery back.
+    static func outcome(writing: Bool, uneven: Bool, done: Int, plate: Bool, mended: Bool = false) -> Outcome {
         guard writing || uneven else { return .keep }
+        if mended, !uneven { return .keep }
         if done < repaints { return .repaint }
         if uneven { return .giveUp }
         return plate ? .drop : .keep

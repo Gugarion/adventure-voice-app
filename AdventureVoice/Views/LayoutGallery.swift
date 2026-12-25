@@ -322,7 +322,8 @@ struct LayoutGallery: View {
                                 picture: Self.sample(.sheet))
                         LookRow(name: "The Old King", look: Self.crown, painting: true, picture: Self.sample(.missing))
                         LookRow(name: "Wren", look: "A small girl in a patched red coat.")
-                        LookRow(name: "Tomas Reed", look: "A stooped ferryman in a tarred coat.", failed: true,
+                        LookRow(name: "Tomas Reed", look: "A stooped ferryman in a tarred coat.",
+                                failed: "Its sheet for Drowned by the tide didn't come out right",
                                 picture: Self.sample(.sheet))
                     }
                     Section("Peoples and creatures") {
