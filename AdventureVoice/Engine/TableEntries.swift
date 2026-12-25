@@ -79,7 +79,7 @@ extension GameSession {
     func toldTexts() -> [String] {
         let raw = Self.storyEntries(entries).suffix(Self.tableEntryCount).map(\.text)
         if toldCache?.raw != raw { toldCache = (raw, raw.map { TurnParser.spoken($0, keys: []) }) }
-        return (toldCache?.told ?? []) + (liveText.isEmpty ? [] : [TurnParser.spoken(liveText, keys: [])])
+        return (toldCache?.told ?? []) + (liveText.isEmpty ? [] : [TurnParser.spoken(liveText, keys: [], whole: false)])
     }
 }
 

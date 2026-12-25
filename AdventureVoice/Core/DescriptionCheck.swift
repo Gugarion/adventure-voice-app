@@ -114,7 +114,7 @@ enum DescriptionCheck {
                     fix: "Describe it by shape and material, such as \"a crown of branching gold spikes\", unless they really have \(real).")]
     }
 
-    private static let animals = #"(?:foxe?s?|wolf|wolves|dogs?|hounds?|cats?|hawks?|falcons?|ravens?|crows?|owls?|horses?|ponies|pony|mules?|monkeys?|parrots?|ferrets?|rats?|mice|mouse|dragons?|snakes?|serpents?|lizards?|birds?|bears?|boars?|goats?|stags?|deer|rabbits?|hares?|frogs?|toads?|beetles?|moths?|bats?|fish|sharks?|crabs?|spiders?|apes?|lions?|tigers?|badgers?|otters?|weasels?|squirrels?)"#
+    static let animals = #"(?:foxe?s?|wolf|wolves|dogs?|hounds?|cats?|hawks?|falcons?|ravens?|crows?|owls?|horses?|ponies|pony|mules?|monkeys?|parrots?|ferrets?|rats?|mice|mouse|dragons?|snakes?|serpents?|lizards?|birds?|bears?|boars?|goats?|stags?|deer|rabbits?|hares?|frogs?|toads?|beetles?|moths?|bats?|fish|sharks?|crabs?|spiders?|apes?|lions?|tigers?|badgers?|otters?|weasels?|squirrels?)"#
 
     /// An animal written into someone's look: painted merged with them, or into every picture of them.
     static func companion(_ t: String) -> [Tip] {

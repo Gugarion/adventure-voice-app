@@ -186,6 +186,12 @@ struct Party: Codable, Hashable {
     var cloudShareURL: String?
     /// How each closed Party choice of this chapter shows in the story (ChoiceResult), by `resultKey`.
     var choiceResults: [String: ChoiceResult] = [:]
+    /// How the table answers the open turn. Nil when nothing is asked of it.
+    var moment: Moment? = nil
+    /// Questions to players, open ones and those whose result shows in the story.
+    var questions: [AskedQuestion] = []
+    /// When votes and moves stay hidden until the round closes (`whenHidden` also reads stories from before it).
+    var hiddenRule: HiddenRule? = nil
 
     /// A closed round's place in the story: its chapter, and the index of the message that sent it to the DM.
     static func resultKey(chapter: Int, message: Int) -> String { "\(chapter):\(message)" }
@@ -394,5 +400,8 @@ extension Party {
         removedPhones = try c.decodeIfPresent([String].self, forKey: .removedPhones) ?? []
         cloudShareURL = try c.decodeIfPresent(String.self, forKey: .cloudShareURL)
         choiceResults = (try? c.decodeIfPresent([String: ChoiceResult].self, forKey: .choiceResults)) ?? [:]
+        moment = try? c.decodeIfPresent(Moment.self, forKey: .moment)
+        questions = (try? c.decodeIfPresent([AskedQuestion].self, forKey: .questions)) ?? []
+        hiddenRule = try? c.decodeIfPresent(HiddenRule.self, forKey: .hiddenRule)
     }
 }

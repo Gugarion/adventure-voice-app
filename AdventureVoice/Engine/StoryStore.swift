@@ -139,8 +139,11 @@ struct PendingArt: Codable, Hashable, Identifiable {
     var newLook: String? = nil
     /// A plate for the entry `key` (Core/PlateRules.swift) instead of its sheet.
     var plate: Plate.Role? = nil
-    /// How many times this picture was painted again because it had writing in it (TextCheckRules).
-    var textRepaints: Int? = nil
+    /// How many times this picture was painted again because it failed the check (PictureCheckRules).
+    var repaints: Int? = nil
+    /// A mark of the words, art style and pictures a sheet was last painted from (FailedSheets.swift), so a change
+    /// made meanwhile shows.
+    var paintedFrom: String? = nil
     /// A view plate: where it is seen from ("from the north hill"), and the kept scene it is made from ("Keep as
     /// a view"), else it is painted from the place sheet.
     var viewLabel: String? = nil

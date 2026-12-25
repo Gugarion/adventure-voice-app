@@ -244,6 +244,212 @@ final class SessionPortsTests: XCTestCase {
         session.staleSheets = []
     }
 
+    /// A sheet that failed the picture check every time isn't painted again at the next start, until its look changes.
+    func testAFailedSheetIsRememberedUntilItsLookChanges() {
+        let session = makeSession()
+        saveLooks(session, [["key": "kit", "kind": "character", "name": "Kit", "look": "a thin squire"]])
+        XCTAssertNil(session.failedSheet("kit"))
+        session.noteFailedSheet("kit", layer: nil)
+        XCTAssertNotNil(session.failedSheet("kit"))
+        XCTAssertNil(session.failedSheet("kit", layer: "fever"), "a change's sheet counts by itself")
+        let again = reopened(session)
+        again.loadFailedSheets()
+        XCTAssertNotNil(again.failedSheet("kit"))
+        saveLooks(again, [["key": "kit", "kind": "character", "name": "Kit", "look": "a stout squire"]])
+        XCTAssertNil(again.failedSheet("kit"))
+        again.loadFailedSheets()
+        XCTAssertEqual(store.failedSheets(for: again.story), [], "and nothing of it stays behind")
+    }
+
+    /// A change's own sheet is edited from the look's sheet, so its failure counts only while both stay the same.
+    func testAChangesFailedSheetFollowsBothPictures() {
+        let session = makeSession()
+        saveLooks(session, [["key": "kit", "kind": "character", "name": "Kit", "look": "a thin squire"]])
+        guard let i = session.visualGuide.entries.firstIndex(where: { $0.key == "kit" }) else { return XCTFail("no look") }
+        session.visualGuide.entries[i].layers = [LookLayer(id: "fever", label: "Fever", type: .curse, start: StoryMoment(chapter: 1),
+                                                           paint: .onTop, text: "pale and sweating")]
+        session.noteFailedSheet("kit", layer: "fever")
+        XCTAssertNotNil(session.failedSheet("kit", layer: "fever"))
+        XCTAssertNil(session.failedSheet("kit"), "the look's own sheet is fine")
+        session.visualGuide.entries[i].referenceImage = "sheet-new.png"
+        XCTAssertNil(session.failedSheet("kit", layer: "fever"), "there's a new sheet to edit it from")
+        session.visualGuide.entries[i].referenceImage = nil
+        XCTAssertNotNil(session.failedSheet("kit", layer: "fever"))
+        session.forgetFailedSheet("kit", layer: "fever")
+        XCTAssertNil(session.failedSheet("kit", layer: "fever"), "asked for again")
+        XCTAssertEqual(store.failedSheets(for: session.story), [])
+    }
+
+    /// A sheet that failed gets another try as the same job; one whose words changed meanwhile is a new sheet, so its
+    /// tries start over.
+    func testAFailedSheetGetsAnotherTryWithTheWordsOfNow() {
+        let session = makeSession()
+        saveLooks(session, [["key": "kit", "kind": "character", "name": "Kit", "look": "a thin squire in a grey tunic"]])
+        session.artJobs = [PendingArt(key: "kit", look: "a thin squire in a grey tunic")]
+        let first = session.notePaintedFrom(session.artJobs[0])
+        XCTAssertNotNil(first.paintedFrom)
+        XCTAssertEqual(session.artJobs, [first], "kept with the job")
+        XCTAssertEqual(session.sheetFate(first, writing: false, uneven: false, mended: false), .keep)
+
+        guard case .edit(let second) = session.sheetFate(first, writing: false, uneven: true, mended: false) else { return XCTFail("no second try") }
+        XCTAssertEqual(second.repaints, 1)
+        session.artJobs = [second]
+        XCTAssertEqual(session.sheetFate(second, writing: true, uneven: false, mended: true), .keep, "plain at last")
+        guard case .again = session.sheetFate(second, writing: true, uneven: false, mended: false) else { return XCTFail("writing gets its last try") }
+        XCTAssertEqual(session.notePaintedFrom(second).repaints, 1, "the same words, so the count goes on")
+
+        var third = second.again()
+        session.artJobs = [third]
+        XCTAssertEqual(session.sheetFate(third, writing: false, uneven: true, mended: true), .giveUp)
+        XCTAssertEqual(session.sheetFate(third, writing: true, uneven: false, mended: true), .keep)
+
+        saveLooks(session, [["key": "kit", "kind": "character", "name": "Kit", "look": "a stout squire"]])
+        guard case .again(let fresh) = session.sheetFate(third, writing: false, uneven: true, mended: true) else { return XCTFail("given up on its old words") }
+        XCTAssertNil(fresh.repaints)
+        XCTAssertNil(fresh.paintedFrom)
+        let tag = third.tag
+        third = session.notePaintedFrom(third)
+        XCTAssertNil(third.repaints, "changed while it waited for its next try")
+        XCTAssertNotEqual(third.tag, tag, "a picture of the old words isn't taken for the new one")
+        XCTAssertEqual(third.look, "a stout squire")
+    }
+
+    /// A creature is painted anew: edited, a wolf lost its hind legs.
+    func testACreaturesFailedSheetIsPaintedAnew() {
+        let session = makeSession()
+        saveLooks(session, [["key": "fen-wolf", "kind": .string(KindRules.kind), "name": "Fen wolf", "look": "a grey wolf"]])
+        var job = PendingArt(key: "fen-wolf", look: "a grey wolf")
+        job.plate = .turnaround
+        session.artJobs = [job]
+        guard case .again(let second) = session.sheetFate(job, writing: false, uneven: true, mended: false) else { return XCTFail("edited, or let go") }
+        XCTAssertEqual(second.plate, .turnaround)
+        XCTAssertEqual(second.repaints, 1)
+        // Let go for its writing, it would be painted again at every start of the app.
+        let third = second.again()
+        session.artJobs = [third]
+        XCTAssertEqual(session.sheetFate(third, writing: true, uneven: false, mended: false), .keep)
+    }
+
+    /// Only a person's sheet is edited, whichever way the sheet was asked for: a new art style asks for a creature's
+    /// without a plate, and a change has a sheet of its own.
+    func testOnlyAPersonsSheetIsEdited() {
+        let session = makeSession()
+        saveLooks(session, [["key": "fen-wolf", "kind": .string(KindRules.kind), "name": "Fen wolf", "look": "a grey wolf"],
+                            ["key": "marsh-folk", "kind": .string(KindRules.kind), "name": "Marsh folk", "look": "tall and green"],
+                            ["key": "humans", "kind": .string(KindRules.kind), "name": "Humans", "look": "people"],
+                            ["key": "grey", "kind": "character", "name": "Grey", "look": "an old wolf"],
+                            ["key": "sedge", "kind": "character", "name": "Sedge", "look": "a tall boatman"],
+                            ["key": "kit", "kind": "character", "name": "Kit", "look": "a thin squire"]])
+        for (key, species) in [("grey", "fen-wolf"), ("sedge", "marsh-folk"), ("kit", "humans")] {
+            guard let i = session.visualGuide.entries.firstIndex(where: { $0.key == key }) else { return XCTFail("no look for " + key) }
+            session.visualGuide.entries[i].species = species
+            session.visualGuide.entries[i].layers = [
+                LookLayer(id: "old", label: "Older", start: StoryMoment(chapter: 1), paint: .swap, text: "white hair"),
+                LookLayer(id: "bear", label: "A bear", start: StoryMoment(chapter: 1), paint: .replace, text: "a brown bear"),
+                LookLayer(id: "owl", label: "An owl", start: StoryMoment(chapter: 1), paint: .restated, text: "a barn owl"),
+                LookLayer(id: "elder", label: "Old", start: StoryMoment(chapter: 1), paint: .restated, text: "an old squire with white hair"),
+            ]
+        }
+        // The storyteller is asked what members differ in for animals too, so that doesn't make them a people.
+        guard let wolf = session.visualGuide.entries.firstIndex(where: { $0.key == "fen-wolf" }) else { return XCTFail("no wolf") }
+        session.visualGuide.entries[wolf].card = KindCard(varies: ["coat": "grey or black"])
+        session.updateWorld([WorldRules.Patch(id: "marsh-folk", kind: .people, name: "Marsh folk", known: "They pole the boats.")], by: .dm)
+
+        func isEdited(_ key: String, layer: String? = nil) -> Bool? {
+            var job = PendingArt(key: key)
+            job.layer = layer
+            session.artJobs = [job]
+            switch session.sheetFate(job, writing: false, uneven: true, mended: false) {
+            case .edit: return true
+            case .again: return false
+            default: return nil
+            }
+        }
+        XCTAssertEqual(isEdited("fen-wolf"), false, "a creature")
+        XCTAssertEqual(isEdited("grey"), false, "a creature with a name")
+        XCTAssertEqual(isEdited("grey", layer: "old"), false)
+        XCTAssertEqual(isEdited("sedge"), true, "one of a people")
+        XCTAssertEqual(isEdited("sedge", layer: "old"), true)
+        XCTAssertEqual(isEdited("sedge", layer: "bear"), false, "turned into an animal")
+        XCTAssertEqual(isEdited("kit"), true, "a human")
+        XCTAssertEqual(isEdited("kit", layer: "bear"), false)
+        XCTAssertEqual(isEdited("kit", layer: "owl"), false, "an older story's new look can be an animal too")
+        XCTAssertEqual(isEdited("kit", layer: "elder"), true, "or the same person")
+        guard let kit = session.visualGuide.entries.firstIndex(where: { $0.key == "kit" }) else { return XCTFail("no kit") }
+        session.visualGuide.entries[kit].species = "moor-cat"
+        XCTAssertEqual(isEdited("kit"), false, "a kind the story has no look of")
+        session.visualGuide.entries[kit].species = "human"
+        XCTAssertEqual(isEdited("kit"), true, "a human, whatever the story calls its humans")
+        session.visualGuide.entries[kit].species = nil
+        session.visualGuide.entries[kit].look = "broad and quiet"
+        XCTAssertEqual(isEdited("kit"), false, "nothing says it's a person")
+        session.visualGuide.entries[kit].look = "a thin squire in a grey tunic"
+        XCTAssertEqual(isEdited("kit"), true, "someone without a kind")
+        // Only made-up kinds need an entry, so a plain animal has none.
+        session.visualGuide.entries[kit].look = "a lean dog with muddy paws"
+        XCTAssertEqual(isEdited("kit"), false, "an animal by its feet")
+        session.visualGuide.entries[kit].look = "a lean woman"
+        XCTAssertEqual(isEdited("kit"), true)
+        session.updateWorld([WorldRules.Patch(id: "kit", kind: .creature, name: "Kit", known: "Follows the boats.")], by: .dm)
+        XCTAssertEqual(isEdited("kit"), false, "an animal by its page")
+        // An older story's kinds were all taken for peoples. The storyteller can put that right.
+        session.updateWorld([WorldRules.Patch(id: "fen-wolf", kind: .people, name: "Fen wolf", known: "They hunt at dusk.")], by: .dm)
+        XCTAssertEqual(isEdited("grey"), false, "their words say what they are")
+        session.updateWorld([WorldRules.Patch(id: "marsh-folk", kind: .creature, name: "Marsh folk")], by: .dm)
+        XCTAssertEqual(isEdited("sedge"), false, "with its page put right")
+        session.updateWorld([WorldRules.Patch(id: "marsh-folk", kind: .place, name: "Marsh folk")], by: .dm)
+        XCTAssertEqual(session.world.entry("marsh-folk")?.kind, .creature, "no other kind can change")
+    }
+
+    /// A failed sheet nobody needs any more is let go without a word.
+    func testAFailedSheetNobodyNeedsIsLetGo() {
+        let session = makeSession()
+        saveLooks(session, [["key": "kit", "kind": "character", "name": "Kit", "look": "a thin squire in a grey tunic"]])
+        let job = PendingArt(key: "kit", look: "a thin squire in a grey tunic"), other = PendingArt(key: "kit", look: "a stout squire")
+        session.artJobs = [job, other]
+        XCTAssertEqual(session.sheetFate(job, writing: false, uneven: true, mended: false), .drop, "the same sheet is on the list already")
+        var older = other
+        older.paintedFrom = "other words"
+        session.artJobs = [job, older]
+        guard case .edit = session.sheetFate(job, writing: false, uneven: true, mended: false) else { return XCTFail("that one shows other words") }
+        session.artJobs = [job, other]
+        XCTAssertEqual(session.sheetFate(job, writing: false, uneven: false, mended: false), .keep, "a good one is used all the same")
+        var ofAChange = PendingArt(key: "kit")
+        ofAChange.layer = "fever"
+        session.artJobs = [job, ofAChange]
+        guard case .edit = session.sheetFate(job, writing: false, uneven: true, mended: false) else { return XCTFail("another picture isn't its twin") }
+        XCTAssertEqual(session.sheetFate(ofAChange, writing: false, uneven: true, mended: false), .drop, "that change is gone")
+        XCTAssertEqual(session.sheetFate(PendingArt(key: "nobody"), writing: false, uneven: true, mended: false), .drop)
+    }
+
+    /// The note names the change whose sheet failed, and never tells of a secret one.
+    func testTheNoteAboutAFailedSheetKeepsSecrets() {
+        let session = makeSession()
+        saveLooks(session, [["key": "kit", "kind": "character", "name": "Kit", "look": "a thin squire"]])
+        guard let i = session.visualGuide.entries.firstIndex(where: { $0.key == "kit" }) else { return XCTFail("no look") }
+        var curse = LookLayer(id: "curse", label: "Cursed", type: .curse, start: StoryMoment(chapter: 1), paint: .onTop, text: "black veins")
+        curse.secret = true
+        session.visualGuide.entries[i].layers = [LookLayer(id: "fever", label: "Fever", type: .illness, start: StoryMoment(chapter: 1),
+                                                           paint: .onTop, text: "pale and sweating"), curse]
+        XCTAssertEqual(session.failedSheetNotice("kit", layer: nil), "Kit's new reference sheet didn't come out right, so it wasn't kept.")
+        XCTAssertEqual(session.failedSheetNotice("kit", layer: "fever"), "Kit's new sheet for \"Fever\" didn't come out right, so it wasn't kept.")
+        XCTAssertNil(session.failedSheetNotice("kit", layer: "curse"))
+        XCTAssertNil(session.failedSheetNotice("kit", layer: "gone"))
+        XCTAssertNil(session.failedSheetNotice("nobody", layer: nil))
+        XCTAssertEqual(session.sheetName("kit"), "Kit")
+        // Someone only another player's character knows: no name in the note, nor in the list of pictures being painted.
+        saveLooks(session, [["key": "mole", "kind": "character", "name": "Orrin Vale", "look": "a man in a grey hood"]])
+        var party = Party()
+        party.players = [PartyPlayer(name: "Host", character: "Kit", characterKey: "kit"),
+                         PartyPlayer(name: "Sam", character: "Mira Fen", characterKey: "mira")]
+        session.party = party
+        session.updateWorld([WorldRules.Patch(id: "mole", kind: .person, name: "Orrin Vale", known: "A stranger.",
+                                              knownBy: [WorldEntry.Knowing(character: "mira")])], by: .dm)
+        XCTAssertNotNil(session.visualGuide.entry("mole"))
+        XCTAssertNil(session.failedSheetNotice("mole", layer: nil))
+        XCTAssertNil(session.sheetName("mole"))
+    }
+
     /// A design taken off a name comes off its world entry too: pictures follow the world's links, so one left behind
     /// kept painting the design.
     func testADesignTakenOffIsNoLongerPainted() {

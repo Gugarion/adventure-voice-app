@@ -158,11 +158,10 @@ extension GameSession {
     /// Paints a change's own sheet.
     func queueLayerSheet(_ key: String, layer: String) {
         guard !artJobs.contains(where: { $0.key == key && $0.layer == layer && $0.promptID == nil }) else { return }
+        forgetFailedSheet(key, layer: layer)
         var job = PendingArt(key: key)
         job.layer = layer
-        let at = artJobs.firstIndex { $0.key == nil && $0.promptID == nil && artTasks[$0.id] == nil } ?? artJobs.endIndex
-        artJobs.insert(job, at: at)
-        artChanged()
+        insertBeforeScenes(job)
     }
 
     /// Keeps a change's sheet on its layer, replacing (and deleting) the one it had.
@@ -187,13 +186,16 @@ extension GameSession {
     }
 
     func queueSheet(_ key: String) {
-        guard !artJobs.contains(where: { $0.key == key && $0.promptID == nil && $0.draft != true && $0.plate == nil }) else { return }
+        guard !artJobs.contains(where: { $0.key == key && $0.layer == nil && $0.promptID == nil && $0.draft != true && $0.plate == nil })
+        else { return }
+        forgetFailedSheet(key, layer: nil)
         insertBeforeScenes(PendingArt(key: key, look: visualGuide.entry(key)?.look))
     }
 
     /// A plate for an entry (Core/PlateRules.swift). Plates are PC work: the caller asks only on the PC.
     func queuePlate(_ key: String, role: Plate.Role) {
         guard !artJobs.contains(where: { $0.key == key && $0.plate == role && $0.promptID == nil }) else { return }
+        if role == .turnaround { forgetFailedSheet(key, layer: nil) }       // it's the creature's sheet
         var job = PendingArt(key: key, look: visualGuide.entry(key)?.look)
         job.plate = role
         insertBeforeScenes(job)
@@ -250,6 +252,7 @@ extension GameSession {
     }
 
     func pumpArt() {
+        guard phoneSettings.backend != nil else { return }      // nothing paints: the jobs wait, instead of starting over and over
         let limit = onPC ? 8 : 1                     // the web generator gets one at a time
         // A draft isn't used until kept; a plate isn't a scene's reference, except a creature's turnaround (its sheet).
         let sheetKeys = Set(artJobs.filter { $0.draft != true && ($0.plate == nil || $0.plate == .turnaround) }.compactMap(\.key))
@@ -269,21 +272,24 @@ extension GameSession {
         }
     }
 
-    func runArt(_ job: PendingArt) async {
+    func runArt(_ asked: PendingArt) async {
         guard let backend = phoneSettings.backend else { return }
+        let job = asked.promptID == nil ? notePaintedFrom(asked) : asked
+        // Only the PC edits a sheet set aside for its background, and only while the sheet's words are the same.
+        if job.repaints == nil || !(backend is QwenEditBackend) { rejectedSheets[job.id] = nil }
         // Asked for before the phone stopped painting: let go quietly, like a picture the PC lost.
         if backend is PhonePainter, phoneHoldsPictures { finishArt(job.id); return }
         do {
             if let promptID = job.promptID {
                 // Sent to the PC earlier: collect it.
                 if let image = try await collect(promptID, tag: job.tag) {
-                    if await repaintedForWriting(image, job: job) { return }
+                    if await setAside(image, job: job, by: "PC") { return }
                     attach(image, to: job, by: "PC")
                     mirror(image, job: job, prompt: nil, backend: backend, by: "PC")
                     // A new sheet to compare says so itself (keepDraft).
                     if Date().timeIntervalSince(job.created) > 120, job.draft != true {
                         let link = PictureNotice.link(world: job.world, key: job.key, chapter: job.chapter, turn: job.turn)
-                        let name = job.world.flatMap { world.entry($0)?.name } ?? job.key.flatMap { visualGuide.entry($0)?.name }
+                        let name = job.world.flatMap { world.entry($0)?.name } ?? job.key.flatMap { sheetName($0) }
                         tell(PictureNotice.lateFromPC(link, name: name), opens: link)
                     }
                 } else {
@@ -295,6 +301,12 @@ extension GameSession {
             if let entryID = job.world {
                 guard let e = world.entry(entryID) else { finishArt(job.id); return }
                 prompt = lorePrompt(e)
+            } else if let key = job.key, let rejected = rejectedSheets[job.id] {
+                guard canMakeSheets, let e = visualGuide.entry(key),
+                      job.layer == nil || e.layers?.contains(where: { $0.id == job.layer }) == true else { finishArt(job.id); return }
+                prompt = ImagePrompt(scene: e.name, style: visualGuide.style, looks: [], references: [rejected], seed: 0, kind: .characterSheet)
+                prompt.words = PictureCheckRules.mendPrompt
+                prompt.size = SheetFixRules.size(width: rejected.width, height: rejected.height, pixels: 1280 * 832)
             } else if let key = job.key, job.fix != nil {
                 guard canMakeSheets, let e = visualGuide.entry(key), let fix = fixPrompt(job, entry: e) else { finishArt(job.id); return }
                 prompt = fix
@@ -339,15 +351,15 @@ extension GameSession {
                 prompt = scenePrompt(job.sceneLine, turn: job.turn ?? 0, chapter: job.chapter)
             }
             prompt.jobTag = job.tag
-            // Painted again for writing: a new seed (the PC picks its own each time; the phone uses this one).
-            if let n = job.textRepaints, n > 0 { prompt.seed = prompt.seed &+ n &* 104_729 }
+            // Painted again after a failed check: a new seed (the PC picks its own each time; the phone uses this one).
+            if let n = job.repaints, n > 0 { prompt.seed = prompt.seed &+ n &* 104_729 }
             let jobID = job.id
             prompt.onQueued = { [weak self] promptID in
                 Task { @MainActor in self?.sentToPC(jobID, promptID: promptID) }
             }
             let fallback = job.key == nil       // the web generator can't draw from a picture
             let (image, by) = try await draw(prompt, with: backend, fallback: fallback)
-            if await repaintedForWriting(image, job: job) { return }
+            if await setAside(image, job: job, by: by) { return }
             attach(image, to: job, by: by)
             mirror(image, job: job, prompt: prompt, backend: backend, by: by)
         } catch {
@@ -425,6 +437,7 @@ extension GameSession {
 
     func finishArt(_ id: UUID) {
         artJobs.removeAll { $0.id == id }
+        rejectedSheets[id] = nil
         stalled.remove(id)
         artChanged()
     }
@@ -565,23 +578,69 @@ extension GameSession {
 
     var paintingStyle: String { visualGuide.style.isEmpty ? ImagePrompt.defaultStyle : visualGuide.style }
 
-    /// Sheets and plates are read for writing; one with writing in it is painted again with a new seed, twice at
-    /// most (TextCheckRules). True when this picture was set aside: the job went back in the queue, or a plate
-    /// that kept its writing was dropped.
-    func repaintedForWriting(_ image: CGImage, job: PendingArt) async -> Bool {
-        guard job.key != nil, job.fix == nil, job.draft != true else { return false }
-        let done = job.textRepaints ?? 0
-        let outcome = TextCheckRules.outcome(writing: await TextCheck.hasWriting(image), done: done, plate: job.plate != nil)
-        guard outcome != .keep, artJobs.contains(where: { $0.id == job.id }) else { return false }
-        finishArt(job.id)
-        if outcome == .repaint {
-            var again = PendingArt(key: job.key, look: job.look)
-            again.layer = job.layer
-            again.plate = job.plate
-            again.textRepaints = done + 1
-            insertBeforeScenes(again)
+    /// Sheets and plates are checked before they're used (PictureCheckRules): one that fails gets two more tries at
+    /// most, each checked the same way. True when this picture was set aside: the job starts over, a plate was
+    /// dropped, a sheet was given up, or the job was cancelled during the check.
+    func setAside(_ image: CGImage, job: PendingArt, by painter: String) async -> Bool {
+        guard let key = job.key, job.fix == nil, job.draft != true else { return false }
+        let writing = await TextCheck.hasWriting(image)
+        let uneven = checksBackground(job, by: painter)
+            ? await Task.detached(priority: .utility) { PictureCheckRules.hasUnevenBackground(image) }.value
+            : false
+        guard let i = artJobs.firstIndex(where: { $0.id == job.id }) else { return true }
+        let first = rejectedSheets[job.id]
+        switch sheetFate(artJobs[i], writing: writing, uneven: uneven, mended: first != nil) {
+        case .keep:
+            return false
+        case .again(let next):
+            replaceJob(at: i, with: next)
+        case .edit(let next):
+            // Always the first sheet that was set aside, so one edit isn't made on top of another.
+            rejectedSheets[next.id] = first ?? image
+            replaceJob(at: i, with: next)
+        case .drop:
+            finishArt(job.id)
+        case .giveUp:
+            noteFailedSheet(key, layer: job.layer)
+            if let notice = failedSheetNotice(key, layer: job.layer) { tell(notice, opens: .look(key)) }
+            finishArt(job.id)
         }
         return true
+    }
+
+    /// In its own place in the queue, so a scene waiting for this sheet keeps waiting.
+    private func replaceJob(at i: Int, with next: PendingArt) {
+        rejectedSheets[artJobs[i].id] = nil
+        stalled.remove(artJobs[i].id)
+        artJobs[i] = next
+        artChanged()
+    }
+
+    /// The background is checked on what the PC paints on a plain one: characters' sheets and creatures' turnarounds.
+    /// A change edited from a scene the host picked as the look's picture keeps that scene's background.
+    private func checksBackground(_ job: PendingArt, by painter: String) -> Bool {
+        guard phoneSettings.checkSheets, painter == "PC", let e = job.key.flatMap({ visualGuide.entry($0) }) else { return false }
+        let kind = e.kind
+        if e.sheet != true, e.layers?.first(where: { $0.id == job.layer })?.paint == .swap { return false }
+        return (kind == "character" || kind == KindRules.kind) && (job.plate == nil || job.plate == .turnaround)
+    }
+
+    /// A sheet that failed the check, as long as the check applies: the PC paints, and it's switched on.
+    func sheetFailed(_ key: String, layer: String? = nil) -> Bool {
+        canMakeSheets && onPC && phoneSettings.checkSheets && failedSheet(key, layer: layer) != nil
+    }
+
+    /// What a look's row says when its own sheet failed the check, or the sheet of one of its changes.
+    func failedSheetNote(_ e: VisualEntry) -> String? {
+        if sheetFailed(e.key) { return "Its sheet didn't come out right" }
+        return e.layers?.first { $0.secret != true && sheetFailed(e.key, layer: $0.id) }
+            .map { "Its sheet for \($0.label) didn't come out right" }
+    }
+
+    /// The host asks for a failed sheet once more, checked like the first time.
+    func paintAgain(_ key: String, layer: String? = nil) {
+        guard canMakeSheets else { return }
+        if let layer { queueLayerSheet(key, layer: layer) } else { makeSheet(for: key) }
     }
 
     /// Saves a plate on its entry, in place of the one it had in that role (deleted). A people's line-up becomes
@@ -639,14 +698,15 @@ extension GameSession {
         guard canMakeSheets, phoneSettings.autoSheets else { return }
         let figures = visualGuide.entries.filter { $0.kind == "character" || $0.kind == KindRules.kind }
         for key in figures.map(\.key) {
-            guard let e = visualGuide.entry(key), !sheetsTried.contains(key) else { continue }
+            guard let e = visualGuide.entry(key), !sheetsTried.contains(key), !sheetFailed(key) else { continue }
             // On the PC a people gets its line-up when it has none painted from its look now, unless the host
             // picked its picture (a "kind-" file). A creature's turnaround is its sheet: painted like one, when it
-            // has none or its look changed (a sheet the host already has is kept).
+            // has none (a line-up from when it was filed as a people isn't one) or its look changed (a sheet the
+            // host already has is kept).
             if paintsPlates, e.kind == KindRules.kind, let role = PlateRules.autoRole(for: e, guide: visualGuide.entries, world: world) {
                 let wanted = role == .lineup
                     ? PlateRules.usable(.lineup, of: e) == nil && !(e.referenceImage?.hasPrefix(Self.kindPicturePrefix) ?? false)
-                    : e.referenceImage == nil || staleSheets.contains(key)
+                    : PlateRules.sceneReference(e.referenceImage, of: e) == nil || staleSheets.contains(key)
                 guard wanted else { continue }
                 sheetsTried.insert(key)
                 queuePlate(key, role: role)
@@ -670,6 +730,7 @@ extension GameSession {
         for e in visualGuide.entries where e.referenceImage != nil || e.kind == "character" {
             for l in e.layers ?? [] where l.sheet == nil && l.paint != .onTop && l.secret != true && !sheetsTried.contains(e.key + "#" + l.id) {
                 if l.paint != .replace, e.referenceImage == nil { continue }
+                if sheetFailed(e.key, layer: l.id) { continue }
                 sheetsTried.insert(e.key + "#" + l.id)
                 queueLayerSheet(e.key, layer: l.id)
             }

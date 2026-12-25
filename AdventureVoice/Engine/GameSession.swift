@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 /// Runs one story: the conversation with Claude, narration, hands-free listening and illustrations.
 @MainActor
@@ -316,6 +319,10 @@ final class GameSession: ObservableObject {
     @Published var redrawOffer: RedrawOffer?   // "N pictures show X. Redraw?" for the host (LookChanges.swift)
     @Published var sheetDrafts: [String: SheetDraft] = [:]   // new sheets the host compares before use (SheetFixes.swift)
     @Published var fixingSheets: Set<String> = []             // fixes the asking model is reading the sheet for
+    @Published var failedSheets: [FailedSheet] = []           // sheets that failed the picture check (FailedSheets.swift)
+    #if canImport(CoreGraphics)
+    var rejectedSheets: [UUID: CGImage] = [:]  // sheets set aside for their background, by the job that edits them; never stored
+    #endif
     var reimagining: Set<String> = []          // looks a player asked to fix: the DM's next change brings the redraw card
     @Published var wakingPC = false           // the PC helper is starting ComfyUI
     @Published var pcUnreachable = false      // the last try couldn't reach the PC: pictures wait for it (PCReachRules)
@@ -416,6 +423,7 @@ final class GameSession: ObservableObject {
         narrator.readOptions = settings.readOptions
         pictures.collectFinished()
         pictures.loadSheetDrafts()
+        loadFailedSheets()
         pictures.makeMissingSheets()
         if party.skipVote != nil { updateParty { $0.skipVote = nil } }   // a vote left open when the story closed
         tidyOptionReactions()
@@ -773,8 +781,9 @@ final class GameSession: ObservableObject {
             startInterviewsIfAsked()
             if phase == .thinking { phase = .speaking }
             narrator.finishTurn()
-            if party.isMultiplayer, let body = latestDMTurn?.parsed?.body {
-                platform.alert(story.title, body.split(separator: "\n").first.map(String.init) ?? body, id: "host-turn")
+            // A turn that holds only a question tells the table nothing.
+            if party.isMultiplayer, let told = latestDMTurn?.parsed?.body.split(separator: "\n").first {
+                platform.alert(story.title, String(told), id: "host-turn")
             }
             if let turn = latestDMTurn, settings.autoIllustrate, settings.backendKind.isAutomatic, turn.parsed?.scene != nil,
                !illustrations.contains(where: { $0.chapter == story.chapter && $0.turn == turn.dmTurn }) {

@@ -70,7 +70,18 @@ enum CharacterPhotoRules {
         if has(#"\btalons?\b"#) { return "Taloned feet" }
         if has(#"\bwebbed feet\b"#) { return "Webbed feet" }
         if has(#"\bclawed feet\b"#) { return "Clawed feet" }
-        return "Bare human feet"
+        return humanFeet
+    }
+
+    private static let humanFeet = "Bare human feet"
+
+    /// A look that names paws, hooves, talons or the like, and nothing worn on them. A shod horse wears nothing.
+    static func hasAnimalFeet(_ look: String) -> Bool {
+        feet(unshod(look)) == .bare && bareFeet(unshod(look)) != humanFeet
+    }
+
+    private static func unshod(_ look: String) -> String {
+        look.replacingOccurrences(of: #"\bshod\b"#, with: "", options: [.regularExpression, .caseInsensitive])
     }
 
     /// What a look puts on the feet. Named footwear wins over paws or hooves (a fox-person in boots).
