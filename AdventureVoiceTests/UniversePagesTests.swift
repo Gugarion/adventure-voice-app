@@ -33,6 +33,7 @@ final class UniversePagesTests: XCTestCase {
         XCTAssertEqual(UniversePages.firstSentence("Old St. Orrin's bell. It rings."), "Old St. Orrin's bell.")
         XCTAssertEqual(UniversePages.firstSentence("The wall is 3.5 metres high. It leans."), "The wall is 3.5 metres high.")
         XCTAssertEqual(UniversePages.firstSentence("They all said \u{201C}Run!\u{201D} and ran.\nThen dark."), "They all said \u{201C}Run!\u{201D}")
+        XCTAssertEqual(UniversePages.firstSentence("He met Dr. Vane and J. Reed at the quay. It rained."), "He met Dr. Vane and J. Reed at the quay.")
         XCTAssertEqual(UniversePages.firstSentence("no stop at all"), "no stop at all")
         XCTAssertEqual(UniversePages.firstSentence("Misty."), "Misty.")
         XCTAssertNil(UniversePages.firstSentence("  \n"))

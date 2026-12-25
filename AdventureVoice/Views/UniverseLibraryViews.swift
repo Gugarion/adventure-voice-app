@@ -359,15 +359,16 @@ struct ShareUniverseView: View {
     private func load() {
         let store = StoryStore.shared
         (changed, changedHidden) = UniverseRules.changedInPlay(store.world(for: story), base: store.baseCanon(for: story)?.world)
-        let keys = UniverseLibrary.playerKeys(story: story, store: store)
+        let keys = UniverseLibrary.players(of: story, store: store).keys
         players = store.visualGuide(for: story).entries.filter { keys.contains($0.key) && $0.photo == nil }
         refreshPreview()
     }
 
     private func refreshPreview() {
         let store = StoryStore.shared
-        var list = UniverseLibrary.exportGuide(store.visualGuide(for: story), players: UniverseLibrary.playerKeys(story: story, store: store),
-                                               readyMade: options.readyMade, pictures: options.pictures).leftOut
+        var list = UniverseLibrary.openPart(world: store.world(for: story), base: store.baseCanon(for: story)?.world,
+                                            looks: store.visualGuide(for: story), players: UniverseLibrary.players(of: story, store: store),
+                                            options: options).leftOut
         let names = Dictionary(store.visualGuide(for: story).entries.map { ($0.key, $0.name) }, uniquingKeysWith: { a, _ in a })
         let voices = UniverseVoices.access
         for (key, p) in store.voices(for: story) where p.engine == .custom && voices.isRecorded(p.voice) {

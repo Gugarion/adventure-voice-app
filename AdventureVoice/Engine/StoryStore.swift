@@ -330,6 +330,15 @@ final class StoryStore {
         finishInstalls()
     }
 
+    /// The same stories, only to be looked at: a file that can't be read stays where it is, for the story that owns it
+    /// to find.
+    init(lookingAt other: StoryStore) {
+        root = other.root
+        onlyLooks = true
+    }
+
+    private var onlyLooks = false
+
     // MARK: Save format and problems
 
     /// The version of the saved files. Raise it when a change means older copies of the app can't read them.
@@ -368,6 +377,7 @@ final class StoryStore {
     /// A file that couldn't be read is kept beside the original as name.bad-<time>, so a fresh save
     /// doesn't overwrite it and it can still be recovered.
     func setAside(_ url: URL, copy: Bool = false) {
+        guard !onlyLooks else { return }
         let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
         let bad = url.deletingLastPathComponent().appendingPathComponent(url.lastPathComponent + ".bad-" + stamp)
         do {

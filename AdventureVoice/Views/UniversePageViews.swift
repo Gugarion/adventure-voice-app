@@ -49,6 +49,7 @@ struct UniverseScreen: View {
     let card: HomeShelf.Universe
     let stories: [HomeShelf.Story]
     let reads: Int
+    var gone = false
     var newer: Int? = nil                       // the number of a waiting update that came with the app
     var story: (StoryMeta) -> [RowAction] = { _ in [] }
     var actions = UniverseActions()
@@ -56,7 +57,7 @@ struct UniverseScreen: View {
     @State private var page: UniverseShelf?
 
     var body: some View {
-        UniversePageView(card: card, stories: stories, page: page, newer: newer, story: story, actions: actions, seeNewer: seeNewer)
+        UniversePageView(card: card, stories: stories, page: page, gone: gone, newer: newer, story: story, actions: actions, seeNewer: seeNewer)
             .task(id: reads) {
                 let u = card.universe, mine = stories.map(\.story)
                 let read = await Task.detached(priority: .userInitiated) { UniverseShelf.read(u, stories: mine, store: .shared) }.value
@@ -72,6 +73,8 @@ struct UniversePageView: View {
     let stories: [HomeShelf.Story]
     /// Nil until it has been read.
     let page: UniverseShelf?
+    /// Deleted while this was open, perhaps on another phone: it can still be read, but nothing starts from it.
+    var gone = false
     var newer: Int? = nil
     var story: (StoryMeta) -> [RowAction] = { _ in [] }
     var actions = UniverseActions()
@@ -93,6 +96,7 @@ struct UniversePageView: View {
                                    bar: bar, description: "A picture of \(universe.name)")
                         heading.padding(.horizontal)
                     }
+                    if gone { words("This universe was deleted.") }
                     if let newer { update(newer).padding(.horizontal) }
                     if let page {
                         if page.isBare {
@@ -111,14 +115,16 @@ struct UniversePageView: View {
             }
         }
         .background(.theme(.background))
-        .safeAreaInset(edge: .bottom) { startBar }
+        .safeAreaInset(edge: .bottom) { if !gone { startBar } }
         .navigationTitle("Universe")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Menu {
-                    UniverseMenuItems(universe: universe, latest: stories.first?.story, actions: actions)
-                } label: { Image(systemName: "ellipsis.circle").accessibilityLabel("Actions for \(universe.name)") }
+                if !gone {
+                    Menu {
+                        UniverseMenuItems(universe: universe, latest: stories.first?.story, actions: actions)
+                    } label: { Image(systemName: "ellipsis.circle").accessibilityLabel("Actions for \(universe.name)") }
+                }
             }
         }
     }
@@ -169,7 +175,7 @@ struct UniversePageView: View {
             }
         }
         if !page.sections.isEmpty, let story = page.takenFrom {
-            words("Taken from \(story), your latest story here.")
+            words(page.fromLatest ? "Taken from \(story), your latest story here." : "Taken from \(story).")
         }
         if let hidden = UniversePages.hiddenLine(page.hidden) { words(hidden) }
     }

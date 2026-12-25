@@ -144,9 +144,10 @@ struct HomeView: View {
 
     /// A universe's page. It stays readable when the universe goes while it's open: deleting it from here leaves it.
     private func universePage(_ u: UniverseMeta) -> some View {
-        let card = model.shelf.universes.first { $0.id == u.id } ?? HomeShelf.Universe(universe: u)
+        let card = model.shelf.universes.first { $0.id == u.id }
         let newer = model.newer(for: u)
-        return UniverseScreen(card: card, stories: model.shelf.stories.filter { $0.story.universeID == u.id }, reads: model.reads,
+        return UniverseScreen(card: card ?? HomeShelf.Universe(universe: u),
+                              stories: model.shelf.stories.filter { $0.story.universeID == u.id }, reads: model.reads, gone: card == nil,
                               newer: newer?.manifest.version, story: storyActions, actions: universeActions,
                               seeNewer: { if let newer { openedUniverse = OpenedUniverse(opened: newer, curated: true) } })
             .onAppear { universeOnScreen = u.id }

@@ -486,6 +486,7 @@ struct LayoutGallery: View {
             var page = UniverseShelf(about: "A harbour town with more boats than berths.")
             page.sections = [.init(section: .people, cards: plain(people)), .init(section: .places, cards: plain(places))]
             page.takenFrom = "Tide"
+            page.fromLatest = true
             return UniversePageView(card: harbour, stories: stories(harbour), page: page, story: { _ in storyRowActions })
         default:
             return UniversePageView(card: HomeShelf.Universe(universe: UniverseMeta(name: "The Country Behind the Clockmaker's Door")),

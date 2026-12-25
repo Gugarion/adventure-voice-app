@@ -142,8 +142,15 @@ enum UniversePages {
         let words = text.split(whereSeparator: \.isWhitespace)
         guard text.contains(where: \.isLetter) else { return nil }
         let end = words.indices.first { i in
-            i >= 2 && (words[i].last { !"\"')]”’".contains($0) }.map { ".!?…".contains($0) } ?? false)
+            i >= 2 && !isShort(words[i]) && (words[i].last { !"\"')]”’".contains($0) }.map { ".!?…".contains($0) } ?? false)
         }
         return words[...(end ?? words.count - 1)].joined(separator: " ")
+    }
+
+    /// "Dr." or an initial.
+    private static func isShort(_ word: Substring) -> Bool {
+        guard word.last == "." else { return false }
+        let letters = word.dropLast().drop { !$0.isLetter }
+        return (letters.count == 1 && letters.first!.isUppercase) || ["dr", "mr", "mrs", "ms", "st", "prof"].contains(letters.lowercased())
     }
 }

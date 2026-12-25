@@ -29,23 +29,31 @@ struct UniverseShelf: Equatable {
     var hidden = 0
     /// The story the world was taken from, for a universe without a file.
     var takenFrom: String? = nil
+    /// That story is the one played last.
+    var fromLatest = false
     /// Its file brought looks, which new stories paint from.
     var hasLooks = false
 
-    var isBare: Bool { about == nil && sections.isEmpty }
+    var isBare: Bool { about == nil && sections.isEmpty && hidden == 0 }
 
     /// Can take a moment with a large world: call it off the main thread. `stories` are the universe's, the one played
     /// last first.
     static func read(_ u: UniverseMeta, stories: [StoryMeta], store: StoryStore) -> UniverseShelf {
+        let store = StoryStore(lookingAt: store)
         var out = UniverseShelf()
         let info = store.libraryInfo(for: u)
         out.from = UniversePages.from(info)
         out.fanWorld = info?.manifest.isFanWorld ?? false
         out.about = UniversePages.about(blurb: info?.manifest.blurb ?? "", notes: StoryText.playerView(of: store.universeNotes(u)))
         guard let source = source(u, stories: stories, store: store) else { return out }
+        // An ending the table hasn't heard of doesn't show by its card going away.
+        let secretly = source.world.entries.filter { e in
+            e.seenStatus == .active && UniverseRules.endedInPlay(e, base: source.base)
+        }.map { ($0.id, UniverseRules.ChangedChoice.backToActive) }
         // Sealed, so the hidden entries are told apart from those that don't go at all.
         let part = UniverseLibrary.openPart(world: source.world, base: source.base, looks: source.looks, players: source.players,
-                                            options: .init(title: u.name, secrets: .sealed))
+                                            options: .init(title: u.name, secrets: .sealed,
+                                                           changed: Dictionary(secretly, uniquingKeysWith: { a, _ in a })))
         let there = { (file: String) in FileManager.default.fileExists(atPath: source.picture(file).path) }
         out.sections = UniversePages.Section.allCases.compactMap { section in
             let cards = UniversePages.cards(section, world: part.world, looks: part.guide.entries, pictures: part.pictures, has: there)
@@ -55,6 +63,7 @@ struct UniverseShelf: Equatable {
         }
         if let story = source.story {
             out.takenFrom = story.title
+            out.fromLatest = story.id == stories.first?.id
         } else {
             out.hidden = UniversePages.hiddenCount(open: part.world, sealed: part.sealed)
             out.hasLooks = !part.guide.entries.isEmpty
@@ -66,7 +75,7 @@ struct UniverseShelf: Equatable {
         var world: World
         var looks: VisualGuide
         var base: World?
-        var players: Set<String> = []
+        var players = UniverseLibrary.Players()
         var story: StoryMeta? = nil
         var picture: (String) -> URL
     }
@@ -78,10 +87,10 @@ struct UniverseShelf: Equatable {
                           picture: { art.appendingPathComponent(StoryStore.plainFileName($0)) })
         }
         // A story whose lore an older build kept has no world until it opens, so the one before it is looked at.
-        for s in stories where FileManager.default.fileExists(atPath: store.worldURL(for: s).path) {
-            guard let world = store.keptWorld(for: s) else { continue }
+        for s in stories where !FileManager.default.fileExists(atPath: store.loreURL(for: s).path) {
+            guard let world = store.load(World.self, store.worldURL(for: s)) else { continue }
             return Source(world: world, looks: store.visualGuide(for: s), base: store.baseCanon(for: s)?.world,
-                          players: UniverseLibrary.playerKeys(story: s, store: store), story: s,
+                          players: UniverseLibrary.players(of: s, store: store), story: s,
                           picture: { store.imageURL($0, story: s) })
         }
         return nil

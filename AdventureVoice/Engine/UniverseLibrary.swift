@@ -63,19 +63,43 @@ enum UniverseLibrary {
         var leftOut: [LeftOut]
     }
 
-    /// Characters played by people: the party's characters, and in a solo story the one the bible's "Player
-    /// character" section names.
-    static func playerKeys(story s: StoryMeta, store: StoryStore) -> Set<String> {
-        let guide = store.visualGuide(for: s)
-        var keys = Set(store.party(for: s).players.map(\.characterKey).filter { !$0.isEmpty })
-        let partyNames = Set(store.party(for: s).players.map { $0.character.lowercased() }.filter { !$0.isEmpty })
+    /// Characters played by people: `keys` are their looks', and the rest finds one that only has a world entry.
+    struct Players {
+        var keys: Set<String> = []
+        var names: Set<String> = []        // the party's characters, folded
+        var section = ""                   // the bible's words about the player's character, folded
+    }
+
+    /// The party's characters, and in a solo story the one the bible's "Player character" section names.
+    static func players(of s: StoryMeta, store: StoryStore) -> Players {
+        let guide = store.visualGuide(for: s), party = store.party(for: s).players
+        var keys = Set(party.map(\.characterKey).filter { !$0.isEmpty })
+        let partyNames = Set(party.map { $0.character.lowercased() }.filter { !$0.isEmpty })
         let section = playerSection(store.bible(for: s)).lowercased()
         for e in guide.entries where e.kind == "character" {
             if partyNames.contains(e.name.lowercased()) || (!section.isEmpty && !e.name.isEmpty && section.contains(e.name.lowercased())) {
                 keys.insert(e.key)
             }
         }
-        return keys
+        return Players(keys: keys, names: Set(partyNames.map(WorldRules.fold)).subtracting([""]), section: WorldRules.fold(section))
+    }
+
+    /// The world entries of the players' own characters that don't go: the same ones as their looks, and those that
+    /// have no look.
+    private static func playerEntries(_ world: World, looks: [VisualEntry], players: Players, readyMade: Set<String>) -> [WorldEntry] {
+        guard !players.keys.isEmpty || !players.names.isEmpty || !players.section.isEmpty else { return [] }
+        let going = Set(looks.filter { readyMade.contains($0.key) }.map { WorldRules.fold($0.name) })
+        let staying = Set(looks.filter { players.keys.contains($0.key) && !readyMade.contains($0.key) }.map { WorldRules.fold($0.name) })
+            .union(players.names).subtracting([""])
+        let section = " " + players.section + " "
+        return world.entries.filter { e in
+            if readyMade.contains(e.id) { return false }
+            if players.keys.contains(e.id) { return true }
+            guard [.person, .ruler].contains(e.kind) else { return false }
+            let name = WorldRules.fold(e.name), names = Set(e.names.map(WorldRules.fold)).union([name])
+            guard names.isDisjoint(with: going) else { return false }
+            return !names.isDisjoint(with: staying) || (!name.isEmpty && section.contains(" " + name + " "))
+        }
     }
 
     /// The text under the bible's player character headings, at any level, or "". Missing one would send a player's
@@ -217,19 +241,30 @@ enum UniverseLibrary {
         var hidden: Hidden
     }
 
-    static func openPart(world: World, base: World?, looks: VisualGuide, players: Set<String>, options o: ExportOptions) -> OpenPart {
-        let split = UniverseRules.split(world, base: base, mode: o.secrets, changed: o.changed, leaveOut: o.leaveOutEntries)
+    static func openPart(world: World, base: World?, looks: VisualGuide, players: Players, options o: ExportOptions) -> OpenPart {
+        let own = playerEntries(world, looks: looks.entries, players: players, readyMade: o.readyMade)
+        let split = UniverseRules.split(world, base: base, mode: o.secrets, changed: o.changed,
+                                        leaveOut: o.leaveOutEntries.union(own.map(\.id)))
         let hidden = Hidden(world)
-        let kept = exportGuide(looks, players: players, readyMade: o.readyMade, pictures: o.pictures, sealed: split.sealed, hidden: hidden)
+        let kept = exportGuide(looks, players: players.keys, readyMade: o.readyMade, pictures: o.pictures, sealed: split.sealed, hidden: hidden)
         var pictures = kept.files
-        // World entries' own pictures (cards), when their group is on.
+        // World entries' own pictures (cards), when their group is on. One that belongs to a look that stays behind, or
+        // shows someone drawn from a photo, stays with it.
+        let staying = looks.entries.filter { $0.photo != nil || (players.keys.contains($0.key) && !o.readyMade.contains($0.key)) }
+        let theirs = Set(staying.flatMap { e in
+            [e.photo, e.referenceImage].compactMap { $0 } + (e.layers ?? []).compactMap(\.sheet) + (e.plates ?? []).map(\.file)
+        })
+        let photographed = staying.filter { $0.photo != nil }
         var open = split.world
         for i in open.entries.indices {
-            if let p = open.entries[i].picture, o.pictures.contains(group(of: open.entries[i])) { pictures.insert(p) }
+            if let p = open.entries[i].picture, o.pictures.contains(group(of: open.entries[i])), !theirs.contains(p),
+               NamePages.look(for: open.entries[i], in: photographed) == nil { pictures.insert(p) }
             else { open.entries[i].picture = nil }
         }
+        let named = Set(kept.leftOut.map(\.name))
+        let alone = own.filter { ($0.common || $0.tableKnows) && !named.contains($0.name) }.map { LeftOut(name: $0.name, reason: .player) }
         return OpenPart(world: open, guide: kept.guide, pictures: pictures, sealed: split.sealed, secret: kept.secret,
-                        leftOut: kept.leftOut, hidden: hidden)
+                        leftOut: kept.leftOut + alone, hidden: hidden)
     }
 
     /// Packs a story's universe, as it stands in the story. A story that started in an era already holds that era's
@@ -237,7 +272,7 @@ enum UniverseLibrary {
     /// share yet.
     static func export(story s: StoryMeta, store: StoryStore, options o: ExportOptions, voices access: VoiceAccess = .none) throws -> Export {
         let part = openPart(world: store.world(for: s), base: store.baseCanon(for: s)?.world, looks: store.visualGuide(for: s),
-                            players: playerKeys(story: s, store: store), options: o)
+                            players: players(of: s, store: store), options: o)
         let openWorld = part.world, hidden = part.hidden
         guard !openWorld.entries.isEmpty || !part.sealed.isEmpty || !part.guide.entries.isEmpty else {
             throw DMError(message: "This story has no world to share yet. Play a little first, or describe the world in session zero.")

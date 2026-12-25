@@ -95,6 +95,7 @@ final class UniverseShelfTests: XCTestCase {
         XCTAssertEqual(page.from, "Yours")
         XCTAssertEqual(page.about, "A valley under ash.")
         XCTAssertEqual(page.takenFrom, "Vale run")
+        XCTAssertTrue(page.fromLatest)
         XCTAssertEqual(page.sections.map(\.title), ["Who lives here", "Where you can go"])
         XCTAssertEqual(names(page), ["House Orrin", "Grukk", "Ashen Vale"])
         XCTAssertEqual(page.sections[0].cards[1].picture, store.imageURL("grukk.png", story: s))
@@ -157,6 +158,61 @@ final class UniverseShelfTests: XCTestCase {
         }
     }
 
+    /// A player's character has a world entry too, with the picture painted from their photo.
+    func testPlayersCharactersAndPhotosStayOffThePageAndOutOfTheFile() throws {
+        let u = store.createUniverse(name: "Vale")
+        let s = played(in: u)
+        var w = world()
+        w.entries += [
+            WorldEntry(id: "mira", kind: .person, name: "Mira", known: "A thief of note.", common: true, picture: "mira.png"),
+            WorldEntry(id: "mira-of-the-roofs", kind: .person, name: "Mira of the Roofs", aliases: ["Mira"], known: "The same thief.", common: true),
+            WorldEntry(id: "kit", kind: .person, name: "Kit Farrow", known: "Plays the lute.", common: true),
+            WorldEntry(id: "tam", kind: .person, name: "Tam Reed", known: "The innkeeper.", common: true, picture: "tam-card.png")]
+        store.saveWorld(w, for: s)
+        var g = guide()
+        var tam = VisualEntry(key: "tam", kind: "character", name: "Tam Reed", look: "short")
+        tam.photo = "tam-photo.jpg"
+        tam.referenceImage = "tam.png"
+        g.entries.append(tam)
+        store.saveVisualGuide(g, for: s)
+        for f in ["tam.png", "tam-card.png"] { try png.write(to: store.artDir(s).appendingPathComponent(f)) }
+        store.saveParty(Party(players: [PartyPlayer(name: "Ana", character: "Kit Farrow")]), for: s)
+
+        let page = read(u)
+        XCTAssertEqual(names(page), ["House Orrin", "Grukk", "Tam Reed", "Ashen Vale"])
+        XCTAssertNil(page.sections[0].cards[2].picture)
+
+        let options = UniverseLibrary.ExportOptions(title: "Vale", secrets: .sealed)
+        let out = try UniverseLibrary.export(story: s, store: store, options: options)
+        let files = try ZipStore.read(out.data)
+        let open = try JSONDecoder().decode(World.self, from: XCTUnwrap(files[UniversePackage.worldPath]))
+        XCTAssertFalse(open.entries.contains { $0.name.contains("Mira") || $0.name.contains("Kit") })
+        XCTAssertNil(open.entry("tam")?.picture)
+        for f in ["mira.png", "tam.png", "tam-card.png"] { XCTAssertNil(files[UniversePackage.artFolder + f]) }
+        XCTAssertTrue(out.leftOut.contains { $0.name == "Kit Farrow" && $0.reason == .player })
+
+        // A character the host shares as ready-made goes, entry and all.
+        var ready = options
+        ready.readyMade = ["mira"]
+        let shared = try ZipStore.read(UniverseLibrary.export(story: s, store: store, options: ready).data)
+        let theirs = try JSONDecoder().decode(World.self, from: XCTUnwrap(shared[UniversePackage.worldPath]))
+        XCTAssertNotNil(theirs.entry("mira"))
+        XCTAssertNotNil(shared[UniversePackage.artFolder + "mira.png"])
+    }
+
+    /// A death only one character saw doesn't show by the card going away.
+    func testASecretEndingDoesntShowByAbsence() {
+        let u = store.createUniverse(name: "Vale")
+        let s = played(in: u)
+        let before = read(u)
+        var w = world()
+        let i = w.entries.firstIndex { $0.id == "grukk" }!
+        w.entries[i].status = .dead
+        w.entries[i].seenStatus = .active
+        store.saveWorld(w, for: s)
+        XCTAssertEqual(read(u), before)
+    }
+
     // MARK: Looking changes nothing
 
     func testOpeningThePageLeavesEveryFileAsItWas() throws {
@@ -180,6 +236,23 @@ final class UniverseShelfTests: XCTestCase {
         XCTAssertFalse(read(made).isBare)
         XCTAssertEqual(files(), before)
         XCTAssertTrue(FileManager.default.fileExists(atPath: store.loreURL(for: lore).path))
+    }
+
+    /// A file this build can't read (a newer one wrote it, or it broke) stays for the story that owns it.
+    func testLookingLeavesAFileThatCantBeReadAlone() throws {
+        let u = store.createUniverse(name: "Vale")
+        _ = played(in: u, "First")
+        let newest = played(in: u, "Second")
+        let broken = Data("{ not a world".utf8)
+        try broken.write(to: store.worldURL(for: newest))
+        try broken.write(to: store.libraryURL(u))
+        let seeded = try made()
+        try broken.write(to: store.seedDir(seeded).appendingPathComponent("looks.json"))
+        let before = files()
+        XCTAssertEqual(read(u).takenFrom, "First")
+        XCTAssertFalse(read(u).fromLatest)
+        XCTAssertTrue(read(seeded).sections.isEmpty)
+        XCTAssertEqual(files(), before)
     }
 
     /// The latest story may still wait for its world; the one before it then speaks for the universe.
