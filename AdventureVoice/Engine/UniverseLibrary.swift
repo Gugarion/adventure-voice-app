@@ -495,7 +495,7 @@ enum UniverseLibrary {
 
         if let u = store.universe(ofFile: m.id) {
             let origin = store.origin(of: u)
-            if let origin, origin.id != m.id {
+            if origin.map({ $0.id != m.id }) ?? (store.libraryInfo(for: u)?.own == true) {
                 throw DMError(message: "This is the universe you shared from here. It's already on this phone.")
             }
             if let have = origin?.version ?? store.libraryInfo(for: u)?.manifest.version, m.version < have {
@@ -508,6 +508,8 @@ enum UniverseLibrary {
         }
         let u = try store.createUniverse(name: LibraryRules.cleanName(m.title) ?? "Shared universe", step: step) { folder in
             try build(folder.appendingPathComponent("seed", isDirectory: true))
+            try store.keep(info, folder.appendingPathComponent("library.json"))
+            step()
             for name in ["universe-bible.md", "notes-began.md"] {
                 try Data(notes.utf8).write(to: folder.appendingPathComponent(name), options: .atomic)
                 step()
@@ -517,12 +519,12 @@ enum UniverseLibrary {
     }
 
     /// Sorts out a ready-made universe that an older build put here (StoryStore.takeOver).
-    static func takeOver(_ o: Opened, store: StoryStore) {
+    static func takeOver(_ o: Opened, store: StoryStore, step: () -> Void = {}) {
         guard store.universe(ofFile: o.manifest.id).map({ store.beganNotes($0) == nil }) == true else { return }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         guard let notes = notes(in: o) else { return }
-        store.takeOver(o.manifest, notes: notes, pronunciations: pronunciations(in: o, decoder))
+        try? store.takeOver(o.manifest, notes: notes, pronunciations: pronunciations(in: o, decoder), step: step)     // else next time
     }
 
     /// The storyteller's notes in a file; nil when its sealed part can't be read.

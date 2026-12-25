@@ -276,12 +276,12 @@ extension GameSession {
         visualGuide = undo.looks
         store.saveVisualGuide(undo.looks, for: story)
         replaceVoices(undo.voices)
-        if let w = undo.baseWorld, let l = undo.baseLooks {
-            store.saveBase(CanonRules.Canon(world: w, looks: l), for: story)
-        } else {
-            store.removeBase(for: story)
-        }
         changingUniverse {
+            if let w = undo.baseWorld, let l = undo.baseLooks {
+                store.saveBase(CanonRules.Canon(world: w, looks: l), for: story)
+            } else {
+                store.removeBase(for: story)        // its notes too
+            }
             store.saveBaseNotes(undo.baseNotes, for: story)
             store.savePlanting(undo.planting, for: story)
         }
@@ -293,10 +293,18 @@ extension GameSession {
     /// A step back to a point from before the last update put the story's world and looks back as they were, so the
     /// update's record no longer fits them. While its Undo is kept, the base and planting from before it come back;
     /// later, the story forgets its base (the next update compares two-way and offers the universe's changes again).
-    /// `notes`: the file's notes the story had at that point.
+    /// `notes`: the file's notes the story had at that point. They come back whatever put others in their place, and
+    /// the universe's update is offered again.
     func steppedBack(to point: Date, notes: String? = nil) {
-        guard let updated = store.savedPlanting(for: story)?.updated, point < updated else { return }
-        changingUniverse { forgetUpdate(notes: notes) }
+        guard let planted = store.savedPlanting(for: story) else { return }
+        changingUniverse {
+            if let updated = planted.updated, point < updated { forgetUpdate(notes: notes) }
+            guard let notes, let u = store.universe(planted.universe), store.baseNotes(for: story, in: u) != notes,
+                  var planting = store.savedPlanting(for: story) else { return }
+            store.saveBaseNotes(notes, for: story)
+            planting.universeVersion = nil
+            store.savePlanting(planting, for: story)
+        }
     }
 
     private func forgetUpdate(notes: String?) {

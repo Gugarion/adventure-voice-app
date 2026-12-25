@@ -47,7 +47,7 @@ final class UniverseSeedTests: XCTestCase {
         XCTAssertEqual(store.version(ofFile: id), 3)
         XCTAssertEqual(try install(4).id, u.id, "still the same universe")
         XCTAssertEqual(store.seedNumber(u), 4)
-        XCTAssertNil(store.load(LibraryInfo.self, store.libraryURL(u)), "its details moved into the seed")
+        XCTAssertEqual(store.load(LibraryInfo.self, store.libraryURL(u))?.manifest.version, 4, "an older build on another phone reads this one")
     }
 
     /// Without its own details the seed's number is read from library.json, which a share changes: they move first.
@@ -217,7 +217,31 @@ final class UniverseSeedTests: XCTestCase {
         let after = contents(folder)
         let changed = Set(before.keys).union(after.keys).filter { before[$0] != after[$0] }
         XCTAssertFalse(changed.isEmpty)
-        for path in changed { XCTAssertTrue(path.contains("\(u.id.uuidString)/seed/"), path) }
+        for path in changed {
+            XCTAssertTrue(path.contains("\(u.id.uuidString)/seed/") || path.hasSuffix("\(u.id.uuidString)/library.json"), path)
+        }
+    }
+
+    /// An older build finds a universe by library.json only: without it, it would install the same one again.
+    func testAnOlderBuildStillKnowsTheUniverse() throws {
+        let u = try UniverseLibrary.install(try file(1, notes: Self.began, ceiling: .kidsOnly), store: store).universe
+        XCTAssertEqual(store.load(LibraryInfo.self, store.libraryURL(u))?.manifest.version, 1)
+        _ = try UniverseLibrary.install(try file(2, notes: Self.newer), store: store)
+        let info = try XCTUnwrap(store.load(LibraryInfo.self, store.libraryURL(u)))
+        XCTAssertEqual(info.manifest.id, id)
+        XCTAssertEqual(info.manifest.version, 2)
+        XCTAssertEqual(info.manifest.ceiling, .kidsOnly)
+        XCTAssertFalse(info.own)
+    }
+
+    func testAUniverseMadeHereIsntReplacedByItsOwnShare() throws {
+        let s = store.createStory(title: "Mine", bible: "", universe: store.createUniverse(name: "Made here"))
+        store.saveWorld(World(entries: [WorldEntry(id: "vale", kind: .land, name: "Ashen Vale", known: "A misty valley.", common: true)]), for: s)
+        let shared = try UniverseLibrary.export(story: s, store: store, options: .init(title: "Made here"))
+        store.markExported(shared.manifest, from: s)
+        let before = contents(folder)
+        XCTAssertThrowsError(try UniverseLibrary.install(try UniverseLibrary.open(shared.data), store: store))
+        XCTAssertEqual(contents(folder), before)
     }
 
     func testAnUpdatedStoryReadsTheNewNotesAndKeepsWhatPlayWrote() throws {
@@ -279,6 +303,33 @@ final class UniverseSeedTests: XCTestCase {
         let before = contents(folder)
         UniverseLibrary.takeOver(o, store: store)
         XCTAssertEqual(contents(folder), before)
+    }
+
+    /// It began as update 1, so update 2's texts say nothing about what came with it.
+    func testAnOlderUniverseUpdatedByThisBuildIsLeftAlone() throws {
+        let u = try UniverseLibrary.install(try file(1, notes: Self.began, says: "OR-la"), store: store).universe
+        try asAnOlderBuildLeft(u)
+        let two = try file(2, notes: Self.newer, says: "or-LAH")
+        _ = try UniverseLibrary.install(two, store: store)
+        let before = contents(folder)
+        UniverseLibrary.takeOver(two, store: store)
+        XCTAssertEqual(contents(folder), before)
+    }
+
+    func testSortingOutStoppedAnywhereLosesNothing() throws {
+        let o = try file(1, notes: Self.began, says: "OR-la")
+        let u = try UniverseLibrary.install(o, store: store).universe
+        let s = store.createStory(title: "New run", bible: "", universe: u)
+        try asAnOlderBuildLeft(u)
+        store.savePronunciations([Pronunciation(term: "Orla", sounds: "OR-la", scope: .universe),
+                                  Pronunciation(term: "Kit", sounds: "KIT", scope: .universe)], for: s)
+        let store = self.store!
+        try stoppedAtEachStep({ step in UniverseLibrary.takeOver(o, store: store, step: step) }) { copy in
+            UniverseLibrary.takeOver(o, store: copy)
+            XCTAssertEqual(copy.pronunciations(for: s).map(\.term), ["Kit"])
+            XCTAssertEqual(copy.seedPronunciations(for: s).map(\.term), ["Orla"])
+            XCTAssertEqual(copy.beganNotes(u), Self.began)
+        }
     }
 
     func testAPronunciationThePlayerTookOutOrChangedStaysSo() throws {

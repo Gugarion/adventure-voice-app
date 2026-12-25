@@ -3,9 +3,10 @@ import Foundation
 /// A universe's seed: everything that came with its file, in one folder. An update replaces that folder whole and
 /// touches nothing else, so what was written while playing is never at risk.
 ///
-/// Whose file it was is kept inside, as seed/info.json. library.json beside the seed is only for a universe shared from
-/// here: sharing moves its number up although the seed stays as it was, so stories are compared with the seed's own.
-/// Older builds kept both in library.json.
+/// Whose file it was is kept inside, as seed/info.json. library.json beside the seed says what the universe is to
+/// others. Sharing it from here moves that number up although the seed stays as it was, so stories are compared with
+/// the seed's own. For a universe that wasn't shared from here it's a copy of info.json: older builds, on another
+/// phone too, know a universe only by it.
 extension StoryStore {
     func seedInfoURL(_ u: UniverseMeta) -> URL { seedDir(u).appendingPathComponent("info.json") }
     func libraryURL(_ u: UniverseMeta) -> URL { dir(u).appendingPathComponent("library.json") }
@@ -58,18 +59,27 @@ extension StoryStore {
 
     /// A ready-made universe that an older build put here has its notes and pronunciations in the universe's own files
     /// only. The same update of it in the app tells which of them came with it, once, so later updates can bring
-    /// those up to date and leave the player's alone.
-    func takeOver(_ m: UniverseManifest, notes: String, pronunciations: [Pronunciation]) {
-        guard let u = universe(ofFile: m.id), hasSeed(u), let from = origin(of: u), from.id == m.id, from.version == m.version,
-              beganNotes(u) == nil else { return }
-        if !NotesSections.isEmpty(notes) { writeText(notes, to: seedNotesURL(u)) }
+    /// those up to date and leave the player's alone. A seed with its own details was put here by this build: its
+    /// notes and pronunciations are apart already, and the universe may have begun as an earlier update.
+    /// Stopped halfway, it's done again from the start.
+    func takeOver(_ m: UniverseManifest, notes: String, pronunciations: [Pronunciation], step: () -> Void = {}) throws {
+        guard let u = universe(ofFile: m.id), hasSeed(u), load(LibraryInfo.self, seedInfoURL(u)) == nil,
+              let from = origin(of: u), from.id == m.id, from.version == m.version, beganNotes(u) == nil else { return }
+        if !NotesSections.isEmpty(notes) {
+            try Data(notes.utf8).write(to: seedNotesURL(u), options: .atomic)
+            step()
+        }
         let file = dir(u).appendingPathComponent("pronunciations.json")
         let own = loadList(Pronunciation.self, file) ?? []
-        // One the player took out stays out.
-        let ours = pronunciations.filter { p in own.contains { $0.isSameTerm(as: p) } }
-        store(ours, seedPronunciationsURL(u))
-        store(own.filter { p in !ours.contains { $0.saysTheSame(as: p) } }, file)
-        writeText(notes, to: beganNotesURL(u))          // last: it says that all of this is done
+        // One the player took out stays out. One that's in the seed was moved there before a stop.
+        let there = own + (loadList(Pronunciation.self, seedPronunciationsURL(u)) ?? [])
+        let ours = pronunciations.filter { p in there.contains { $0.isSameTerm(as: p) } }
+        try keep(ours, seedPronunciationsURL(u))
+        step()
+        try keep(own.filter { p in !ours.contains { $0.saysTheSame(as: p) } }, file)
+        step()
+        try Data(notes.utf8).write(to: beganNotesURL(u), options: .atomic)      // last: it says that all of this is done
+        step()
     }
 
     func seedPronunciationsURL(_ u: UniverseMeta) -> URL { seedDir(u).appendingPathComponent("pronunciations.json") }
@@ -112,9 +122,9 @@ extension StoryStore {
             finishSeedSwap(u)
             throw error
         }
-        // The file's details are in the seed now.
-        if load(LibraryInfo.self, libraryURL(u))?.own == false {
-            try? fm.removeItem(at: libraryURL(u))
+        // A stop before this does no harm: the seed's own details count (received).
+        if load(LibraryInfo.self, libraryURL(u))?.own != true, let info = load(LibraryInfo.self, seedInfoURL(u)) {
+            store(info, libraryURL(u))
             step()
         }
         try? fm.removeItem(at: old)

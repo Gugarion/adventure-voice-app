@@ -3895,6 +3895,43 @@ extension SessionPortsTests {
         XCTAssertTrue(store.universeUpdateWaiting(for: session.story))
     }
 
+    /// A story that knows no base (from before it was kept) had only the universe's own notes.
+    func testUndoTakesTheNewNotesFromAStoryWithoutABaseToo() throws {
+        let id = UUID()
+        let u = try fen(id, 1, notes: Self.fenNotes)
+        let session = sessionInTheFen(u)
+        store.removeBase(for: session.story)
+        _ = try fen(id, 2, notes: Self.fenNotes.replacingOccurrences(of: "An old mill.", with: "A new mill."))
+        session.updateFromUniverse(useTheirs: [])
+        XCTAssertTrue(try readsNow(session).contains("A new mill."))
+        session.undoUniverseUpdate()
+        XCTAssertTrue(try readsNow(session).contains("An old mill."))
+        XCTAssertFalse(try readsNow(session).contains("A new mill."))
+    }
+
+    /// The update changed only what play had written over, so there was nothing to take. Without what play wrote, there is.
+    func testAStepBackPastTheDMsOwnSaveBringsTheOldNotesBack() async throws {
+        let save = DMToolCall(id: "a", name: "save_universe_bible", input: ["sections": [["name": "Places", "text": "Ashes."]]])
+        _ = playing([.tools([save]), .text(Self.turnReply)])
+        let id = UUID()
+        let u = try fen(id, 1, notes: Self.fenNotes)
+        let session = sessionInTheFen(u)
+        session.send("I burn the mill.")
+        await session.turnTask?.value
+        XCTAssertEqual(store.universeBible(u), Self.fenNotes.replacingOccurrences(of: "An old mill.", with: "Ashes."))
+
+        _ = try fen(id, 2, notes: Self.fenNotes.replacingOccurrences(of: "An old mill.", with: "A new mill."))
+        let update = try XCTUnwrap(session.universeUpdate())
+        XCTAssertTrue(update.isEmpty)
+        session.noteUpToDate(with: update)
+        XCTAssertFalse(store.universeUpdateWaiting(for: session.story))
+
+        session.performUndo(try XCTUnwrap(session.rewindList.last).id, redo: false)
+        XCTAssertEqual(store.universeBible(u), Self.fenNotes)
+        XCTAssertEqual(store.universeNotes(u, for: session.story), Self.fenNotes)
+        XCTAssertTrue(store.universeUpdateWaiting(for: session.story))
+    }
+
     func testAStepBackKeepsWhatAnotherStoryWroteInTheUniverse() throws {
         let u = try fen(UUID(), 1, notes: Self.fenNotes)
         let session = sessionInTheFen(u)
