@@ -74,6 +74,21 @@ final class StoryPlantingTests: XCTestCase {
         XCTAssertEqual(p.plantedArt, ["orla-a.png"], "swept once nothing uses it")
     }
 
+    func testSharingAUniverseWithASeedLightsNoBadge() throws {
+        let data = try Self.universeFile(id: UUID(), version: 3, mill: "A mill.", orla: "red coat", picture: "orla-3.png")
+        let u = try UniverseLibrary.install(try UniverseLibrary.open(data), store: store).universe
+        let s = store.createStory(title: "New run", bible: "", universe: u)
+        let shared = try UniverseLibrary.export(story: s, store: store, options: .init(title: "Hollow Fen, mine"))
+        store.markExported(shared.manifest, from: s)
+
+        XCTAssertNotEqual(store.libraryInfo(for: u)?.manifest.version, 3, "the file's own number has moved")
+        XCTAssertEqual(store.seedNumber(u), 3)
+        XCTAssertFalse(store.universeUpdateWaiting(for: s))
+        let later = store.createStory(title: "Later run", bible: "", universe: u)
+        XCTAssertEqual(store.savedPlanting(for: later)?.universeVersion, 3, "a new story records the seed's number")
+        XCTAssertFalse(store.universeUpdateWaiting(for: later))
+    }
+
     func testStoriesWithoutASeededUniverseHaveNoPlanting() {
         let plain = store.createStory(title: "Alone", bible: "")
         XCTAssertNil(store.planting(for: plain))
