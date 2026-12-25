@@ -340,10 +340,14 @@ final class SessionPortsTests: XCTestCase {
             guard let i = session.visualGuide.entries.firstIndex(where: { $0.key == key }) else { return XCTFail("no look for " + key) }
             session.visualGuide.entries[i].species = species
             session.visualGuide.entries[i].layers = [
-                LookLayer(id: "wet", label: "Soaked", start: StoryMoment(chapter: 1), paint: .onTop, text: "dripping wet"),
+                LookLayer(id: "old", label: "Older", start: StoryMoment(chapter: 1), paint: .swap, text: "white hair"),
                 LookLayer(id: "bear", label: "A bear", start: StoryMoment(chapter: 1), paint: .replace, text: "a brown bear"),
+                LookLayer(id: "owl", label: "An owl", start: StoryMoment(chapter: 1), paint: .restated, text: "a barn owl"),
             ]
         }
+        // The storyteller is asked what members differ in for animals too, so that doesn't make them a people.
+        guard let wolf = session.visualGuide.entries.firstIndex(where: { $0.key == "fen-wolf" }) else { return XCTFail("no wolf") }
+        session.visualGuide.entries[wolf].card = KindCard(varies: ["coat": "grey or black"])
         session.updateWorld([WorldRules.Patch(id: "marsh-folk", kind: .people, name: "Marsh folk", known: "They pole the boats.")], by: .dm)
 
         func isEdited(_ key: String, layer: String? = nil) -> Bool? {
@@ -358,14 +362,20 @@ final class SessionPortsTests: XCTestCase {
         }
         XCTAssertEqual(isEdited("fen-wolf"), false, "a creature")
         XCTAssertEqual(isEdited("grey"), false, "a creature with a name")
-        XCTAssertEqual(isEdited("grey", layer: "wet"), false)
+        XCTAssertEqual(isEdited("grey", layer: "old"), false)
         XCTAssertEqual(isEdited("sedge"), true, "one of a people")
-        XCTAssertEqual(isEdited("sedge", layer: "wet"), true)
+        XCTAssertEqual(isEdited("sedge", layer: "old"), true)
         XCTAssertEqual(isEdited("sedge", layer: "bear"), false, "turned into an animal")
         XCTAssertEqual(isEdited("kit"), true, "a human")
         XCTAssertEqual(isEdited("kit", layer: "bear"), false)
-        if let i = session.visualGuide.entries.firstIndex(where: { $0.key == "kit" }) { session.visualGuide.entries[i].species = nil }
+        XCTAssertEqual(isEdited("kit", layer: "owl"), false, "an older story's new look can be an animal too")
+        guard let kit = session.visualGuide.entries.firstIndex(where: { $0.key == "kit" }) else { return XCTFail("no kit") }
+        session.visualGuide.entries[kit].species = "moor-cat"
+        XCTAssertEqual(isEdited("kit"), false, "a kind the story has no look of")
+        session.visualGuide.entries[kit].species = nil
         XCTAssertEqual(isEdited("kit"), true, "someone without a kind")
+        session.updateWorld([WorldRules.Patch(id: "fen-wolf", kind: .creature, name: "Fen wolf", known: "They hunt at dusk.")], by: .dm)
+        XCTAssertEqual(isEdited("grey"), false, "with its own page in the world's record")
     }
 
     /// A failed sheet nobody needs any more is let go without a word.

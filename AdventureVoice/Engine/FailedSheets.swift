@@ -79,14 +79,16 @@ extension GameSession {
         }
     }
 
-    /// Whether the sheet shows a person rather than an animal, as far as the app can tell. A named animal is an entry
-    /// of its own with a kind; that it's a member of it doesn't make the kind a people. When in doubt it's an animal:
-    /// its sheet is painted anew, where an edit could leave it without its hind legs in every scene.
+    /// Whether the sheet surely shows a person rather than an animal: someone without a kind, a human, or one of a kind
+    /// the world's record calls a people. (A named animal is an entry of its own with a kind, and a kind of animals can
+    /// have traits that vary, so neither says it's a people.) When in doubt it's an animal: its sheet is painted anew,
+    /// where an edit could leave it without its hind legs in every scene.
     private func showsAPerson(_ job: PendingArt) -> Bool {
         guard job.plate == nil, let e = job.key.flatMap({ visualGuide.entry($0) }) else { return false }
-        if let id = job.layer, e.layers?.first(where: { $0.id == id })?.paint == .replace { return false }
-        guard let kind = e.kind == KindRules.kind ? e : visualGuide.kind(of: e) else { return e.kind == "character" }
-        return KindRules.isHuman(kind.name) || !PlateRules.isCreature(kind, guide: [], world: world)
+        if let id = job.layer, let paint = e.layers?.first(where: { $0.id == id })?.paint,
+           paint == .replace || paint == .restated { return false }      // a whole new body, perhaps an animal's
+        guard let kind = e.kind == KindRules.kind ? e : visualGuide.kind(of: e) else { return e.kind == "character" && e.species == nil }
+        return KindRules.isHuman(kind.name) || NamePages.entry(for: kind, in: world)?.kind == .people
     }
 
     /// Whether another job paints the same picture from the words of now, or hasn't started yet and will.
