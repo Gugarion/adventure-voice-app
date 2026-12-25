@@ -82,7 +82,58 @@ final class QuestionTests: XCTestCase {
         XCTAssertEqual(turn.playerOptions.map(\.key), ["mira"])
     }
 
+    func testOnlyTheWordItselfStartsAQuestion() {
+        for told in ["[[Moments later]] The door opens.", "The [[asking price]] is ten coins.", "[[asking price: ten]]",
+                     "[[\nAsk the guard about the gate.\nA) Wait\nB) Go\nC) Hide"] {
+            let turn = TurnAsides(told)
+            XCTAssertEqual(turn.story, told)
+            XCTAssertEqual(turn.questions, [], told)
+            XCTAssertNil(turn.moment, told)
+            for size in 1...4 { XCTAssertEqual(AsideFilter.all(told, by: size), told, "in pieces of \(size)") }
+        }
+        XCTAssertEqual(TurnParser.parse("[[asks: ben | private]] Go?").questions, [AskLine(players: ["ben"], text: "Go?", isPrivate: true)])
+        XCTAssertEqual(TurnParser.parse("[[ask ben]] Go?").questions, [AskLine(players: ["ben"], text: "Go?")])
+        XCTAssertEqual(TurnParser.parse("Rain.\n[[Moments: choice]]").moment, MomentLine(kind: .choice))
+    }
+
+    func testWindowsLineEndsAreLineEnds() {
+        XCTAssertEqual(AskLine(reading: "ask: ben\r\nGo?\r\nA) Yes\r\nB) No"),
+                       AskLine(players: ["ben"], text: "Go?", answers: [TurnOption(letter: "A", text: "Yes"), TurnOption(letter: "B", text: "No")]))
+    }
+
     // MARK: Private
+
+    func testPrivateAmongTheNamesCounts() {
+        for header in ["ben, private", "private, ben", "ben, {private}"] {
+            let asked = TurnParser.parse("[[ask: \(header)]] Go?").questions
+            XCTAssertEqual(asked, [AskLine(players: ["ben"], text: "Go?", isPrivate: true)], header)
+        }
+    }
+
+    /// However the storyteller breaks the lines, nothing of a private block is told, whole or in pieces.
+    func testNoPartOfAPrivateBlockIsLeftBehind() {
+        let ask = "Rain.\n[[ask: kit | private]] "
+        let blocks = [
+            "Do you tell her?\nA) Tell her\nB) Not yet, and\nkeep the secret",
+            "Do you tell her?\nA) Tell her\nB) Not yet\nC) Leave\nD) Lie about the secret",
+            "Do you tell her?\nA) Tell her\n\nB) Not yet\n\nC) Leave\n\nD) Lie about the secret",
+            "Do you tell her about [[the secret]]?\nA) Tell her\nB) Not yet",
+            "Do you tell her about [[the secret scene]] or [[Snapdragon]]?",
+        ]
+        for block in blocks {
+            for (after, told) in [("", ""), ("\n\nThunder.", "Thunder."), ("\n[[snap]]", "[[snap]]"),
+                                  (" [[scene: a road | cast: kit]]", "[[scene: a road | cast: kit]]")] {
+                let text = ask + block + after
+                let story = TurnAsides(text).story
+                XCTAssertEqual(story.split(whereSeparator: \.isWhitespace).joined(separator: " "), told.isEmpty ? "Rain." : "Rain. " + told, text)
+                XCTAssertEqual(TurnParser.parse(text).questions.count, 1, text)
+                for size in [1, 2, 3, 7] { XCTAssertEqual(AsideFilter.all(text, by: size), story, "\(text) in pieces of \(size)") }
+            }
+        }
+        XCTAssertEqual(TurnParser.parse(ask + blocks[0]).questions.first?.answers.map(\.text), ["Tell her", "Not yet, and keep the secret"])
+        XCTAssertEqual(TurnParser.parse(ask + blocks[1]).questions.first?.answers.map(\.text), ["Tell her", "Not yet", "Leave"])
+        XCTAssertEqual(TurnParser.parse(ask + blocks[3]).questions.first?.text, "Do you tell her about [[the secret]]?")
+    }
 
     func testAPrivateQuestionIsNeverInTheSharedText() {
         let midLine = "The cellar door closes. [[ask: kit | private]] Do you tell her what you saw?\nA) Tell her\nB) Change the subject"

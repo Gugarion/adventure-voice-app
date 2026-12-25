@@ -93,6 +93,16 @@ final class ApplyNowTests: XCTestCase {
         XCTAssertNotNil(after.scene)
     }
 
+    func testNewOptionsNeverBecomeAQuestionsAnswers() {
+        let ask = "[[ask: ben]] Who taught you?"
+        for text in ["Rain.\nA) Climb\nB) Dig\nC) Wait\n\n" + ask, "Rain.\n" + ask + "\n\nThunder.\n[[options: mira]]\nA) Climb\nB) Dig"] {
+            let after = TurnParser.parse(ApplyNow.turnText(text, answeredBy: "[Fixed.]\nA) One\nB) Two\nC) Three"))
+            XCTAssertEqual(after.options.map(\.text), ["One", "Two", "Three"], text)
+            XCTAssertEqual(after.questions, [AskLine(players: ["ben"], text: "Who taught you?")], text)
+            XCTAssertEqual(after.body.contains("Thunder"), text.contains("Thunder"))
+        }
+    }
+
     func testApplyingTwiceReplacesTheFirstAnswersOptions() {
         let once = ApplyNow.turnText(turn, answeredBy: "[One.]\nA) One\nB) Two\nC) Three")
         let twice = TurnParser.parse(ApplyNow.turnText(once, answeredBy: "[Two.]\nA) Four\nB) Five\nC) Six"))

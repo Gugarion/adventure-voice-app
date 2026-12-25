@@ -762,8 +762,9 @@ final class GameSession: ObservableObject {
             startInterviewsIfAsked()
             if phase == .thinking { phase = .speaking }
             narrator.finishTurn()
-            if party.isMultiplayer, let body = latestDMTurn?.parsed?.body {
-                platform.alert(story.title, body.split(separator: "\n").first.map(String.init) ?? body, id: "host-turn")
+            // A turn that holds only a question tells the table nothing.
+            if party.isMultiplayer, let told = latestDMTurn?.parsed?.body.split(separator: "\n").first {
+                platform.alert(story.title, String(told), id: "host-turn")
             }
             if let turn = latestDMTurn, settings.autoIllustrate, settings.backendKind.isAutomatic, turn.parsed?.scene != nil,
                !illustrations.contains(where: { $0.chapter == story.chapter && $0.turn == turn.dmTurn }) {

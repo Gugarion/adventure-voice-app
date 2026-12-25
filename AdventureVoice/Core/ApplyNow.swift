@@ -75,7 +75,18 @@ enum ApplyNow {
         let r = reply(replyText), now = TurnParser.parse(turn)
         let onlyAsks = !now.questions.isEmpty && now.options.isEmpty && now.playerOptions.isEmpty
         guard r.replacesChoices, now.yourCall == nil, !onlyAsks else { return turn }
-        return withoutChoices(turn).trimmingCharacters(in: .whitespacesAndNewlines) + "\n\n" + choiceLines(r)
+        let kept = withoutChoices(turn).trimmingCharacters(in: .whitespacesAndNewlines)
+        let last = kept + "\n\n" + choiceLines(r)
+        if TurnParser.parse(last).questions == now.questions { return last }
+        // Below a question without answers they'd be read as its answers: they go before the first question.
+        var told = "", asks = ""
+        for piece in TurnAsides(kept).pieces {
+            switch piece {
+            case .ask(let s, _): asks += s
+            case .story(let s), .moment(let s): if asks.isEmpty { told += s } else { asks += s }
+            }
+        }
+        return told.trimmingCharacters(in: .whitespacesAndNewlines) + "\n\n" + choiceLines(r) + "\n\n" + asks
     }
 
     /// A turn's text without the lines TurnParser makes into options: the last clean A) B) C) run of shared options

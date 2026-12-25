@@ -353,8 +353,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         queue.removeAll()
         ready.removeAll()
         pendingTiming.removeAll()
-        buffer = ""
-        asides = AsideFilter()
+        buffer = ""                 // `asides` stays: the rest of a question it holds back may still come in
         producing = false
         playing = false
         preparing = nil

@@ -16,6 +16,12 @@ enum OptionLine {
         return (String(m.1), text)
     }
 
+    /// "D) Lie": a list that goes on past the letters the app has buttons for.
+    static func isPastC(_ line: String) -> Bool {
+        let t = StoryText.stripTags(line).trimmingCharacters(in: .whitespaces)
+        return t.prefixMatch(of: #/(?:[-•*]\s+)?\**\s*(?:[Oo]ption\s+)?\(?[D-H][).:]\**\s*\S/#) != nil
+    }
+
     /// What's read aloud for an option line: "B. Hide in the crates."
     static func spoken(_ line: String) -> String? {
         match(line).map { "\($0.letter). \($0.text)" }

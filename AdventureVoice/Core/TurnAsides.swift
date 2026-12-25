@@ -138,19 +138,63 @@ struct TurnAsides {
         return nil
     }
 
-    /// Where the word after the brackets starts, past spaces, markdown and a third bracket.
+    /// Where the word after the brackets starts, past spaces, markdown and a third bracket, on the same line.
     private static func wordStart(in s: [Unicode.Scalar], after open: Int) -> Int {
         var i = open + 2
-        while i < s.count, isBlank(s[i]) || "[*_`".unicodeScalars.contains(s[i]) { i += 1 }
+        while i < s.count, s[i] != "\n", isBlank(s[i]) || "[*_`".unicodeScalars.contains(s[i]) { i += 1 }
         return i
     }
 
+    /// Only the word itself counts, or a longer one with a colon ("asks:"): "[[asking price]]" and "[[Moments
+    /// later]]" are the story's.
     private static func kind(of rest: ArraySlice<Unicode.Scalar>, whole: Bool) -> Kind {
-        let word = string(rest.prefix(6)).lowercased()
-        if word.hasPrefix("ask") { return .ask }
-        if word.hasPrefix("moment") { return .moment }
-        guard !whole, word.isEmpty || "ask".hasPrefix(word) || "moment".hasPrefix(word) else { return .other }
-        return .unsure
+        let letters = rest.prefix { CharacterSet.letters.contains($0) }
+        let word = string(letters).lowercased(), after = rest[letters.endIndex...]
+        if after.isEmpty, !whole, word.isEmpty || "ask".hasPrefix(word) || "moment".hasPrefix(word) { return .unsure }
+        for (name, kind) in [("ask", Kind.ask), ("moment", Kind.moment)] where word.hasPrefix(name) {
+            if word == name { return kind }
+            guard let next = after.first(where: { $0 != " " }) else { return whole ? .other : .unsure }
+            return next == ":" ? kind : .other
+        }
+        return .other
+    }
+
+    /// What else the storyteller writes to the app.
+    private static let markers = ["options", "scene", "snap", "interviews", "reconcile", "clock", "at stake", "your call"]
+
+    /// Whether brackets hold a line for the app and not just words of the story; nil while that can't be told yet.
+    private static func isMarker(_ rest: ArraySlice<Unicode.Scalar>, whole: Bool) -> Bool? {
+        switch kind(of: rest, whole: whole) {
+        case .ask, .moment: return true
+        case .unsure: return nil
+        case .other: break
+        }
+        let start = string(rest.prefix(12)).lowercased()
+        for name in markers {
+            if start.hasPrefix(name) {
+                guard let next = rest.dropFirst(name.count).first(where: { $0 != " " }) else { return whole ? false : nil }
+                if next == ":" || next == "]" { return true }
+            } else if !whole, name.hasPrefix(start) {
+                return nil
+            }
+        }
+        return false
+    }
+
+    /// Where a question's block ends at the latest: at the next brackets that start a line or hold a line for the
+    /// app. Any others are the question's own words ("Do you tell her about [[the key]]?"). `sure`: false while
+    /// more of the block may come.
+    private static func blockLimit(in s: [Unicode.Scalar], from word: Int, whole: Bool) -> (end: Int, sure: Bool) {
+        var at = word
+        while let open = brackets(in: s, from: at) {
+            let before = s[word..<open].last { $0 == "\n" || !(isBlank($0) || "[*_`".unicodeScalars.contains($0)) }
+            if before == "\n" { return (open, true) }
+            let next = wordStart(in: s, after: open)
+            guard let marker = isMarker(s[next...], whole: whole) else { return (open, false) }
+            if marker { return (open, true) }
+            at = next
+        }
+        return (s.count, whole)
     }
 
     /// A moment line ends with its brackets, and at the latest with its line. Nil while that isn't written yet.
@@ -167,15 +211,14 @@ struct TurnAsides {
         return whole ? s.count : nil
     }
 
-    /// A question's block goes on through its answers: to the last of them, or without any to the end of its
-    /// paragraph. A second A is the table's own list, so it ends the block, as any other marker does. Nil while the
-    /// block may still go on.
+    /// A question's block goes on through its answers: to the end of the last one's paragraph (an answer may run
+    /// over its line, or there may be a fourth), or without any to the end of its own. A second A is the table's own
+    /// list, so it ends the block, as any other marker does. Nil while the block may still go on.
     private static func askEnd(in s: [Unicode.Scalar], from word: Int, whole: Bool) -> Int? {
-        let limit = brackets(in: s, from: word) ?? s.count
-        let sure = whole || limit < s.count
+        let (limit, sure) = blockLimit(in: s, from: word, whole: whole)
         var start = word
         var inBrackets = true                                   // the first "]" isn't written yet
-        var answersEnd: Int?, textEnd: Int?, textDone = false, seenA = false
+        var answersEnd: Int?, textEnd: Int?, textDone = false, seenA = false, inAnswer = false
         while start < limit {
             let newline = s[start..<limit].firstIndex(of: "\n")
             let end = newline ?? limit
@@ -196,8 +239,13 @@ struct TurnAsides {
                     seenA = true
                 }
                 answersEnd = end
+                inAnswer = true
             } else if words.unicodeScalars.allSatisfy(isBlank) {
                 if textEnd != nil { textDone = true }
+                inAnswer = false
+            } else if inAnswer || (answersEnd != nil && OptionLine.isPastC(words)) {
+                answersEnd = end
+                inAnswer = true
             } else if !textDone, !(isHeader && inBrackets), words.contains(where: { $0.isLetter || $0.isNumber }) {
                 textEnd = end
             }

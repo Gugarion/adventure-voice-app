@@ -27,7 +27,7 @@ struct AskLine: Hashable {
             header = block[..<close]
             tail = block[close...].drop { $0 == "]" }
         } else {                                                // brackets never closed: they end with their line
-            header = block.prefix { $0 != "\n" }
+            header = block.prefix { !$0.isNewline }
             tail = block[header.endIndex...]
         }
         let parts = Self.parts(String(header), after: "ask")
@@ -40,14 +40,22 @@ struct AskLine: Hashable {
                 isPrivate = true                                // "private", or a word nobody knows: rather too private
             }
         }
-        var asked: [String] = []
-        for (i, line) in tail.components(separatedBy: "\n").enumerated() {
+        if let at = players.firstIndex(of: "private") {          // "ben, private"
+            players.remove(at: at)
+            isPrivate = true
+        }
+        var asked: [String] = [], inAnswer = false
+        for (i, part) in tail.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).enumerated() {
+            let line = String(part), plain = Self.plain(line)
             if i > 0, let answer = OptionLine.match(line) {
-                if !answers.contains(where: { $0.letter == answer.letter }) {
-                    answers.append(TurnOption(letter: answer.letter, text: answer.text))
-                }
+                inAnswer = !answers.contains { $0.letter == answer.letter }
+                if inAnswer { answers.append(TurnOption(letter: answer.letter, text: answer.text)) }
             } else if answers.isEmpty {
-                asked.append(Self.plain(line))
+                asked.append(plain)
+            } else if plain.isEmpty || OptionLine.isPastC(line) {
+                inAnswer = false
+            } else if inAnswer {                                // the answer runs over its line
+                answers[answers.count - 1].text += " " + plain
             }
         }
         let words = asked.filter { !$0.isEmpty }.joined(separator: " ")
@@ -59,7 +67,8 @@ struct AskLine: Hashable {
     /// "ask: ben | private" as ["ben", "private"].
     static func parts(_ header: String, after word: String) -> [String] {
         var parts = header.components(separatedBy: "|").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-        parts[0] = String(parts[0].dropFirst(word.count).drop { $0 == ":" || $0.isWhitespace })
+        let rest = parts[0].dropFirst(word.count).drop { $0.isLetter }       // "asks: ben"
+        parts[0] = String(rest.drop { $0 == ":" || $0.isWhitespace })
         return parts
     }
 
