@@ -108,8 +108,9 @@ final class PictureCheckRulesTests: XCTestCase {
     // MARK: What happens to a sheet that fails
 
     func testAFailedPictureIsPaintedAgainTwice() {
-        func after(_ done: Int, writing: Bool = false, uneven: Bool = false, plate: Bool = false) -> PictureCheckRules.Outcome {
-            PictureCheckRules.outcome(writing: writing, uneven: uneven, done: done, plate: plate)
+        func after(_ done: Int, writing: Bool = false, uneven: Bool = false, plate: Bool = false,
+                   person: Bool = true) -> PictureCheckRules.Outcome {
+            PictureCheckRules.outcome(writing: writing, uneven: uneven, done: done, plate: plate, person: person && !plate)
         }
         for done in 0...2 { XCTAssertEqual(after(done), .keep, "nothing wrong with it") }
         for done in 0...1 {
@@ -117,6 +118,7 @@ final class PictureCheckRulesTests: XCTestCase {
             XCTAssertEqual(after(done, uneven: true), .edit)
             XCTAssertEqual(after(done, writing: true, uneven: true), .edit)
             XCTAssertEqual(after(done, uneven: true, plate: true), .repaint, "an edit can change a creature's body")
+            XCTAssertEqual(after(done, uneven: true, person: false), .repaint, "whichever way its sheet was asked for")
             XCTAssertEqual(after(done, writing: true, uneven: true, plate: true), .repaint)
         }
         XCTAssertEqual(after(2, writing: true), .keep, "a sheet stays, writing and all")
@@ -129,7 +131,7 @@ final class PictureCheckRulesTests: XCTestCase {
     /// A sheet whose background was edited is used once that's plain: painted anew it would get its scenery back.
     func testAnEditedSheetIsCheckedAgain() {
         func after(_ done: Int, writing: Bool = false, uneven: Bool = false) -> PictureCheckRules.Outcome {
-            PictureCheckRules.outcome(writing: writing, uneven: uneven, done: done, plate: false, mended: true)
+            PictureCheckRules.outcome(writing: writing, uneven: uneven, done: done, plate: false, person: true, mended: true)
         }
         XCTAssertEqual(after(1), .keep)
         XCTAssertEqual(after(1, writing: true), .keep)

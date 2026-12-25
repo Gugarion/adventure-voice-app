@@ -63,7 +63,7 @@ extension GameSession {
     /// another job paints the same picture; and when its words, style or pictures changed meanwhile, its tries start over.
     func sheetFate(_ job: PendingArt, writing: Bool, uneven: Bool, mended: Bool) -> SheetFate {
         let outcome = PictureCheckRules.outcome(writing: writing, uneven: uneven, done: job.repaints ?? 0,
-                                                plate: job.plate != nil, mended: mended)
+                                                plate: job.plate != nil, person: showsAPerson(job), mended: mended)
         if outcome == .keep { return .keep }
         guard outcome != .drop, let key = job.key, let now = sheetMark(key, layer: job.layer), !hasTwin(job, now: now) else { return .drop }
         if let before = job.paintedFrom, before != now {
@@ -77,6 +77,16 @@ extension GameSession {
         case .edit: return .edit(job.again())
         default: return .giveUp
         }
+    }
+
+    /// Whether the sheet shows a person rather than an animal, as far as the app can tell. A named animal is an entry
+    /// of its own with a kind; that it's a member of it doesn't make the kind a people. When in doubt it's an animal:
+    /// its sheet is painted anew, where an edit could leave it without its hind legs in every scene.
+    private func showsAPerson(_ job: PendingArt) -> Bool {
+        guard job.plate == nil, let e = job.key.flatMap({ visualGuide.entry($0) }) else { return false }
+        if let id = job.layer, e.layers?.first(where: { $0.id == id })?.paint == .replace { return false }
+        guard let kind = e.kind == KindRules.kind ? e : visualGuide.kind(of: e) else { return e.kind == "character" }
+        return KindRules.isHuman(kind.name) || !PlateRules.isCreature(kind, guide: [], world: world)
     }
 
     /// Whether another job paints the same picture from the words of now, or hasn't started yet and will.

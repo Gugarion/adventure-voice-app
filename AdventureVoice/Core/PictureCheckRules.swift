@@ -196,13 +196,13 @@ enum PictureCheckRules {
 
     /// What to do with a picture after `done` repaints. With writing in the last one a plate is dropped, and a sheet
     /// is kept: a story needs its people's sheets, and a false read would otherwise take one away for good. An uneven
-    /// background is measured, not guessed, and every scene painted from the sheet would copy it. `mended`: its
-    /// background was edited, which only a person's sheet is. Once that is plain it stays, writing or not: painting it
-    /// anew would bring the scenery back.
-    static func outcome(writing: Bool, uneven: Bool, done: Int, plate: Bool, mended: Bool = false) -> Outcome {
+    /// background is measured, not guessed, and every scene painted from the sheet would copy it. `person`: only a
+    /// person's sheet is edited, since an edit can change an animal's body. `mended`: its background was edited. Once
+    /// that is plain it stays, writing or not: painting it anew would bring the scenery back.
+    static func outcome(writing: Bool, uneven: Bool, done: Int, plate: Bool, person: Bool, mended: Bool = false) -> Outcome {
         guard writing || uneven else { return .keep }
         if mended, !uneven { return .keep }
-        if done < repaints { return uneven && !plate ? .edit : .repaint }
+        if done < repaints { return uneven && person ? .edit : .repaint }
         if uneven { return .giveUp }
         return plate ? .drop : .keep
     }

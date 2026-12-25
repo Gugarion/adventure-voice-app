@@ -326,6 +326,48 @@ final class SessionPortsTests: XCTestCase {
         XCTAssertEqual(second.repaints, 1)
     }
 
+    /// Only a person's sheet is edited, whichever way the sheet was asked for: a new art style asks for a creature's
+    /// without a plate, and a change has a sheet of its own.
+    func testOnlyAPersonsSheetIsEdited() {
+        let session = makeSession()
+        saveLooks(session, [["key": "fen-wolf", "kind": .string(KindRules.kind), "name": "Fen wolf", "look": "a grey wolf"],
+                            ["key": "marsh-folk", "kind": .string(KindRules.kind), "name": "Marsh folk", "look": "tall and green"],
+                            ["key": "humans", "kind": .string(KindRules.kind), "name": "Humans", "look": "people"],
+                            ["key": "grey", "kind": "character", "name": "Grey", "look": "an old wolf"],
+                            ["key": "sedge", "kind": "character", "name": "Sedge", "look": "a tall boatman"],
+                            ["key": "kit", "kind": "character", "name": "Kit", "look": "a thin squire"]])
+        for (key, species) in [("grey", "fen-wolf"), ("sedge", "marsh-folk"), ("kit", "humans")] {
+            guard let i = session.visualGuide.entries.firstIndex(where: { $0.key == key }) else { return XCTFail("no look for " + key) }
+            session.visualGuide.entries[i].species = species
+            session.visualGuide.entries[i].layers = [
+                LookLayer(id: "wet", label: "Soaked", start: StoryMoment(chapter: 1), paint: .onTop, text: "dripping wet"),
+                LookLayer(id: "bear", label: "A bear", start: StoryMoment(chapter: 1), paint: .replace, text: "a brown bear"),
+            ]
+        }
+        session.updateWorld([WorldRules.Patch(id: "marsh-folk", kind: .people, name: "Marsh folk", known: "They pole the boats.")], by: .dm)
+
+        func isEdited(_ key: String, layer: String? = nil) -> Bool? {
+            var job = PendingArt(key: key)
+            job.layer = layer
+            session.artJobs = [job]
+            switch session.sheetFate(job, writing: false, uneven: true, mended: false) {
+            case .edit: return true
+            case .again: return false
+            default: return nil
+            }
+        }
+        XCTAssertEqual(isEdited("fen-wolf"), false, "a creature")
+        XCTAssertEqual(isEdited("grey"), false, "a creature with a name")
+        XCTAssertEqual(isEdited("grey", layer: "wet"), false)
+        XCTAssertEqual(isEdited("sedge"), true, "one of a people")
+        XCTAssertEqual(isEdited("sedge", layer: "wet"), true)
+        XCTAssertEqual(isEdited("sedge", layer: "bear"), false, "turned into an animal")
+        XCTAssertEqual(isEdited("kit"), true, "a human")
+        XCTAssertEqual(isEdited("kit", layer: "bear"), false)
+        if let i = session.visualGuide.entries.firstIndex(where: { $0.key == "kit" }) { session.visualGuide.entries[i].species = nil }
+        XCTAssertEqual(isEdited("kit"), true, "someone without a kind")
+    }
+
     /// A failed sheet nobody needs any more is let go without a word.
     func testAFailedSheetNobodyNeedsIsLetGo() {
         let session = makeSession()
