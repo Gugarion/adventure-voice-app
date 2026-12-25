@@ -95,7 +95,7 @@ struct UniversePreviewView: View {
                 Section {
                     if !m.blurb.isEmpty { Text(m.blurb) }
                     LabeledContent("Made by", value: item.curated ? "Adventure Together" : (m.penName ?? "Not named"))
-                    LabeledContent("Version", value: "\(m.version)")
+                    LabeledContent("Update", value: "\(m.version)")
                     LabeledContent("License", value: m.license.label)
                     if !m.basedOn.isEmpty {
                         LabeledContent("Based on", value: m.basedOn.map { $0.title + ($0.penName.map { " by \($0)" } ?? "") }.joined(separator: ", "))
@@ -129,14 +129,14 @@ struct UniversePreviewView: View {
                         Button("Start a story here", systemImage: "sparkles") { finish(installed.universe, start: true) }
                         Button("Done", systemImage: "checkmark") { finish(installed.universe, start: false) }
                     } else if let have = existing, have.manifest.version >= m.version {
-                        Text("You already have this universe (version \(have.manifest.version)).").foregroundStyle(.secondary)
+                        Text("You already have this universe (update \(have.manifest.version)).").foregroundStyle(.secondary)
                     } else {
-                        Button(existing == nil ? "Add to my universes" : "Update to version \(m.version)", systemImage: "square.and.arrow.down") { install() }
+                        Button(existing == nil ? "Add to my universes" : "Get update \(m.version)", systemImage: "square.and.arrow.down") { install() }
                     }
                     if let problem { Text(problem).font(.footnote).foregroundStyle(.secondary) }
                 } footer: {
                     if let installed, installed.updated {
-                        Text("Updated. New stories start from this version; stories already under way keep their own copy.")
+                        Text("Updated. New stories start from this update; stories already under way keep their own copy.")
                     } else {
                         Text("Adding it makes a universe you can start stories in. Its pictures are ready, so nobody waits for painting.")
                     }
@@ -318,7 +318,7 @@ struct ShareUniverseView: View {
                 ForEach([UniverseManifest.License.shareRemix, .shareAsIs, .friendsOnly], id: \.self) { Text($0.label).tag($0) }
             }
             if previous?.own == true {
-                TextField("What's new in this version", text: Binding(get: { options.whatsNew ?? "" }, set: { options.whatsNew = $0 }))
+                TextField("What's new in this update", text: Binding(get: { options.whatsNew ?? "" }, set: { options.whatsNew = $0 }))
             }
         }
     }

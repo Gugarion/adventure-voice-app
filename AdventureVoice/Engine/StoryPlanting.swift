@@ -5,7 +5,7 @@ import Foundation
 struct Planting: Codable, Equatable {
     var version = 1
     var universe: UUID
-    /// The universe's version the story was planted from or last updated to; nil for a story planted before this
+    /// The number of the universe's update the story was planted from or last took (Engine/UniverseSeed.swift); nil for a story planted before this
     /// file existed (its first update has no base: every difference is the host's choice).
     var universeVersion: Int?
     /// The universe era the story started in (Core/UniverseEras.swift), kept for good. Nil: the universe as it is,
@@ -107,7 +107,7 @@ extension StoryStore {
         }
         let copied = copySeedArt(u, into: s, only: CanonRules.artFiles(canon))     // not the other eras' pictures
         saveBase(canon, for: s)
-        savePlanting(Planting(universe: u.id, universeVersion: libraryInfo(for: u)?.manifest.version, era: era?.id, eraLabel: era?.label, planted: Date(),
+        savePlanting(Planting(universe: u.id, universeVersion: seedNumber(u), era: era?.id, eraLabel: era?.label, planted: Date(),
                               plantedArt: copied), for: s)
         return true
     }
@@ -143,12 +143,10 @@ extension StoryStore {
         return p
     }
 
-    /// True when the story's universe has a version the story hasn't been updated to: the badge on its row.
+    /// True when the story's universe has an update the story hasn't taken: the badge on its row.
     func universeUpdateWaiting(for s: StoryMeta) -> Bool {
-        // Checked for every story row on each refresh of Home: the seed's file is looked for, not read.
-        guard let u = universe(s.universeID),
-              FileManager.default.fileExists(atPath: seedDir(u).appendingPathComponent("looks.json").path),
-              let have = libraryInfo(for: u)?.manifest.version else { return false }
+        // Checked for every story row on each refresh of Home: two small files are read, never the seed.
+        guard let u = universe(s.universeID), let have = seedNumber(u) else { return false }
         guard let p = savedPlanting(for: s), p.universe == u.id else { return true }   // legacy or moved, not opened since
         return p.universeVersion != have && !universeEraGone(for: p, in: u)
     }
@@ -160,7 +158,7 @@ extension GameSession {
     /// What the host sees before updating.
     struct UniverseUpdate: Equatable {
         var universe: String
-        /// The universe version the story has, nil when it was started before versions were kept.
+        /// The update the story has, nil when it was started before updates were counted.
         var from: Int?
         var to: Int?
         var plan: CanonRules.Plan
@@ -189,7 +187,7 @@ extension GameSession {
                                                 withheld: withheld).map(\.key))
         let plan = CanonRules.plan(base: store.baseCanon(for: story), mine: canon, theirs: theirs,
                                    shownWorld: seenMine.union(seenNew), shownLooks: shownLooks)
-        return UniverseUpdate(universe: u.name, from: planting.universeVersion, to: store.libraryInfo(for: u)?.manifest.version, plan: plan)
+        return UniverseUpdate(universe: u.name, from: planting.universeVersion, to: store.seedNumber(u), plan: plan)
     }
 
     /// Why there's nothing to update from, when it's because the story's era is gone from its universe.
