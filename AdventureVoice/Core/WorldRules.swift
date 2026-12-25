@@ -205,6 +205,9 @@ enum WorldRules {
         var message: String
     }
 
+    /// The two kinds of kinds: an existing page can move between these, and between no others.
+    private static let beings: Set<WorldEntry.Kind> = [.people, .creature]
+
     /// Applies patches in order. A host ruling (locked entry) can't be changed by the DM; a field can't be
     /// emptied (retire it with a reason instead); links must point at entries that exist; a design's look, once
     /// written, isn't reworded (the DM changes it as a new era instead, as visual guide designs work today).
@@ -262,7 +265,8 @@ enum WorldRules {
                 issues.append(Issue(id: id, message: "Can't empty \(emptied.joined(separator: ", ")) of \(e.name): retire it with a reason instead."))
             }
             if let a = p.aliases { e.aliases = Array(Set(e.aliases + a.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty })).sorted() }
-            if let k = p.kind, isNew { e.kind = k }
+            // A kind of beings can be put right later: an older story's were all taken for peoples, its wolves too.
+            if let k = p.kind, isNew || (Self.beings.contains(k) && Self.beings.contains(e.kind)) { e.kind = k }
             if let c = p.common { e.common = c }
             // Shown to the table before anyone had a version of their own: it stays the whole table's.
             if e.tableKnows, !(p.knownBy ?? []).isEmpty { e.audience = .all }
