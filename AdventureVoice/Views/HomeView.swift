@@ -7,6 +7,8 @@ import UniformTypeIdentifiers
     @Published private(set) var curated: [UniverseLibrary.Opened] = []
     @Published private(set) var bundled: [(title: String, text: String)] = []
     @Published var message: String?
+    /// Goes up with every refresh, for a universe's page: what it shows can change while the shelf stays the same.
+    @Published private(set) var reads = 0
     private var loading = false, again = false
 
     func refresh() {
@@ -14,6 +16,7 @@ import UniformTypeIdentifiers
         curated = CuratedUniverses.offered()
         let have = Set(shelf.stories.map(\.story.title))
         bundled = StoryStore.bundledBibles().filter { !have.contains($0.title) }
+        reads += 1
         load()
     }
 
@@ -27,6 +30,12 @@ import UniformTypeIdentifiers
             if again { again = false; load(); return }
             if full != shelf { withAnimation(.easeInOut(duration: 0.25)) { shelf = full } }
         }
+    }
+
+    /// The newer update of a universe that came with the app, not taken yet.
+    func newer(for u: UniverseMeta) -> UniverseLibrary.Opened? {
+        guard !curated.isEmpty, let from = StoryStore.shared.origin(of: u)?.id else { return nil }
+        return curated.first { $0.manifest.id == from }
     }
 
     var ready: [ReadyToPlay] {
@@ -47,6 +56,7 @@ struct HomeView: View {
     @State private var exportName = ""
     @State private var newStoryIn: NewStoryTarget?
     @State private var path = NavigationPath()
+    @State private var universeOnScreen: UUID?               // whose page is on top
     @State private var pendingDelete: StoryMeta?
     @State private var pendingUniverseDelete: UniverseMeta?
     @State private var notesFor: UniverseMeta?
@@ -68,10 +78,8 @@ struct HomeView: View {
         var universe: UniverseMeta?
     }
 
-    /// The list of every story, from the top or from one universe.
-    struct AllStories: Hashable {
-        var universe: UUID?
-    }
+    /// The list of every story.
+    struct AllStories: Hashable {}
 
     private var page: some View {
         HomePage(shelf: model.shelf, notices: notices, ready: model.ready, actions: actions)
@@ -107,7 +115,8 @@ struct HomeView: View {
                 guard let s = model.shelf.hero?.story else { return }
                 windows.show { StoredChapterView(story: s, chapter: n) }
             },
-            all: { if path.isEmpty { path.append(AllStories(universe: $0)) } },
+            all: { if path.isEmpty { path.append(AllStories()) } },
+            universe: { if path.isEmpty { path.append($0) } },
             newStory: { newStoryIn = NewStoryTarget(universe: nil) },
             join: { invite = nil; joiningTable = true },
             addKey: { showSettings = true },
@@ -133,6 +142,17 @@ struct HomeView: View {
             delete: { pendingUniverseDelete = $0 })
     }
 
+    /// A universe's page. It stays readable when the universe goes while it's open: deleting it from here leaves it.
+    private func universePage(_ u: UniverseMeta) -> some View {
+        let card = model.shelf.universes.first { $0.id == u.id } ?? HomeShelf.Universe(universe: u)
+        let newer = model.newer(for: u)
+        return UniverseScreen(card: card, stories: model.shelf.stories.filter { $0.story.universeID == u.id }, reads: model.reads,
+                              newer: newer?.manifest.version, story: storyActions, actions: universeActions,
+                              seeNewer: { if let newer { openedUniverse = OpenedUniverse(opened: newer, curated: true) } })
+            .onAppear { universeOnScreen = u.id }
+            .onDisappear { if universeOnScreen == u.id { universeOnScreen = nil } }
+    }
+
     @ViewBuilder private func play(_ s: StoryMeta) -> some View {
         PlayView(session: GameSession(story: s, settings: settings)).onDisappear(perform: refresh)
     }
@@ -141,10 +161,11 @@ struct HomeView: View {
         NavigationStack(path: $path) {
             page
                 .navigationDestination(for: StoryMeta.self) { play($0) }
-                .navigationDestination(for: AllStories.self) { all in
-                    AllStoriesView(shelf: model.shelf, start: all.universe, message: model.message,
-                                   story: storyActions, universe: universeActions)
+                .navigationDestination(for: AllStories.self) { _ in
+                    AllStoriesView(shelf: model.shelf, message: model.message, story: storyActions, universe: universeActions,
+                                   open: { path.append($0) })
                 }
+                .navigationDestination(for: UniverseMeta.self) { universePage($0) }
         }
         .alert("Rename story", isPresented: Binding(get: { renamingStory != nil }, set: { if !$0 { renamingStory = nil } })) {
             TextField("Title", text: $renameText)
@@ -205,7 +226,7 @@ struct HomeView: View {
                 path.append(story)
             }
         }
-        .window(item: $notesFor) { u in UniverseNotesView(universe: u) }
+        .window(item: $notesFor, onDismiss: refresh) { u in UniverseNotesView(universe: u) }
         .window(item: $openedUniverse, onDismiss: refresh) { item in
             UniversePreviewView(item: item) { u, start in
                 refresh()
@@ -260,6 +281,7 @@ struct HomeView: View {
             Button("Delete universe", role: .destructive) {
                 StoryStore.shared.delete(u)
                 pendingUniverseDelete = nil
+                if universeOnScreen == u.id, !path.isEmpty { path.removeLast() }
                 refresh()
             }
             Button("Cancel", role: .cancel) { pendingUniverseDelete = nil }

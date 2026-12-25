@@ -60,6 +60,9 @@ final class LayoutGalleryUITests: XCTestCase {
     func testHome() throws { try check("home") }
     func testHomeFirst() throws { try check("homeFirst") }
     func testHomeAll() throws { try check("homeAll") }
+    func testUniversePage() throws { try check("universePage") }
+    func testUniversePagePlain() throws { try check("universePagePlain") }
+    func testUniversePageNew() throws { try check("universePageNew") }
     func testHomeInParchment() throws { try check("home", theme: "parchment") }
     func testTours() throws { try check("tours") }
     func testWelcome() throws { try check("welcome") }
@@ -135,12 +138,12 @@ final class LayoutGalleryUITests: XCTestCase {
             let short = size.replacingOccurrences(of: "UICTContentSizeCategory", with: "") + (theme.map { "-" + $0 } ?? "")
             if pictures(app).firstMatch.exists {
                 Thread.sleep(forTimeInterval: 1)                // a picture's pixels arrive just after its place does
-            } else if screen == "placeViews" || screen == "home" {
+            } else if screen == "placeViews" || screen == "home" || screen == "universePage" {
                 XCTFail("\(screen) at \(short): no pictures found, so the picture check would check nothing")
             }
             if screen.hasPrefix("play") { checkJump(app, where: "\(screen) at \(short)") }
             var last: Data?, named = false, ended = false
-            for page in 1...(screen.hasPrefix("home") || screen == "settings" ? 12 : 6) {     // these run down the page at the largest sizes
+            for page in 1...(screen.hasPrefix("home") || screen.hasPrefix("universePage") || screen == "settings" ? 12 : 6) {     // these run down the page at the largest sizes
                 let shot = XCUIScreen.main.screenshot()
                 let png = shot.pngRepresentation
                 if png == last { ended = true; break }          // scrolled to the end
@@ -264,7 +267,7 @@ final class LayoutGalleryUITests: XCTestCase {
         rows.contains { $0.minY - 1 <= f.minY && f.maxY <= $0.maxY + 1 && f.minX > $0.minX + 100 }
     }
 
-    /// Where Home's New story and Join friends begin: what scrolled under them is out of sight.
+    /// Where the buttons that stay at the bottom of Home or a universe's page begin: what scrolled under them is out of sight.
     private func homeFloor(_ app: XCUIApplication, _ screen: CGRect) -> CGFloat {
         let bar = app.descendants(matching: .any)["homeBar"].firstMatch
         return bar.exists ? bar.frame.minY : screen.maxY
@@ -293,7 +296,7 @@ final class LayoutGalleryUITests: XCTestCase {
             : stage.exists && typeBox.exists ? typeBox.frame.minY - 16 : screen.maxY
         let rows = sidewaysRows(app)
         let homeFloor = self.homeFloor(app, screen)
-        let atBottom = Set(["New story", "Join friends"])
+        let atBottom = Set(["New story", "Join friends", "Start a story here"])
         let barButtons = Set(barFrames.map { "\($0)" })
         let shown = app.buttons.allElementsBoundByIndex.compactMap { b -> (String, CGRect)? in
             guard b.exists else { return nil }

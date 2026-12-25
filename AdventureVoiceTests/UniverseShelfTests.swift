@@ -1,0 +1,212 @@
+import Foundation
+import XCTest
+#if canImport(AdventureCore)
+@testable import AdventureCore
+#endif
+
+/// A universe's page read from its files: what it shows, what it never shows, and that looking changes nothing.
+/// Every name here is made up.
+final class UniverseShelfTests: XCTestCase {
+    private var folder: URL!
+    private var store: StoryStore!
+    private let png = Data([137, 80, 78, 71])
+
+    override func setUp() {
+        folder = FileManager.default.temporaryDirectory.appendingPathComponent("universe-page-\(UUID().uuidString)")
+        store = StoryStore(root: folder.appendingPathComponent("Stories"))
+    }
+
+    override func tearDown() { try? FileManager.default.removeItem(at: folder) }
+
+    private func world() -> World {
+        World(entries: [
+            WorldEntry(id: "vale", kind: .land, name: "Ashen Vale", known: "A misty valley. Few leave.", common: true),
+            WorldEntry(id: "house-orrin", kind: .house, name: "House Orrin", known: "Lords of the vale.", secret: "Secretly bankrupt.",
+                       common: true),
+            WorldEntry(id: "cult", kind: .faction, name: "The Quiet Hand", known: "Whispered of.", secret: "Runs the vale from below.",
+                       picture: "cult-card.png"),
+            WorldEntry(id: "cult-sign", kind: .design, name: "Quiet Hand sigil", known: "A closed fist.", common: true),
+            WorldEntry(id: "wren", kind: .person, name: "Wren Dovey", known: "Sells maps.", revealed: true,
+                       knownBy: [WorldEntry.Knowing(character: "mira")]),
+            WorldEntry(id: "grukk", kind: .person, name: "Grukk", known: "The gatekeeper.", revealed: true),
+            WorldEntry(id: "old-lord", kind: .ruler, name: "Lord Bram", known: "The old lord.", common: true, status: .dead),
+        ])
+    }
+
+    private func guide() -> VisualGuide {
+        func look(_ key: String, _ kind: String, _ name: String) -> VisualEntry {
+            var v = VisualEntry(key: key, kind: kind, name: name, look: "as told")
+            v.referenceImage = key + ".png"
+            return v
+        }
+        return VisualGuide(style: "ink", entries: [look("grukk", "character", "Grukk"), look("mira", "character", "Mira"),
+                                                   look("cult-sign", SharedDesignRules.kind, "Quiet Hand sigil"),
+                                                   look("cult-den", "place", "The Quiet Hand")])
+    }
+
+    private func played(in u: UniverseMeta, _ title: String = "Vale run") -> StoryMeta {
+        let s = store.createStory(title: title, bible: "## Player character\nMira, a thief.\n\n## DM Vault\nThe twist is Wren.", universe: u)
+        store.saveWorld(world(), for: s)
+        store.saveVisualGuide(guide(), for: s)
+        for f in ["grukk.png", "mira.png", "cult-sign.png", "cult-den.png", "cult-card.png"] {
+            try? png.write(to: store.artDir(s).appendingPathComponent(f))
+        }
+        return s
+    }
+
+    private func read(_ u: UniverseMeta) -> UniverseShelf {
+        UniverseShelf.read(u, stories: store.stories().filter { $0.universeID == u.id }, store: store)
+    }
+
+    private func names(_ page: UniverseShelf) -> [String] { page.sections.flatMap { $0.cards.map(\.name) } }
+
+    /// Every file under the stories and the universes, with its bytes.
+    private func files() -> [String: Data] {
+        var out: [String: Data] = [:]
+        for case let url as URL in FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)! {
+            var isDir: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) else { continue }
+            out[url.path] = isDir.boolValue ? Data() : (try? Data(contentsOf: url)) ?? Data("unreadable".utf8)
+        }
+        return out
+    }
+
+    private func made() throws -> UniverseMeta {
+        var m = UniverseManifest(title: "Ashen Vale")
+        m.blurb = "A valley under ash. Told in full."
+        m.penName = "Vale Maker"
+        m.secrets = .sealed
+        let split = UniverseRules.split(world(), mode: .sealed)
+        var looks = guide()
+        looks.entries.removeAll { $0.key.hasPrefix("cult") }
+        looks.entries[0].card = KindCard(source: "Some Famous Saga")
+        let data = try UniverseLibrary.pack(m, world: split.world, sealed: split.sealed, guide: looks,
+                                            bible: "# Vale\nMisty.", art: ["grukk.png": png, "mira.png": png])
+        return try UniverseLibrary.install(UniverseLibrary.open(data), store: store).universe
+    }
+
+    // MARK: What it shows
+
+    func testAUniverseMadeHereShowsItsLatestStorysWorld() throws {
+        let u = store.createUniverse(name: "Ashen Vale")
+        store.saveUniverseBible("# Vale\nA valley under ash.\n\n## Universe Vault\nThe cult is real.", for: u)
+        let s = played(in: u)
+        let page = read(u)
+        XCTAssertEqual(page.from, "Yours")
+        XCTAssertEqual(page.about, "A valley under ash.")
+        XCTAssertEqual(page.takenFrom, "Vale run")
+        XCTAssertEqual(page.sections.map(\.title), ["Who lives here", "Where you can go"])
+        XCTAssertEqual(names(page), ["House Orrin", "Grukk", "Ashen Vale"])
+        XCTAssertEqual(page.sections[0].cards[1].picture, store.imageURL("grukk.png", story: s))
+        XCTAssertEqual(page.sections[1].cards[0].line, "A misty valley.")
+        XCTAssertEqual(page.hidden, 0)                  // only a universe with a file counts what it hides
+        XCTAssertFalse(page.hasLooks)
+        XCTAssertFalse(page.sections[1].hasPictures)
+
+        // A picture whose file is gone isn't pointed at.
+        try FileManager.default.removeItem(at: store.imageURL("grukk.png", story: s))
+        XCTAssertNil(read(u).sections[0].cards[1].picture)
+    }
+
+    func testAUniverseFromAFileShowsExactlyItsOpenEntries() throws {
+        let u = try made()
+        _ = played(in: u, "Another run")                // its own stories don't change what the file holds
+        let page = read(u)
+        XCTAssertEqual(page.from, "From Vale Maker")
+        XCTAssertTrue(page.fanWorld)
+        XCTAssertEqual(page.about, "A valley under ash. Told in full.")
+        XCTAssertNil(page.takenFrom)
+        XCTAssertEqual(names(page), ["House Orrin", "Grukk", "Ashen Vale"])
+        XCTAssertEqual(page.hidden, 2)                  // the faction and the map seller, never by name
+        XCTAssertTrue(page.hasLooks)
+        let picture = try XCTUnwrap(page.sections[0].cards[1].picture)
+        XCTAssertTrue(picture.path.hasPrefix(store.seedDir(u).path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: picture.path))
+    }
+
+    func testABrandNewUniverseIsBare() {
+        let page = read(store.createUniverse(name: "Empty"))
+        XCTAssertTrue(page.isBare)
+        XCTAssertEqual(page, UniverseShelf())
+    }
+
+    /// The page and "Share universe" go through the same filter, so they name the same entries.
+    func testThePageShowsNoMoreThanASharedFile() throws {
+        let u = store.createUniverse(name: "Ashen Vale")
+        let s = played(in: u)
+        let files = try ZipStore.read(UniverseLibrary.export(story: s, store: store, options: .init(title: "Vale", secrets: .sealed)).data)
+        let open = try JSONDecoder().decode(World.self, from: XCTUnwrap(files[UniversePackage.worldPath]))
+        let page = read(u)
+        XCTAssertTrue(Set(names(page)).isSubset(of: Set(open.entries.map(\.name))))
+        for c in page.sections.flatMap(\.cards) {
+            if let p = c.picture { XCTAssertNotNil(files[UniversePackage.artFolder + p.lastPathComponent]) }
+        }
+    }
+
+    // MARK: What it never shows
+
+    func testNothingHiddenReachesThePage() throws {
+        let here = store.createUniverse(name: "Vale")
+        store.saveUniverseBible("# Vale\n\n## Universe Vault\nThe cult is real.", for: here)
+        _ = played(in: here)
+        for u in [here, try made()] {
+            let said = String(describing: read(u)).lowercased()
+            for secret in ["quiet hand", "cult", "bankrupt", "from below", "closed fist", "wren", "maps", "twist", "mira", "lord bram"] {
+                XCTAssertFalse(said.contains(secret), "\(secret) is on the page of \(u.name)")
+            }
+        }
+    }
+
+    // MARK: Looking changes nothing
+
+    func testOpeningThePageLeavesEveryFileAsItWas() throws {
+        let old = store.createUniverse(name: "From before")
+        let lore = store.createStory(title: "Old lore", bible: "", universe: old)
+        let entries = [LoreEntry(term: "The Reach", description: "A cold sea.")]
+        try JSONEncoder().encode(entries).write(to: store.loreURL(for: lore))
+        // A story in a universe with a file that has never been opened since: no note of what it took.
+        let u = try made()
+        let late = played(in: u)
+        for f in ["planted.json", "base-world.json", "base-looks.json"] {
+            try? FileManager.default.removeItem(at: store.worldURL(for: late).deletingLastPathComponent().appendingPathComponent(f))
+        }
+        let made = store.createUniverse(name: "Made here")
+        _ = played(in: made)
+
+        let before = files()
+        XCTAssertGreaterThan(before.count, 20)
+        XCTAssertTrue(read(old).sections.isEmpty)
+        XCTAssertFalse(read(u).isBare)
+        XCTAssertFalse(read(made).isBare)
+        XCTAssertEqual(files(), before)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: store.loreURL(for: lore).path))
+    }
+
+    /// The latest story may still wait for its world; the one before it then speaks for the universe.
+    func testAStoryWithoutAWorldYetIsPassedOver() {
+        let u = store.createUniverse(name: "Vale")
+        _ = played(in: u, "First")
+        let newest = store.createStory(title: "Second", bible: "", universe: u)
+        try? FileManager.default.removeItem(at: store.worldURL(for: newest))
+        XCTAssertEqual(read(u).takenFrom, "First")
+    }
+
+    func testALargeWorldIsReadQuickly() {
+        let u = store.createUniverse(name: "Vast")
+        let s = store.createStory(title: "Vast run", bible: "", universe: u)
+        let kinds: [WorldEntry.Kind] = [.person, .place, .house, .settlement, .creature]
+        store.saveWorld(World(entries: (0..<5_000).map { i in
+            WorldEntry(id: "e\(i)", kind: kinds[i % kinds.count], name: "Name \(i)", known: "Something known of it. And more.",
+                       common: i % 10 != 0)
+        }), for: s)
+        store.saveVisualGuide(VisualGuide(style: "ink", entries: (0..<500).map {
+            VisualEntry(key: "e\($0 * 3)", kind: "character", name: "Name \($0 * 3)", look: "grey")
+        }), for: s)
+        let start = Date()
+        let page = read(u)
+        let took = Date().timeIntervalSince(start)
+        XCTAssertEqual(names(page).count, 4_500)
+        print("A page of 5,000 entries took \(took) s")
+        XCTAssertLessThan(took, 8)                      // unoptimised, on a shared machine
+    }
+}

@@ -203,44 +203,63 @@ enum UniverseLibrary {
         }
     }
 
+    /// What anyone may see of a world and its looks, and what stays sealed: the one filter behind both "Share
+    /// universe" and the universe's own page, so the page never shows more than the file would.
+    struct OpenPart {
+        var world: World
+        var guide: VisualGuide
+        /// Every picture the open part points at, by its name in the art folder.
+        var pictures: Set<String>
+        var sealed: [WorldEntry]
+        /// Looks that go with the sealed entries, as words.
+        var secret: [VisualEntry]
+        var leftOut: [LeftOut]
+        var hidden: Hidden
+    }
+
+    static func openPart(world: World, base: World?, looks: VisualGuide, players: Set<String>, options o: ExportOptions) -> OpenPart {
+        let split = UniverseRules.split(world, base: base, mode: o.secrets, changed: o.changed, leaveOut: o.leaveOutEntries)
+        let hidden = Hidden(world)
+        let kept = exportGuide(looks, players: players, readyMade: o.readyMade, pictures: o.pictures, sealed: split.sealed, hidden: hidden)
+        var pictures = kept.files
+        // World entries' own pictures (cards), when their group is on.
+        var open = split.world
+        for i in open.entries.indices {
+            if let p = open.entries[i].picture, o.pictures.contains(group(of: open.entries[i])) { pictures.insert(p) }
+            else { open.entries[i].picture = nil }
+        }
+        return OpenPart(world: open, guide: kept.guide, pictures: pictures, sealed: split.sealed, secret: kept.secret,
+                        leftOut: kept.leftOut, hidden: hidden)
+    }
+
     /// Packs a story's universe, as it stands in the story. A story that started in an era already holds that era's
     /// changes, so the file has no timeline: with one, they would be made twice. Throws when there's nothing to
     /// share yet.
     static func export(story s: StoryMeta, store: StoryStore, options o: ExportOptions, voices access: VoiceAccess = .none) throws -> Export {
-        let players = playerKeys(story: s, store: store)
-        let world = store.world(for: s)
-        let split = UniverseRules.split(world, base: store.baseCanon(for: s)?.world, mode: o.secrets, changed: o.changed, leaveOut: o.leaveOutEntries)
-        let hidden = Hidden(world)
-        let looks = exportGuide(store.visualGuide(for: s), players: players, readyMade: o.readyMade, pictures: o.pictures,
-                                sealed: split.sealed, hidden: hidden)
-        guard !split.world.entries.isEmpty || !split.sealed.isEmpty || !looks.guide.entries.isEmpty else {
+        let part = openPart(world: store.world(for: s), base: store.baseCanon(for: s)?.world, looks: store.visualGuide(for: s),
+                            players: playerKeys(story: s, store: store), options: o)
+        let openWorld = part.world, hidden = part.hidden
+        guard !openWorld.entries.isEmpty || !part.sealed.isEmpty || !part.guide.entries.isEmpty else {
             throw DMError(message: "This story has no world to share yet. Play a little first, or describe the world in session zero.")
         }
 
         var files: [String: Data] = [:]
-        var leftOut = looks.leftOut
-        var art = looks.files
-        // World entries' own pictures (cards), when their group is on.
-        var openWorld = split.world
-        for i in openWorld.entries.indices {
-            if let p = openWorld.entries[i].picture, o.pictures.contains(group(of: openWorld.entries[i])) { art.insert(p) }
-            else { openWorld.entries[i].picture = nil }
-        }
+        var leftOut = part.leftOut
         let artDir = store.artDir(s)
         var pictureCount = 0
-        for name in art.sorted() {
+        for name in part.pictures.sorted() {
             guard let safe = ZipStore.safePath(name), !safe.contains("/"), UniversePackage.isPicture(safe),
                   let d = try? Data(contentsOf: artDir.appendingPathComponent(safe)) else { continue }
             files[UniversePackage.artFolder + safe] = d
             pictureCount += 1
         }
         // The cover is a picture that goes in the file anyway, so it never shows anything left out above.
-        if let c = o.cover ?? CoverRules.place(looks.guide.entries, has: { files[UniversePackage.artFolder + $0] != nil }), let d = files[UniversePackage.artFolder + c] {
+        if let c = o.cover ?? CoverRules.place(part.guide.entries, has: { files[UniversePackage.artFolder + $0] != nil }), let d = files[UniversePackage.artFolder + c] {
             files[UniversePackage.coverPath] = d
         }
 
         // Voices: the cast of the characters that go, the narrator, and designed voices' clips. Never recorded ones.
-        let keptKeys = Set(looks.guide.entries.map(\.key))
+        let keptKeys = Set(part.guide.entries.map(\.key))
         var cast: [String: VoiceProfile] = [:]
         let names = Dictionary(store.visualGuide(for: s).entries.map { ($0.key, $0.name) }, uniquingKeysWith: { a, _ in a })
         for (key, p) in store.voices(for: s) where keptKeys.contains(key)
@@ -260,7 +279,7 @@ enum UniverseLibrary {
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
         files[UniversePackage.worldPath] = try encoder.encode(openWorld)
-        files[UniversePackage.guidePath] = try encoder.encode(looks.guide)
+        files[UniversePackage.guidePath] = try encoder.encode(part.guide)
         files[UniversePackage.voicesPath] = try encoder.encode(cast)
 
         // The universe bible: the part the players may read, or all of it sealed with the other secrets.
@@ -294,24 +313,24 @@ enum UniverseLibrary {
         m.secrets = o.secrets
         m.tone = o.tone
         m.ceiling = o.ceiling ?? store.universe(s.universeID).flatMap { store.ceiling(of: $0) }
-        m.fanSources = UniverseRules.fanSources(looks.guide.entries.map { $0.card?.source })
+        m.fanSources = UniverseRules.fanSources(part.guide.entries.map { $0.card?.source })
         m.pictureGroups = UniverseManifest.PictureGroup.allCases.filter { o.pictures.contains($0) }
         m.madeWith = o.appVersion
 
-        if o.secrets == .sealed && (!split.sealed.isEmpty || sealedBible != nil || !looks.secret.isEmpty) {
-            let plain = try encoder.encode(UniversePackage.Sealed(entries: split.sealed, bible: sealedBible,
-                                                                  looks: looks.secret.isEmpty ? nil : looks.secret))
+        if o.secrets == .sealed && (!part.sealed.isEmpty || sealedBible != nil || !part.secret.isEmpty) {
+            let plain = try encoder.encode(UniversePackage.Sealed(entries: part.sealed, bible: sealedBible,
+                                                                  looks: part.secret.isEmpty ? nil : part.secret))
             files[UniversePackage.sealedPath] = UniversePackage.seal(plain, id: m.id)
         }
 
         let entries = openWorld.entries
         m.counts = .init(entries: entries.count,
-                         people: looks.guide.entries.filter { $0.kind == "character" }.count,
-                         kinds: looks.guide.entries.filter { $0.kind == KindRules.kind }.count,
-                         places: looks.guide.entries.filter { $0.kind == "place" }.count + entries.filter { [.place, .settlement].contains($0.kind) }.count,
-                         designs: looks.guide.entries.filter { $0.kind == SharedDesignRules.kind }.count,
-                         pictures: pictureCount, voices: cast.count, sealed: split.sealed.count)
-        m.highlights = highlights(world: openWorld, guide: looks.guide)
+                         people: part.guide.entries.filter { $0.kind == "character" }.count,
+                         kinds: part.guide.entries.filter { $0.kind == KindRules.kind }.count,
+                         places: part.guide.entries.filter { $0.kind == "place" }.count + entries.filter { [.place, .settlement].contains($0.kind) }.count,
+                         designs: part.guide.entries.filter { $0.kind == SharedDesignRules.kind }.count,
+                         pictures: pictureCount, voices: cast.count, sealed: part.sealed.count)
+        m.highlights = highlights(world: openWorld, guide: part.guide)
         m.formatVersion = UniversePackage.format(for: files)
         m.files = UniversePackage.list(files)
         files[UniversePackage.manifestPath] = try encoder.encode(m)

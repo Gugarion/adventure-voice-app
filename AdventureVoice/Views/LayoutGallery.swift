@@ -16,6 +16,7 @@ struct LayoutGallery: View {
         case playJoined                       // the same on a joined phone, with its own controls
         case longChapter                      // the real Play screen at the end of a long chapter
         case home, homeFirst, homeAll     // Home with stories, Home on a new phone, and All stories
+        case universePage, universePagePlain, universePageNew     // a universe's page: with pictures, without, and brand new
         case tours, welcome
         case universe                     // a shared universe's page, before it's added
         case universeUpdate               // Update from universe, with something in every section
@@ -254,6 +255,11 @@ struct LayoutGallery: View {
                     AllStoriesView(shelf: Self.shelf, message: "Backup saved.", story: { _ in Self.storyRowActions })
                         .navigationDestination(for: StoryMeta.self) { Text($0.title) }
                 }
+            } else if screen == .universePage || screen == .universePagePlain || screen == .universePageNew {
+                NavigationStack {
+                    Self.universePage(screen)
+                        .navigationDestination(for: StoryMeta.self) { Text($0.title) }
+                }
             } else if screen == .universe {
                 // The curated kingdom's page, as a friend's file or Home opens it.
                 if let kingdom = CuratedUniverses.bundled().first {
@@ -419,7 +425,7 @@ struct LayoutGallery: View {
             // longest step, with an outlined spot under them.
             ForEach(Self.tourCards, id: \.self) { run in TourCard(run: run) }
         case .play, .playNoPicture, .playGroup, .playSpeakers, .playJoined, .longChapter, .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .namePage, .namePageGuest, .groupPage, .placeViews, .lookWindows, .rowWindows, .tableRules, .tableRulesGuest, .tableRulesWizard, .codex, .codexGuest, .storySoFar,
-             .privacy, .statsQuestion, .sharedScreen, .themes, .themeEditor, .storyTheme, .home, .homeFirst, .homeAll, .welcome, .chapterPage, .chapterPageThin, .chapterPageNoPictures, .chapterPageGuest, .chapterNotHere, .codexGuestOlderHost, .chapterPicture, .chapterEnd, .chapterEndSolo, .universe, .universeUpdate, .universeEraGone, .eraPicker, .rowActions:
+             .privacy, .statsQuestion, .sharedScreen, .themes, .themeEditor, .storyTheme, .home, .homeFirst, .homeAll, .universePage, .universePagePlain, .universePageNew, .welcome, .chapterPage, .chapterPageThin, .chapterPageNoPictures, .chapterPageGuest, .chapterNotHere, .codexGuestOlderHost, .chapterPicture, .chapterEnd, .chapterEndSolo, .universe, .universeUpdate, .universeEraGone, .eraPicker, .rowActions:
             EmptyView()
         }
     }
@@ -449,6 +455,43 @@ struct LayoutGallery: View {
         shelf.now = "The last lantern on the quay goes out, and somewhere behind the Salt Gate a second bell begins to answer the first."
         return shelf
     }()
+
+    /// A universe's page: one with a file, pictures and a waiting update; one made here, without pictures; and one just made.
+    private static func universePage(_ screen: Screen) -> UniversePageView {
+        func card(_ name: String, _ line: String?, _ picture: Sample? = nil) -> UniverseShelf.Card {
+            UniverseShelf.Card(id: name, name: name, line: line, picture: picture.map { sample($0) })
+        }
+        let people = [
+            card("The Lamplighters of the Upper Road", "They keep every lantern between the hill towns burning, and never say who pays them.", .tall),
+            card("Salt herons", "Tall grey birds that follow the last boat home.", .square),
+            card("House Ferrow", "Owns the quay and most of what lands on it."),
+            card("Maren Oake", nil, .sheet)]
+            + (1...12).map { card("Lantern keeper \($0)", "Looks after one mile of the road.") }
+        let places = [
+            card("The Salt Gate", "The old sea gate, shut since the harbour froze.", .scene),
+            card("Underwharf-by-the-Breakwater", "A town built on the piles of an older one.", .square),
+            card("Hollow Hill", "Nobody has seen its lantern lit.")]
+        func plain(_ cards: [UniverseShelf.Card]) -> [UniverseShelf.Card] { cards.map { var c = $0; c.picture = nil; return c } }
+        let road = shelf.universes[0], harbour = shelf.universes[1]
+        let stories = { (u: HomeShelf.Universe) in shelf.stories.filter { $0.story.universeID == u.id } }
+        switch screen {
+        case .universePage:
+            var page = UniverseShelf(from: "Official", fanWorld: true, about: "A cold coast where one lit road joins the hill towns. "
+                                     + "The lamplighters keep it burning, the sea keeps what it takes, and this winter the harbour hasn't thawed.")
+            page.sections = [.init(section: .people, cards: people), .init(section: .places, cards: places)]
+            page.hidden = 4
+            page.hasLooks = true
+            return UniversePageView(card: road, stories: stories(road), page: page, newer: 3, story: { _ in storyRowActions })
+        case .universePagePlain:
+            var page = UniverseShelf(about: "A harbour town with more boats than berths.")
+            page.sections = [.init(section: .people, cards: plain(people)), .init(section: .places, cards: plain(places))]
+            page.takenFrom = "Tide"
+            return UniversePageView(card: harbour, stories: stories(harbour), page: page, story: { _ in storyRowActions })
+        default:
+            return UniversePageView(card: HomeShelf.Universe(universe: UniverseMeta(name: "The Country Behind the Clockmaker's Door")),
+                                    stories: [], page: UniverseShelf())
+        }
+    }
 
     private static let ready = [
         ReadyToPlay(id: "kingdom", title: "The Kingdom Under the Hill", kind: .universe),

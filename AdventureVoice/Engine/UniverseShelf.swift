@@ -1,0 +1,89 @@
+import Foundation
+
+/// A universe's own page, read from its files when it's opened. Nothing is written or changed by looking: an older
+/// story's files stay as they are until that story opens.
+///
+/// A universe that came from a file shows that file's world. One made here shows its latest story's, through the same
+/// filter as "Share universe", so nothing the players haven't found out is on it.
+struct UniverseShelf: Equatable {
+    struct Card: Identifiable, Hashable {
+        var id: String
+        var name: String
+        var line: String? = nil
+        var picture: URL? = nil
+    }
+
+    struct Section: Identifiable, Equatable {
+        var section: UniversePages.Section
+        var cards: [Card]
+        var id: String { section.id }
+        var title: String { section.title }
+        var hasPictures: Bool { cards.contains { $0.picture != nil } }
+    }
+
+    var from = "Yours"
+    var fanWorld = false
+    var about: String? = nil
+    var sections: [Section] = []
+    /// How many entries the universe's file keeps hidden. Only a universe with a file says so.
+    var hidden = 0
+    /// The story the world was taken from, for a universe without a file.
+    var takenFrom: String? = nil
+    /// Its file brought looks, which new stories paint from.
+    var hasLooks = false
+
+    var isBare: Bool { about == nil && sections.isEmpty }
+
+    /// Can take a moment with a large world: call it off the main thread. `stories` are the universe's, the one played
+    /// last first.
+    static func read(_ u: UniverseMeta, stories: [StoryMeta], store: StoryStore) -> UniverseShelf {
+        var out = UniverseShelf()
+        let info = store.libraryInfo(for: u)
+        out.from = UniversePages.from(info)
+        out.fanWorld = info?.manifest.isFanWorld ?? false
+        out.about = UniversePages.about(blurb: info?.manifest.blurb ?? "", notes: StoryText.playerView(of: store.universeNotes(u)))
+        guard let source = source(u, stories: stories, store: store) else { return out }
+        // Sealed, so the hidden entries are told apart from those that don't go at all.
+        let part = UniverseLibrary.openPart(world: source.world, base: source.base, looks: source.looks, players: source.players,
+                                            options: .init(title: u.name, secrets: .sealed))
+        let there = { (file: String) in FileManager.default.fileExists(atPath: source.picture(file).path) }
+        out.sections = UniversePages.Section.allCases.compactMap { section in
+            let cards = UniversePages.cards(section, world: part.world, looks: part.guide.entries, pictures: part.pictures, has: there)
+            return cards.isEmpty ? nil : Section(section: section, cards: cards.map {
+                Card(id: $0.id, name: $0.name, line: $0.line, picture: $0.picture.map(source.picture))
+            })
+        }
+        if let story = source.story {
+            out.takenFrom = story.title
+        } else {
+            out.hidden = UniversePages.hiddenCount(open: part.world, sealed: part.sealed)
+            out.hasLooks = !part.guide.entries.isEmpty
+        }
+        return out
+    }
+
+    private struct Source {
+        var world: World
+        var looks: VisualGuide
+        var base: World?
+        var players: Set<String> = []
+        var story: StoryMeta? = nil
+        var picture: (String) -> URL
+    }
+
+    private static func source(_ u: UniverseMeta, stories: [StoryMeta], store: StoryStore) -> Source? {
+        if let canon = store.universeCanon(u, era: nil) {
+            let art = store.seedDir(u).appendingPathComponent("art", isDirectory: true)
+            return Source(world: canon.world, looks: canon.looks, base: canon.world,
+                          picture: { art.appendingPathComponent(StoryStore.plainFileName($0)) })
+        }
+        // A story whose lore an older build kept has no world until it opens, so the one before it is looked at.
+        for s in stories where FileManager.default.fileExists(atPath: store.worldURL(for: s).path) {
+            guard let world = store.keptWorld(for: s) else { continue }
+            return Source(world: world, looks: store.visualGuide(for: s), base: store.baseCanon(for: s)?.world,
+                          players: UniverseLibrary.playerKeys(story: s, store: store), story: s,
+                          picture: { store.imageURL($0, story: s) })
+        }
+        return nil
+    }
+}
