@@ -145,8 +145,8 @@ struct TurnAsides {
         return i
     }
 
-    /// Only the word itself counts, or a longer one with a colon ("asks:"): "[[asking price]]" and "[[Moments
-    /// later]]" are the story's.
+    /// Only the word itself counts, or a longer one with a colon ("asks:") or a bar after it ("[[asks ben |
+    /// private]]"): "[[asking price]]" and "[[Moments later]]" are the story's.
     private static func kind(of rest: ArraySlice<Unicode.Scalar>, whole: Bool) -> Kind {
         let letters = rest.prefix { CharacterSet.letters.contains($0) }
         let word = string(letters).lowercased(), after = rest[letters.endIndex...]
@@ -154,7 +154,9 @@ struct TurnAsides {
         for (name, kind) in [("ask", Kind.ask), ("moment", Kind.moment)] where word.hasPrefix(name) {
             if word == name { return kind }
             guard let next = after.first(where: { $0 != " " }) else { return whole ? .other : .unsure }
-            return next == ":" ? kind : .other
+            if next == ":" { return kind }
+            guard let bar = after.first(where: { "|]\n".unicodeScalars.contains($0) }) else { return whole ? .other : .unsure }
+            return bar == "|" ? kind : .other
         }
         return .other
     }
@@ -181,14 +183,12 @@ struct TurnAsides {
         return false
     }
 
-    /// Where a question's block ends at the latest: at the next brackets that start a line or hold a line for the
-    /// app. Any others are the question's own words ("Do you tell her about [[the key]]?"). `sure`: false while
-    /// more of the block may come.
+    /// Where a question's block ends at the latest: at the next brackets that hold a line for the app. Any others
+    /// are the question's own words ("Do you tell her about [[the key]]?"). `sure`: false while more of the block
+    /// may come.
     private static func blockLimit(in s: [Unicode.Scalar], from word: Int, whole: Bool) -> (end: Int, sure: Bool) {
         var at = word
         while let open = brackets(in: s, from: at) {
-            let before = s[word..<open].last { $0 == "\n" || !(isBlank($0) || "[*_`".unicodeScalars.contains($0)) }
-            if before == "\n" { return (open, true) }
             let next = wordStart(in: s, after: open)
             guard let marker = isMarker(s[next...], whole: whole) else { return (open, false) }
             if marker { return (open, true) }
@@ -222,18 +222,16 @@ struct TurnAsides {
         while start < limit {
             let newline = s[start..<limit].firstIndex(of: "\n")
             let end = newline ?? limit
-            var line = s[start..<end]
             let isHeader = start == word
-            var closes = false
-            if inBrackets, let close = line.firstIndex(of: "]") {
-                closes = true
+            var words = string(s[start..<end]).trimmingCharacters(in: .newlines)        // "\r\n" ends a line too
+            let answer = isHeader ? nil : OptionLine.match(words)
+            if inBrackets, answer == nil, answersEnd == nil, let close = words.firstIndex(of: "]") {
                 inBrackets = false
-                line = line[(close + 1)...]
+                words = String(words[words.index(after: close)...])
                 textEnd = nil                                   // what came before it was still inside the brackets
                 textDone = false
             }
-            let words = string(line)
-            if !isHeader, !closes, let answer = OptionLine.match(words) {
+            if let answer {
                 if answer.letter == "A" {
                     if seenA, let answersEnd, newline != nil || sure { return answersEnd }
                     seenA = true

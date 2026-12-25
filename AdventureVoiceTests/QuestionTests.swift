@@ -92,6 +92,7 @@ final class QuestionTests: XCTestCase {
             for size in 1...4 { XCTAssertEqual(AsideFilter.all(told, by: size), told, "in pieces of \(size)") }
         }
         XCTAssertEqual(TurnParser.parse("[[asks: ben | private]] Go?").questions, [AskLine(players: ["ben"], text: "Go?", isPrivate: true)])
+        XCTAssertEqual(TurnParser.parse("[[asks ben | private]] Go?").questions, [AskLine(players: ["ben"], text: "Go?", isPrivate: true)])
         XCTAssertEqual(TurnParser.parse("[[ask ben]] Go?").questions, [AskLine(players: ["ben"], text: "Go?")])
         XCTAssertEqual(TurnParser.parse("Rain.\n[[Moments: choice]]").moment, MomentLine(kind: .choice))
     }
@@ -119,20 +120,36 @@ final class QuestionTests: XCTestCase {
             "Do you tell her?\nA) Tell her\n\nB) Not yet\n\nC) Leave\n\nD) Lie about the secret",
             "Do you tell her about [[the secret]]?\nA) Tell her\nB) Not yet",
             "Do you tell her about [[the secret scene]] or [[Snapdragon]]?",
+            "She asks about\n[[the secret]] again. Do you tell her?\nA) Tell her\nB) Not yet",
         ]
         for block in blocks {
             for (after, told) in [("", ""), ("\n\nThunder.", "Thunder."), ("\n[[snap]]", "[[snap]]"),
                                   (" [[scene: a road | cast: kit]]", "[[scene: a road | cast: kit]]")] {
-                let text = ask + block + after
-                let story = TurnAsides(text).story
-                XCTAssertEqual(story.split(whereSeparator: \.isWhitespace).joined(separator: " "), told.isEmpty ? "Rain." : "Rain. " + told, text)
-                XCTAssertEqual(TurnParser.parse(text).questions.count, 1, text)
-                for size in [1, 2, 3, 7] { XCTAssertEqual(AsideFilter.all(text, by: size), story, "\(text) in pieces of \(size)") }
+                for lineEnd in ["\n", "\r\n"] {
+                    let text = (ask + block + after).replacingOccurrences(of: "\n", with: lineEnd)
+                    let story = TurnAsides(text).story
+                    XCTAssertEqual(story.split(whereSeparator: \.isWhitespace).joined(separator: " "), told.isEmpty ? "Rain." : "Rain. " + told, text)
+                    XCTAssertEqual(TurnParser.parse(text).questions.count, 1, text)
+                    for size in [1, 2, 3, 7] { XCTAssertEqual(AsideFilter.all(text, by: size), story, "\(text) in pieces of \(size)") }
+                }
             }
         }
         XCTAssertEqual(TurnParser.parse(ask + blocks[0]).questions.first?.answers.map(\.text), ["Tell her", "Not yet, and keep the secret"])
         XCTAssertEqual(TurnParser.parse(ask + blocks[1]).questions.first?.answers.map(\.text), ["Tell her", "Not yet", "Leave"])
         XCTAssertEqual(TurnParser.parse(ask + blocks[3]).questions.first?.text, "Do you tell her about [[the secret]]?")
+    }
+
+    /// Brackets that were never closed end with their line; one in an answer closes nothing.
+    func testABracketInAnAnswerClosesNothing() {
+        for answers in [["Tell her", "Take [the key]"], ["Take [the key]", "Tell her"]] {
+            let text = "Rain.\n[[ask: kit | private\nGo?\nA) \(answers[0])\nB) \(answers[1])"
+            XCTAssertEqual(TurnAsides(text).story, "Rain.\n")
+            let asked = TurnParser.parse(text).questions
+            XCTAssertEqual(asked.map(\.players), [["kit"]])
+            XCTAssertEqual(asked.first?.isPrivate, true)
+            XCTAssertEqual(asked.first?.text, "Go?")
+            XCTAssertEqual(asked.first?.answers.map(\.text), answers)
+        }
     }
 
     func testAPrivateQuestionIsNeverInTheSharedText() {

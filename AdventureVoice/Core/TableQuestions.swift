@@ -23,7 +23,9 @@ struct AskLine: Hashable {
     /// - Parameter block: the question's block from the word "ask" on.
     init(reading block: String) {
         let header: Substring, tail: Substring
-        if let close = block.firstIndex(of: "]") {
+        let lines = block.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+        let answersFrom = lines.dropFirst().first { OptionLine.match(String($0)) != nil }?.startIndex ?? block.endIndex
+        if let close = block[..<answersFrom].firstIndex(of: "]") {      // one in an answer closes nothing
             header = block[..<close]
             tail = block[close...].drop { $0 == "]" }
         } else {                                                // brackets never closed: they end with their line

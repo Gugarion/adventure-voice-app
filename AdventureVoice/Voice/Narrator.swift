@@ -239,8 +239,9 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     }
 
     func feed(_ delta: String) {
-        guard !muted else { return }
-        buffer += asides.feed(delta)        // a question to one player is never read to the table
+        let told = asides.feed(delta)       // a question to one player is never read to the table
+        guard !muted else { return }        // (one that starts while muted may end when it isn't)
+        buffer += told
         while let r = buffer.range(of: "[[") {
             let after = buffer[r.upperBound...]
             if let close = after.range(of: "]]"),
@@ -278,6 +279,16 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
                 flush(all: false)                       // might be an options or check-in marker: wait for the rest
                 return
             }
+            let close = after.range(of: "]]")
+            let inside = after[..<(close?.lowerBound ?? after.endIndex)]
+            if !inside.contains(where: { $0 == ":" || $0 == "|" || $0.isNewline }) {
+                guard let close else {
+                    flush(all: false)                   // may be words of the story: wait for the rest
+                    return
+                }
+                buffer = String(buffer[..<r.lowerBound]) + String(inside) + String(after[close.upperBound...])
+                continue
+            }
             // The scene line is never spoken.
             buffer = String(buffer[..<r.lowerBound])
             muted = true
@@ -302,7 +313,8 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     }
 
     func finishTurn() {
-        if !muted { buffer += asides.finish() }
+        let told = asides.finish()
+        if !muted { buffer += told }
         if let r = buffer.range(of: "[[") { buffer = String(buffer[..<r.lowerBound]) }   // an unfinished marker
         flush(all: true)
         turnClosed = true
@@ -314,9 +326,11 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     /// Speak a whole block of text at once (used by "repeat").
     func speakAll(_ text: String) {
         stop()
+        let running = asides        // a turn may still be coming in, and be in the middle of a question
         beginTurn()
         feed(text)
         finishTurn()
+        asides = running
     }
 
     /// Plays one line in a given voice, downloading its model first if needed (used by voice settings).
