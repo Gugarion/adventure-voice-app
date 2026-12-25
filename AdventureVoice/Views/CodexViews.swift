@@ -299,25 +299,25 @@ struct CodexView: View {
         Section("Pictures") {
             if !session.artJobs.isEmpty {
                 Button { windows.show { PaintQueueView(session: session) } } label: {
-                    Label("Painting now", systemImage: "paintbrush").oneLine()
+                    Label("Painting now", systemImage: "paintbrush").rowLabel()
                 }
                 .badge(session.artJobs.count)
             }
             Button { windows.show { CodexSheetsView(session: session) } } label: {
-                Label("Characters and places", systemImage: "person.crop.rectangle.stack").oneLine()
+                Label("Characters and places", systemImage: "person.crop.rectangle.stack").rowLabel()
             }
             Button { windows.show { StyleEditor(session: session) } } label: {
-                Label("Art style", systemImage: "paintpalette").oneLine()
+                Label("Art style", systemImage: "paintpalette").rowLabel()
             }
             .disabled(session.visualGuide.style.isEmpty)
             Button { windows.show { LookChecksView(session: session) } } label: {
-                Label("Check every look", systemImage: "lightbulb").oneLine()
+                Label("Check every look", systemImage: "lightbulb").rowLabel()
             }
             .badge(session.hostLooks.filter { session.lookTip($0.key) != nil }.count)
         }
         Section {
             Button { windows.show { PronunciationsView(session: session) } } label: {
-                Label("Pronunciations", systemImage: "character.bubble").oneLine()
+                Label("Pronunciations", systemImage: "character.bubble").rowLabel()
             }
         }
     }
@@ -454,18 +454,18 @@ struct GuestCodexView: View {
         if let story = guest.state?.storyID {
             Section("Pictures") {
                 Button { windows.show { GuestPictureList(guest: guest, story: story) } } label: {
-                    Label("Characters and places", systemImage: "person.crop.rectangle.stack").oneLine()
+                    Label("Characters and places", systemImage: "person.crop.rectangle.stack").rowLabel()
                 }
                 if !guest.earlierPictures.isEmpty {
                     Button { windows.show { GuestPictureList(guest: guest, story: story, earlier: true) } } label: {
-                        Label("Earlier pictures", systemImage: "photo.stack").oneLine()
+                        Label("Earlier pictures", systemImage: "photo.stack").rowLabel()
                     }
                 }
             }
         }
         Section {
             Button { windows.show { GuestPronunciationsView(guest: guest) } } label: {
-                Label("Pronunciations", systemImage: "character.bubble").oneLine()
+                Label("Pronunciations", systemImage: "character.bubble").rowLabel()
             }
         }
     }

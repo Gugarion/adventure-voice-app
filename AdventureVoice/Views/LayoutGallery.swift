@@ -564,16 +564,16 @@ struct LayoutGallery: View {
     /// The Codex's own rows below the names, as CodexView and GuestCodexView show them.
     @ViewBuilder private static func codexMore(host: Bool, earlier: Bool) -> some View {
         Section("Pictures") {
-            if host { Label("Painting now", systemImage: "paintbrush").oneLine().badge(2) }
-            Label("Characters and places", systemImage: "person.crop.rectangle.stack").oneLine()
-            if earlier { Label("Earlier pictures", systemImage: "photo.stack").oneLine() }
+            if host { Label("Painting now", systemImage: "paintbrush").rowLabel().badge(2) }
+            Label("Characters and places", systemImage: "person.crop.rectangle.stack").rowLabel()
+            if earlier { Label("Earlier pictures", systemImage: "photo.stack").rowLabel() }
             if host {
-                Label("Art style", systemImage: "paintpalette").oneLine()
-                Label("Check every look", systemImage: "lightbulb").oneLine().badge(3)
+                Label("Art style", systemImage: "paintpalette").rowLabel()
+                Label("Check every look", systemImage: "lightbulb").rowLabel().badge(3)
             }
         }
         Section {
-            Label("Pronunciations", systemImage: "character.bubble").oneLine()
+            Label("Pronunciations", systemImage: "character.bubble").rowLabel()
         }
     }
 

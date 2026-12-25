@@ -21,6 +21,18 @@ extension View {
     func oneLine() -> some View {
         lineLimit(1).minimumScaleFactor(0.8).layoutPriority(1)
     }
+
+    /// The words of a list row that is one label: one line, and as many as they need at the accessibility text
+    /// sizes, where one line would cut them.
+    func rowLabel() -> some View { modifier(RowLabel()) }
+}
+
+private struct RowLabel: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    func body(content: Content) -> some View {
+        content.lineLimit(textSize.isAccessibilitySize ? nil : 1).minimumScaleFactor(0.8).layoutPriority(1)
+    }
 }
 
 /// An icon right beside its words. A list spreads a plain `Label` over its wide icon column, which is right for a
