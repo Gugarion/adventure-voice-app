@@ -3621,6 +3621,31 @@ extension SessionPortsTests {
         XCTAssertEqual(store.savedPlanting(for: story)?.universeVersion, 2)
     }
 
+    /// A share gives the universe the player's own number 1. The window still counts by the seed's number.
+    func testLookingAtTheUpdateAfterAShareClearsTheBadgeForGood() throws {
+        let id = UUID()
+        func file(_ version: Int) throws -> UniverseMeta {
+            let data = try StoryPlantingTests.universeFile(id: id, version: version, mill: "A mill.", orla: "red coat", picture: "orla-1.png")
+            return try UniverseLibrary.install(try UniverseLibrary.open(data), store: store).universe
+        }
+        let u = try file(2)
+        let story = store.createStory(title: "New run", bible: "", universe: u)
+        let session = GameSession(story: story, settings: settings, narrator: narrator, listener: listener, table: table,
+                                  cloud: cloud, platform: platform, pictures: pictures,
+                           records: SessionRecords(usage: usage, telemetry: stats, once: flags), store: store)
+        _ = try file(3)
+        let shared = try UniverseLibrary.export(story: story, store: store, options: .init(title: "Hollow Fen, mine"))
+        store.markExported(shared.manifest, from: story)
+        XCTAssertEqual(store.libraryInfo(for: u)?.manifest.version, 1)
+        XCTAssertTrue(store.universeUpdateWaiting(for: story))
+        let update = try XCTUnwrap(session.universeUpdate())
+        XCTAssertEqual(update.from, 2)
+        XCTAssertEqual(update.to, 3)
+        session.noteUpToDate(with: update)
+        XCTAssertEqual(store.savedPlanting(for: story)?.universeVersion, 3)
+        XCTAssertFalse(store.universeUpdateWaiting(for: story))
+    }
+
     func testAStepBackToBeforeAnUpdateForgetsIt() throws {
         let id = UUID()
         let first = try StoryPlantingTests.universeFile(id: id, version: 1, mill: "A mill.", orla: "red coat", picture: "orla-1.png")

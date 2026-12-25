@@ -145,7 +145,7 @@ extension StoryStore {
 
     /// True when the story's universe has an update the story hasn't taken: the badge on its row.
     func universeUpdateWaiting(for s: StoryMeta) -> Bool {
-        // Checked for every story row on each refresh of Home: only the seed's small note is read, never the seed.
+        // Checked for every story row on each refresh of Home: two small files are read, never the seed.
         guard let u = universe(s.universeID), let have = seedNumber(u) else { return false }
         guard let p = savedPlanting(for: s), p.universe == u.id else { return true }   // legacy or moved, not opened since
         return p.universeVersion != have && !universeEraGone(for: p, in: u)

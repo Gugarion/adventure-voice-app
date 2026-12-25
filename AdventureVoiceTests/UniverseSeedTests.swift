@@ -51,6 +51,50 @@ final class UniverseSeedTests: XCTestCase {
         XCTAssertFalse(store.universeUpdateWaiting(for: s))
     }
 
+    /// The first share moves library.json to the player's own number 1, the second to 2: the seed stays at 3.
+    func testASecondShareLeavesTheSeedsNumberAlone() throws {
+        let u = try install(3)
+        let s = store.createStory(title: "New run", bible: "", universe: u)
+        for number in 1...2 {
+            let shared = try UniverseLibrary.export(story: s, store: store, options: .init(title: "Hollow Fen, mine"))
+            store.markExported(shared.manifest, from: s)
+            XCTAssertEqual(store.libraryInfo(for: u)?.manifest.version, number)
+            XCTAssertEqual(store.seedNumber(u), 3)
+            XCTAssertEqual(store.load(UniverseSeed.self, store.seedNoteURL(u))?.version, 3)
+            XCTAssertFalse(store.universeUpdateWaiting(for: s))
+        }
+    }
+
+    /// An older build shared it, so there's no note: the file the share was based on still tells the number.
+    func testASeedSharedByAnOlderBuildTakesTheNumberOfTheFileBehindIt() throws {
+        let u = try install(3)
+        let s = store.createStory(title: "New run", bible: "", universe: u)
+        let shared = try UniverseLibrary.export(story: s, store: store, options: .init(title: "Hollow Fen, mine"))
+        store.markExported(shared.manifest, from: s)
+        try FileManager.default.removeItem(at: store.seedNoteURL(u))
+        XCTAssertEqual(store.seedNumber(u), 3)
+        XCTAssertFalse(store.universeUpdateWaiting(for: s))
+
+        let again = try UniverseLibrary.export(story: s, store: store, options: .init(title: "Hollow Fen, mine"))
+        store.markExported(again.manifest, from: s)
+        XCTAssertEqual(store.load(UniverseSeed.self, store.seedNoteURL(u))?.version, 3)
+    }
+
+    /// An older build planted update 4 and knew nothing of the note, which still says 3.
+    func testANoteLeftBehindByAnOlderBuildIsPutRight() throws {
+        let u = try install(3)
+        let s = store.createStory(title: "New run", bible: "", universe: u)
+        _ = try install(4)
+        store.saveSeedNote(UniverseSeed(version: 3, made: Date()), for: u)
+        XCTAssertEqual(store.seedNumber(u), 4)
+        XCTAssertTrue(store.universeUpdateWaiting(for: s), "the story has update 3")
+
+        let shared = try UniverseLibrary.export(story: s, store: store, options: .init(title: "Hollow Fen, mine"))
+        store.markExported(shared.manifest, from: s)
+        XCTAssertEqual(store.seedNumber(u), 4)
+        XCTAssertTrue(store.universeUpdateWaiting(for: s))
+    }
+
     func testAUniverseMadeHereHasNoSeedNumber() throws {
         let u = store.createUniverse(name: "Made here")
         let s = store.createStory(title: "Here", bible: "", universe: u)
