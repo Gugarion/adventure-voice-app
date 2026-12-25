@@ -80,9 +80,6 @@ enum CharacterPhotoRules {
         feet(unshod(look)) == .bare && bareFeet(unshod(look)) != humanFeet
     }
 
-    /// Footwear a person wears: "iron shod" is as likely a horse.
-    static func wearsFootwear(_ look: String) -> Bool { feet(unshod(look)) == .worn }
-
     private static func unshod(_ look: String) -> String {
         look.replacingOccurrences(of: #"\bshod\b"#, with: "", options: [.regularExpression, .caseInsensitive])
     }

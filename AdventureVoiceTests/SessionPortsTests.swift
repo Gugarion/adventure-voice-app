@@ -381,6 +381,7 @@ final class SessionPortsTests: XCTestCase {
         session.visualGuide.entries[kit].species = "human"
         XCTAssertEqual(isEdited("kit"), true, "a human, whatever the story calls its humans")
         session.visualGuide.entries[kit].species = nil
+        session.visualGuide.entries[kit].look = "broad and quiet"
         XCTAssertEqual(isEdited("kit"), false, "nothing says it's a person")
         session.visualGuide.entries[kit].look = "a thin squire in a grey tunic"
         XCTAssertEqual(isEdited("kit"), true, "someone without a kind")
