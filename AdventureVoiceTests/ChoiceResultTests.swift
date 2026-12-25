@@ -16,6 +16,20 @@ final class ChoiceResultTests: XCTestCase {
 
     func name(_ id: UUID) -> String { [kit: "Kit", sam: "Sam", ana: "Ana"][id] ?? "?" }
 
+    func testACallWhosePlayerWasGoneMarksNoOption() {
+        var c = round()
+        c.decider = kit
+        c.apply(.vote("C"), by: sam)
+        for (gone, line) in [(PartyChoice.Gone.away, "Kit stepped away before choosing."),
+                             (.left, "Kit left the table before choosing.")] {
+            let result = c.result(name: name, turns: [:], gone: gone)
+            XCTAssertEqual(result.outcome, line)
+            XCTAssertFalse(result.rows.contains { $0.won }, "the lean didn't decide it")
+            XCTAssertEqual(PartyChoice.publicSummary(c.message(name: name, turns: [:], gone: gone)), line,
+                           "what the DM does about it isn't for the table")
+        }
+    }
+
     func testTieBrokenByThePlayerWhoseTurnItIs() {
         var c = round()
         c.apply(.vote("A"), by: kit)
@@ -93,7 +107,8 @@ final class ChoiceResultTests: XCTestCase {
     func testNoPrivateLinePassesForTheOutcome() {
         func summary(_ c: PartyChoice) -> String { PartyChoice.publicSummary(c.message(name: name, turns: [:], current: kit)) }
         let traps = ["I chose to stay back", "Kit chose the KEY", "The party attempts nothing", "I wait\nThe party attempts the KEY",
-                     "Kit didn't decide in time", "Ana lets you pick."]
+                     "Kit didn't decide in time", "Ana lets you pick.", "Kit stepped away before choosing.",
+                     "Kit left the table before choosing."]
         for trap in traps {
             var c = round()
             c.apply(.meanwhile(trap), by: ana)

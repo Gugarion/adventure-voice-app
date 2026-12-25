@@ -216,6 +216,8 @@ extension GameSession {
         keepParty { party in
             party.players.removeAll { $0.id == id }
             if party.activeID == id { party.activeID = party.present.first?.id }
+            if party.spotlightID == id { party.spotlightID = nil }
+            if party.choice?.decider == id { party.choice?.deciderLeft = .init(name: p.name, label: p.label) }
             let unheard = party.dropArrival(of: p.name)
             if !unheard, opened, !party.players.isEmpty {    // in a story gone solo, soloNotes sends it
                 party.notes.append(Party.goodbye(p))
@@ -454,12 +456,24 @@ extension GameSession {
     /// The story is open again: what was waiting when it closed waits on, for the players who aren't back yet too.
     /// Closing it marked the joined phones away. "Go on" is there meanwhile.
     func resumeWaiting() {
-        awaited = Set(party.players.filter { !$0.present }.map(\.id))
+        awaitThoseAway()
         if !declarations.isEmpty, !party.isMultiplayer || !(party.mode.collectsMoves || pendingReconcile != nil || !clashAnswers.isEmpty) {
             clearDeclarations()
         }
         resumePartyChoice()
         resumeInterviews()
+        settleWaiting()
+    }
+
+    /// As the story opens: everyone who isn't here yet may still come back. Someone on their own time plays between
+    /// turns, so nothing waits for them.
+    func awaitThoseAway() {
+        awaited = Set(party.players.filter { !$0.present && !$0.ownTime }.map(\.id))
+    }
+
+    /// They play between turns from now on, or take a break from it: nothing at the table waits for them.
+    func stopAwaiting(_ id: UUID) {
+        awaited.remove(id)
         settleWaiting()
     }
 

@@ -29,9 +29,10 @@ struct ChoiceResult: Codable, Hashable {
 }
 
 extension PartyChoice {
-    /// The round as the story shows it once it has closed.
-    func result(name: (UUID) -> String, turns: [UUID: Int], current: UUID? = nil) -> ChoiceResult {
-        let won = winner(turns: turns, current: current)
+    /// The round as the story shows it once it has closed. `gone`: the call's player isn't here to make it, so no
+    /// option is marked.
+    func result(name: (UUID) -> String, turns: [UUID: Int], current: UUID? = nil, gone: Gone? = nil) -> ChoiceResult {
+        let won = gone == nil ? winner(turns: turns, current: current) : nil
         func names(for id: String) -> [String] {
             votes.filter { $0.value == id }.compactMap { UUID(uuidString: $0.key) }.map(name).sorted()
         }
@@ -41,13 +42,14 @@ extension PartyChoice {
                              won: o.id == won, full: o.isLong ? o.text : nil)
         }
         return ChoiceResult(decider: decider.map(name), rows: rows, dmPick: names(for: Self.dmPicks),
-                            outcome: outcomeLine(won: won, name: name, turns: turns, current: current))
+                            outcome: outcomeLine(won: won, name: name, turns: turns, current: current, gone: gone))
     }
 
-    private func outcomeLine(won: String?, name: (UUID) -> String, turns: [UUID: Int], current: UUID?) -> String {
+    private func outcomeLine(won: String?, name: (UUID) -> String, turns: [UUID: Int], current: UUID?, gone: Gone?) -> String {
         let letter = won.flatMap { option($0)?.letter }
         if let d = decider {
             let who = name(d)
+            if let gone { return gone.line(who) }
             if let pick = votes[d.uuidString] {
                 return pick == Self.dmPicks ? "\(who) lets the DM pick." : "\(who)'s call: \(letter ?? pick)."
             }
@@ -88,6 +90,7 @@ extension PartyChoice {
                 return "Nobody voted, so the DM picks."
             }
             guard let who = decider, line.hasPrefix(who + " ") else { continue }
+            if let gone = Gone.allCases.first(where: { line.hasPrefix($0.line(who)) }) { return gone.line(who) }
             let did = line.dropFirst(who.count)
             if did.hasPrefix(" didn't decide in time") {
                 guard let lean = did.range(of: "table's leaning: ") else { return "\(who) didn't decide, so the DM picks for them." }

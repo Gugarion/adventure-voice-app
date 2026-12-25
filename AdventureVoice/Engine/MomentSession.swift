@@ -3,10 +3,12 @@ import Foundation
 // MARK: Snap moments and Confessionals
 
 extension GameSession {
-    /// A Snap: the latest DM turn is a split-second moment for one player, so only they answer.
+    /// A Snap: the latest DM turn is a split-second moment for one player, so only they answer. One who isn't here
+    /// holds nobody back (unless they just aren't back yet since the story was opened).
     var snapPlayer: UUID? {
         guard party.isMultiplayer, let last = entries.last, last.role == .dm, last.parsed?.snap == true else { return nil }
-        return party.spotlightID ?? party.active?.id
+        guard let p = party.player(party.spotlightID) ?? party.active, p.present || isAwaited(p.id) else { return nil }
+        return p.id
     }
 
     /// "What is Mara really thinking?" Told to the DM alone, never shown to the table; it feeds the

@@ -20,6 +20,7 @@ final class LayoutGalleryUITests: XCTestCase {
     func testPictures() throws { try check("pictures") }
     func testTalk() throws { try check("talk") }
     func testVote() throws { try check("vote") }
+    func testVoteHidden() throws { try check("voteHidden") }
     func testSummary() throws { try check("summary") }
     func testMoments() throws { try check("moments") }
     func testLobby() throws { try check("lobby") }

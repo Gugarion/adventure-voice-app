@@ -60,7 +60,8 @@ private final class FakeTable: TableHostPort, CloudHostPort {
     var changes = 0
     var phones: Set<UUID> = []
     func hasPhone(_ playerID: UUID) -> Bool { phones.contains(playerID) }
-    func savedTokens(_ story: UUID) -> [String: UUID] { [:] }
+    var tokens: [String: UUID] = [:]         // phones let back in by themselves
+    func savedTokens(_ story: UUID) -> [String: UUID] { tokens }
     func remove(_ id: UUID) {}
     func checkNow() {}
     func storyChanged() { changes += 1 }
@@ -1797,6 +1798,209 @@ final class SessionPortsTests: XCTestCase {
             try? await Task.sleep(for: .milliseconds(20))
             await session.turnTask?.value
         }
+    }
+
+    func testAHiddenVoteIsHiddenOnTheHostsPhoneToo() async throws {
+        let (session, _, host, joined) = busyTable(1)
+        session.updateParty { $0.hiddenVotes = true }
+        session.post("I open the red door")
+        await session.turnTask?.value
+        narrator.onFinished?()
+        session.choose(.vote("B"), by: joined.id)
+        session.choose(.react(option: "B", emoji: "😠"), by: joined.id)
+        session.choose(.react(option: "A", emoji: "😂"), by: host.id)
+        let shown = try XCTUnwrap(session.choiceShownHere)
+        XCTAssertEqual(shown.votes, [joined.id.uuidString: "?"])
+        XCTAssertEqual(Set(shown.reactions.keys), ["A"], "only what was tapped here")
+        XCTAssertEqual(session.party.choice?.votes[joined.id.uuidString], "B")
+    }
+
+    /// Their phone dropped out for a moment while it's their turn, so the host could play them here.
+    func testAPhoneThatDropsOutDoesntShowItsVoteOnTheHosts() async throws {
+        let (session, _, _, joined) = busyTable(1)
+        session.updateParty { $0.hiddenVotes = true }
+        session.post("I open the red door")
+        await session.turnTask?.value
+        narrator.onFinished?()
+        session.choose(.vote("B"), by: joined.id)
+        session.choose(.react(option: "B", emoji: "😠"), by: joined.id)
+        session.updateParty { p in
+            p.update(joined.id) { $0.deviceID = nil }
+            p.activeID = joined.id
+        }
+        table.tokens = ["kit-phone": joined.id]
+        XCTAssertEqual(session.choiceVoter, joined.id)
+        let shown = try XCTUnwrap(session.choiceShownHere)
+        XCTAssertEqual(shown.votes, [joined.id.uuidString: "?"])
+        XCTAssertTrue(shown.reactions.isEmpty)
+        table.tokens = [:]
+        XCTAssertEqual(session.choiceShownHere?.votes, [joined.id.uuidString: "B"], "they share this phone")
+    }
+
+    /// A table of three with a call open on the player who has a phone of their own, and `replies` answers left.
+    private func callTable(_ replies: Int) async -> (session: GameSession, client: CannedClient, host: PartyPlayer,
+                                                     joined: PartyPlayer, third: PartyPlayer) {
+        let (session, client, host, joined) = busyTable(1 + replies)
+        let third = PartyPlayer(name: "Ana")
+        session.updateParty { $0.players.append(third); $0.mode = .spotlight; $0.spotlightID = joined.id }
+        session.post("I open the red door")
+        await session.turnTask?.value
+        narrator.onFinished?()
+        XCTAssertEqual(session.party.choice?.decider, joined.id)
+        XCTAssertFalse(session.isBusy)
+        return (session, client, host, joined, third)
+    }
+
+    private func lastSent(_ client: CannedClient) -> String { client.requests.last?.messages.last?.texts.joined() ?? "" }
+
+    func testACallGoesOnWhenItsPlayerStepsAway() async throws {
+        let t = await callTable(2)
+        t.session.choose(.vote("A"), by: t.host.id)
+        t.session.choose(.vote("A"), by: t.third.id)
+        XCTAssertFalse(t.session.isBusy, "leans don't make the call")
+        t.session.setPresent(t.joined.id, false)
+        await letThingsSettle(t.session)
+        XCTAssertEqual(t.client.requests.count, 2)
+        XCTAssertTrue(lastSent(t.client).contains("\(t.joined.label) stepped away before choosing. If it can wait"), lastSent(t.client))
+        let outcome = "\(t.joined.name) stepped away before choosing."
+        XCTAssertEqual(t.session.party.choiceResults.values.map(\.outcome), [outcome])
+        XCTAssertEqual(t.session.party.player(t.joined.id)?.spotlights, 0, "a call never made isn't their turn in it")
+        let point = try XCTUnwrap(t.session.rewindList.last)
+        t.session.performUndo(point.id, redo: true)
+        await letThingsSettle(t.session)
+        XCTAssertEqual(t.client.requests.count, 3)
+        XCTAssertEqual(t.session.party.choiceResults.values.map(\.outcome), [outcome], "a turn done again says the same")
+    }
+
+    func testACallGoesOnWhenItsPlayerIsRemoved() async {
+        let t = await callTable(1)
+        t.session.removePlayer(t.joined.id)
+        await letThingsSettle(t.session)
+        XCTAssertEqual(t.client.requests.count, 2)
+        XCTAssertTrue(lastSent(t.client).contains("\(t.joined.label) left the table before choosing."), lastSent(t.client))
+        XCTAssertEqual(t.session.party.choiceResults.values.map(\.outcome), ["\(t.joined.name) left the table before choosing."])
+        XCTAssertNil(t.session.party.spotlightID)
+    }
+
+    func testACallWaitsForAPlayerWhoIsntBackYet() async {
+        let t = await callTable(1)
+        t.session.closed = true
+        t.session.setPresent(t.joined.id, false)
+        t.session.closed = false                 // open again, before the other phone is back
+        t.session.resumeWaiting()
+        await letThingsSettle(t.session)
+        XCTAssertNotNil(t.session.party.choice)
+        XCTAssertEqual(t.client.requests.count, 1)
+        t.session.goOnWithoutThem()
+        await letThingsSettle(t.session)
+        XCTAssertEqual(t.client.requests.count, 2)
+        XCTAssertTrue(lastSent(t.client).contains("stepped away before choosing"), lastSent(t.client))
+    }
+
+    /// Someone who isn't back yet is waited for until the storyteller's next turn, not in what that turn opens.
+    func testTheNextTurnDoesntHandItsCallToSomebodyStillAway() async {
+        let t = await callTable(1)
+        t.session.closed = true
+        t.session.setPresent(t.joined.id, false)
+        t.session.closed = false
+        t.session.resumeWaiting()
+        t.session.goOnWithoutThem()
+        await letThingsSettle(t.session)
+        narrator.onFinished?()
+        await letThingsSettle(t.session)
+        XCTAssertEqual(t.session.party.spotlightID, t.joined.id)
+        XCTAssertNotNil(t.session.party.choice)
+        XCTAssertNil(t.session.party.choice?.decider, "everyone votes")
+        XCTAssertEqual(t.client.requests.count, 2, "no turn that nobody chose")
+    }
+
+    /// The app closed just as a turn landed: the call it opens is still its player's, who only isn't back yet.
+    func testACallThatOpensWithTheStoryWaitsForItsPlayer() async {
+        let t = await callTable(0)
+        t.session.updateParty { $0.choice = nil }
+        t.session.setPresent(t.joined.id, false)
+        let again = reopened(t.session)
+        again.justLanded = true
+        again.start()
+        XCTAssertEqual(again.party.choice?.decider, t.joined.id)
+        XCTAssertEqual(t.client.requests.count, 1)
+    }
+
+    /// On their own time they play between turns, whether they did before the story opened or go over to it now.
+    func testACallDoesntWaitForAPlayerOnTheirOwnTime() async {
+        for already in [true, false] {
+            let t = await callTable(1)
+            t.session.closed = true
+            t.session.setPresent(t.joined.id, false)
+            if already { t.session.updateParty { p in p.update(t.joined.id) { $0.ownTime = true } } }
+            t.session.closed = false
+            t.session.resumeWaiting()
+            XCTAssertEqual(t.session.isAwaited(t.joined.id), !already)
+            if !already { t.session.perform(.setOwnTime(t.joined.id, true)) }
+            await letThingsSettle(t.session)
+            XCTAssertEqual(t.client.requests.count, 2, "already: \(already)")
+            XCTAssertTrue(lastSent(t.client).contains("stepped away before choosing"), lastSent(t.client))
+        }
+    }
+
+    func testACallWaitsForNobodyButItsPlayer() async {
+        let (session, client, host, joined) = busyTable(2)
+        session.updateParty { $0.mode = .spotlight; $0.spotlightID = host.id }
+        session.post("I open the red door")
+        await session.turnTask?.value
+        narrator.onFinished?()
+        XCTAssertEqual(session.party.choice?.decider, host.id)
+        session.closed = true
+        session.setPresent(joined.id, false)
+        session.closed = false
+        session.resumeWaiting()
+        session.choose(.vote("A"), by: host.id)
+        await letThingsSettle(session)
+        XCTAssertEqual(client.requests.count, 2, "somebody who isn't back yet has no say in it")
+    }
+
+    func testACallStaysOpenWhileNobodyIsHere() async {
+        let t = await callTable(1)
+        for id in [t.host.id, t.third.id, t.joined.id] { t.session.setPresent(id, false) }
+        t.session.updateParty { $0.choice?.ends = Date().addingTimeInterval(-1) }
+        t.session.settleWaiting()
+        await letThingsSettle(t.session)
+        XCTAssertNotNil(t.session.party.choice, "not even when its time is up")
+        XCTAssertEqual(t.client.requests.count, 1)
+        t.session.setPresent(t.host.id, true)
+        await letThingsSettle(t.session)
+        XCTAssertEqual(t.client.requests.count, 2, "it goes on with the first one back")
+    }
+
+    func testASpotlightOnSomebodyWhoIsntHereOpensAsAVote() async {
+        for removed in [false, true] {
+            let (session, _, _, joined) = busyTable(1)
+            session.updateParty {
+                $0.players.append(PartyPlayer(name: "Ana"))
+                $0.mode = .spotlight
+                $0.spotlightID = joined.id
+            }
+            if removed { session.removePlayer(joined.id) } else { session.setPresent(joined.id, false) }
+            session.post("I open the red door")
+            await session.turnTask?.value
+            narrator.onFinished?()
+            XCTAssertNotNil(session.party.choice, "removed: \(removed)")
+            XCTAssertNil(session.party.choice?.decider, "removed: \(removed)")
+        }
+    }
+
+    func testASnapOnSomebodyWhoIsAwayHoldsNobody() async {
+        let (session, client, _, joined) = busyTable(1)
+        client.replies = [.text("The rope snaps!\n[[snap]]\nA) Grab the ledge\nB) Let go\nC) Swing")]
+        session.updateParty { $0.spotlightID = joined.id }
+        session.post("I climb")
+        await session.turnTask?.value
+        narrator.onFinished?()
+        XCTAssertEqual(session.snapPlayer, joined.id)
+        session.setPresent(joined.id, false)
+        XCTAssertNil(session.snapPlayer)
+        session.setPresent(joined.id, true)
+        XCTAssertEqual(session.snapPlayer, joined.id, "back in time")
     }
 
     func testAVoteWhoseTimeIsUpGoesOnceWhenItFails() async {

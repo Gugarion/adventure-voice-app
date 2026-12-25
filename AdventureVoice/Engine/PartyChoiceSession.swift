@@ -6,7 +6,9 @@ extension GameSession {
     /// After a DM turn with shared options at a table with two or more players here, everyone votes on what
     /// the party does instead of the first player to answer deciding for all.
     /// In spotlight mode it's the spotlight player's call: the others lean, react, add an option, and can help or
-    /// hinder. A Snap turn (split-second) and a check-in have no table round at all.
+    /// hinder. If that player isn't here to make it (away, on their own time, or gone from the table), everyone
+    /// votes; one who isn't back yet since the story was opened still gets the call. A Snap turn (split-second) and
+    /// a check-in have no table round at all.
     func startPartyChoice() {
         guard party.isMultiplayer, party.reaction == nil, !story.chapterComplete,
               let turn = latestDMTurn, let parsed = turn.parsed, parsed.offersTheTable,
@@ -15,8 +17,7 @@ extension GameSession {
         switch party.mode {
         case .narrative: decider = nil
         case .spotlight:
-            guard let s = party.spotlightID, party.player(s) != nil else { return }
-            decider = s
+            decider = party.player(party.spotlightID).flatMap { $0.present || isAwaited($0.id) ? $0.id : nil }
         default: return
         }
         let voters = party.present.map(\.id)
@@ -132,13 +133,14 @@ extension GameSession {
         }
     }
 
-    /// Closes the round once everyone here has voted, or when the time limit runs out. Without `force`, only
-    /// `settleWaiting` calls it.
+    /// Closes the round once everyone here has voted, once a call's player has picked or isn't here to, or when the
+    /// time limit runs out. Someone not back yet since the story was opened is waited for; in a call, only its
+    /// player. Without `force`, only `settleWaiting` calls it.
     func settleChoice(force: Bool) {
         guard let c = party.choice, !isBusy, !closed else { return }
         let here = Set(party.present.map(\.id))
-        let missed = c.voters.contains { c.votes[$0.uuidString] == nil && isAwaited($0) }
-        guard force || c.timeUp() || (!missed && c.isComplete(here: here)) else { return }
+        let missed = (c.decider.map { [$0] } ?? c.voters).contains { c.votes[$0.uuidString] == nil && isAwaited($0) }
+        guard force || (c.timeUp() && !here.isEmpty) || (!missed && c.isComplete(here: here)) else { return }
         closeChoice(c)
     }
 
@@ -147,6 +149,13 @@ extension GameSession {
     var choiceVoter: UUID? {
         if let a = party.active, playsHere(a.id) { return a.id }
         return party.hostID.flatMap { playsHere($0) ? $0 : nil }
+    }
+
+    /// The open round as this phone may show it: a hidden vote is hidden here too, also from the host. Someone whose
+    /// own phone only dropped out sees their vote there, not here.
+    var choiceShownHere: PartyChoice? {
+        let reader = party.player(choiceVoter).flatMap { playsOnOwnPhone($0) ? nil : $0.id }
+        return party.choice?.visible(to: reader)
     }
 
     /// Whether a player votes and answers from this phone (the host's), rather than from a phone of their own.
@@ -162,14 +171,15 @@ extension GameSession {
         choiceTimer = nil
         let turns = Dictionary(party.players.map { ($0.id, $0.turns) }, uniquingKeysWith: { a, _ in a })
         let current = party.activeID                       // the player whose turn it is breaks a tie
-        if let w = c.winner(turns: turns, current: current) {
+        let gone = party.gone(from: c)
+        if gone == nil, let w = c.winner(turns: turns, current: current) {
             let o = c.option(w)
             logEvent(.decided, player: o?.author, o?.text ?? "the DM's pick", detail: o?.letter ?? PartyChoice.dmPicks)
         }
         let roster = party
-        let text = c.message(name: { roster.player($0)?.label ?? "A player" }, turns: turns, current: current)
+        let text = c.message(name: { roster.label(of: $0, in: c) }, turns: turns, current: current, gone: gone)
         // How it shows in the story, on every phone: kept with the index the message will have.
-        let result = c.result(name: { roster.player($0)?.name ?? "A player" }, turns: turns, current: current)
+        let result = c.result(name: { roster.name(of: $0, in: c) }, turns: turns, current: current, gone: gone)
         let chapter = story.chapter, at = messages.count
         let actors = Array(Set(c.votes.keys.compactMap(UUID.init(uuidString:)) + c.meanwhile.keys.compactMap(UUID.init(uuidString:))
                                + c.assists.keys.compactMap(UUID.init(uuidString:))))
@@ -184,8 +194,9 @@ extension GameSession {
             }
             self.retryFailed = { [weak self] in self?.settleChoice(force: true) }
         })
-        // The spotlight ledger, once the round went (after post, so a failed turn doesn't count it twice).
-        if party.choice == nil, let d = c.decider { party.update(d) { $0.spotlights += 1 }; saveParty() }
+        // The spotlight ledger, once the round went (after post, so a failed turn doesn't count it twice). A call its
+        // player never made doesn't count as their turn in it.
+        if party.choice == nil, gone == nil, let d = c.decider { party.update(d) { $0.spotlights += 1 }; saveParty() }
     }
 
     /// The vote is open again after a turn that didn't work. If its time ran out meanwhile, someone sends it:

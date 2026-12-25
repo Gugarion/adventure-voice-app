@@ -740,7 +740,7 @@ private struct EntryView: View {
                              answer: { session.answerCall($0, by: call.player.id) }, goOn: { session.goOnWithCall() })
             }
             let options = session.options(for: entry)
-            if let c = session.party.choice, c.turn == entry.id {
+            if let c = session.choiceShownHere, c.turn == entry.id {
                 PartyChoiceCard(choice: c, me: session.choiceVoter,
                                 names: Dictionary(session.party.players.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }),
                                 busy: session.isBusy, canGoOn: true, face: { session.faceRecipe(player: $0) },

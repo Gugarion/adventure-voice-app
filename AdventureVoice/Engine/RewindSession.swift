@@ -269,7 +269,8 @@ extension GameSession {
                     updateParty { $0.choice = vote }
                     let roster = party
                     let turns = Dictionary(party.players.map { ($0.id, $0.turns) }, uniquingKeysWith: { a, _ in a })
-                    let result = vote.result(name: { roster.player($0)?.name ?? "A player" }, turns: turns, current: party.activeID)
+                    let result = vote.result(name: { roster.name(of: $0, in: vote) }, turns: turns, current: party.activeID,
+                                             gone: point.party.gone(from: vote))
                     let chapter = story.chapter, at = messages.count
                     clears = { $0.keepResult(result, chapter: chapter, message: at) }
                     after = { [weak self] in

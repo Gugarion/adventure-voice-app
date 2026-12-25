@@ -393,6 +393,7 @@ final class GameSession: ObservableObject {
         refreshRewind()
         if justLanded {
             justLanded = false
+            awaitThoseAway()
             startPartyChoice()
             startInterviewsIfAsked()
         }
@@ -756,6 +757,7 @@ final class GameSession: ObservableObject {
             store.saveMessages(messages, for: story, chapter: story.chapter)
             turnRunning = false                       // the reply is whole: the table may answer it
             settle { land(onItsWay ?? t) }
+            awaited = []                              // before the round opens: it doesn't go to someone still away
             startPartyChoice()
             startInterviewsIfAsked()
             if phase == .thinking { phase = .speaking }
@@ -767,7 +769,6 @@ final class GameSession: ObservableObject {
                !illustrations.contains(where: { $0.chapter == story.chapter && $0.turn == turn.dmTurn }) {
                 pictures.illustrate(turn)
             }
-            awaited = []
             settleWaiting()
         } catch {
             guard isStillWaiting(for: t) else { cameTooLate(); return }

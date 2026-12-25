@@ -61,8 +61,9 @@ struct PartyChoiceCard: View {
     private var header: some View {
         let waiting = choice.decider.map { d in choice.votes[d.uuidString] == nil ? [d] : [] }
             ?? choice.voters.filter { choice.votes[$0.uuidString] == nil }
-        let title = choice.decider.map { $0 == me ? "Your decision. The table can lean." : "\(name($0)) decides. You can lean, help or hinder." }
-            ?? "What does the party do?"
+        let title = choice.callName(name).map { who in
+            choice.decider == me ? "Your decision. The table can lean." : "\(who) decides. You can lean, help or hinder."
+        } ?? "What does the party do?"
         return VStack(alignment: .leading, spacing: 2) {
             HStack {
                 Text(title).font(.callout).bold()

@@ -338,7 +338,7 @@ extension GameSession {
                 party.notes.append(live ? "\(p.name) is now playing live from their own phone."
                                         : "\(p.name) now plays on their own time from their phone. Their moves arrive between turns.")
             }
-            if live { setPresent(id, true) }
+            if live { setPresent(id, true) } else { stopAwaiting(id) }
             presenceArrived(id)
         case .newPlayer(let name):
             let n = name.trimmingCharacters(in: .whitespaces)

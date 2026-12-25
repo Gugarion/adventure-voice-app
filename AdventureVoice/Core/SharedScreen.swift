@@ -137,7 +137,7 @@ enum SharedScreen {
         if let p = s.snapFor { return "Only \(name(p)) answers this one" }
         if let r = s.reconciling, !r.isEmpty { return joined(r.map(name)) + " settle a clash" }
         if let c = s.choice {
-            if let d = c.decider { return "It's \(name(d))'s call" }
+            if let who = c.callName(name) { return "It's \(who)'s call" }
             let here = Set(s.seats.filter(\.present).map(\.id))
             let waiting = c.waitingOn(here: here).map(name)
             let voted = c.voters.filter { c.votes[$0.uuidString] != nil }.map(name)

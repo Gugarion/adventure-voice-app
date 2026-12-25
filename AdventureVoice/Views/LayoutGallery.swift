@@ -8,7 +8,7 @@ import UIKit
 struct LayoutGallery: View {
     enum Screen: String, CaseIterable {
         case talk                             // the mic: listening, about to send, about to listen
-        case pictures, vote, summary, moments, lobby, settings, faces, faceEditor, faceSection, optionReactions, tips, looks, sheetFix
+        case pictures, vote, voteHidden, summary, moments, lobby, settings, faces, faceEditor, faceSection, optionReactions, tips, looks, sheetFix
         case tableRules, tableRulesGuest, tableRulesWizard, codex, codexGuest, storySoFar, privacy, statsQuestion, sharedScreen
         case themes, themeEditor, storyTheme
         case play, playNoPicture, playGroup   // the Play screen's stage with the story under it
@@ -364,6 +364,9 @@ struct LayoutGallery: View {
         case .vote:
             PartyChoiceCard(choice: Self.openChoice, me: Self.ana, names: Self.names, canGoOn: true, submit: { _ in true })
             PartyChoiceCard(choice: Self.spotlight, me: Self.ben, names: Self.names, submit: { _ in true })
+        case .voteHidden:
+            PartyChoiceCard(choice: Self.hiddenChoice, me: Self.ana, names: Self.names, submit: { _ in true })
+            ChoiceResultCard(result: Self.spotlight.result(name: Self.name, turns: [:], gone: .away))
         case .summary:
             ChoiceResultCard(result: Self.closedChoice.result(name: Self.name, turns: [:], current: Self.ana))
             ChoiceResultCard(result: Self.spotlightDecided.result(name: Self.name, turns: [:]))
@@ -861,6 +864,16 @@ struct LayoutGallery: View {
         c.apply(.react(option: "B", emoji: "😂"), by: cleo)
         c.apply(.writing(true), by: ben)
         return c
+    }
+
+    /// A hidden vote, as one player sees it: who voted, their own emoji, and nothing of what the others think.
+    private static var hiddenChoice: PartyChoice {
+        var c = PartyChoice.start(turn: 3, options: options, voters: [ana, ben, cleo], limitMinutes: nil, hidden: true)
+        c.apply(.vote("B"), by: ben)
+        c.apply(.vote("A"), by: cleo)
+        c.apply(.react(option: "A", emoji: "😂"), by: ana)
+        c.apply(.react(option: "B", emoji: "😠"), by: ben)
+        return c.visible(to: ana)
     }
 
     /// The same round closed on a tie that the player whose turn it is broke.
