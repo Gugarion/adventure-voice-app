@@ -88,6 +88,10 @@ final class PictureCheckRulesTests: XCTestCase {
         XCTAssertEqual(after(1, writing: true), .keep)
         XCTAssertEqual(after(1, uneven: true), .repaint, "edited once more")
         XCTAssertEqual(after(2, uneven: true), .giveUp)
+        // A plate with writing is never used, edited or not.
+        XCTAssertEqual(PictureCheckRules.outcome(writing: true, uneven: false, done: 1, plate: true, mended: true), .repaint)
+        XCTAssertEqual(PictureCheckRules.outcome(writing: true, uneven: false, done: 2, plate: true, mended: true), .drop)
+        XCTAssertEqual(PictureCheckRules.outcome(writing: false, uneven: false, done: 1, plate: true, mended: true), .keep)
     }
 
     func testTheTryIsNamed() {

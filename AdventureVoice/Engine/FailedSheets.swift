@@ -39,11 +39,15 @@ extension GameSession {
     }
 
     /// Notes on a sheet's job what it's painted from, right before its words are made. If that changed since its last
-    /// try, it's a new sheet: its tries start over.
+    /// try, it's a new sheet: its tries start over, under a new tag, so a picture of the old words the PC still
+    /// finishes isn't taken for it.
     func notePaintedFrom(_ job: PendingArt) -> PendingArt {
         guard let key = job.key, job.fix == nil, job.draft != true, job.plate == nil || job.plate == .turnaround,
               let i = artJobs.firstIndex(where: { $0.id == job.id }), let now = sheetMark(key, layer: job.layer) else { return job }
-        if let before = artJobs[i].paintedFrom, before != now { artJobs[i].repaints = nil }
+        if let before = artJobs[i].paintedFrom, before != now {
+            artJobs[i].repaints = nil
+            artJobs[i].tag = PendingArt().tag
+        }
         artJobs[i].paintedFrom = now
         if artJobs[i].look != nil { artJobs[i].look = visualGuide.entry(key)?.look }
         return artJobs[i]
@@ -60,7 +64,7 @@ extension GameSession {
         let outcome = PictureCheckRules.outcome(writing: writing, uneven: uneven, done: job.repaints ?? 0,
                                                 plate: job.plate != nil, mended: mended)
         if outcome == .keep { return .keep }
-        guard outcome != .drop, let key = job.key, let now = sheetMark(key, layer: job.layer), !hasTwin(job) else { return .drop }
+        guard outcome != .drop, let key = job.key, let now = sheetMark(key, layer: job.layer), !hasTwin(job, now: now) else { return .drop }
         if let before = job.paintedFrom, before != now {
             var new = job.again()
             new.repaints = nil
@@ -70,12 +74,17 @@ extension GameSession {
         return outcome == .repaint ? .again(job.again()) : .giveUp
     }
 
-    private func hasTwin(_ job: PendingArt) -> Bool {
+    /// Whether another job paints the same picture from the words of now, or hasn't started yet and will.
+    private func hasTwin(_ job: PendingArt, now: String) -> Bool {
         artJobs.contains {
             $0.id != job.id && $0.key == job.key && $0.layer == job.layer && $0.plate == job.plate && $0.viewLabel == job.viewLabel
                 && $0.fromPicture == job.fromPicture && $0.fix == nil && $0.draft != true
+                && ($0.paintedFrom == nil || $0.paintedFrom == now)
         }
     }
+
+    /// The name a sheet's job goes by on the host's screen; nil for someone they haven't met.
+    func sheetName(_ key: String) -> String? { hostLooks.first { $0.key == key }?.name }
 
     /// The host's note about a sheet that was given up. None about a look or a change they don't know of.
     func failedSheetNotice(_ key: String, layer id: String?) -> String? {

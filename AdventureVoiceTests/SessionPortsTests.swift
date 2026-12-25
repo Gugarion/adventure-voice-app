@@ -294,6 +294,8 @@ final class SessionPortsTests: XCTestCase {
         guard case .again(let second) = session.sheetFate(first, writing: false, uneven: true, mended: false) else { return XCTFail("no second try") }
         XCTAssertEqual(second.repaints, 1)
         session.artJobs = [second]
+        XCTAssertEqual(session.sheetFate(second, writing: true, uneven: false, mended: true), .keep, "plain at last")
+        guard case .again = session.sheetFate(second, writing: true, uneven: false, mended: false) else { return XCTFail("writing gets its last try") }
         XCTAssertEqual(session.notePaintedFrom(second).repaints, 1, "the same words, so the count goes on")
 
         var third = second.again()
@@ -305,8 +307,10 @@ final class SessionPortsTests: XCTestCase {
         guard case .again(let fresh) = session.sheetFate(third, writing: false, uneven: true, mended: true) else { return XCTFail("given up on its old words") }
         XCTAssertNil(fresh.repaints)
         XCTAssertNil(fresh.paintedFrom)
+        let tag = third.tag
         third = session.notePaintedFrom(third)
         XCTAssertNil(third.repaints, "changed while it waited for its next try")
+        XCTAssertNotEqual(third.tag, tag, "a picture of the old words isn't taken for the new one")
         XCTAssertEqual(third.look, "a stout squire")
     }
 
@@ -317,6 +321,11 @@ final class SessionPortsTests: XCTestCase {
         let job = PendingArt(key: "kit", look: "a thin squire"), other = PendingArt(key: "kit", look: "a stout squire")
         session.artJobs = [job, other]
         XCTAssertEqual(session.sheetFate(job, writing: false, uneven: true, mended: false), .drop, "the same sheet is on the list already")
+        var older = other
+        older.paintedFrom = "other words"
+        session.artJobs = [job, older]
+        guard case .again = session.sheetFate(job, writing: false, uneven: true, mended: false) else { return XCTFail("that one shows other words") }
+        session.artJobs = [job, other]
         XCTAssertEqual(session.sheetFate(job, writing: false, uneven: false, mended: false), .keep, "a good one is used all the same")
         var ofAChange = PendingArt(key: "kit")
         ofAChange.layer = "fever"
@@ -340,6 +349,18 @@ final class SessionPortsTests: XCTestCase {
         XCTAssertNil(session.failedSheetNotice("kit", layer: "curse"))
         XCTAssertNil(session.failedSheetNotice("kit", layer: "gone"))
         XCTAssertNil(session.failedSheetNotice("nobody", layer: nil))
+        XCTAssertEqual(session.sheetName("kit"), "Kit")
+        // Someone only another player's character knows: no name in the note, nor in the list of pictures being painted.
+        saveLooks(session, [["key": "mole", "kind": "character", "name": "Orrin Vale", "look": "a man in a grey hood"]])
+        var party = Party()
+        party.players = [PartyPlayer(name: "Host", character: "Kit", characterKey: "kit"),
+                         PartyPlayer(name: "Sam", character: "Mira Fen", characterKey: "mira")]
+        session.party = party
+        session.updateWorld([WorldRules.Patch(id: "mole", kind: .person, name: "Orrin Vale", known: "A stranger.",
+                                              knownBy: [WorldEntry.Knowing(character: "mira")])], by: .dm)
+        XCTAssertNotNil(session.visualGuide.entry("mole"))
+        XCTAssertNil(session.failedSheetNotice("mole", layer: nil))
+        XCTAssertNil(session.sheetName("mole"))
     }
 
     /// A design taken off a name comes off its world entry too: pictures follow the world's links, so one left behind

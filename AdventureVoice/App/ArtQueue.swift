@@ -252,6 +252,7 @@ extension GameSession {
     }
 
     func pumpArt() {
+        guard phoneSettings.backend != nil else { return }      // nothing paints: the jobs wait, instead of starting over and over
         let limit = onPC ? 8 : 1                     // the web generator gets one at a time
         // A draft isn't used until kept; a plate isn't a scene's reference, except a creature's turnaround (its sheet).
         let sheetKeys = Set(artJobs.filter { $0.draft != true && ($0.plate == nil || $0.plate == .turnaround) }.compactMap(\.key))
@@ -288,7 +289,7 @@ extension GameSession {
                     // A new sheet to compare says so itself (keepDraft).
                     if Date().timeIntervalSince(job.created) > 120, job.draft != true {
                         let link = PictureNotice.link(world: job.world, key: job.key, chapter: job.chapter, turn: job.turn)
-                        let name = job.world.flatMap { world.entry($0)?.name } ?? job.key.flatMap { visualGuide.entry($0)?.name }
+                        let name = job.world.flatMap { world.entry($0)?.name } ?? job.key.flatMap { sheetName($0) }
                         tell(PictureNotice.lateFromPC(link, name: name), opens: link)
                     }
                 } else {
@@ -301,7 +302,8 @@ extension GameSession {
                 guard let e = world.entry(entryID) else { finishArt(job.id); return }
                 prompt = lorePrompt(e)
             } else if let key = job.key, let rejected = rejectedSheets[job.id] {
-                guard canMakeSheets, let e = visualGuide.entry(key) else { finishArt(job.id); return }
+                guard canMakeSheets, let e = visualGuide.entry(key),
+                      job.layer == nil || e.layers?.contains(where: { $0.id == job.layer }) == true else { finishArt(job.id); return }
                 prompt = ImagePrompt(scene: e.name, style: visualGuide.style, looks: [], references: [rejected], seed: 0, kind: .characterSheet)
                 prompt.words = PictureCheckRules.mendPrompt
                 prompt.size = SheetFixRules.size(width: rejected.width, height: rejected.height, pixels: 1280 * 832)
@@ -608,8 +610,11 @@ extension GameSession {
     }
 
     /// The background is checked on what the PC paints on a plain one: characters' sheets and creatures' turnarounds.
+    /// A change edited from a scene the host picked as the look's picture keeps that scene's background.
     private func checksBackground(_ job: PendingArt, by painter: String) -> Bool {
-        guard phoneSettings.checkSheets, painter == "PC", let kind = job.key.flatMap({ visualGuide.entry($0)?.kind }) else { return false }
+        guard phoneSettings.checkSheets, painter == "PC", let e = job.key.flatMap({ visualGuide.entry($0) }) else { return false }
+        let kind = e.kind
+        if e.sheet != true, e.layers?.first(where: { $0.id == job.layer })?.paint == .swap { return false }
         return (kind == "character" || kind == KindRules.kind) && (job.plate == nil || job.plate == .turnaround)
     }
 

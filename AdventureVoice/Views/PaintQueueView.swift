@@ -15,7 +15,7 @@ struct PaintQueueView: View {
                 ForEach(Array(session.artJobs.enumerated()), id: \.element.id) { i, job in
                     HStack(alignment: .top) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(job.key.flatMap { session.visualGuide.entry($0)?.name }.map { "Reference sheet: \($0)" } ?? job.label)
+                            Text(job.key.flatMap { session.sheetName($0) }.map { "Reference sheet: \($0)" } ?? job.label)
                                 .font(.callout).lineLimit(2)
                             Text(session.onPC && session.pcUnreachable ? "Waiting for your PC"
                                  : i > 0 ? "Queued (\(GameSession.ordinal(i + 1)))"

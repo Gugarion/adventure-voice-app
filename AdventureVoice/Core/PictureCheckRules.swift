@@ -72,7 +72,8 @@ enum PictureCheckRules {
     // MARK: What to do about it
 
     /// What the PC is asked to do with a sheet whose background isn't plain, with that sheet as its picture. (Painted
-    /// anew from the same words, 0 of 11 came out plain; edited with this, 16 of 16, and the figure stayed itself.)
+    /// anew from the same words, 0 of 11 came out plain; edited with this, 16 of 16, all of them people. Everyone kept
+    /// their face, body, clothes and colours; 2 of 16 gained a small thing in an empty hand.)
     static let mendPrompt = "Edit picture 1, a sheet showing the same figure in three views (front, side profile and back): replace everything around and behind the three figures. \(PlateRules.grey) Everything on the figures stays exactly as it is: the same poses, faces, hair, bodies, clothing, footwear, colours, what they hold and wear, lighting and painting style."
 
     enum Outcome: Equatable {
@@ -88,10 +89,10 @@ enum PictureCheckRules {
     /// is kept: a story needs its people's sheets, and a false read would otherwise take one away for good. An uneven
     /// background is measured, not guessed, and every scene painted from the sheet would copy it. `mended`: its
     /// background was edited. Once that is plain a sheet stays, writing or not: painting it anew would bring the
-    /// scenery back.
+    /// scenery back. A plate with writing is still painted anew, and dropped after the last try.
     static func outcome(writing: Bool, uneven: Bool, done: Int, plate: Bool, mended: Bool = false) -> Outcome {
         guard writing || uneven else { return .keep }
-        if mended, !uneven { return .keep }
+        if mended, !uneven, !plate { return .keep }
         if done < repaints { return .repaint }
         if uneven { return .giveUp }
         return plate ? .drop : .keep
