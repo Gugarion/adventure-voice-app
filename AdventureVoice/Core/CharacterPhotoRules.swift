@@ -77,8 +77,14 @@ enum CharacterPhotoRules {
 
     /// A look that names paws, hooves, talons or the like, and nothing worn on them. A shod horse wears nothing.
     static func hasAnimalFeet(_ look: String) -> Bool {
-        let bare = look.replacingOccurrences(of: #"\bshod\b"#, with: "", options: [.regularExpression, .caseInsensitive])
-        return feet(bare) == .bare && bareFeet(bare) != humanFeet
+        feet(unshod(look)) == .bare && bareFeet(unshod(look)) != humanFeet
+    }
+
+    /// Footwear a person wears: "iron shod" is as likely a horse.
+    static func wearsFootwear(_ look: String) -> Bool { feet(unshod(look)) == .worn }
+
+    private static func unshod(_ look: String) -> String {
+        look.replacingOccurrences(of: #"\bshod\b"#, with: "", options: [.regularExpression, .caseInsensitive])
     }
 
     /// What a look puts on the feet. Named footwear wins over paws or hooves (a fox-person in boots).

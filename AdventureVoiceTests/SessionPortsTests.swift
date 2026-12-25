@@ -284,8 +284,8 @@ final class SessionPortsTests: XCTestCase {
     /// tries start over.
     func testAFailedSheetGetsAnotherTryWithTheWordsOfNow() {
         let session = makeSession()
-        saveLooks(session, [["key": "kit", "kind": "character", "name": "Kit", "look": "a thin squire"]])
-        session.artJobs = [PendingArt(key: "kit", look: "a thin squire")]
+        saveLooks(session, [["key": "kit", "kind": "character", "name": "Kit", "look": "a thin squire in a grey tunic"]])
+        session.artJobs = [PendingArt(key: "kit", look: "a thin squire in a grey tunic")]
         let first = session.notePaintedFrom(session.artJobs[0])
         XCTAssertNotNil(first.paintedFrom)
         XCTAssertEqual(session.artJobs, [first], "kept with the job")
@@ -324,6 +324,10 @@ final class SessionPortsTests: XCTestCase {
         guard case .again(let second) = session.sheetFate(job, writing: false, uneven: true, mended: false) else { return XCTFail("edited, or let go") }
         XCTAssertEqual(second.plate, .turnaround)
         XCTAssertEqual(second.repaints, 1)
+        // Let go for its writing, it would be painted again at every start of the app.
+        let third = second.again()
+        session.artJobs = [third]
+        XCTAssertEqual(session.sheetFate(third, writing: true, uneven: false, mended: false), .keep)
     }
 
     /// Only a person's sheet is edited, whichever way the sheet was asked for: a new art style asks for a creature's
@@ -377,11 +381,13 @@ final class SessionPortsTests: XCTestCase {
         session.visualGuide.entries[kit].species = "human"
         XCTAssertEqual(isEdited("kit"), true, "a human, whatever the story calls its humans")
         session.visualGuide.entries[kit].species = nil
+        XCTAssertEqual(isEdited("kit"), false, "nothing says it's a person")
+        session.visualGuide.entries[kit].look = "a thin squire in a grey tunic"
         XCTAssertEqual(isEdited("kit"), true, "someone without a kind")
         // Only made-up kinds need an entry, so a plain animal has none.
         session.visualGuide.entries[kit].look = "a lean dog with muddy paws"
         XCTAssertEqual(isEdited("kit"), false, "an animal by its feet")
-        session.visualGuide.entries[kit].look = "lean and quiet"
+        session.visualGuide.entries[kit].look = "a lean woman"
         XCTAssertEqual(isEdited("kit"), true)
         session.updateWorld([WorldRules.Patch(id: "kit", kind: .creature, name: "Kit", known: "Follows the boats.")], by: .dm)
         XCTAssertEqual(isEdited("kit"), false, "an animal by its page")
@@ -397,8 +403,8 @@ final class SessionPortsTests: XCTestCase {
     /// A failed sheet nobody needs any more is let go without a word.
     func testAFailedSheetNobodyNeedsIsLetGo() {
         let session = makeSession()
-        saveLooks(session, [["key": "kit", "kind": "character", "name": "Kit", "look": "a thin squire"]])
-        let job = PendingArt(key: "kit", look: "a thin squire"), other = PendingArt(key: "kit", look: "a stout squire")
+        saveLooks(session, [["key": "kit", "kind": "character", "name": "Kit", "look": "a thin squire in a grey tunic"]])
+        let job = PendingArt(key: "kit", look: "a thin squire in a grey tunic"), other = PendingArt(key: "kit", look: "a stout squire")
         session.artJobs = [job, other]
         XCTAssertEqual(session.sheetFate(job, writing: false, uneven: true, mended: false), .drop, "the same sheet is on the list already")
         var older = other
