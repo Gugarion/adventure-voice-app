@@ -588,17 +588,16 @@ extension GameSession {
             ? await Task.detached(priority: .utility) { PictureCheckRules.hasUnevenBackground(image) }.value
             : false
         guard let i = artJobs.firstIndex(where: { $0.id == job.id }) else { return true }
-        switch sheetFate(artJobs[i], writing: writing, uneven: uneven, mended: rejectedSheets[job.id] != nil) {
+        let first = rejectedSheets[job.id]
+        switch sheetFate(artJobs[i], writing: writing, uneven: uneven, mended: first != nil) {
         case .keep:
             return false
         case .again(let next):
+            replaceJob(at: i, with: next)
+        case .edit(let next):
             // Always the first sheet that was set aside, so one edit isn't made on top of another.
-            let first = rejectedSheets.removeValue(forKey: job.id)
-            if uneven, next.repaints != nil { rejectedSheets[next.id] = first ?? image }
-            // In its own place in the queue, so a scene waiting for this sheet keeps waiting.
-            artJobs[i] = next
-            stalled.remove(job.id)
-            artChanged()
+            rejectedSheets[next.id] = first ?? image
+            replaceJob(at: i, with: next)
         case .drop:
             finishArt(job.id)
         case .giveUp:
@@ -607,6 +606,14 @@ extension GameSession {
             finishArt(job.id)
         }
         return true
+    }
+
+    /// In its own place in the queue, so a scene waiting for this sheet keeps waiting.
+    private func replaceJob(at i: Int, with next: PendingArt) {
+        rejectedSheets[artJobs[i].id] = nil
+        stalled.remove(artJobs[i].id)
+        artJobs[i] = next
+        artChanged()
     }
 
     /// The background is checked on what the PC paints on a plain one: characters' sheets and creatures' turnarounds.

@@ -22,7 +22,8 @@ final class PictureCheckRulesTests: XCTestCase {
         return p
     }
 
-    private func share(_ p: [UInt8]) -> Double { PictureCheckRules.unevenness(p, width: w, height: h) }
+    private func read(_ p: [UInt8]) -> PictureCheckRules.Backdrop { PictureCheckRules.backdrop(p, width: w, height: h) }
+    private func share(_ p: [UInt8]) -> Double { read(p).edge }
 
     // MARK: The background
 
@@ -37,12 +38,12 @@ final class PictureCheckRulesTests: XCTestCase {
         XCTAssertEqual(share(picture([(0..<300, 162..<200)], [120, 118, 115])), 0, "a shadow on the lowest fifth")
         let hat = share(picture([(130..<160, 0..<40)]))
         XCTAssertGreaterThan(hat, 0)
-        XCTAssertFalse(PictureCheckRules.isUneven(hat), "a hat that touches the top edge")
+        XCTAssertLessThan(hat, PictureCheckRules.Backdrop.limits.edge, "a hat that touches the top edge")
     }
 
     func testAPaintedSceneBehindTheFigureFails() {
-        XCTAssertTrue(PictureCheckRules.isUneven(share(picture([(0..<300, 0..<60)], [90, 130, 180]))), "sky above, ground below")
-        XCTAssertTrue(PictureCheckRules.isUneven(share(picture([(150..<300, 0..<200)], [60, 60, 70]))), "a dark panel behind one half")
+        XCTAssertTrue(read(picture([(0..<300, 0..<60)], [90, 130, 180])).isUneven, "sky above, ground below")
+        XCTAssertTrue(read(picture([(150..<300, 0..<200)], [60, 60, 70])).isUneven, "a dark panel behind one half")
     }
 
     func testWhereTheLineIsDrawn() {
@@ -50,14 +51,58 @@ final class PictureCheckRulesTests: XCTestCase {
         func half(_ v: UInt8) -> Double { share(picture([(0..<100, 0..<200)], [v, v, v], on: ground)) }
         XCTAssertEqual(half(164), 0, "a shade of 36 is still the same background")
         XCTAssertGreaterThan(half(163), 0, "one more isn't")
-        XCTAssertFalse(PictureCheckRules.isUneven(PictureCheckRules.unevenLimit), "a sheet right on the limit passes")
-        XCTAssertFalse(PictureCheckRules.isUneven(0.193), "the least plain of the good sheets")
-        XCTAssertTrue(PictureCheckRules.isUneven(0.243), "a painted forge")
+        typealias Found = PictureCheckRules.Backdrop
+        XCTAssertFalse(Found.limits.isUneven, "a sheet right on every limit passes")
+        XCTAssertFalse(Found(edge: 0.193, corner: 0.29, frame: 0.87).isUneven, "the least plain of the good sheets")
+        XCTAssertTrue(Found(edge: 0.243).isUneven, "a painted forge")
+        XCTAssertTrue(Found(corner: 0.67).isUneven, "a shore behind one figure")
+        XCTAssertTrue(Found(frame: 1).isUneven, "a framed graveyard")
+    }
+
+    /// Waves or cobbles: dark with a light spot every so often, over part of the picture.
+    private func detailed(_ across: Range<Int>, _ down: Range<Int>) -> [UInt8] {
+        var p = picture([(across, down)])
+        for y in down {
+            for x in across where (x / 2 + y / 2) % 2 == 0 {
+                for c in 0..<3 { p[(y * w + x) * 4 + c] = 150 }
+            }
+        }
+        return p
+    }
+
+    func testSceneryLowBehindOneFigureFails() {
+        for across in [0..<100, 200..<300] {
+            let shore = read(detailed(across, 120..<200))
+            XCTAssertLessThan(shore.edge, PictureCheckRules.Backdrop.limits.edge, "the edge alone would let it through")
+            XCTAssertGreaterThan(shore.corner, 0.9)
+            XCTAssertTrue(shore.isUneven)
+        }
+    }
+
+    func testAShadowOrACloakInTheCornerPasses() {
+        XCTAssertEqual(read(picture([(0..<100, 176..<200)])).corner, 0, "off, but nothing to see in it")
+        XCTAssertEqual(read(detailed(0..<20, 100..<170)).corner, 0, "a wing's tip that ends above the corner")
+        XCTAssertEqual(read(detailed(0..<24, 180..<200)).corner, 0, "a boot or a tail at the very bottom")
+        XCTAssertFalse(read(detailed(12..<100, 176..<200)).isUneven, "a train on the floor beside the corner")
+    }
+
+    func testAFramedPictureBehindOneFigureFails() {
+        XCTAssertEqual(read(picture([(20..<100, 40..<160)])).frame, 1)
+        XCTAssertEqual(read(picture([(0..<100, 40..<160)])).frame, 1, "at the left edge of the sheet")
+        XCTAssertEqual(read(picture([(200..<300, 90..<200)])).frame, 1, "in the right corner")
+        XCTAssertTrue(read(detailed(110..<190, 40..<160)).isUneven, "in the middle, clear of every edge")
+    }
+
+    func testAFigureIsNoFrame() {
+        XCTAssertLessThan(read(picture([(140..<160, 20..<190)])).frame, 0.5, "a coat's straight sides: too narrow")
+        XCTAssertLessThan(read(picture([(100..<200, 80..<100)])).frame, 0.5, "arms held out, or a crossbow: too low")
+        let steps = (0..<20).map { ((100 - $0 * 3)..<(140 + $0 * 3), (40 + $0 * 7)..<(47 + $0 * 7)) }
+        XCTAssertLessThan(read(picture(steps)).frame, 0.5, "a skirt that widens")
     }
 
     func testAPictureTooSmallToReadPasses() {
-        XCTAssertEqual(PictureCheckRules.unevenness([], width: 300, height: 200), 0)
-        XCTAssertEqual(PictureCheckRules.unevenness([UInt8](repeating: 9, count: 100 * 50 * 4), width: 100, height: 50), 0)
+        XCTAssertEqual(PictureCheckRules.backdrop([], width: 300, height: 200), .init())
+        XCTAssertEqual(PictureCheckRules.backdrop([UInt8](repeating: 9, count: 100 * 50 * 4), width: 100, height: 50), .init())
     }
 
     // MARK: What happens to a sheet that fails
@@ -69,7 +114,9 @@ final class PictureCheckRulesTests: XCTestCase {
         for done in 0...2 { XCTAssertEqual(after(done), .keep, "nothing wrong with it") }
         for done in 0...1 {
             XCTAssertEqual(after(done, writing: true), .repaint)
-            XCTAssertEqual(after(done, uneven: true), .repaint)
+            XCTAssertEqual(after(done, uneven: true), .edit)
+            XCTAssertEqual(after(done, writing: true, uneven: true), .edit)
+            XCTAssertEqual(after(done, uneven: true, plate: true), .repaint, "an edit can change a creature's body")
             XCTAssertEqual(after(done, writing: true, uneven: true, plate: true), .repaint)
         }
         XCTAssertEqual(after(2, writing: true), .keep, "a sheet stays, writing and all")
@@ -86,12 +133,8 @@ final class PictureCheckRulesTests: XCTestCase {
         }
         XCTAssertEqual(after(1), .keep)
         XCTAssertEqual(after(1, writing: true), .keep)
-        XCTAssertEqual(after(1, uneven: true), .repaint, "edited once more")
+        XCTAssertEqual(after(1, uneven: true), .edit, "edited once more")
         XCTAssertEqual(after(2, uneven: true), .giveUp)
-        // A plate with writing is never used, edited or not.
-        XCTAssertEqual(PictureCheckRules.outcome(writing: true, uneven: false, done: 1, plate: true, mended: true), .repaint)
-        XCTAssertEqual(PictureCheckRules.outcome(writing: true, uneven: false, done: 2, plate: true, mended: true), .drop)
-        XCTAssertEqual(PictureCheckRules.outcome(writing: false, uneven: false, done: 1, plate: true, mended: true), .keep)
     }
 
     func testTheTryIsNamed() {

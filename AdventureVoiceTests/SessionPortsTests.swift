@@ -291,7 +291,7 @@ final class SessionPortsTests: XCTestCase {
         XCTAssertEqual(session.artJobs, [first], "kept with the job")
         XCTAssertEqual(session.sheetFate(first, writing: false, uneven: false, mended: false), .keep)
 
-        guard case .again(let second) = session.sheetFate(first, writing: false, uneven: true, mended: false) else { return XCTFail("no second try") }
+        guard case .edit(let second) = session.sheetFate(first, writing: false, uneven: true, mended: false) else { return XCTFail("no second try") }
         XCTAssertEqual(second.repaints, 1)
         session.artJobs = [second]
         XCTAssertEqual(session.sheetFate(second, writing: true, uneven: false, mended: true), .keep, "plain at last")
@@ -314,6 +314,18 @@ final class SessionPortsTests: XCTestCase {
         XCTAssertEqual(third.look, "a stout squire")
     }
 
+    /// A creature is painted anew: edited, a wolf lost its hind legs.
+    func testACreaturesFailedSheetIsPaintedAnew() {
+        let session = makeSession()
+        saveLooks(session, [["key": "fen-wolf", "kind": .string(KindRules.kind), "name": "Fen wolf", "look": "a grey wolf"]])
+        var job = PendingArt(key: "fen-wolf", look: "a grey wolf")
+        job.plate = .turnaround
+        session.artJobs = [job]
+        guard case .again(let second) = session.sheetFate(job, writing: false, uneven: true, mended: false) else { return XCTFail("edited, or let go") }
+        XCTAssertEqual(second.plate, .turnaround)
+        XCTAssertEqual(second.repaints, 1)
+    }
+
     /// A failed sheet nobody needs any more is let go without a word.
     func testAFailedSheetNobodyNeedsIsLetGo() {
         let session = makeSession()
@@ -324,13 +336,13 @@ final class SessionPortsTests: XCTestCase {
         var older = other
         older.paintedFrom = "other words"
         session.artJobs = [job, older]
-        guard case .again = session.sheetFate(job, writing: false, uneven: true, mended: false) else { return XCTFail("that one shows other words") }
+        guard case .edit = session.sheetFate(job, writing: false, uneven: true, mended: false) else { return XCTFail("that one shows other words") }
         session.artJobs = [job, other]
         XCTAssertEqual(session.sheetFate(job, writing: false, uneven: false, mended: false), .keep, "a good one is used all the same")
         var ofAChange = PendingArt(key: "kit")
         ofAChange.layer = "fever"
         session.artJobs = [job, ofAChange]
-        guard case .again = session.sheetFate(job, writing: false, uneven: true, mended: false) else { return XCTFail("another picture isn't its twin") }
+        guard case .edit = session.sheetFate(job, writing: false, uneven: true, mended: false) else { return XCTFail("another picture isn't its twin") }
         XCTAssertEqual(session.sheetFate(ofAChange, writing: false, uneven: true, mended: false), .drop, "that change is gone")
         XCTAssertEqual(session.sheetFate(PendingArt(key: "nobody"), writing: false, uneven: true, mended: false), .drop)
     }

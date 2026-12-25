@@ -55,7 +55,8 @@ extension GameSession {
 
     enum SheetFate: Equatable {
         case keep, drop, giveUp
-        case again(PendingArt)
+        /// The job of the next try, painted anew or edited from the first sheet that failed.
+        case again(PendingArt), edit(PendingArt)
     }
 
     /// What becomes of a checked sheet or plate. One that failed is let go when its look or change is gone, or when
@@ -71,7 +72,11 @@ extension GameSession {
             new.paintedFrom = nil
             return .again(new)
         }
-        return outcome == .repaint ? .again(job.again()) : .giveUp
+        switch outcome {
+        case .repaint: return .again(job.again())
+        case .edit: return .edit(job.again())
+        default: return .giveUp
+        }
     }
 
     /// Whether another job paints the same picture from the words of now, or hasn't started yet and will.
