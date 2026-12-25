@@ -266,12 +266,13 @@ enum UniverseLibrary {
         // The universe bible: the part the players may read, or all of it sealed with the other secrets.
         var sealedBible: String? = nil
         if let u = store.universe(s.universeID) {
-            let bible = store.universeBible(u)
+            let bible = store.universeNotes(u, for: s)
             let open = StoryText.playerView(of: bible).trimmingCharacters(in: .whitespacesAndNewlines)
             if !open.isEmpty { files[UniversePackage.biblePath] = Data(open.utf8) }
             if o.secrets == .sealed, bible != open { sealedBible = bible }
         }
-        let terms = store.pronunciations(for: s).filter { $0.scope != .everywhere && !WorldRules.givesAway($0.term, hidden.names, shown: hidden.shown) }
+        let own = store.pronunciations(for: s)
+        let terms = (own + Pronunciation.uncovered(store.seedPronunciations(for: s), by: own)).filter { $0.scope != .everywhere && !WorldRules.givesAway($0.term, hidden.names, shown: hidden.shown) }
             .map { p -> Pronunciation in var p = p; p.scope = .universe; return p }
         if !terms.isEmpty { files[UniversePackage.pronunciationsPath] = try encoder.encode(terms) }
 
@@ -292,7 +293,7 @@ enum UniverseLibrary {
         m.license = o.license
         m.secrets = o.secrets
         m.tone = o.tone
-        m.ceiling = o.ceiling ?? previous?.manifest.ceiling
+        m.ceiling = o.ceiling ?? store.universe(s.universeID).flatMap { store.ceiling(of: $0) }
         m.fanSources = UniverseRules.fanSources(looks.guide.entries.map { $0.card?.source })
         m.pictureGroups = UniverseManifest.PictureGroup.allCases.filter { o.pictures.contains($0) }
         m.madeWith = o.appVersion
@@ -432,12 +433,13 @@ enum UniverseLibrary {
         var universe: UniverseMeta
         /// True when it replaced an older version of a universe already here.
         var updated: Bool
-        var outcomes: [String: UniverseRules.Outcome] = [:]
     }
 
-    /// Makes an opened universe one of this phone's universes, or updates the copy already here.
+    /// Makes an opened universe one of this phone's universes, or updates the copy already here. An update replaces the
+    /// universe's seed and nothing else: no story, and nothing written while playing. `step` is called after every
+    /// change on disk.
     @discardableResult
-    static func install(_ o: Opened, store: StoryStore, curated: Bool = false) throws -> Installed {
+    static func install(_ o: Opened, store: StoryStore, curated: Bool = false, step: () -> Void = {}) throws -> Installed {
         let m = o.manifest
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
@@ -485,26 +487,57 @@ enum UniverseLibrary {
             return e
         }
 
-        let existing = store.universes().first { store.libraryInfo(for: $0)?.manifest.id == m.id }
-        if let u = existing, let have = store.libraryInfo(for: u) {
-            guard m.version >= have.manifest.version else {
-                throw DMError(message: "You already have a newer update of \(have.manifest.title) (update \(have.manifest.version)).")
-            }
-            // Three-way: what was first imported, the copy here, and the new version.
-            let base = store.load(World.self, store.seedDir(u).appendingPathComponent("base-world.json")) ?? World()
-            let mine = store.load(World.self, store.seedDir(u).appendingPathComponent("world.json")) ?? World()
-            let index = { (w: World) in Dictionary(w.entries.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }) }
-            let outcomes = UniverseRules.compare(base: index(base), mine: index(mine), theirs: index(world))
-            let merged = UniverseRules.merge(mine: index(mine), theirs: index(world), outcomes: outcomes)
-            let order = world.entries.map(\.id) + mine.entries.map(\.id).filter { merged[$0] != nil && index(world)[$0] == nil }
-            var mergedWorld = World(entries: order.compactMap { merged[$0] })
-            mergedWorld.entries = mergedWorld.entries.reduce(into: [WorldEntry]()) { acc, e in if !acc.contains(where: { $0.id == e.id }) { acc.append(e) } }
-            try plant(o, world: mergedWorld, base: world, guide: guide, timeline: timeline, sealedBible: sealedBible, into: u, store: store, curated: curated, own: have.own)
-            return Installed(universe: u, updated: true, outcomes: outcomes)
+        let notes = UniversePackage.capped(sealedBible ?? o.files[UniversePackage.biblePath].map { String(decoding: $0, as: UTF8.self) } ?? "", 200_000)
+        var info = LibraryInfo(manifest: m, curated: curated, own: false, installed: Date())
+        func build(_ seed: URL) throws {
+            try writeSeed(o, world: world, guide: guide, timeline: timeline, notes: notes, info: info, into: seed, store: store, step: step)
         }
-        let u = store.createUniverse(name: LibraryRules.cleanName(m.title) ?? "Shared universe")
-        try plant(o, world: world, base: world, guide: guide, timeline: timeline, sealedBible: sealedBible, into: u, store: store, curated: curated, own: false)
+
+        if let u = store.universe(ofFile: m.id) {
+            let origin = store.origin(of: u)
+            if let origin, origin.id != m.id {
+                throw DMError(message: "This is the universe you shared from here. It's already on this phone.")
+            }
+            if let have = origin?.version ?? store.libraryInfo(for: u)?.manifest.version, m.version < have {
+                throw DMError(message: "You already have a newer update of \(store.libraryInfo(for: u)?.manifest.title ?? u.name) (update \(have)).")
+            }
+            // A limit once given stays.
+            info.manifest.ceiling = m.ceiling ?? store.ceiling(of: u)
+            try store.replaceSeed(of: u, step: step, build: build)
+            return Installed(universe: u, updated: true)
+        }
+        let u = try store.createUniverse(name: LibraryRules.cleanName(m.title) ?? "Shared universe", step: step) { folder in
+            try build(folder.appendingPathComponent("seed", isDirectory: true))
+            for name in ["universe-bible.md", "notes-began.md"] {
+                try Data(notes.utf8).write(to: folder.appendingPathComponent(name), options: .atomic)
+                step()
+            }
+        }
         return Installed(universe: u, updated: false)
+    }
+
+    /// Sorts out a ready-made universe that an older build put here (StoryStore.takeOver).
+    static func takeOver(_ o: Opened, store: StoryStore) {
+        guard store.universe(ofFile: o.manifest.id).map({ store.beganNotes($0) == nil }) == true else { return }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        guard let notes = notes(in: o) else { return }
+        store.takeOver(o.manifest, notes: notes, pronunciations: pronunciations(in: o, decoder))
+    }
+
+    /// The storyteller's notes in a file; nil when its sealed part can't be read.
+    private static func notes(in o: Opened) -> String? {
+        var text = o.files[UniversePackage.biblePath].map { String(decoding: $0, as: UTF8.self) } ?? ""
+        if let s = o.files[UniversePackage.sealedPath] {
+            guard let sealed = try? JSONDecoder().decode(UniversePackage.Sealed.self, from: UniversePackage.unseal(s, id: o.manifest.id)) else { return nil }
+            text = sealed.bible ?? text
+        }
+        return UniversePackage.capped(text, 200_000)
+    }
+
+    private static func pronunciations(in o: Opened, _ decoder: JSONDecoder) -> [Pronunciation] {
+        let all = o.files[UniversePackage.pronunciationsPath].flatMap { try? decoder.decode([Pronunciation].self, from: $0) } ?? []
+        return Array(all.prefix(2_000))
     }
 
     /// The plain picture names in a file's art folder.
@@ -545,48 +578,43 @@ enum UniverseLibrary {
         return e
     }
 
-    private static func plant(_ o: Opened, world: World, base: World, guide: VisualGuide, timeline: UniverseTimeline, sealedBible: String?,
-                              into u: UniverseMeta, store: StoryStore, curated: Bool, own: Bool) throws {
+    /// Writes a whole seed into an empty folder.
+    private static func writeSeed(_ o: Opened, world: World, guide: VisualGuide, timeline: UniverseTimeline, notes: String, info: LibraryInfo,
+                                  into seed: URL, store: StoryStore, step: () -> Void) throws {
         let fm = FileManager.default
-        let seed = store.seedDir(u)
-        let art = seed.appendingPathComponent("art", isDirectory: true)
-        // A new version replaces the old seed's pictures: nothing superseded is left behind.
-        try? fm.removeItem(at: art)
-        try fm.createDirectory(at: art, withIntermediateDirectories: true)
+        func put(_ data: Data, _ path: String) throws {
+            let url = seed.appendingPathComponent(path)
+            try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try data.write(to: url, options: .atomic)
+            step()
+        }
         for (path, data) in o.files where path.hasPrefix(UniversePackage.artFolder) {
             guard let name = safePicture(String(path.dropFirst(UniversePackage.artFolder.count)), art: nil) else { continue }
-            try data.write(to: art.appendingPathComponent(name), options: .atomic)
+            try put(data, "art/" + name)
         }
-        let clips = seed.appendingPathComponent("voices", isDirectory: true)
-        try? fm.removeItem(at: clips)
         for (path, data) in o.files where path.hasPrefix(UniversePackage.voiceClipFolder) {
-            try fm.createDirectory(at: clips, withIntermediateDirectories: true)
             let name = String(path.dropFirst(UniversePackage.voiceClipFolder.count))
             guard !name.contains("/"), !name.contains(".."), !name.hasPrefix("."), ZipStore.safePath(name) != nil else { continue }
-            try data.write(to: clips.appendingPathComponent(name), options: .atomic)
+            try put(data, "voices/" + name)
         }
-        if let c = o.cover { try c.write(to: seed.appendingPathComponent("cover.jpg"), options: .atomic) }
-        store.store(world, seed.appendingPathComponent("world.json"))
-        store.store(base, seed.appendingPathComponent("base-world.json"))
-        store.store(guide, seed.appendingPathComponent("looks.json"))
-        store.saveSeedNote(UniverseSeed(version: o.manifest.version, made: Date()), for: u)
-        // A version without eras leaves none of the last one's behind.
-        if timeline.eras.isEmpty { try? fm.removeItem(at: store.timelineURL(u)) } else { store.store(timeline, store.timelineURL(u)) }
+        if let cover = o.cover { try put(cover, "cover.jpg") }
+        if !NotesSections.isEmpty(notes) { try put(Data(notes.utf8), "notes.md") }
+        func keep<T: Encodable>(_ value: T, _ name: String) throws {
+            try store.keep(value, seed.appendingPathComponent(name))
+            step()
+        }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        let voices = o.files[UniversePackage.voicesPath].flatMap { try? decoder.decode([String: VoiceProfile].self, from: $0) } ?? [:]
-        store.store(voices, seed.appendingPathComponent("voices.json"))
-        if let d = o.files[UniversePackage.pronunciationsPath], let terms = try? decoder.decode([Pronunciation].self, from: d) {
-            store.store(Array(terms.prefix(2_000)), store.dir(u).appendingPathComponent("pronunciations.json"))
-        }
-        let open = o.files[UniversePackage.biblePath].map { String(decoding: $0, as: UTF8.self) } ?? ""
-        let bible = sealedBible ?? open
-        if !bible.isEmpty { store.saveUniverseBible(UniversePackage.capped(bible, 200_000), for: u) }
-        store.saveLibraryInfo(LibraryInfo(manifest: o.manifest, curated: curated, own: own, installed: Date()), for: u)
+        try keep(o.files[UniversePackage.voicesPath].flatMap { try? decoder.decode([String: VoiceProfile].self, from: $0) } ?? [:], "voices.json")
+        try keep(pronunciations(in: o, decoder), "pronunciations.json")
+        if !timeline.eras.isEmpty { try keep(timeline, "timeline.json") }
+        try keep(world, "world.json")
+        try keep(guide, "looks.json")
+        try keep(info, "info.json")
     }
 }
 
-/// Where a universe on this phone came from, kept as library.json in its folder.
+/// Which file a universe on this phone came from, or was shared as (Engine/UniverseSeed.swift).
 struct LibraryInfo: Codable, Hashable {
     var manifest: UniverseManifest
     /// Bundled with the app (ours), not from a file someone sent.
@@ -604,26 +632,19 @@ extension StoryStore {
     /// The universe's eras; none for a universe with one time only, or one made on this phone.
     func timeline(for u: UniverseMeta) -> UniverseTimeline { load(UniverseTimeline.self, timelineURL(u)) ?? UniverseTimeline() }
 
-    func libraryInfo(for u: UniverseMeta) -> LibraryInfo? {
-        load(LibraryInfo.self, dir(u).appendingPathComponent("library.json"))
-    }
-
-    func saveLibraryInfo(_ info: LibraryInfo, for u: UniverseMeta) {
-        store(info, dir(u).appendingPathComponent("library.json"))
-    }
-
-    /// Marks a universe as made here after its first export, so the next export is update 2 of the same one. Its seed,
-    /// when it has one, stays as it was and so does the seed's number: no story hears of an update.
+    /// Marks a universe as shared from here, so the next export is update 2 of the same one. Its seed, when it has one,
+    /// stays as it was and so does the seed's number: no story hears of an update.
     func markExported(_ m: UniverseManifest, from s: StoryMeta) {
         guard let u = universe(s.universeID) else { return }
         let info = libraryInfo(for: u)
         guard info == nil || info?.own == true || info?.manifest.id != m.id else { return }
-        keepSeedNumber(u)
-        saveLibraryInfo(LibraryInfo(manifest: m, curated: false, own: true, installed: info?.installed ?? Date()), for: u)
+        // Kept by an older build in the file the share now goes into.
+        if hasSeed(u), let file = received(u) { store(file, seedInfoURL(u)) }
+        store(LibraryInfo(manifest: m, curated: false, own: true, installed: info?.installed ?? Date()), libraryURL(u))
     }
 
     /// The universe's limit the DM keeps on every turn, when it has one (a kids-only universe).
     func ceilingRule(for s: StoryMeta) -> String? {
-        universe(s.universeID).flatMap { libraryInfo(for: $0)?.manifest.ceiling?.dmRule }
+        universe(s.universeID).flatMap { ceiling(of: $0)?.dmRule }
     }
 }

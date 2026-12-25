@@ -123,7 +123,9 @@ final class GameSession: ObservableObject {
     @Published var lookReview: LookReview.Result?          // "Review everything": what Apply all would take
     @Published var reviewUndo: ReviewUndo?                 // what Apply all changed, for Undo
     /// Every entry that applies here (this story's, its universe's, every story's); the voices use `effective`.
-    @Published private(set) var pronunciations: [Pronunciation] { didSet { narrator.pronunciations = Pronunciation.effective(pronunciations) } }
+    @Published private(set) var pronunciations: [Pronunciation] { didSet { restorePronunciations() } }
+    /// The ones that came with the universe's file, for names the players' list doesn't have.
+    @Published private(set) var universePronunciations: [Pronunciation] = [] { didSet { restorePronunciations() } }
     var answering: Set<UUID> = []                    // players whose question is being answered now
     var questionsWaiting: [UUID: [(question: String, term: String?)]] = [:]      // and what they asked meanwhile
     var voiceSetCache: (set: TableVoiceSet, key: Int)?       // the voices other phones get (TableVoices.swift)
@@ -229,7 +231,7 @@ final class GameSession: ObservableObject {
         self.pronunciations = store.pronunciations(for: story)
         loadChapter()
 
-        narrator.pronunciations = Pronunciation.effective(pronunciations)
+        restorePronunciations()
         narrator.onFinished = { [weak self] in self?.narrationFinished() }
         narrator.onNotice = { [weak self] text in self?.notice = text }
         narrator.onInterrupted = { [weak self] in
@@ -338,7 +340,16 @@ final class GameSession: ObservableObject {
         return text
     }
 
+    /// Makes a change to what the story has of its universe. If the DM's text of the universe is another one now, the
+    /// chapter's copy is made anew when it's next loaded: without this the DM would play on with the old one.
+    func changingUniverse(_ change: () -> Void) {
+        let before = store.universeContext(for: story)
+        change()
+        if store.universeContext(for: story) != before { try? FileManager.default.removeItem(at: snapshotURL("universe")) }
+    }
+
     func loadChapter() {
+        universePronunciations = store.seedPronunciations(for: story)
         messages = store.messages(for: story, chapter: story.chapter)
         let bible = frozen("bible") { store.bible(for: story) }
         bibleWasEmpty = bible.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -1035,13 +1046,13 @@ extension GameSession {
         listener.stop()
         if phase == .speaking { phase = .idle }
         narrator.repos = settings.ttsRepos
-        narrator.pronunciations = [p] + Pronunciation.effective(pronunciations.filter { $0.id != p.id && $0.term != p.term })
+        narrator.pronunciations = [p] + Pronunciation.effective(pronunciations, ours: universePronunciations).filter { $0.id != p.id && $0.term != p.term }
         narrator.preview(p.term + ".", profile: narratorProfile)
         sendWaitingSkip()
     }
 
     /// Back to the saved guide after hearing an edit.
-    func restorePronunciations() { narrator.pronunciations = Pronunciation.effective(pronunciations) }
+    func restorePronunciations() { narrator.pronunciations = Pronunciation.effective(pronunciations, ours: universePronunciations) }
 }
 
 // MARK: A turn that fails changes nothing

@@ -253,6 +253,18 @@ final class NotesLayersTests: XCTestCase {
         XCTAssertEqual(NotesLayers.reading(own: own, began: "", ours: ours), after)
     }
 
+    func testAStepBackTakesOutOnlyItsOwnWriting() {
+        let before = "## Places\nA mill.\n\n## People\nOrla mends nets.\n\n## Universe Vault\nHidden.\n"
+        let after = before.replacingOccurrences(of: "A mill.", with: "A burnt mill.")
+            .replacingOccurrences(of: "## Universe Vault", with: "## Fires\nOne.\n\n## Universe Vault")
+        XCTAssertEqual(NotesLayers.takingBack(after, wrote: after, over: before), before)
+        let now = after.replacingOccurrences(of: "Orla mends nets.", with: "Orla left town.")
+        XCTAssertEqual(NotesLayers.takingBack(now, wrote: after, over: before),
+                       before.replacingOccurrences(of: "Orla mends nets.", with: "Orla left town."), "another story wrote this since")
+        let burnt = after.replacingOccurrences(of: "A burnt mill.", with: "Ashes.")
+        XCTAssertTrue(NotesLayers.takingBack(burnt, wrote: after, over: before).contains("Ashes."))
+    }
+
     /// A save the layers can't tell apart: the whole text becomes play's, and reads back as it was saved.
     func testASaveThatWouldNotReadBackIsKeptWhole() {
         let read = reading(began)

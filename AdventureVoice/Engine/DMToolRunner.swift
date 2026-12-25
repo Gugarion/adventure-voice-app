@@ -69,12 +69,14 @@ extension GameSession {
             }
             guard let list = input["sections"]?.arrayValue else { return result(NotesSections.missingList.text, error: true) }
             guard !list.isEmpty else { return result(NotesSections.nothingSent.text, error: true) }
-            switch NotesSections.save(list, into: store.universeBible(u), firstNeedsVault: false) {
+            switch NotesSections.save(list, into: store.universeNotes(u, for: story), firstNeedsVault: false) {
             case .failure(let refusal): return result(refusal.text, error: true)
             case .success(let saved):
-                onItsWay?.savedUniverse = RewindRules.digest(saved.text)
+                let own = store.ownNotes(saving: saved.text, u, for: story)
+                onItsWay?.savedUniverse = RewindRules.digest(own)
+                if let turn = onItsWay { store.noteUniverseSaved(own, at: turn.id, for: story) }
                 saveUnsent()
-                store.saveUniverseBible(saved.text, for: u)
+                store.saveUniverseBible(own, for: u)
                 return result(saved.report)
             }
 

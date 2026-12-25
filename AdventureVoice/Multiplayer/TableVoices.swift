@@ -176,7 +176,7 @@ extension GameSession {
 
     /// How to say names, for one reader: none of a name their cards leave out, unless the story has used it.
     func tablePronunciations(told: [String], withheld: Set<String>) -> [Pronunciation]? {
-        let list = Pronunciation.effective(pronunciations).filter { p in
+        let list = Pronunciation.effective(pronunciations, ours: universePronunciations).filter { p in
             !WorldRules.givesAway(p.term, withheld) || told.contains { $0.range(of: p.term, options: .caseInsensitive) != nil }
         }
         return list.isEmpty ? nil : list

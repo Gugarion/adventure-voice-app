@@ -8,7 +8,7 @@ struct UniverseNotesView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                let text = StoryStore.playerView(of: StoryStore.shared.universeBible(universe))
+                let text = StoryStore.playerView(of: StoryStore.shared.universeNotes(universe))
                 Text(text.isEmpty ? "The DM writes this universe's notes during the first story's session zero." : text)
                     .font(.callout)
                     .frame(maxWidth: .infinity, alignment: .leading)

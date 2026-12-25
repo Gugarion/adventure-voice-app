@@ -61,6 +61,23 @@ enum NotesLayers {
         return found && isWhole(text, out) ? text : saved
     }
 
+    /// The universe's own notes with one save taken back: `after` is what that save left and `before` what it found.
+    /// A section somebody changed since stays as it is now.
+    static func takingBack(_ now: String, wrote after: String, over before: String) -> String {
+        if now == after { return before }
+        let old = pieces(before), written = pieces(after)
+        var out = pieces(now)
+        for piece in written where !old.contains(where: { $0.isSame(as: piece) }) {
+            guard let i = out.firstIndex(where: { $0.isSame(as: piece) }) else { continue }
+            if let was = old.first(where: { $0.id == piece.id }) { out[i] = was } else { out.remove(at: i) }
+        }
+        for was in old where !written.contains(where: { $0.id == was.id }) && !out.contains(where: { $0.id == was.id }) {
+            if was.section.isVault { out.append(was) } else { place(was, in: &out) }
+        }
+        let text = joined(out)
+        return isWhole(text, out) && showsNothingHidden(text, from: [now, before]) ? text : now
+    }
+
     // MARK: Pieces
 
     /// Which section it is, whatever its text: the opening, the title, or a name and which one of that name.

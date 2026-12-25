@@ -1,39 +1,163 @@
 import Foundation
 
-/// Which update of a universe its seed is, kept as seed.json inside the seed's folder, so it goes when the seed goes.
-/// Stories are compared with this number, never with the file's own number in library.json: sharing a universe moves
-/// that one up although the seed stays as it was.
-struct UniverseSeed: Codable, Equatable {
-    /// The number of the file that made this seed.
-    var version: Int
-    var made: Date
-}
-
+/// A universe's seed: everything that came with its file, in one folder. An update replaces that folder whole and
+/// touches nothing else, so what was written while playing is never at risk.
+///
+/// Whose file it was is kept inside, as seed/info.json. library.json beside the seed is only for a universe shared from
+/// here: sharing moves its number up although the seed stays as it was, so stories are compared with the seed's own.
+/// Older builds kept both in library.json.
 extension StoryStore {
-    func seedNoteURL(_ u: UniverseMeta) -> URL { seedDir(u).appendingPathComponent("seed.json") }
+    func seedInfoURL(_ u: UniverseMeta) -> URL { seedDir(u).appendingPathComponent("info.json") }
+    func libraryURL(_ u: UniverseMeta) -> URL { dir(u).appendingPathComponent("library.json") }
 
     /// True when the universe has a seed: it came from a file. The file is looked for, not read.
     func hasSeed(_ u: UniverseMeta) -> Bool {
         FileManager.default.fileExists(atPath: seedDir(u).appendingPathComponent("looks.json").path)
     }
 
-    /// The number a story's planted number is compared with; nil without a seed. Until the universe is shared from
-    /// here, library.json still holds the file the seed came from, so its number is right even when an older build
-    /// planted the seed and left the note behind. After a share the note has it; without one (shared by an older
-    /// build) it's the number of the file the share was based on.
-    func seedNumber(_ u: UniverseMeta) -> Int? {
-        guard hasSeed(u), let info = libraryInfo(for: u) else { return nil }
-        guard info.own else { return info.manifest.version }
-        return load(UniverseSeed.self, seedNoteURL(u))?.version ?? info.manifest.basedOn.last?.version ?? info.manifest.version
+    /// The file the universe was installed or last updated from.
+    func received(_ u: UniverseMeta) -> LibraryInfo? {
+        let older = load(LibraryInfo.self, libraryURL(u)).flatMap { $0.own ? nil : $0 }
+        guard let info = load(LibraryInfo.self, seedInfoURL(u)) else { return older }
+        // An older build may have updated it since, on another phone.
+        if let older, older.manifest.version > info.manifest.version { return older }
+        return info
     }
 
-    func saveSeedNote(_ note: UniverseSeed, for u: UniverseMeta) { store(note, seedNoteURL(u)) }
+    /// What the universe is called and numbered to others: its own share, or else the file it came from.
+    func libraryInfo(for u: UniverseMeta) -> LibraryInfo? {
+        if let own = load(LibraryInfo.self, libraryURL(u)), own.own { return own }
+        return received(u)
+    }
 
-    /// Writes down the seed's number before a share moves the one in library.json.
-    func keepSeedNumber(_ u: UniverseMeta) {
-        guard let version = seedNumber(u), let info = libraryInfo(for: u) else { return }
-        let note = load(UniverseSeed.self, seedNoteURL(u))
-        guard note?.version != version else { return }
-        saveSeedNote(UniverseSeed(version: version, made: info.installed), for: u)
+    /// The file the seed came from: its id and number. One shared from here by an older build no longer has that file's
+    /// details, but the share names what it was based on. A universe made here has none.
+    func origin(of u: UniverseMeta) -> (id: UUID, version: Int)? {
+        if let m = received(u)?.manifest { return (m.id, m.version) }
+        return libraryInfo(for: u)?.manifest.basedOn.last.map { ($0.id, $0.version) }
+    }
+
+    /// The number a story's planted number is compared with; nil without a seed.
+    func seedNumber(_ u: UniverseMeta) -> Int? {
+        guard hasSeed(u) else { return nil }
+        return origin(of: u)?.version ?? libraryInfo(for: u)?.manifest.version
+    }
+
+    /// The universe here that a file with this id belongs to: the one it came from, or the one shared from here.
+    func universe(ofFile id: UUID) -> UniverseMeta? {
+        let all = universes()
+        return all.first { origin(of: $0)?.id == id } ?? all.first { libraryInfo(for: $0)?.manifest.id == id }
+    }
+
+    /// The number of the update of that file this phone has; nil when it isn't here.
+    func version(ofFile id: UUID) -> Int? {
+        guard let u = universe(ofFile: id) else { return nil }
+        if let from = origin(of: u), from.id == id { return from.version }
+        return libraryInfo(for: u)?.manifest.version
+    }
+
+    /// A ready-made universe that an older build put here has its notes and pronunciations in the universe's own files
+    /// only. The same update of it in the app tells which of them came with it, once, so later updates can bring
+    /// those up to date and leave the player's alone.
+    func takeOver(_ m: UniverseManifest, notes: String, pronunciations: [Pronunciation]) {
+        guard let u = universe(ofFile: m.id), hasSeed(u), let from = origin(of: u), from.id == m.id, from.version == m.version,
+              beganNotes(u) == nil else { return }
+        if !NotesSections.isEmpty(notes) { writeText(notes, to: seedNotesURL(u)) }
+        let file = dir(u).appendingPathComponent("pronunciations.json")
+        let own = loadList(Pronunciation.self, file) ?? []
+        // One the player took out stays out.
+        let ours = pronunciations.filter { p in own.contains { $0.isSameTerm(as: p) } }
+        store(ours, seedPronunciationsURL(u))
+        store(own.filter { p in !ours.contains { $0.saysTheSame(as: p) } }, file)
+        writeText(notes, to: beganNotesURL(u))          // last: it says that all of this is done
+    }
+
+    func seedPronunciationsURL(_ u: UniverseMeta) -> URL { seedDir(u).appendingPathComponent("pronunciations.json") }
+
+    /// How to say the names that came with the universe's file. The players' own entries come before them.
+    func seedPronunciations(for s: StoryMeta) -> [Pronunciation] {
+        guard let u = universe(s.universeID) else { return [] }
+        return (loadList(Pronunciation.self, seedPronunciationsURL(u)) ?? []).map { var p = $0; p.scope = .universe; return p }
+    }
+
+    /// The universe's limit: its own, or the one of the file it came from.
+    func ceiling(of u: UniverseMeta) -> UniverseManifest.ContentCeiling? {
+        libraryInfo(for: u)?.manifest.ceiling ?? received(u)?.manifest.ceiling
+    }
+
+    // MARK: Replacing it
+
+    private var newSeed: String { ".seed-new" }
+    private var oldSeed: String { ".seed-old" }
+    /// A universe being installed, before it gets its real name.
+    private var newUniverse: String { ".new-" }
+
+    /// Replaces the seed in one go. `build` writes the new one into the folder it's given; until that is complete the
+    /// old one stays, and a stop at any point leaves one or the other. `step` is called after every change on disk.
+    func replaceSeed(of u: UniverseMeta, step: () -> Void = {}, build: (URL) throws -> Void) throws {
+        let fm = FileManager.default
+        finishSeedSwap(u)
+        let new = dir(u).appendingPathComponent(newSeed, isDirectory: true)
+        let old = dir(u).appendingPathComponent(oldSeed, isDirectory: true)
+        do {
+            try fm.createDirectory(at: new, withIntermediateDirectories: true)
+            try build(new)
+            if fm.fileExists(atPath: seedDir(u).path) {
+                try fm.moveItem(at: seedDir(u), to: old)
+                step()
+            }
+            try fm.moveItem(at: new, to: seedDir(u))
+            step()
+        } catch {
+            finishSeedSwap(u)
+            throw error
+        }
+        // The file's details are in the seed now.
+        if load(LibraryInfo.self, libraryURL(u))?.own == false {
+            try? fm.removeItem(at: libraryURL(u))
+            step()
+        }
+        try? fm.removeItem(at: old)
+        step()
+    }
+
+    /// Clears up after a replacement that was stopped: the old seed comes back unless the new one is in place.
+    func finishSeedSwap(_ u: UniverseMeta) {
+        let fm = FileManager.default
+        let new = dir(u).appendingPathComponent(newSeed, isDirectory: true)
+        let old = dir(u).appendingPathComponent(oldSeed, isDirectory: true)
+        if fm.fileExists(atPath: old.path) {
+            if !fm.fileExists(atPath: seedDir(u).path) { try? fm.moveItem(at: old, to: seedDir(u)) }
+            if fm.fileExists(atPath: seedDir(u).path) { try? fm.removeItem(at: old) }
+        }
+        if fm.fileExists(atPath: new.path) { try? fm.removeItem(at: new) }
+    }
+
+    /// The same for every universe, when the stories are opened.
+    func finishInstalls() {
+        let fm = FileManager.default
+        for name in (try? fm.contentsOfDirectory(atPath: universeRoot.path)) ?? [] where name.hasPrefix(newUniverse) {
+            try? fm.removeItem(at: universeRoot.appendingPathComponent(name, isDirectory: true))
+        }
+        for u in universes() { finishSeedSwap(u) }
+    }
+
+    /// Makes a universe that comes with files. It's built out of sight and appears complete, or not at all.
+    func createUniverse(name: String, step: () -> Void = {}, build: (URL) throws -> Void) throws -> UniverseMeta {
+        let fm = FileManager.default
+        let u = UniverseMeta(name: name)
+        let new = universeRoot.appendingPathComponent(newUniverse + u.id.uuidString, isDirectory: true)
+        do {
+            try fm.createDirectory(at: new, withIntermediateDirectories: true)
+            try build(new)
+            try keep(u, new.appendingPathComponent("universe.json"))
+            step()
+            try fm.moveItem(at: new, to: dir(u))
+            step()
+        } catch {
+            try? fm.removeItem(at: new)
+            throw error
+        }
+        return u
     }
 }

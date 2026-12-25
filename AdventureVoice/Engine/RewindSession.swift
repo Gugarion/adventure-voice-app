@@ -38,9 +38,11 @@ extension GameSession {
         }
         let bible = store.bible(for: story)
         let universe = store.universe(story.universeID).map { store.universeBible($0) }
+        let base = store.universe(story.universeID).flatMap { store.baseNotes(for: story, in: $0) }
         let point = RestorePoint(label: label, move: Self.isHiddenMove(text) ? nil : text, speakerID: speaker?.id, actors: actors,
                                  sent: text, story: meta, messageCount: count, lastMessage: last,
                                  bible: RewindRules.digest(bible), universeBible: universe.map { RewindRules.digest($0) },
+                                 baseNotes: base.map { RewindRules.digest($0) },
                                  party: party, guide: visualGuide, world: world, pronunciations: pronunciations,
                                  illustrations: illustrations, hostNotes: notes,
                                  typedNotes: typedNotes.filter(notes.contains), words: words)
@@ -151,14 +153,15 @@ extension GameSession {
         meta.title = story.title                    // the player's own settings for the story stay
         meta.narratorVoice = story.narratorVoice
         meta.universeID = story.universeID
-        let universe = found.universeBible ?? store.universe(story.universeID).map { store.universeBible($0) }
+        let gone = rewindList.drop { $0.id != id }.map(\.id)
+        let universe = store.universe(story.universeID).map { store.universeBible($0, without: gone, for: story) }
         restore(TurnSnapshot(story: meta, bible: found.bible, universeBible: universe, guide: point.guide, world: point.worldToRestore ?? world,
-                             pronunciations: point.pronunciations,
+                             pronunciations: Pronunciation.steppedBack(to: point.pronunciations, from: pronunciations),
                              frameworkNotes: try? String(contentsOf: store.frameworkNotesURL, encoding: .utf8),
                              // The table rules and theme are the table's settings, not the story's state: they stay as
                              // they are now. (Left out, a step back used to delete them.)
                              tableRules: store.tableRules(for: story), tableTheme: store.tableTheme(for: story)))
-        steppedBack(to: point.created)              // an Update from universe after this point is forgotten
+        steppedBack(to: point.created, notes: store.baseNotes(at: point, for: story))   // an Update from universe after this point is forgotten
         store.saveMessages(Array(chapterMessages.prefix(point.messageCount)), for: story, chapter: story.chapter)
         store.removeChapters(after: story.chapter, for: story)
         // Pictures made after this point are unlinked, not deleted; Free up space removes them later. A turn whose

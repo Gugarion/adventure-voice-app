@@ -74,17 +74,19 @@ struct PronunciationsView: View {
     var body: some View {
         NavigationStack {
             List {
-                if session.pronunciations.isEmpty {
+                let ours = Pronunciation.uncovered(session.universePronunciations, by: session.pronunciations)
+                if session.pronunciations.isEmpty && ours.isEmpty {
                     Text("Nothing here yet. The DM adds invented names as they come up, or add one yourself.")
                         .foregroundStyle(.secondary)
                 }
                 ForEach(Pronunciation.Scope.allCases, id: \.self) { scope in
-                    let list = session.pronunciations.filter { $0.where_ == scope }
+                    let list = (session.pronunciations + ours).filter { $0.where_ == scope }
                         .sorted { $0.term.localizedCaseInsensitiveCompare($1.term) == .orderedAscending }
                     if !list.isEmpty {
                         Section(scope.label) {
                             ForEach(list) { p in
-                                Button { editing = p } label: {
+                                let came = ours.contains { $0.id == p.id }      // with the universe: an edit makes the player's own
+                                Button { editing = came ? p.copy : p } label: {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(p.term).font(.headline)
                                         Text(p.sounds + (p.ipa.map { " · /\($0)/" } ?? "")).font(.caption).foregroundStyle(.secondary)
@@ -93,7 +95,7 @@ struct PronunciationsView: View {
                                     .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
-                                .rowActions(p.term, [.remove("Delete", ask: "Delete how to say \u{201C}\(p.term)\u{201D}?",
+                                .rowActions(p.term, came ? [] : [.remove("Delete", ask: "Delete how to say \u{201C}\(p.term)\u{201D}?",
                                                              message: "The voices go back to their own guess.") {
                                     session.removePronunciation(p.id)
                                 }])

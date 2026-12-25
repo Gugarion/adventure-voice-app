@@ -101,6 +101,7 @@ enum CloudRules {
         let parts = path.split(separator: "/")
         guard let last = parts.last, parts.count >= 2 else { return false }
         if parts.contains("rewind") { return false }
+        if parts.contains(where: { $0.hasPrefix(".") }) { return false }      // a universe being replaced
         if last == "unsent.json" { return false }          // goes with the restore points, which stay on the phone
         if last.contains(".bad-") || last.hasPrefix(".") || last == "format.json" { return false }
         if CharacterPhotoRules.isPhotoFile(String(last)) { return false }      // players' photos stay on the phone

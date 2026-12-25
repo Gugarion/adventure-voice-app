@@ -53,9 +53,10 @@ enum CuratedUniverses {
 
     /// Bundled universes not on this phone yet, or newer than the copy here.
     static func offered(store: StoryStore = .shared) -> [UniverseLibrary.Opened] {
-        let have = Dictionary(store.universes().compactMap { u in store.libraryInfo(for: u).map { ($0.manifest.id, $0.manifest.version) } },
-                              uniquingKeysWith: { a, _ in a })
-        return bundled().filter { o in (have[o.manifest.id] ?? 0) < o.manifest.version }
+        let have = Dictionary(store.universes().compactMap { u in store.origin(of: u).map { ($0.id, $0.version) } }, uniquingKeysWith: max)
+        let ours = bundled()
+        for o in ours { UniverseLibrary.takeOver(o, store: store) }
+        return ours.filter { o in (have[o.manifest.id] ?? 0) < o.manifest.version }
     }
 }
 
@@ -78,9 +79,7 @@ struct UniversePreviewView: View {
     @State private var problem: String?
 
     private var m: UniverseManifest { item.opened.manifest }
-    private var existing: LibraryInfo? {
-        StoryStore.shared.universes().compactMap { StoryStore.shared.libraryInfo(for: $0) }.first { $0.manifest.id == m.id }
-    }
+    private var existing: Int? { StoryStore.shared.version(ofFile: m.id) }
 
     var body: some View {
         NavigationStack {
@@ -128,8 +127,8 @@ struct UniversePreviewView: View {
                     if let installed {
                         Button("Start a story here", systemImage: "sparkles") { finish(installed.universe, start: true) }
                         Button("Done", systemImage: "checkmark") { finish(installed.universe, start: false) }
-                    } else if let have = existing, have.manifest.version >= m.version {
-                        Text("You already have this universe (update \(have.manifest.version)).").foregroundStyle(.secondary)
+                    } else if let have = existing, have >= m.version {
+                        Text("You already have this universe (update \(have)).").foregroundStyle(.secondary)
                     } else {
                         Button(existing == nil ? "Add to my universes" : "Get update \(m.version)", systemImage: "square.and.arrow.down") { install() }
                     }

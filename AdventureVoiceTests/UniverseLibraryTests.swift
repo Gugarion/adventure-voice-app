@@ -305,7 +305,7 @@ final class UniverseLibraryTests: XCTestCase {
         let two = try UniverseLibrary.install(try UniverseLibrary.open(second.data), store: other)
         XCTAssertTrue(two.updated)
         XCTAssertEqual(two.universe.id, one.universe.id)
-        XCTAssertEqual(two.outcomes["bridge"], .added)
+        XCTAssertNotNil(other.universeCanon(two.universe, era: nil)?.world.entry("bridge"))
         XCTAssertEqual(other.universes().count, 1)
         XCTAssertThrowsError(try UniverseLibrary.install(try UniverseLibrary.open(first.data), store: other))   // older
     }
@@ -321,8 +321,6 @@ final class UniverseLibraryTests: XCTestCase {
         XCTAssertEqual(o["d"], .removedByThem)
         XCTAssertEqual(o["e"], .same)
         XCTAssertEqual(o["f"], .added)
-        let merged = UniverseRules.merge(mine: mine, theirs: theirs, outcomes: o, choices: ["c": true])
-        XCTAssertEqual(merged, ["a": 2, "b": 2, "c": 3, "d": 1, "e": 5, "f": 9])
     }
 
     func testDependenciesFollowDesignAndSeatLinks() {

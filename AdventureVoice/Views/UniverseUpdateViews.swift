@@ -46,10 +46,11 @@ struct UniverseUpdateList: View {
                     } footer: {
                         Text("Only what the universe changed comes in. What changed in this story stays, and nothing made in play is taken away.")
                     }
-                    if update.plan.isEmpty {
+                    if update.isEmpty {
                         Section { Text("This story already has everything from \(update.universe).") }
                     } else {
                         changes(update.plan)
+                        if update.notesAreNewer { Section { Text("The storyteller's notes are newer too.") } }
                         Section {
                             Button("Update", systemImage: "arrow.down.circle") { apply(useTheirs); useTheirs = [] }
                                 .pill(prominent: true)

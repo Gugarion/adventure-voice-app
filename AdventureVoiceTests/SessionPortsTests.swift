@@ -3646,6 +3646,83 @@ extension SessionPortsTests {
         XCTAssertFalse(store.universeUpdateWaiting(for: story))
     }
 
+    private static let fenNotes = "## Places\nAn old mill.\n\n## People\nOrla mends nets.\n\n## Universe Vault\nHidden.\n"
+
+    private func fen(_ id: UUID, _ version: Int, notes: String) throws -> UniverseMeta {
+        var m = UniverseManifest(title: "Hollow Fen")
+        m.id = id
+        m.version = version
+        let world = World(entries: [WorldEntry(id: "mill", kind: .place, name: "Old Mill", known: "A mill.", common: true)])
+        return try UniverseLibrary.install(try UniverseLibrary.open(
+            UniverseLibrary.pack(m, world: world, guide: VisualGuide(style: "Ink and wash", entries: []), bible: notes)), store: store).universe
+    }
+
+    private func sessionInTheFen(_ u: UniverseMeta) -> GameSession {
+        GameSession(story: store.createStory(title: "New run", bible: "Kit walks.", universe: u), settings: settings, narrator: narrator,
+                    listener: listener, table: table, cloud: cloud, platform: platform, pictures: pictures,
+                    records: SessionRecords(usage: usage, telemetry: stats, once: flags), store: store)
+    }
+
+    /// Everything the next turn's instructions say.
+    private func readsNow(_ session: GameSession) throws -> String {
+        try session.instructions(table: false).sections.map(\.text).joined()
+    }
+
+    /// Only the notes are new: the window says so, and the DM reads them from the next turn.
+    func testAnUpdateBringsTheNewNotesAndItsUndoTakesThemAway() throws {
+        let id = UUID()
+        let u = try fen(id, 1, notes: Self.fenNotes)
+        let session = sessionInTheFen(u)
+        _ = try fen(id, 2, notes: Self.fenNotes.replacingOccurrences(of: "An old mill.", with: "A new mill."))
+        let update = try XCTUnwrap(session.universeUpdate())
+        XCTAssertTrue(update.plan.isEmpty)
+        XCTAssertTrue(update.notesAreNewer)
+        session.noteUpToDate(with: update)
+        XCTAssertTrue(store.universeUpdateWaiting(for: session.story), "looking isn't taking")
+        XCTAssertTrue(try readsNow(session).contains("An old mill."))
+
+        session.updateFromUniverse(useTheirs: [])
+        XCTAssertTrue(try readsNow(session).contains("A new mill."))
+        XCTAssertFalse(store.universeUpdateWaiting(for: session.story))
+        session.undoUniverseUpdate()
+        XCTAssertTrue(try readsNow(session).contains("An old mill."))
+        XCTAssertTrue(store.universeUpdateWaiting(for: session.story))
+    }
+
+    func testAStepBackKeepsWhatAnotherStoryWroteInTheUniverse() throws {
+        let u = try fen(UUID(), 1, notes: Self.fenNotes)
+        let session = sessionInTheFen(u)
+        let saved = session.makeRestorePoint(text: "I burn the mill.", speaker: nil, actors: [], hostNotes: [])
+        store.writeRestorePoint(saved.point, bible: saved.bible, universeBible: saved.universeBible, for: session.story)
+        let burnt = Self.fenNotes.replacingOccurrences(of: "An old mill.", with: "Ashes.")
+        store.noteUniverseSaved(burnt, at: saved.point.id, for: session.story)
+        // Another story's DM writes after that.
+        store.saveUniverseBible(burnt.replacingOccurrences(of: "Orla mends nets.", with: "Orla left town."), for: u)
+        store.listRestorePoint(saved.point.id, for: session.story)
+        session.refreshRewind()
+        session.performUndo(saved.point.id, redo: false)
+        XCTAssertEqual(store.universeBible(u), Self.fenNotes.replacingOccurrences(of: "Orla mends nets.", with: "Orla left town."))
+    }
+
+    /// The Undo of the update is long gone, but the point knows which notes the story had.
+    func testAStepBackToBeforeAnUpdateBringsItsNotesBack() throws {
+        let id = UUID()
+        let u = try fen(id, 1, notes: Self.fenNotes)
+        let session = sessionInTheFen(u)
+        var saved = session.makeRestorePoint(text: "I look around.", speaker: nil, actors: [], hostNotes: [])
+        saved.point.created = Date(timeIntervalSinceNow: -60)       // times are saved to the second
+        store.writeRestorePoint(saved.point, bible: saved.bible, universeBible: saved.universeBible, for: session.story)
+        store.listRestorePoint(saved.point.id, for: session.story)
+        _ = try fen(id, 2, notes: Self.fenNotes.replacingOccurrences(of: "An old mill.", with: "A new mill."))
+        session.updateFromUniverse(useTheirs: [])
+        session.finishUniverseUpdate()
+        session.refreshRewind()
+        session.performUndo(saved.point.id, redo: false)
+        XCTAssertTrue(try readsNow(session).contains("An old mill."))
+        XCTAssertEqual(store.universeNotes(u, for: session.story), Self.fenNotes)
+        XCTAssertTrue(store.universeUpdateWaiting(for: session.story))
+    }
+
     func testAStepBackToBeforeAnUpdateForgetsIt() throws {
         let id = UUID()
         let first = try StoryPlantingTests.universeFile(id: id, version: 1, mill: "A mill.", orla: "red coat", picture: "orla-1.png")

@@ -26,8 +26,34 @@ struct Pronunciation: Codable, Hashable, Identifiable {
 
     var where_: Scope { scope ?? .story }
 
-    /// One entry per term: a story's own beats its universe's, which beats one for every story.
-    static func effective(_ list: [Pronunciation]) -> [Pronunciation] {
+    private var key: String { term.lowercased().trimmingCharacters(in: .whitespaces) }
+
+    /// The same entry as a new one.
+    var copy: Pronunciation { var p = self; p.id = UUID(); return p }
+
+    func isSameTerm(as p: Pronunciation) -> Bool { key == p.key }
+
+    func saysTheSame(as p: Pronunciation) -> Bool {
+        term == p.term && sounds == p.sounds && ipa == p.ipa && matchCase == p.matchCase
+    }
+
+    /// Those of `ours`, which came with the universe, that no entry of the story or its universe replaces.
+    static func uncovered(_ ours: [Pronunciation], by list: [Pronunciation]) -> [Pronunciation] {
+        let own = Set(list.filter { $0.where_ != .everywhere }.map(\.key))
+        return ours.filter { !own.contains($0.key) }
+    }
+
+    /// The list after a step back: the story's own entries as they were, the ones it shares as they are now.
+    static func steppedBack(to then: [Pronunciation], from now: [Pronunciation]) -> [Pronunciation] {
+        let shared = now.filter { $0.where_ != .story }
+        let kept = Set(shared.map(\.id)), ownNow = Set(now.filter { $0.where_ == .story }.map(\.id))
+        return then.filter { !kept.contains($0.id) && ($0.where_ == .story || ownNow.contains($0.id)) } + shared
+    }
+
+    /// One entry per term: a story's own beats its universe's, which beats one for every story. `ours` came with the
+    /// universe: any entry of the story or the universe beats those.
+    static func effective(_ list: [Pronunciation], ours: [Pronunciation] = []) -> [Pronunciation] {
+        let list = list + uncovered(ours, by: list)
         let rank: [Scope: Int] = [.story: 0, .universe: 1, .everywhere: 2]
         var seen: Set<String> = []
         return list.sorted { rank[$0.where_]! < rank[$1.where_]! }.filter { p in

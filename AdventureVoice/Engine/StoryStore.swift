@@ -324,6 +324,7 @@ final class StoryStore {
             .appendingPathComponent("Stories", isDirectory: true)
         try? fm.createDirectory(at: self.root, withIntermediateDirectories: true)
         checkFormat()
+        finishInstalls()
     }
 
     // MARK: Save format and problems
@@ -451,7 +452,8 @@ final class StoryStore {
 
     func universes() -> [UniverseMeta] {
         let dirs = (try? fm.contentsOfDirectory(at: universeRoot, includingPropertiesForKeys: nil)) ?? []
-        return dirs.compactMap { read(UniverseMeta.self, $0.appendingPathComponent("universe.json")) }
+        return dirs.filter { !$0.lastPathComponent.hasPrefix(".") }      // one still being installed
+            .compactMap { read(UniverseMeta.self, $0.appendingPathComponent("universe.json")) }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
@@ -499,9 +501,9 @@ final class StoryStore {
     /// What the DM sees about a universe: its bible plus spoiler-free summaries of its other stories.
     func universeContext(for story: StoryMeta) -> String? {
         guard let u = universe(story.universeID) else { return nil }
-        let bible = universeBible(u).trimmingCharacters(in: .whitespacesAndNewlines)
+        let bible = universeNotes(u, for: story).trimmingCharacters(in: .whitespacesAndNewlines)
         var text = "# Universe: \(u.name)\n\n"
-        if let rule = libraryInfo(for: u)?.manifest.ceiling?.dmRule { text += "**Limit for this universe:** \(rule)\n\n" }
+        if let rule = ceiling(of: u)?.dmRule { text += "**Limit for this universe:** \(rule)\n\n" }
         text += bible.isEmpty ? "(The universe bible is empty: this is a new universe. Build it during session zero.)" : bible
         // The bible covers all of the universe's history; the story stands at one point of it.
         let timeline = timeline(for: u)
@@ -754,14 +756,19 @@ final class StoryStore {
     }
 
     func store<T: Encodable>(_ value: T, _ url: URL) {
-        let e = JSONEncoder(); e.dateEncodingStrategy = .iso8601
-        e.outputFormatting = [.sortedKeys]
         do {
             try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try e.encode(value).write(to: url, options: .atomic)
+            try keep(value, url)
         } catch {
             report("Couldn't save \(url.lastPathComponent): \(error.localizedDescription)")
         }
+    }
+
+    /// The same for something made of several files, which is complete or isn't there: the caller hears of a failure.
+    func keep<T: Encodable>(_ value: T, _ url: URL) throws {
+        let e = JSONEncoder(); e.dateEncodingStrategy = .iso8601
+        e.outputFormatting = [.sortedKeys]
+        try e.encode(value).write(to: url, options: .atomic)
     }
 }
 

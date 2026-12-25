@@ -160,20 +160,6 @@ enum UniverseRules {
         return out
     }
 
-    /// The merged set: theirs where only they changed, mine where only I did, and `choices` for conflicts
-    /// (true takes theirs; a conflict without a choice keeps mine).
-    static func merge<T>(mine: [String: T], theirs: [String: T], outcomes: [String: Outcome], choices: [String: Bool] = [:]) -> [String: T] {
-        var out = mine
-        for (id, o) in outcomes {
-            switch o {
-            case .added, .takeTheirs: out[id] = theirs[id]
-            case .conflict: if choices[id] == true { out[id] = theirs[id] }
-            case .same, .keepMine, .removedByThem, .removedHere: break
-            }
-        }
-        return out
-    }
-
     // MARK: Pieces
 
     /// Ids an entry needs to make sense on its own, followed through links (a house brings its sigil and seat).
