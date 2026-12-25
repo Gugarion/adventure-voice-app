@@ -242,6 +242,11 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         let told = asides.feed(delta)       // a question to one player is never read to the table
         guard !muted else { return }        // (one that starts while muted may end when it isn't)
         buffer += told
+        readBuffer()
+    }
+
+    /// Reads what has come in, up to brackets that aren't finished yet.
+    private func readBuffer() {
         while let r = buffer.range(of: "[[") {
             let after = buffer[r.upperBound...]
             if let close = after.range(of: "]]"),
@@ -273,7 +278,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
                 continue
             }
             let start = after.drop { $0 == " " }.lowercased()
-            let markers = ["options", "your call", "snap", "reconcile", "clock", "interviews"]
+            let markers = ["options", "your call", "snap", "reconcile", "clock", "interviews", "at stake"]
             if after.range(of: "]]") == nil,
                markers.contains(where: { $0.hasPrefix(String(start.prefix($0.count))) || start.hasPrefix($0) }) {
                 flush(all: false)                       // might be an options or check-in marker: wait for the rest
@@ -298,9 +303,10 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         flush(all: false)
     }
 
-    /// Markers the app reads but nobody hears: a Snap, a story clock, the start of the interviews.
+    /// Markers the app reads but nobody hears: a Snap, a story clock, the start of the interviews, what's at stake.
     private func isSilentMarker(_ m: String) -> Bool {
         TurnParser.isSnapMarker(m) || TogetherRules.clockMarker(m) != nil || LobbyRules.isInterviewsMarker(m)
+            || FateCheck.stakesMarker(m) != nil
     }
 
     private func startOptions(for key: String) {
@@ -314,7 +320,10 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
 
     func finishTurn() {
         let told = asides.finish()
-        if !muted { buffer += told }
+        if !muted {
+            buffer += told
+            readBuffer()
+        }
         if let r = buffer.range(of: "[[") { buffer = String(buffer[..<r.lowerBound]) }   // an unfinished marker
         flush(all: true)
         turnClosed = true
@@ -327,10 +336,12 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     func speakAll(_ text: String) {
         stop()
         let running = asides        // a turn may still be coming in, and be in the middle of a question
+        let hidden = muted          // or of its scene line
         beginTurn()
         feed(text)
         finishTurn()
         asides = running
+        muted = hidden
     }
 
     /// Plays one line in a given voice, downloading its model first if needed (used by voice settings).

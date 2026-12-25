@@ -145,8 +145,8 @@ struct TurnAsides {
         return i
     }
 
-    /// Only the word itself counts, or a longer one with a colon ("asks:") or a bar after it ("[[asks ben |
-    /// private]]"): "[[asking price]]" and "[[Moments later]]" are the story's.
+    /// Only the word itself counts, or a longer one with a colon ("asks:"), a bar after it ("[[asks ben | private]]")
+    /// or "private" in them ("[[asks ben, private]]"): "[[asking price]]" and "[[Moments later]]" are the story's.
     private static func kind(of rest: ArraySlice<Unicode.Scalar>, whole: Bool) -> Kind {
         let letters = rest.prefix { CharacterSet.letters.contains($0) }
         let word = string(letters).lowercased(), after = rest[letters.endIndex...]
@@ -155,11 +155,17 @@ struct TurnAsides {
             if word == name { return kind }
             guard let next = after.first(where: { $0 != " " }) else { return whole ? .other : .unsure }
             if next == ":" { return kind }
-            guard let bar = after.first(where: { "|]\n".unicodeScalars.contains($0) }) else { return whole ? .other : .unsure }
-            return bar == "|" ? kind : .other
+            guard let end = after.firstIndex(where: { "|]\n".unicodeScalars.contains($0) }) else { return whole ? .other : .unsure }
+            if after[end] == "|" { return kind }
+            guard kind == .ask, after[end] == "]" else { return .other }
+            let words = string(after[..<end]).lowercased().split { !$0.isLetter }
+            return words.contains("private") ? .ask : .other
         }
         return .other
     }
+
+    /// A scene line may start with any of its parts.
+    private static let sceneParts = ["shot", "focus", "cast", "place", "view"]
 
     /// What else the storyteller writes to the app.
     private static let markers = ["options", "scene", "snap", "interviews", "reconcile", "clock", "at stake", "your call"]
@@ -172,10 +178,10 @@ struct TurnAsides {
         case .other: break
         }
         let start = string(rest.prefix(12)).lowercased()
-        for name in markers {
+        for name in markers + sceneParts {
             if start.hasPrefix(name) {
                 guard let next = rest.dropFirst(name.count).first(where: { $0 != " " }) else { return whole ? false : nil }
-                if next == ":" || next == "]" { return true }
+                if next == ":" || next == "]" && markers.contains(name) { return true }
             } else if !whole, name.hasPrefix(start) {
                 return nil
             }

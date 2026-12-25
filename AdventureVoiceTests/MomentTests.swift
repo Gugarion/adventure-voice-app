@@ -233,9 +233,9 @@ final class MomentTests: XCTestCase {
 }
 
 extension AsideFilter {
-    /// The whole turn fed in pieces of `size` characters, as it streams in.
+    /// The whole turn fed in pieces, as it streams in. A piece may end inside a Windows line end.
     static func all(_ text: String, by size: Int) -> String {
-        var filter = AsideFilter(), out = "", rest = Substring(text)
+        var filter = AsideFilter(), out = "", rest = Substring(text).unicodeScalars
         while !rest.isEmpty {
             out += filter.feed(String(rest.prefix(size)))
             rest = rest.dropFirst(size)

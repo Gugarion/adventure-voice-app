@@ -93,6 +93,7 @@ final class QuestionTests: XCTestCase {
         }
         XCTAssertEqual(TurnParser.parse("[[asks: ben | private]] Go?").questions, [AskLine(players: ["ben"], text: "Go?", isPrivate: true)])
         XCTAssertEqual(TurnParser.parse("[[asks ben | private]] Go?").questions, [AskLine(players: ["ben"], text: "Go?", isPrivate: true)])
+        XCTAssertEqual(TurnParser.parse("[[asks ben, private]] Go?").questions, [AskLine(players: ["ben"], text: "Go?", isPrivate: true)])
         XCTAssertEqual(TurnParser.parse("[[ask ben]] Go?").questions, [AskLine(players: ["ben"], text: "Go?")])
         XCTAssertEqual(TurnParser.parse("Rain.\n[[Moments: choice]]").moment, MomentLine(kind: .choice))
     }
@@ -113,18 +114,20 @@ final class QuestionTests: XCTestCase {
 
     /// However the storyteller breaks the lines, nothing of a private block is told, whole or in pieces.
     func testNoPartOfAPrivateBlockIsLeftBehind() {
-        let ask = "Rain.\n[[ask: kit | private]] "
+        let asks = ["Rain.\n[[ask: kit | private]] ", "Rain.\n[[asks kit, private]] "]
         let blocks = [
             "Do you tell her?\nA) Tell her\nB) Not yet, and\nkeep the secret",
             "Do you tell her?\nA) Tell her\nB) Not yet\nC) Leave\nD) Lie about the secret",
             "Do you tell her?\nA) Tell her\n\nB) Not yet\n\nC) Leave\n\nD) Lie about the secret",
             "Do you tell her about [[the secret]]?\nA) Tell her\nB) Not yet",
             "Do you tell her about [[the secret scene]] or [[Snapdragon]]?",
+            "Do you tell her about [[the secret: a key]] or the [[view]]?",
             "She asks about\n[[the secret]] again. Do you tell her?\nA) Tell her\nB) Not yet",
         ]
-        for block in blocks {
+        for (ask, block) in asks.flatMap({ ask in blocks.map { (ask, $0) } }) {
             for (after, told) in [("", ""), ("\n\nThunder.", "Thunder."), ("\n[[snap]]", "[[snap]]"),
-                                  (" [[scene: a road | cast: kit]]", "[[scene: a road | cast: kit]]")] {
+                                  (" [[scene: a road | cast: kit]]", "[[scene: a road | cast: kit]]"),
+                                  ("\n[[shot: wide | scene: a road]]", "[[shot: wide | scene: a road]]")] {
                 for lineEnd in ["\n", "\r\n"] {
                     let text = (ask + block + after).replacingOccurrences(of: "\n", with: lineEnd)
                     let story = TurnAsides(text).story
@@ -134,9 +137,9 @@ final class QuestionTests: XCTestCase {
                 }
             }
         }
-        XCTAssertEqual(TurnParser.parse(ask + blocks[0]).questions.first?.answers.map(\.text), ["Tell her", "Not yet, and keep the secret"])
-        XCTAssertEqual(TurnParser.parse(ask + blocks[1]).questions.first?.answers.map(\.text), ["Tell her", "Not yet", "Leave"])
-        XCTAssertEqual(TurnParser.parse(ask + blocks[3]).questions.first?.text, "Do you tell her about [[the secret]]?")
+        XCTAssertEqual(TurnParser.parse(asks[0] + blocks[0]).questions.first?.answers.map(\.text), ["Tell her", "Not yet, and keep the secret"])
+        XCTAssertEqual(TurnParser.parse(asks[0] + blocks[1]).questions.first?.answers.map(\.text), ["Tell her", "Not yet", "Leave"])
+        XCTAssertEqual(TurnParser.parse(asks[0] + blocks[3]).questions.first?.text, "Do you tell her about [[the secret]]?")
     }
 
     /// Brackets that were never closed end with their line; one in an answer closes nothing.
