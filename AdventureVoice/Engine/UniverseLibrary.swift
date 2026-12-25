@@ -488,7 +488,7 @@ enum UniverseLibrary {
         let existing = store.universes().first { store.libraryInfo(for: $0)?.manifest.id == m.id }
         if let u = existing, let have = store.libraryInfo(for: u) {
             guard m.version >= have.manifest.version else {
-                throw DMError(message: "You already have a newer version of \(have.manifest.title) (version \(have.manifest.version)).")
+                throw DMError(message: "You already have a newer update of \(have.manifest.title) (update \(have.manifest.version)).")
             }
             // Three-way: what was first imported, the copy here, and the new version.
             let base = store.load(World.self, store.seedDir(u).appendingPathComponent("base-world.json")) ?? World()
@@ -569,6 +569,7 @@ enum UniverseLibrary {
         store.store(world, seed.appendingPathComponent("world.json"))
         store.store(base, seed.appendingPathComponent("base-world.json"))
         store.store(guide, seed.appendingPathComponent("looks.json"))
+        store.saveSeedNote(UniverseSeed(version: o.manifest.version, made: Date()), for: u)
         // A version without eras leaves none of the last one's behind.
         if timeline.eras.isEmpty { try? fm.removeItem(at: store.timelineURL(u)) } else { store.store(timeline, store.timelineURL(u)) }
         let decoder = JSONDecoder()
@@ -590,7 +591,7 @@ struct LibraryInfo: Codable, Hashable {
     var manifest: UniverseManifest
     /// Bundled with the app (ours), not from a file someone sent.
     var curated = false
-    /// Made on this phone: exporting again moves it up a version instead of starting someone's own version.
+    /// Made on this phone: exporting again makes its next update instead of starting someone's own universe.
     var own = false
     var installed = Date()
 }
@@ -611,11 +612,13 @@ extension StoryStore {
         store(info, dir(u).appendingPathComponent("library.json"))
     }
 
-    /// Marks a universe as made here after its first export, so the next export is version 2 of the same one.
+    /// Marks a universe as made here after its first export, so the next export is update 2 of the same one. Its seed,
+    /// when it has one, stays as it was and so does the seed's number: no story hears of an update.
     func markExported(_ m: UniverseManifest, from s: StoryMeta) {
         guard let u = universe(s.universeID) else { return }
         let info = libraryInfo(for: u)
         guard info == nil || info?.own == true || info?.manifest.id != m.id else { return }
+        keepSeedNumber(u)
         saveLibraryInfo(LibraryInfo(manifest: m, curated: false, own: true, installed: info?.installed ?? Date()), for: u)
     }
 

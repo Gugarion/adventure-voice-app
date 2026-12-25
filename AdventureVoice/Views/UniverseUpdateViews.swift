@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// "Update from universe", from the story menu on the host's phone: what a newer version of the story's universe
+/// "Update from universe", from the story menu on the host's phone: what a newer update of the story's universe
 /// would bring in, and the host's choice where the story and the universe both changed something. Nothing
 /// changes until Update; one Undo lasts until the next turn (Engine/StoryPlanting.swift).
 struct UniverseUpdateView: View {
@@ -80,7 +80,7 @@ struct UniverseUpdateList: View {
     }
 
     private var nothingToUpdate: String {
-        eraGone ? "The universe's new version no longer has the era this story takes place in. The story keeps everything it has."
+        eraGone ? "The universe's newest update no longer has the era this story takes place in. The story keeps everything it has."
                 : "This story wasn't started from a shared universe."
     }
 
@@ -136,9 +136,9 @@ struct UniverseUpdateList: View {
 
     static func versions(_ u: GameSession.UniverseUpdate) -> String {
         switch (u.from, u.to) {
-        case let (from?, to?) where from == to: "\(u.universe), version \(to)."
-        case let (from?, to?): "\(u.universe): this story has version \(from), the universe is at version \(to)."
-        case let (nil, to?): "\(u.universe), version \(to). This story was started before versions were kept, so every difference is yours to choose."
+        case let (from?, to?) where from == to: "\(u.universe), update \(to)."
+        case let (from?, to?): "\(u.universe): this story has update \(from), the universe is at update \(to)."
+        case let (nil, to?): "\(u.universe), update \(to). This story was started before updates were counted, so every difference is yours to choose."
         default: "\(u.universe)."
         }
     }

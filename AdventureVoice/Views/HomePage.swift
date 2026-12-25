@@ -271,7 +271,7 @@ private struct HomeCard: View {
     let cover: URL?
     let title: String
     let line: String?
-    var news = false                // its universe has a newer version
+    var news = false                // its universe has a newer update
     let width: CGFloat?
     var menu: [RowAction] = []
     let open: () -> Void
@@ -302,7 +302,7 @@ private struct HomeCard: View {
     }
 }
 
-/// A newer version of the story's universe is waiting; nothing changes until the host updates from the story menu.
+/// A newer update of the story's universe is waiting; nothing changes until the host updates from the story menu.
 struct UniverseNewsLabel: View {
     var body: some View {
         Label("Universe update", systemImage: "arrow.down.circle").labelStyle(.snug).font(.caption).foregroundStyle(.theme(.accent))
