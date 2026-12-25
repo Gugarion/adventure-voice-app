@@ -42,9 +42,11 @@ struct AskLine: Hashable {
                 isPrivate = true                                // "private", or a word nobody knows: rather too private
             }
         }
-        if let at = players.firstIndex(of: "private") {          // "ben, private"
-            players.remove(at: at)
+        for (i, name) in players.enumerated().reversed() {      // "ben, private" and "ben privately"
+            guard let word = Self.privateWords.first(where: { name == $0 || name.hasSuffix(" " + $0) }) else { continue }
             isPrivate = true
+            players[i] = Self.key(String(name.dropLast(word.count)))
+            if players[i].isEmpty { players.remove(at: i) }
         }
         var asked: [String] = [], inAnswer = false
         for (i, part) in tail.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).enumerated() {
@@ -65,6 +67,8 @@ struct AskLine: Hashable {
     }
 
     // MARK: Reading what's inside the brackets (the moment line's too)
+
+    static let privateWords = ["private", "privately"]
 
     /// "ask: ben | private" as ["ben", "private"].
     static func parts(_ header: String, after word: String) -> [String] {

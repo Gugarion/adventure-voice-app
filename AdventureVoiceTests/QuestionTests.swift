@@ -84,6 +84,7 @@ final class QuestionTests: XCTestCase {
 
     func testOnlyTheWordItselfStartsAQuestion() {
         for told in ["[[Moments later]] The door opens.", "The [[asking price]] is ten coins.", "[[asking price: ten]]",
+                     "She keeps [[asking for a private word]] with you.", "He [[asks\nBen]] twice.",
                      "[[\nAsk the guard about the gate.\nA) Wait\nB) Go\nC) Hide"] {
             let turn = TurnAsides(told)
             XCTAssertEqual(turn.story, told)
@@ -94,6 +95,7 @@ final class QuestionTests: XCTestCase {
         XCTAssertEqual(TurnParser.parse("[[asks: ben | private]] Go?").questions, [AskLine(players: ["ben"], text: "Go?", isPrivate: true)])
         XCTAssertEqual(TurnParser.parse("[[asks ben | private]] Go?").questions, [AskLine(players: ["ben"], text: "Go?", isPrivate: true)])
         XCTAssertEqual(TurnParser.parse("[[asks ben, private]] Go?").questions, [AskLine(players: ["ben"], text: "Go?", isPrivate: true)])
+        XCTAssertEqual(TurnParser.parse("[[asks ben, privately]] Go?").questions, [AskLine(players: ["ben"], text: "Go?", isPrivate: true)])
         XCTAssertEqual(TurnParser.parse("[[ask ben]] Go?").questions, [AskLine(players: ["ben"], text: "Go?")])
         XCTAssertEqual(TurnParser.parse("Rain.\n[[Moments: choice]]").moment, MomentLine(kind: .choice))
     }
@@ -106,7 +108,7 @@ final class QuestionTests: XCTestCase {
     // MARK: Private
 
     func testPrivateAmongTheNamesCounts() {
-        for header in ["ben, private", "private, ben", "ben, {private}"] {
+        for header in ["ben, private", "private, ben", "ben, {private}", "ben, privately", "ben privately", "privately, ben"] {
             let asked = TurnParser.parse("[[ask: \(header)]] Go?").questions
             XCTAssertEqual(asked, [AskLine(players: ["ben"], text: "Go?", isPrivate: true)], header)
         }
@@ -123,6 +125,8 @@ final class QuestionTests: XCTestCase {
             "Do you tell her about [[the secret scene]] or [[Snapdragon]]?",
             "Do you tell her about [[the secret: a key]] or the [[view]]?",
             "She asks about\n[[the secret]] again. Do you tell her?\nA) Tell her\nB) Not yet",
+            "Do you tell her about [[place: the secret mill]]?\nA) Tell her\nB) Not yet",
+            "Do you tell her about [[view: the secret | cast: kit]]?",
         ]
         for (ask, block) in asks.flatMap({ ask in blocks.map { (ask, $0) } }) {
             for (after, told) in [("", ""), ("\n\nThunder.", "Thunder."), ("\n[[snap]]", "[[snap]]"),

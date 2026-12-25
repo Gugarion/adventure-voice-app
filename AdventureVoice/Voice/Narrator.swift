@@ -247,66 +247,35 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
 
     /// Reads what has come in, up to brackets that aren't finished yet.
     private func readBuffer() {
-        while let r = buffer.range(of: "[[") {
-            let after = buffer[r.upperBound...]
-            if let close = after.range(of: "]]"),
-               let key = TurnParser.optionsMarker("[[" + String(after[..<close.lowerBound]) + "]]") {
-                // One player's options: read what came before, then say whose they are.
-                let rest = String(after[close.upperBound...])
-                buffer = String(buffer[..<r.lowerBound])
+        while true {
+            switch SpokenMarkers.next(in: buffer) {
+            case .tell:
+                flush(all: false)
+                return
+            case .wait(let before, let rest):
+                buffer = before
+                flush(all: false)
+                buffer += rest
+                return
+            case .goOn(let text):
+                buffer = text
+            case .options(let key, let before, let rest):
+                buffer = before
                 flush(all: true)
                 startOptions(for: key)
                 buffer = rest
                 atLineStart = true
-                continue
-            }
-            if let close = after.range(of: "]]"), isSilentMarker("[[" + String(after[..<close.lowerBound]) + "]]") {
-                buffer = String(buffer[..<r.lowerBound]) + String(after[close.upperBound...])   // never spoken
-                continue
-            }
-            if let close = after.range(of: "]]"), TogetherRules.reconcileMarker("[[" + String(after[..<close.lowerBound]) + "]]") != nil {
-                // A clash between two moves: the line after the marker is read as story.
-                buffer = String(buffer[..<r.lowerBound]) + String(after[close.upperBound...])
-                continue
-            }
-            if let close = after.range(of: "]]"), YourCallRules.marker("[[" + String(after[..<close.lowerBound]) + "]]") != nil {
-                // A check-in: read it out, with its alternatives, so a player listening hears the question.
-                let rest = String(after[close.upperBound...])
-                buffer = String(buffer[..<r.lowerBound])
+            case .yourCall(let before, let rest):
+                buffer = before
                 flush(all: true)
                 buffer = "Your call." + rest
-                continue
-            }
-            let start = after.drop { $0 == " " }.lowercased()
-            let markers = ["options", "your call", "snap", "reconcile", "clock", "interviews", "at stake"]
-            if after.range(of: "]]") == nil,
-               markers.contains(where: { $0.hasPrefix(String(start.prefix($0.count))) || start.hasPrefix($0) }) {
-                flush(all: false)                       // might be an options or check-in marker: wait for the rest
+            case .end(let before):
+                buffer = before
+                muted = true
+                flush(all: true)
                 return
             }
-            let close = after.range(of: "]]")
-            let inside = after[..<(close?.lowerBound ?? after.endIndex)]
-            if !inside.contains(where: { $0 == ":" || $0 == "|" || $0.isNewline }) {
-                guard let close else {
-                    flush(all: false)                   // may be words of the story: wait for the rest
-                    return
-                }
-                buffer = String(buffer[..<r.lowerBound]) + String(inside) + String(after[close.upperBound...])
-                continue
-            }
-            // The scene line is never spoken.
-            buffer = String(buffer[..<r.lowerBound])
-            muted = true
-            flush(all: true)
-            return
         }
-        flush(all: false)
-    }
-
-    /// Markers the app reads but nobody hears: a Snap, a story clock, the start of the interviews, what's at stake.
-    private func isSilentMarker(_ m: String) -> Bool {
-        TurnParser.isSnapMarker(m) || TogetherRules.clockMarker(m) != nil || LobbyRules.isInterviewsMarker(m)
-            || FateCheck.stakesMarker(m) != nil
     }
 
     private func startOptions(for key: String) {
@@ -335,13 +304,17 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     /// Speak a whole block of text at once (used by "repeat").
     func speakAll(_ text: String) {
         stop()
-        let running = asides        // a turn may still be coming in, and be in the middle of a question
-        let hidden = muted          // or of its scene line
+        // A turn may still be coming in, and be in the middle of a marker, a question, its scene line, somebody's
+        // line or a player's options: it goes on from there.
+        let (marker, question, hidden) = (buffer, asides, muted)
+        let line = (speaker, mood, quoteMode, inQuote, atLineStart)
+        let (skipping, owner) = (skippingOptions, optionOwner)
         beginTurn()
         feed(text)
         finishTurn()
-        asides = running
-        muted = hidden
+        (buffer, asides, muted) = (marker, question, hidden)
+        (speaker, mood, quoteMode, inQuote, atLineStart) = line
+        (skippingOptions, optionOwner) = (skipping, owner)
     }
 
     /// Plays one line in a given voice, downloading its model first if needed (used by voice settings).
@@ -378,7 +351,8 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         queue.removeAll()
         ready.removeAll()
         pendingTiming.removeAll()
-        buffer = ""                 // `asides` stays: the rest of a question it holds back may still come in
+        // The rest of a marker or a question may still come in, so an unfinished one stays (as `asides` does).
+        buffer = buffer.range(of: "[[").map { String(buffer[$0.lowerBound...]) } ?? ""
         producing = false
         playing = false
         preparing = nil

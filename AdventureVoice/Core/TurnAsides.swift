@@ -146,7 +146,8 @@ struct TurnAsides {
     }
 
     /// Only the word itself counts, or a longer one with a colon ("asks:"), a bar after it ("[[asks ben | private]]")
-    /// or "private" in them ("[[asks ben, private]]"): "[[asking price]]" and "[[Moments later]]" are the story's.
+    /// or, after "asks", with "private" ("[[asks ben, privately]]"): "[[asking for a private word]]" and
+    /// "[[Moments later]]" are the story's.
     private static func kind(of rest: ArraySlice<Unicode.Scalar>, whole: Bool) -> Kind {
         let letters = rest.prefix { CharacterSet.letters.contains($0) }
         let word = string(letters).lowercased(), after = rest[letters.endIndex...]
@@ -157,14 +158,14 @@ struct TurnAsides {
             if next == ":" { return kind }
             guard let end = after.firstIndex(where: { "|]\n".unicodeScalars.contains($0) }) else { return whole ? .other : .unsure }
             if after[end] == "|" { return kind }
-            guard kind == .ask, after[end] == "]" else { return .other }
+            guard word == "asks" else { return .other }
             let words = string(after[..<end]).lowercased().split { !$0.isLetter }
-            return words.contains("private") ? .ask : .other
+            return words.contains { AskLine.privateWords.contains(String($0)) } ? .ask : .other
         }
         return .other
     }
 
-    /// A scene line may start with any of its parts.
+    /// A scene line may start with any of its parts, but it always holds a scene.
     private static let sceneParts = ["shot", "focus", "cast", "place", "view"]
 
     /// What else the storyteller writes to the app.
@@ -181,12 +182,26 @@ struct TurnAsides {
         for name in markers + sceneParts {
             if start.hasPrefix(name) {
                 guard let next = rest.dropFirst(name.count).first(where: { $0 != " " }) else { return whole ? false : nil }
-                if next == ":" || next == "]" && markers.contains(name) { return true }
+                if markers.contains(name) {
+                    if next == ":" || next == "]" { return true }
+                } else if next == ":" {
+                    return holdsScene(rest, whole: whole)
+                }
             } else if !whole, name.hasPrefix(start) {
                 return nil
             }
         }
         return false
+    }
+
+    /// "[[place: old mill]]" is the question's own; "[[place: mill | scene: the wheel turns]]" is the scene line.
+    private static func holdsScene(_ rest: ArraySlice<Unicode.Scalar>, whole: Bool) -> Bool? {
+        let text = string(rest), close = text.range(of: "]]")
+        if close == nil, !whole { return nil }
+        return text[..<(close?.lowerBound ?? text.endIndex)].split(separator: "|").contains { part in
+            guard let colon = part.firstIndex(of: ":") else { return false }
+            return part[..<colon].trimmingCharacters(in: .whitespaces).lowercased() == "scene"
+        }
     }
 
     /// Where a question's block ends at the latest: at the next brackets that hold a line for the app. Any others
