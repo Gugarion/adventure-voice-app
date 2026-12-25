@@ -308,6 +308,10 @@ struct LayoutGallery: View {
                     } header: {
                         Text("Reference sheet")
                     }
+                    Section("Sheets that didn't come out right") {
+                        SheetFailedRows(hasOlder: true, again: {})
+                        SheetFailedRows(hasOlder: false, again: {})
+                    }
                 }
             } else if screen == .looks {
                 // Look rows (Check every look): reference pictures of every shape beside long and short looks.
@@ -318,6 +322,8 @@ struct LayoutGallery: View {
                                 picture: Self.sample(.sheet))
                         LookRow(name: "The Old King", look: Self.crown, painting: true, picture: Self.sample(.missing))
                         LookRow(name: "Wren", look: "A small girl in a patched red coat.")
+                        LookRow(name: "Tomas Reed", look: "A stooped ferryman in a tarred coat.", failed: true,
+                                picture: Self.sample(.sheet))
                     }
                     Section("Peoples and creatures") {
                         LookRow(name: "Tidewalker", kindLine: "One of the Drowned",

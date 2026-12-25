@@ -591,6 +591,7 @@ struct MyPCSettings: View {
                         .lineLimit(3...8).font(.caption.monospaced())
                 } else {
                     Toggle("Paint character reference sheets automatically", isOn: $s.autoSheets)
+                    Toggle("Check sheet backgrounds", isOn: $s.checkSheets)
                 }
                 Toggle("Use the free web generator when the PC is off", isOn: $s.comfyFallbackWeb)
                 Button {
@@ -603,6 +604,10 @@ struct MyPCSettings: View {
                 }
                 .disabled(checkingPC || s.comfyBaseURL == nil)
                 if let pcCheck { Text(pcCheck).font(.caption).foregroundStyle(.secondary) }
+            } footer: {
+                if s.comfyPreset != .custom {
+                    Text("A character sheet from your PC that doesn't have a plain background is painted again, twice at most. Pictures painted on this phone aren't checked.")
+                }
             }
         }
         .navigationTitle("Pictures on my PC")

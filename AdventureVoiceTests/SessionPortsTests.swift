@@ -244,6 +244,42 @@ final class SessionPortsTests: XCTestCase {
         session.staleSheets = []
     }
 
+    /// A sheet that failed the picture check every time isn't painted again at the next start, until its look changes.
+    func testAFailedSheetIsRememberedUntilItsLookChanges() {
+        let session = makeSession()
+        saveLooks(session, [["key": "kit", "kind": "character", "name": "Kit", "look": "a thin squire"]])
+        XCTAssertNil(session.failedSheet("kit"))
+        session.noteFailedSheet("kit", layer: nil)
+        XCTAssertNotNil(session.failedSheet("kit"))
+        XCTAssertNil(session.failedSheet("kit", layer: "fever"), "a change's sheet counts by itself")
+        let again = reopened(session)
+        again.loadFailedSheets()
+        XCTAssertNotNil(again.failedSheet("kit"))
+        saveLooks(again, [["key": "kit", "kind": "character", "name": "Kit", "look": "a stout squire"]])
+        XCTAssertNil(again.failedSheet("kit"))
+        again.loadFailedSheets()
+        XCTAssertEqual(store.failedSheets(for: again.story), [], "and nothing of it stays behind")
+    }
+
+    /// A change's own sheet is edited from the look's sheet, so its failure counts only while both stay the same.
+    func testAChangesFailedSheetFollowsBothPictures() {
+        let session = makeSession()
+        saveLooks(session, [["key": "kit", "kind": "character", "name": "Kit", "look": "a thin squire"]])
+        guard let i = session.visualGuide.entries.firstIndex(where: { $0.key == "kit" }) else { return XCTFail("no look") }
+        session.visualGuide.entries[i].layers = [LookLayer(id: "fever", label: "Fever", type: .curse, start: StoryMoment(chapter: 1),
+                                                           paint: .onTop, text: "pale and sweating")]
+        session.noteFailedSheet("kit", layer: "fever")
+        XCTAssertNotNil(session.failedSheet("kit", layer: "fever"))
+        XCTAssertNil(session.failedSheet("kit"), "the look's own sheet is fine")
+        session.visualGuide.entries[i].referenceImage = "sheet-new.png"
+        XCTAssertNil(session.failedSheet("kit", layer: "fever"), "there's a new sheet to edit it from")
+        session.visualGuide.entries[i].referenceImage = nil
+        XCTAssertNotNil(session.failedSheet("kit", layer: "fever"))
+        session.forgetFailedSheet("kit", layer: "fever")
+        XCTAssertNil(session.failedSheet("kit", layer: "fever"), "asked for again")
+        XCTAssertEqual(store.failedSheets(for: session.story), [])
+    }
+
     /// A design taken off a name comes off its world entry too: pictures follow the world's links, so one left behind
     /// kept painting the design.
     func testADesignTakenOffIsNoLongerPainted() {

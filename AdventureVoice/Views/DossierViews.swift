@@ -9,6 +9,7 @@ struct DossierChangesSection: View {
     @ObservedObject var session: GameSession
     let entry: VisualEntry
     @Binding var adding: Bool
+    @Environment(\.windows) private var windows
 
     var body: some View {
         let current = session.visualGuide.entry(entry.key)
@@ -21,6 +22,9 @@ struct DossierChangesSection: View {
                     Text("\(l.type.label), \(l.lasts.label.lowercased()). \(DossierRules.span(l)).")
                         .font(.caption2).foregroundStyle(.secondary)
                     if let words = Self.words(l) { Text(words).font(.caption) }
+                    if session.sheetFailed(entry.key, layer: l.id) {
+                        Text("Its picture didn't come out right.").font(.caption.bold()).foregroundStyle(.theme(.alert))
+                    }
                 }
                 .rowActions(l.label, actions(l, now: now))
             }
@@ -34,9 +38,16 @@ struct DossierChangesSection: View {
         }
     }
 
-    /// End now and Make it lasting while a change applies and has no end yet; Remove always.
+    /// Paint again after a failed sheet; End now and Make it lasting while a change applies and has no end yet;
+    /// Remove always.
     private func actions(_ l: LookLayer, now: StoryMoment) -> [RowAction] {
         var out: [RowAction] = []
+        if session.sheetFailed(entry.key, layer: l.id) {
+            out.append(RowAction(title: "Paint again", systemImage: "paintbrush") {
+                if session.phoneHoldsPictures { return windows.explainHeld(.pictures) }
+                session.paintAgain(entry.key, layer: l.id)
+            })
+        }
         if l.applies(at: now) && l.end == nil && l.lasts != .permanent {
             out.append(RowAction(title: "End now", systemImage: "stop.circle") { session.endLayer(l.id, on: entry.key) })
             out.append(RowAction(title: "Make it lasting", systemImage: "pin") { session.makeLayerPermanent(l.id, on: entry.key) })

@@ -314,6 +314,7 @@ final class GameSession: ObservableObject {
     @Published var redrawOffer: RedrawOffer?   // "N pictures show X. Redraw?" for the host (LookChanges.swift)
     @Published var sheetDrafts: [String: SheetDraft] = [:]   // new sheets the host compares before use (SheetFixes.swift)
     @Published var fixingSheets: Set<String> = []             // fixes the asking model is reading the sheet for
+    @Published var failedSheets: [FailedSheet] = []           // sheets that failed the picture check (FailedSheets.swift)
     var reimagining: Set<String> = []          // looks a player asked to fix: the DM's next change brings the redraw card
     @Published var wakingPC = false           // the PC helper is starting ComfyUI
     @Published var pcUnreachable = false      // the last try couldn't reach the PC: pictures wait for it (PCReachRules)
@@ -405,6 +406,7 @@ final class GameSession: ObservableObject {
         narrator.readOptions = settings.readOptions
         pictures.collectFinished()
         pictures.loadSheetDrafts()
+        loadFailedSheets()
         pictures.makeMissingSheets()
         if party.skipVote != nil { updateParty { $0.skipVote = nil } }   // a vote left open when the story closed
         tidyOptionReactions()
