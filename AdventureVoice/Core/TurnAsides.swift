@@ -146,8 +146,8 @@ struct TurnAsides {
     }
 
     /// Only the word itself counts, or a longer one with a colon ("asks:"), a bar after it ("[[asks ben | private]]")
-    /// or, after "asks", with "private" ("[[asks ben, privately]]"): "[[asking for a private word]]" and
-    /// "[[Moments later]]" are the story's.
+    /// or one that says it's private: "[[asking ben, private]]", "[[asks ben privately]]". "[[asking for a private
+    /// word]]" and "[[Moments later]]" are the story's.
     private static func kind(of rest: ArraySlice<Unicode.Scalar>, whole: Bool) -> Kind {
         let letters = rest.prefix { CharacterSet.letters.contains($0) }
         let word = string(letters).lowercased(), after = rest[letters.endIndex...]
@@ -158,9 +158,14 @@ struct TurnAsides {
             if next == ":" { return kind }
             guard let end = after.firstIndex(where: { "|]\n".unicodeScalars.contains($0) }) else { return whole ? .other : .unsure }
             if after[end] == "|" { return kind }
-            guard word == "asks" else { return .other }
-            let words = string(after[..<end]).lowercased().split { !$0.isLetter }
-            return words.contains { AskLine.privateWords.contains(String($0)) } ? .ask : .other
+            guard kind == .ask else { return .other }
+            let parts = string(after[..<end]).lowercased().split(omittingEmptySubsequences: false) { ",:".contains($0) }
+                .map { $0.split { !$0.isLetter }.map(String.init) }
+            if parts.count > 1, parts.contains(where: {     // "secret in hand" is no such word
+                $0.first?.hasPrefix("private") == true || AskLine.isJustPrivate($0)
+            }) { return .ask }
+            let words = parts.joined()
+            return words.last == "privately" || (word == "asks" && words.contains { $0.hasPrefix("private") }) ? .ask : .other
         }
         return .other
     }
@@ -200,7 +205,7 @@ struct TurnAsides {
         if close == nil, !whole { return nil }
         return text[..<(close?.lowerBound ?? text.endIndex)].split(separator: "|").contains { part in
             guard let colon = part.firstIndex(of: ":") else { return false }
-            return part[..<colon].trimmingCharacters(in: .whitespaces).lowercased() == "scene"
+            return part[..<colon].trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "scene"
         }
     }
 

@@ -108,10 +108,57 @@ final class QuestionTests: XCTestCase {
     // MARK: Private
 
     func testPrivateAmongTheNamesCounts() {
-        for header in ["ben, private", "private, ben", "ben, {private}", "ben, privately", "ben privately", "privately, ben"] {
+        for header in ["ben, private", "private, ben", "ben, {private}", "ben, privately", "ben privately", "privately, ben",
+                       "ben, private.", "ben, (private)", "ben (private)", "ben, private only", "ben {private}", "ben, secret",
+                       "privately: ben"] {
             let asked = TurnParser.parse("[[ask: \(header)]] Go?").questions
             XCTAssertEqual(asked, [AskLine(players: ["ben"], text: "Go?", isPrivate: true)], header)
         }
+        for line in ["[[ask: ben, tess (private)]]", "[[ask: ben, tess {private}]]", "[[ask privately: ben, tess]]",
+                     "[[asking ben, tess, private]]", "[[asked privately: ben, tess]]"] {
+            XCTAssertEqual(TurnParser.parse(line + " Go?").questions,
+                           [AskLine(players: ["ben", "tess"], text: "Go?", isPrivate: true)], line)
+        }
+        XCTAssertEqual(TurnParser.parse("[[ask: ben, ben (private)]] Go?").questions,
+                       [AskLine(players: ["ben"], text: "Go?", isPrivate: true)])
+        XCTAssertEqual(TurnParser.parse("[[ask: private jones]] Go?").questions,
+                       [AskLine(players: ["private jones"], text: "Go?", isPrivate: true)])
+    }
+
+    /// Any form of the word before a name and "private" is a question, so nothing of it is told.
+    func testAPrivateQuestionIsNeverTakenForStory() {
+        for line in ["[[asking ben, private]]", "[[asked ben, private]]", "[[asking ben, (private)]]", "[[asks ben, secret]]",
+                     "[[asks ben privately]]", "[[asking ben privately]]"] {
+            let text = "Rain.\n" + line + " Do you tell her?\nA) Yes\nB) No"
+            let turn = TurnAsides(text)
+            XCTAssertEqual(turn.questions.map(\.isPrivate), [true], line)
+            XCTAssertFalse(turn.story.contains("tell her"), line)
+            for size in 1...4 { XCTAssertFalse(AsideFilter.all(text, by: size).contains("tell her"), "\(line) in pieces of \(size)") }
+        }
+    }
+
+    func testWordsOfTheStoryAreNoPrivateQuestion() {
+        for line in ["[[asks Ben, secret in hand]]", "[[asking for a private word]]", "[[asked, in secret tones]]"] {
+            let turn = TurnAsides("She " + line + " and waits.")
+            XCTAssertEqual(turn.questions, [], line)
+            XCTAssertTrue(turn.story.contains("and waits"), line)
+        }
+    }
+
+    func testPrivateAfterTheOtherwiseCounts() {
+        for end in [", private", ", privately.", " (private)"] {
+            XCTAssertEqual(TurnParser.parse("[[ask: ben | otherwise: you say nothing\(end)]] Go?").questions,
+                           [AskLine(players: ["ben"], text: "Go?", otherwise: "you say nothing", isPrivate: true)], end)
+        }
+        XCTAssertEqual(TurnParser.parse("[[ask: ben | otherwise: you keep it private]] Go?").questions,
+                       [AskLine(players: ["ben"], text: "Go?", otherwise: "you keep it private")])
+    }
+
+    /// A scene line broken over two lines is still the scene line, not the question's words.
+    func testABrokenSceneLineEndsAQuestion() {
+        let turn = TurnAsides("[[ask: ben]] Go?\n[[shot: wide |\nscene: a road]]")
+        XCTAssertEqual(turn.questions, [AskLine(players: ["ben"], text: "Go?")])
+        XCTAssertTrue(turn.story.contains("scene: a road"))
     }
 
     /// However the storyteller breaks the lines, nothing of a private block is told, whole or in pieces.

@@ -303,16 +303,17 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
 
     /// Speak a whole block of text at once (used by "repeat").
     func speakAll(_ text: String) {
+        // A turn may still be coming in, and be in the middle of a sentence, a marker, a question, its scene line,
+        // somebody's line or a player's options: it goes on from there.
+        let unread = buffer
         stop()
-        // A turn may still be coming in, and be in the middle of a marker, a question, its scene line, somebody's
-        // line or a player's options: it goes on from there.
-        let (marker, question, hidden) = (buffer, asides, muted)
+        let (question, hidden) = (asides, muted)
         let line = (speaker, mood, quoteMode, inQuote, atLineStart)
         let (skipping, owner) = (skippingOptions, optionOwner)
         beginTurn()
         feed(text)
         finishTurn()
-        (buffer, asides, muted) = (marker, question, hidden)
+        (buffer, asides, muted) = (unread, question, hidden)
         (speaker, mood, quoteMode, inQuote, atLineStart) = line
         (skippingOptions, optionOwner) = (skipping, owner)
     }

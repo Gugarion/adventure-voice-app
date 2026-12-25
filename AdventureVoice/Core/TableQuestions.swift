@@ -36,17 +36,17 @@ struct AskLine: Hashable {
         players = Self.keys(parts.first ?? "")
         for part in parts.dropFirst() where !part.isEmpty {
             if let words = Self.value(of: part, "otherwise") {
-                let plain = Self.plain(words.hasSuffix(".") ? String(words.dropLast()) : words)
+                let said = Self.withoutPrivate(words, at: ",(")
+                if said.isPrivate { isPrivate = true }
+                let plain = Self.plain(said.left.hasSuffix(".") ? String(said.left.dropLast()) : said.left)
                 otherwise = plain.isEmpty ? nil : plain
             } else {
                 isPrivate = true                                // "private", or a word nobody knows: rather too private
             }
         }
-        for (i, name) in players.enumerated().reversed() {      // "ben, private" and "ben privately"
-            guard let word = Self.privateWords.first(where: { name == $0 || name.hasSuffix(" " + $0) }) else { continue }
+        if players.contains(where: { Self.saysPrivate($0) }) {      // "ben, private" and "ben privately"
             isPrivate = true
-            players[i] = Self.key(String(name.dropLast(word.count)))
-            if players[i].isEmpty { players.remove(at: i) }
+            players = Self.keys(players.map { Self.withoutPrivate($0, at: " (:").left }.joined(separator: ","))
         }
         var asked: [String] = [], inAnswer = false
         for (i, part) in tail.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).enumerated() {
@@ -68,7 +68,32 @@ struct AskLine: Hashable {
 
     // MARK: Reading what's inside the brackets (the moment line's too)
 
-    static let privateWords = ["private", "privately"]
+    static let privateWords = ["private", "privately", "secret", "secretly"]
+
+    private static func words(_ s: some StringProtocol) -> [String] { s.lowercased().split { !$0.isLetter }.map(String.init) }
+
+    /// Whether the word is in there anywhere. Someone called "Private Jones" gets every question in private: rather
+    /// that than one read out to the table.
+    private static func saysPrivate(_ s: String) -> Bool { words(s).contains { privateWords.contains($0) } }
+
+    /// "private" or "private only", with nothing else to it.
+    static func isJustPrivate(_ words: [String]) -> Bool {
+        words.contains { privateWords.contains($0) } && words.allSatisfy { privateWords.contains($0) || $0 == "only" }
+    }
+
+    /// "ben privately", "tess (private)", "private only", "privately: ben" and "you say nothing, private" without the
+    /// word, which stands at either end, past one of the `marks`. In "private jones" it's a name.
+    private static func withoutPrivate(_ s: String, at marks: String) -> (left: String, isPrivate: Bool) {
+        func isJustThat(_ part: some StringProtocol) -> Bool { isJustPrivate(words(part)) }
+        if marks.contains(" "), isJustThat(s) { return ("", true) }
+        if marks.contains(":"), let colon = s.firstIndex(of: ":"), isJustThat(s[..<colon]) {
+            return (String(s[s.index(after: colon)...]), true)
+        }
+        if let mark = s.indices.first(where: { marks.contains(s[$0]) && isJustThat(s[$0...]) }) {
+            return (String(s[..<mark]), true)
+        }
+        return (s, false)
+    }
 
     /// "ask: ben | private" as ["ben", "private"].
     static func parts(_ header: String, after word: String) -> [String] {

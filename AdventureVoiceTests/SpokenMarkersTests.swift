@@ -72,6 +72,13 @@ final class SpokenMarkersTests: XCTestCase {
             ("Rain.\n[[shot: wide | scene: a road.]]", "Rain.\n"),
             ("You take [[the key. All of it]] and run.", "You take the key. All of it and run."),
             ("Rain.\n[[clock: 3 min. le", "Rain.\n"),
+            ("Rain.\n[[ Scene 1: a road.]]\nThunder.", "Rain.\n"),
+            ("Rain. [[Beware: wolves]] Thunder.", "Rain. Beware: wolves Thunder."),
+            ("You take [[the key] and run.\nMore.\n[[scene: a road]]", "You take the key] and run.\nMore.\n"),
+            ("Rain.\n[[clock: 3 min. left\nThunder.\n[[scene: a road]]", "Rain.\n\nThunder.\n"),
+            ("Rain.\n[[clock: whenever]]\nThunder.", "Rain.\n\nThunder."),
+            ("Rain.\n[[options]]\nA) Take it", "Rain.\n\nA) Take it"),
+            ("Rain.\n[[options: kit\nA) Take it\n[[scene: a road]]", "Rain.\n"),
         ]
         for (text, expected) in cases {
             for size in [1, 2, 3, 5, 9, 1000] { XCTAssertEqual(told(text, by: size), expected, "\(text) in pieces of \(size)") }
