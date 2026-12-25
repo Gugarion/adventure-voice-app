@@ -701,11 +701,12 @@ extension GameSession {
             guard let e = visualGuide.entry(key), !sheetsTried.contains(key), !sheetFailed(key) else { continue }
             // On the PC a people gets its line-up when it has none painted from its look now, unless the host
             // picked its picture (a "kind-" file). A creature's turnaround is its sheet: painted like one, when it
-            // has none or its look changed (a sheet the host already has is kept).
+            // has none (a line-up from when it was filed as a people isn't one) or its look changed (a sheet the
+            // host already has is kept).
             if paintsPlates, e.kind == KindRules.kind, let role = PlateRules.autoRole(for: e, guide: visualGuide.entries, world: world) {
                 let wanted = role == .lineup
                     ? PlateRules.usable(.lineup, of: e) == nil && !(e.referenceImage?.hasPrefix(Self.kindPicturePrefix) ?? false)
-                    : e.referenceImage == nil || staleSheets.contains(key)
+                    : PlateRules.sceneReference(e.referenceImage, of: e) == nil || staleSheets.contains(key)
                 guard wanted else { continue }
                 sheetsTried.insert(key)
                 queuePlate(key, role: role)

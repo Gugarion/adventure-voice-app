@@ -266,7 +266,11 @@ enum WorldRules {
             }
             if let a = p.aliases { e.aliases = Array(Set(e.aliases + a.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty })).sorted() }
             // A kind of beings can be put right later: an older story's were all taken for peoples, its wolves too.
-            if let k = p.kind, isNew || (Self.beings.contains(k) && Self.beings.contains(e.kind)) { e.kind = k }
+            if let k = p.kind, k != e.kind {
+                if isNew || (Self.beings.contains(k) && Self.beings.contains(e.kind)) { e.kind = k } else {
+                    issues.append(Issue(id: id, message: "\(e.name) stays a \(e.kind.rawValue): only people and creature can be changed into each other."))
+                }
+            }
             if let c = p.common { e.common = c }
             // Shown to the table before anyone had a version of their own: it stays the whole table's.
             if e.tableKnows, !(p.knownBy ?? []).isEmpty { e.audience = .all }

@@ -79,20 +79,20 @@ extension GameSession {
         }
     }
 
-    /// Whether the sheet surely shows a person rather than an animal: someone without a kind, a human, or one of a kind
-    /// the world's record calls a people, and nobody whose page says creature or whose look has paws, hooves or talons.
-    /// (A kind of animals can have traits that vary, and only made-up kinds need an entry: a plain wolf at someone's
-    /// side has no kind at all.) When in doubt it's an animal: its sheet is painted anew, where an edit could leave it
-    /// without its hind legs in every scene.
+    /// Whether the sheet shows a person, whose background can be edited (`SheetSubject`). A change that gives someone
+    /// a whole other body may give them an animal's.
     private func showsAPerson(_ job: PendingArt) -> Bool {
-        guard job.plate == nil, let e = job.key.flatMap({ visualGuide.entry($0) }) else { return false }
-        if let id = job.layer, let paint = e.layers?.first(where: { $0.id == id })?.paint,
-           paint == .replace || paint == .restated { return false }      // a whole new body, perhaps an animal's
-        let kind = e.kind == KindRules.kind ? e : visualGuide.kind(of: e)
-        guard NamePages.entry(for: e, in: world)?.kind != .creature, !CharacterPhotoRules.hasAnimalFeet(e.look),
-              !CharacterPhotoRules.hasAnimalFeet(kind?.look ?? "") else { return false }
-        guard let kind else { return e.kind == "character" && e.species.map(KindRules.isHuman) ?? true }
-        return KindRules.isHuman(kind.name) || NamePages.entry(for: kind, in: world)?.kind == .people
+        guard job.plate == nil, let e = job.key.flatMap({ visualGuide.entry($0) }),
+              e.kind == "character" || e.kind == KindRules.kind else { return false }
+        let change = job.layer.flatMap { id in e.layers?.first { $0.id == id } }
+        if change?.paint == .replace { return false }
+        var subject = SheetSubject(look: e.look, page: NamePages.entry(for: e, in: world)?.kind)
+        if change?.paint == .restated, let text = change?.text { subject.look = text }
+        if let kind = e.kind == KindRules.kind ? e : visualGuide.kind(of: e) {
+            subject.kind = .init(name: kind.name, look: kind.look, mustShow: kind.card?.mustShow ?? [],
+                                 page: NamePages.entry(for: kind, in: world)?.kind)
+        } else if let named = e.species { subject.kind = .init(name: named) }
+        return subject.isPerson
     }
 
     /// Whether another job paints the same picture from the words of now, or hasn't started yet and will.

@@ -343,6 +343,7 @@ final class SessionPortsTests: XCTestCase {
                 LookLayer(id: "old", label: "Older", start: StoryMoment(chapter: 1), paint: .swap, text: "white hair"),
                 LookLayer(id: "bear", label: "A bear", start: StoryMoment(chapter: 1), paint: .replace, text: "a brown bear"),
                 LookLayer(id: "owl", label: "An owl", start: StoryMoment(chapter: 1), paint: .restated, text: "a barn owl"),
+                LookLayer(id: "elder", label: "Old", start: StoryMoment(chapter: 1), paint: .restated, text: "an old squire with white hair"),
             ]
         }
         // The storyteller is asked what members differ in for animals too, so that doesn't make them a people.
@@ -369,6 +370,7 @@ final class SessionPortsTests: XCTestCase {
         XCTAssertEqual(isEdited("kit"), true, "a human")
         XCTAssertEqual(isEdited("kit", layer: "bear"), false)
         XCTAssertEqual(isEdited("kit", layer: "owl"), false, "an older story's new look can be an animal too")
+        XCTAssertEqual(isEdited("kit", layer: "elder"), true, "or the same person")
         guard let kit = session.visualGuide.entries.firstIndex(where: { $0.key == "kit" }) else { return XCTFail("no kit") }
         session.visualGuide.entries[kit].species = "moor-cat"
         XCTAssertEqual(isEdited("kit"), false, "a kind the story has no look of")
@@ -379,16 +381,17 @@ final class SessionPortsTests: XCTestCase {
         // Only made-up kinds need an entry, so a plain animal has none.
         session.visualGuide.entries[kit].look = "a lean dog with muddy paws"
         XCTAssertEqual(isEdited("kit"), false, "an animal by its feet")
-        session.visualGuide.entries[kit].look = "a lean dog"
+        session.visualGuide.entries[kit].look = "lean and quiet"
+        XCTAssertEqual(isEdited("kit"), true)
         session.updateWorld([WorldRules.Patch(id: "kit", kind: .creature, name: "Kit", known: "Follows the boats.")], by: .dm)
         XCTAssertEqual(isEdited("kit"), false, "an animal by its page")
         // An older story's kinds were all taken for peoples. The storyteller can put that right.
         session.updateWorld([WorldRules.Patch(id: "fen-wolf", kind: .people, name: "Fen wolf", known: "They hunt at dusk.")], by: .dm)
-        XCTAssertEqual(isEdited("grey"), true)
-        session.updateWorld([WorldRules.Patch(id: "fen-wolf", kind: .creature, name: "Fen wolf")], by: .dm)
-        XCTAssertEqual(isEdited("grey"), false, "with its page put right")
-        session.updateWorld([WorldRules.Patch(id: "fen-wolf", kind: .place, name: "Fen wolf")], by: .dm)
-        XCTAssertEqual(session.world.entry("fen-wolf")?.kind, .creature, "no other kind can change")
+        XCTAssertEqual(isEdited("grey"), false, "their words say what they are")
+        session.updateWorld([WorldRules.Patch(id: "marsh-folk", kind: .creature, name: "Marsh folk")], by: .dm)
+        XCTAssertEqual(isEdited("sedge"), false, "with its page put right")
+        session.updateWorld([WorldRules.Patch(id: "marsh-folk", kind: .place, name: "Marsh folk")], by: .dm)
+        XCTAssertEqual(session.world.entry("marsh-folk")?.kind, .creature, "no other kind can change")
     }
 
     /// A failed sheet nobody needs any more is let go without a word.
