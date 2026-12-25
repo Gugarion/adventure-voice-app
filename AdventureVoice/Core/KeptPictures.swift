@@ -49,7 +49,8 @@ enum KeptPictures {
         let named = byID(pictures)
         let first = pictures.filter { $0.chapter == chapter }.compactMap(\.turn).min() ?? .max
         return settle(kept) { k in
-            if let p = named[k.id] { return k.placed(like: p) }
+            // One listed without a place (the picture a look was taken from, or by an older host) keeps the one it had.
+            if let p = named[k.id] { return p.chapter == nil ? k : k.placed(like: p) }
             guard k.isScene, let turn, let c = k.chapter else { return k }
             if let written, k.saved > written { return k }
             guard let t = k.turn else { return covers.contains(k.id) ? k : nil }
@@ -57,20 +58,23 @@ enum KeptPictures {
         }
     }
 
-    /// The kept pictures after a finished chapter's page: the chapter's pictures are the ones on its page.
-    static func settle(_ kept: [KeptPicture], page: TableChapter) -> Settled {
+    /// The kept pictures after a finished chapter's page: the chapter's pictures are the ones on its page. `written`:
+    /// as above, for a page from iCloud.
+    static func settle(_ kept: [KeptPicture], page: TableChapter, written: Date? = nil) -> Settled {
         let named = byID(page.pictures)
         return settle(kept) { k in
             if let p = named[k.id] { return k.placed(like: p) }
+            if let written, k.saved > written { return k }
             return k.isScene && k.chapter == page.page.chapter ? nil : k
         }
     }
 
-    /// The kept pages of chapters that aren't finished any more. An older host doesn't say, so they stay.
-    static func steppedPast(_ pages: [Int], rows: [ChapterPages.Row]?) -> [Int] {
+    /// The kept pages of chapters that aren't finished any more. An older host doesn't say, so they stay, and so does
+    /// one that is newer than what iCloud says (`written`). `pages`: when each was so at the host's.
+    static func steppedPast(_ pages: [Int: Date], rows: [ChapterPages.Row]?, written: Date? = nil) -> [Int] {
         guard let rows else { return [] }
         let finished = Set(rows.filter { !$0.now }.map(\.number))
-        return pages.filter { !finished.contains($0) }.sorted()
+        return pages.filter { !finished.contains($0.key) && $0.value <= written ?? .distantFuture }.keys.sorted()
     }
 
     private static func settle(_ kept: [KeptPicture], _ place: (KeptPicture) -> KeptPicture?) -> Settled {

@@ -720,17 +720,20 @@ struct LayoutGallery: View {
                                mode: .narrative, spotlight: nil, reaction: nil, you: me, yourMove: nil, skipVote: nil)
         state.canPaint = true
         state.picturesOn = true
+        func keep(_ picture: TablePicture, _ kind: Sample) {
+            guard let jpeg = try? Data(contentsOf: LayoutGallery.sample(kind)) else { return }
+            TablePictures.save(jpeg, for: picture, caption: nil, at: Date(), story: story)
+        }
         for (entry, kind) in [Sample.square, .scene].enumerated() {
             let picture = TablePicture(id: "gallery-joined-\(entry)", entry: entry)
-            let url = TablePictures.url(picture.id, story: story)
-            try? FileManager.default.copyItem(at: LayoutGallery.sample(kind), to: url)
+            keep(picture, kind)
             state.pictures.append(picture)
         }
         state.speakers = PlayStageSample.speakers
         var sheet = TablePicture(id: "gallery-joined-sheet")
         sheet.key = "mira"
         sheet.sheet = true
-        try? FileManager.default.copyItem(at: LayoutGallery.sample(.sheet), to: TablePictures.url(sheet.id, story: story))
+        keep(sheet, .sheet)
         state.pictures.append(sheet)
         g.state = state
         return g

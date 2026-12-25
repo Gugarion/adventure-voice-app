@@ -89,7 +89,7 @@ final class WindowRulesTests: XCTestCase {
         guard matches(rootView, view) else { return "it's on `\(view.prefix(40))`, not the root of a screen" }
         guard var e = opener(lines, before: r, indent: indent(lines[r].text)) else { return "no body found around it" }
         let stack = trimmed(lines[e].text)
-        if ["NavigationStack", "CodexStack"].contains(where: { stack.hasPrefix($0) }),
+        if ["NavigationStack", "CodexStack", "GuestCodexStack"].contains(where: { stack.hasPrefix($0) }),
            let outer = opener(lines, before: e, indent: indent(lines[e].text)) { e = outer }
         let enclosing = trimmed(lines[e].text)
         guard enclosing.hasPrefix("var body: some View {") || enclosing.hasPrefix("func body(content: Content) -> some View {") else {

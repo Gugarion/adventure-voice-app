@@ -78,21 +78,24 @@ extension GameSession {
             ChapterPages.read(number, of: story, store: store, names: names, maySee: maySee)
         }.value
         guard self.story.id == story.id, let page = chapterPage(number, reading: reading, names: names, maySee: maySee), !page.now else { return nil }
-        return tableCopy(of: page, names: names, cards: cards)
+        return tableCopy(of: page, names: names, ids: cardIDs(of: looks(for: cards), among: cards))
     }
 
     /// Everything a finished chapter's page for the whole table hangs on besides its words, which stay as they are once
     /// it's finished. While these are the same, so is the page: a look at them costs far less than reading the chapter.
     func chapterMarks(cards: [WorldCard]) -> [Int: TableChapter] {
-        let names = tableSpeakers, told = storySoFar
+        let names = tableSpeakers, told = storySoFar, ids = cardIDs(of: looks(for: cards), among: cards)
         return finishedChapters.reduce(into: [:]) { out, n in
             guard let page = ChapterPages.page(n, chapter: story.chapter, complete: story.chapterComplete, pictures: illustrations,
                                                storySoFar: told, maySee: tableMaySee) else { return }
-            out[n] = TableChapter(page: tableCopy(of: page, names: names, cards: cards).page, speakers: names, shows: shows(on: page, cards: cards))
+            var mark = tableCopy(of: page, names: names, ids: ids)
+            mark.speakers = names
+            out[n] = mark
         }
     }
 
-    private func tableCopy(of page: ChapterPages.Page, names: [String: String], cards: [WorldCard]) -> TableChapter {
+    /// `ids`: the reader's cards, by look (cardIDs).
+    private func tableCopy(of page: ChapterPages.Page, names: [String: String], ids: [String: String]) -> TableChapter {
         var copy = page
         copy.cover = page.cover.map(Self.pictureID)
         copy.scenes = page.scenes.map { ChapterPages.Scene(turn: $0.turn, file: Self.pictureID($0.file), words: $0.words) }
@@ -102,11 +105,11 @@ extension GameSession {
         }
         let heard = Set(page.scenes.flatMap { $0.words?.speech ?? [] }.map(\.key))
         let speakers = names.filter { heard.contains($0.key) }
-        return TableChapter(page: copy, speakers: speakers.isEmpty ? nil : speakers, shows: shows(on: page, cards: cards))
+        return TableChapter(page: copy, speakers: speakers.isEmpty ? nil : speakers, shows: shows(on: page, ids: ids))
     }
 
-    private func shows(on page: ChapterPages.Page, cards: [WorldCard]) -> [String: [String]]? {
-        let ids = cardIDs(of: looks(for: cards), among: cards), files = Set(page.scenes.map(\.file))
+    private func shows(on page: ChapterPages.Page, ids: [String: String]) -> [String: [String]]? {
+        let files = Set(page.scenes.map(\.file))
         let out = illustrations.filter { files.contains($0.file) }
             .reduce(into: [String: [String]]()) { out, p in out[Self.pictureID(p.file)] = Self.cards(in: p, ids) }
         return out.isEmpty ? nil : out

@@ -3,6 +3,9 @@ import Foundation
 /// A chapter's page, in the Codex and from Home: its cover, what happened, each picture with the words it was painted
 /// for, the choices made and the highlights. Made from the conversation as play showed it and the pictures in use. Nothing here is
 /// stored, so a page can't outlive what it shows, and it can't say more than play did.
+///
+/// Joined phones get a finished chapter's page as it is here (TableChapter) and keep it. A phone may have a page from an
+/// older host, or be the older one, so what these types have stays, and anything new in them is optional.
 enum ChapterPages {
     typealias Turn = RepaintRules.Turn
     /// Whether the person holding the phone may see a turn. Every turn and picture on a page passes it, so whoever

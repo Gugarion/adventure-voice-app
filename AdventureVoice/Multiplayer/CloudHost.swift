@@ -83,6 +83,7 @@ final class CloudHost: ObservableObject {
     private var sharedPictures: Set<String>?        // pictures already in the table's images
     private var sharedVoices: Set<String>?          // voice clips already in the table's voices
     private var voiceShareTries = FetchTries(retryAfter: 60, maxTries: .max)   // clips that couldn't be made wait a minute
+    private var chapterShareTries = FetchTries(retryAfter: 60, maxTries: .max) // and so do pages that couldn't be made or written
     private var toldUnreadable = false, toldJoiner = false
 
     var isConnected: Bool { iCloud != nil }
@@ -111,6 +112,7 @@ final class CloudHost: ObservableObject {
         sharedVoices = nil
         sharedChapters = nil
         madeChapters = [:]
+        chapterShareTries.reset()
         iCloud = nil
         name = nil
     }
@@ -207,7 +209,7 @@ final class CloudHost: ObservableObject {
         var shared = sharedPictures ?? []
         var sent = 0
         for p in pictures where !shared.contains(p.id) && sent < 3 {
-            guard let jpeg = s.tablePictureData(p.id), let data = TableCodec.encode(SharedPicture(jpeg: jpeg)) else { continue }
+            guard let jpeg = await s.tablePictureData(p.id), let data = TableCodec.encode(SharedPicture(jpeg: jpeg)) else { continue }
             await iCloud.write("\(story)/images/\(p.id).json", data)
             shared.insert(p.id)
             sent += 1
@@ -228,14 +230,15 @@ final class CloudHost: ObservableObject {
         // Everyone at the table can read them, so they say what the whole table knows.
         let cards = s.worldCards(for: nil), marks = s.chapterMarks(cards: cards)
         var made = madeChapters.filter { marks[$0.key] == $0.value.mark }
-        for n in marks.keys.filter({ made[$0] == nil }).sorted().prefix(2) {
-            guard let mark = marks[n], let page = await s.tableChapter(n, cards: cards), let data = TableCodec.encode(page) else { continue }
+        for due in chapterShareTries.next(from: marks.keys.filter { made[$0] == nil }.sorted().map { "\($0)" }, limit: 2) {
+            guard let n = Int(due), let mark = marks[n], let page = await s.tableChapter(n, cards: cards), let data = TableCodec.encode(page) else { continue }
             let file = CloudRules.chapterFile(n, data)
             if !shared.contains(file) {
-                guard await iCloud.write("\(story)/chapters/\(file)", data) else { continue }       // tried again next time
+                guard await iCloud.write("\(story)/chapters/\(file)", data) else { continue }
                 shared.insert(file)
             }
             made[n] = (mark, file)
+            chapterShareTries.done(due)
         }
         for old in CloudRules.staleChapters(shared, finished: Set(marks.keys), made: made.mapValues { $0.file }) {
             await iCloud.remove("\(story)/chapters/\(old)")
@@ -591,7 +594,7 @@ extension TableGuest {
         for file in chapterTries.next(from: missingChapterFiles, limit: 2) {
             let data = await iCloud.read("\(story)/chapters/\(file)")
             guard here == visit else { return }
-            if let c = TableCodec.decode(TableChapter.self, data) { keepChapter(c, file: file) }
+            if let c = TableCodec.decode(TableChapter.self, data) { keepChapter(c, file: file, updated: table.updated) }
         }
     }
 

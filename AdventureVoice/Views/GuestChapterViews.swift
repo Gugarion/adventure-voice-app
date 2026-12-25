@@ -78,7 +78,8 @@ struct GuestChapterReader<Content: View>: View {
             case .absent(let why): ChapterNotHere(chapter: chapter, why: why)
             }
         }
-        .task(id: finished) { if finished { guest.openChapter(chapter) } }
+        .onAppear { if finished { guest.openChapter(chapter) } }
+        .onChange(of: finished) { _, now in if now { guest.openChapter(chapter) } }
     }
 }
 

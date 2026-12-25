@@ -258,14 +258,20 @@ final class TableHost: NSObject, ObservableObject {
             phones[i].display = true
             updateSound()
         case .wantPictures(let ids):
-            // Pictures go only to a phone at the table, and only ones that phone may see.
-            let theirs = Set(s.tablePictures(for: Array(s.entries.suffix(GameSession.tableEntryCount)), cards: s.worldCards(for: pid)).map(\.id))
-                .union(s.chapterPictures)
-            for id in ids.prefix(6) where theirs.contains(id) {
-                if let data = s.tablePictureData(id) { send(.picture(id: id, jpeg: data), to: peer) }
+            // Pictures go only to a phone at the table, and only ones that phone may see: finished chapters' to a player.
+            var theirs = Set(s.tablePictures(for: Array(s.entries.suffix(GameSession.tableEntryCount)), cards: s.worldCards(for: pid)).map(\.id))
+            if pid != nil { theirs.formUnion(s.chapterPictures) }
+            let wanted = ids.prefix(6).filter(theirs.contains)
+            Task { @MainActor in
+                for id in wanted {
+                    guard let data = await s.tablePictureData(id) else { continue }
+                    guard self.session === s, self.phones.contains(where: { $0.peer == peer && (pid == nil || $0.playerID == pid) }) else { return }
+                    self.send(.picture(id: id, jpeg: data), to: peer)
+                }
             }
             return
         case .wantChapter(let number):
+            guard let pid else { return }
             Task { @MainActor in
                 guard let c = await s.tableChapter(number, cards: s.worldCards(for: pid)), self.session === s,
                       self.phones.contains(where: { $0.peer == peer && $0.playerID == pid }) else { return }
@@ -451,6 +457,7 @@ final class TableGuest: NSObject, ObservableObject {
     var pictureTries = FetchTries()                       // pictures asked of the host and not in yet
     @Published var pages: [Int: TableChapter] = [:]       // the finished chapters opened here (GuestChapters.swift)
     var readingChapter: Int?                              // the one opened last: nearby, its pictures are asked for too
+    var chapterOpened = Date.distantPast                  // when that was
     var chapterTries = FetchTries()                       // chapters' pages asked for and not in yet, by file name
     var cloudChapters: [String] = []                      // the pages the host has in iCloud, by file name
     var settledFor: TableMarks?                           // what the kept pictures and pages were last settled for

@@ -93,4 +93,26 @@ final class TableWireTests: XCTestCase {
         let size = try XCTUnwrap(TableWire.encode(.chapter(TableChapter(page: page, speakers: ["mara": "Mara"])))).count
         XCTAssertLessThan(size, CloudRules.inlineLimit, "\(size) bytes")
     }
+
+    /// Phones keep pages and hosts leave them in iCloud, so one from the first version that had them must always open.
+    func testAPageFromTheFirstVersionStillOpens() throws {
+        let page = """
+            {"page": {"chapter": 2, "now": false, "cover": "p1", "happened": ["Kit crosses the river."],
+             "scenes": [{"turn": {"chapter": 2, "turn": 3}, "file": "p1",
+                         "words": {"body": "The river rises.", "speech": [{"k": "mara", "s": 0, "n": 9}]}},
+                        {"turn": {"chapter": 2, "turn": 5}, "file": "p2"}],
+             "choices": [{"turn": {"chapter": 2, "turn": 4}, "words": "The bridge sways.",
+                          "options": [{"letter": "A", "text": "Cross it"}], "chosen": "A", "outcome": "The table chose A, 2 of 3 votes."},
+                         {"turn": {"chapter": 2, "turn": 6}, "words": "It holds.", "options": [], "instead": "I swim"}],
+             "highlights": ["Lone wolf: Mira"]},
+             "speakers": {"mara": "Mara"}, "shows": {"p1": ["kit"]}}
+            """
+        let c = try JSONDecoder().decode(TableChapter.self, from: Data(page.utf8))
+        XCTAssertEqual(c.page.scenes.map(\.file), ["p1", "p2"])
+        XCTAssertEqual(c.page.scenes.first?.words?.speech.map(\.key), ["mara"])
+        XCTAssertEqual(c.page.choices.map(\.chosen), ["A", nil])
+        XCTAssertEqual(c.shows, ["p1": ["kit"]])
+        let row = try JSONDecoder().decode(ChapterPages.Row.self, from: Data(#"{"number": 2, "now": false, "pictures": 4}"#.utf8))
+        XCTAssertEqual(row, ChapterPages.Row(number: 2, now: false, pictures: 4))
+    }
 }

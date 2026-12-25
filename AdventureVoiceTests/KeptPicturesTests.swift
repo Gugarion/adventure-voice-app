@@ -28,6 +28,17 @@ final class KeptPicturesTests: XCTestCase {
         XCTAssertEqual(now.gone, [])
     }
 
+    /// A scene picture can be in the host's list as the one a look was taken from, or from an older host: neither says
+    /// where it belongs.
+    func testAListingWithoutAPlaceLeavesThePlaceAlone() {
+        let mine = [kept("a", 2, 1, shows: ["kit"])]
+        var look = told("a", nil, nil)
+        look.key = "kit"
+        for listed in [look, told("a", nil, nil, entry: 3)] {
+            XCTAssertEqual(KeptPictures.settle(mine, chapter: 2, turn: 6, pictures: [listed], covers: []).kept, mine)
+        }
+    }
+
     /// The host names the latest turns' pictures only, so an older one it doesn't name isn't gone.
     func testOnlyARepaintedOrTakenBackPictureGoes() {
         let mine = [kept("before", 2, 0), kept("repainted", 2, 4), kept("same", 2, 5), kept("undone", 2, 9), kept("later", 3, 0), kept("finished", 1, 7),
@@ -68,8 +79,18 @@ final class KeptPicturesTests: XCTestCase {
 
     func testPagesPastWhatTheHostHasGo() {
         let rows = [ChapterPages.Row(number: 1, now: false), ChapterPages.Row(number: 2, now: true)]
-        XCTAssertEqual(KeptPictures.steppedPast([3, 1, 2], rows: rows), [2, 3], "a chapter being played again has no page")
-        XCTAssertEqual(KeptPictures.steppedPast([3, 1, 2], rows: nil), [], "an older host doesn't say")
+        let pages = [3: Date(timeIntervalSince1970: 200), 1: Date(timeIntervalSince1970: 50), 2: Date(timeIntervalSince1970: 50)]
+        XCTAssertEqual(KeptPictures.steppedPast(pages, rows: rows), [2, 3], "a chapter being played again has no page")
+        XCTAssertEqual(KeptPictures.steppedPast(pages, rows: nil), [], "an older host doesn't say")
+        XCTAssertEqual(KeptPictures.steppedPast(pages, rows: rows, written: Date(timeIntervalSince1970: 100)), [2],
+                       "a table from before a page came doesn't take it away")
+    }
+
+    func testAnOldPageDoesntRemoveANewerPicture() {
+        let mine = [kept("new", 1, 5, saved: 200), kept("old", 1, 6, saved: 50)]
+        let now = KeptPictures.settle(mine, page: chapter(1, ["a"]), written: Date(timeIntervalSince1970: 100))
+        XCTAssertEqual(now.gone, ["old"])
+        XCTAssertEqual(now.kept.map(\.id), ["new"])
     }
 
     // MARK: Its pages

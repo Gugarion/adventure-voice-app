@@ -4481,6 +4481,33 @@ extension SessionPortsTests {
         }
     }
 
+    /// Someone the table hasn't met speaks on a page: their words are there, and neither their name nor their key.
+    func testAStrangerOnAChaptersPageStaysOne() async throws {
+        let session = try tableOfTwoChapters()
+        let opening = "{mira} \"Go back,\" says the tall one.\n\nA) Run\nB) Hide\nC) Shout"
+        store.saveMessages([.table("Begin Chapter 1"), DMMessage(.dm, [.text(opening)])], for: session.story, chapter: 1)
+        let made = await session.tableChapter(1, cards: session.worldCards(for: nil))
+        let chapter = try XCTUnwrap(made)
+        XCTAssertEqual(chapter.page.scenes.first?.words?.speech.map(\.key), ["?1"])
+        XCTAssertNil(chapter.speakers)
+        let sent = String(decoding: try XCTUnwrap(TableWire.encode(.chapter(chapter))), as: UTF8.self)
+        XCTAssertTrue(sent.contains("says the tall one"))
+        XCTAssertFalse(sent.contains("mira") || sent.contains("NOTMET"))
+    }
+
+    /// Who a picture shows is said by the reader's own cards, so what one character learned stays with their player.
+    func testAChaptersPicturesNameOnlyWhomTheReaderKnows() async throws {
+        let session = try tableOfTwoChapters()
+        session.updateWorld([WorldRules.Patch(id: "mira", kind: .person, name: "NOTMET", known: "Keeps the mill.",
+                                              knownBy: [WorldEntry.Knowing(character: "kit")])], by: .dm)
+        let ana = try XCTUnwrap(session.party.players.first?.id), ben = try XCTUnwrap(session.party.players.last?.id)
+        let anas = await session.tableChapter(1, cards: session.worldCards(for: ana))
+        XCTAssertEqual(anas?.shows, ["p1": ["kit", "mira"], "p3": ["mira"]])
+        let bens = await session.tableChapter(1, cards: session.worldCards(for: ben))
+        XCTAssertEqual(bens?.shows, ["p1": ["kit"]])
+        XCTAssertNotNil(bens)
+    }
+
     func testOnlyFinishedChaptersGoToJoinedPhones() async throws {
         let session = try tableOfTwoChapters()
         let playing = await session.tableChapter(2, cards: [])

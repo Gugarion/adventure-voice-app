@@ -30,20 +30,27 @@ extension TableGuest {
             TablePictures.settle(now, story: story)
             pictureTick += 1
         }
-        let past = KeptPictures.steppedPast(TablePictures.chapterFiles(story).compactMap(CloudRules.chapter(ofFile:)), rows: s.chapters)
+        let pagesHere = TablePictures.chapterFiles(story).reduce(into: [Int: Date]()) { out, page in
+            if let n = CloudRules.chapter(ofFile: page.key) { out[n] = page.value }
+        }
+        let past = KeptPictures.steppedPast(pagesHere, rows: s.chapters, written: updated)
         guard !past.isEmpty else { return }
         TablePictures.removeChapters(past, story: story)
         for n in past { pages[n] = nil }
     }
 
+    /// The chapters the host says are finished: pages are fetched, kept and opened for these only.
+    private var finishedChapters: Set<Int> { Set((state?.chapters ?? []).filter { !$0.now }.map(\.number)) }
+
     /// Keeps a chapter's page from the host. `file`: the name it's kept under (TablePictures.chapterFiles).
-    func keepChapter(_ c: TableChapter, file: String) {
-        guard let story = state?.storyID else { return }
+    /// `updated`: as in applyState.
+    func keepChapter(_ c: TableChapter, file: String, updated: Date? = nil) {
+        guard let story = state?.storyID, finishedChapters.contains(c.page.chapter) else { return }
         chapterTries.done(file)
-        TablePictures.keep(c, file: file, story: story)
+        TablePictures.keep(c, file: file, at: updated ?? Date(), story: story)
         if readingChapter == c.page.chapter || pages[c.page.chapter] != nil { pages[c.page.chapter] = c }
         let kept = TablePictures.saved(story)
-        let now = KeptPictures.settle(kept, page: c)
+        let now = KeptPictures.settle(kept, page: c, written: updated)
         if now.kept != kept { TablePictures.settle(now, story: story) }
         pictureTick += 1
         if !usesCloud { askForPictures() }
@@ -61,10 +68,12 @@ extension TableGuest {
     // MARK: Fetching
 
     /// A chapter was opened: its page comes from this phone if it's here, and nearby from the host too, whose page may
-    /// have changed since.
+    /// have changed since. Its pictures open as pages of their own, so for a minute one that's here isn't asked for again.
     func openChapter(_ n: Int) {
-        guard let story = state?.storyID, state?.chapters?.contains(where: { $0.number == n && !$0.now }) == true else { return }
+        guard let story = state?.storyID, finishedChapters.contains(n) else { return }
+        if readingChapter == n, pages[n] != nil, Date().timeIntervalSince(chapterOpened) < 60 { return }
         readingChapter = n
+        chapterOpened = Date()
         if pages[n] == nil { pages[n] = TablePictures.chapter(n, story: story) }
         guard !usesCloud else { return }
         chapterTries.done(Self.nearbyFile(n))
@@ -84,14 +93,14 @@ extension TableGuest {
     /// The pages in iCloud this phone doesn't have yet.
     var missingChapterFiles: [String] {
         guard let story = state?.storyID, !cloudChapters.isEmpty else { return [] }
-        let here = Set(TablePictures.chapterFiles(story))
-        return cloudChapters.filter { !here.contains($0) }
+        let here = TablePictures.chapterFiles(story), finished = finishedChapters
+        return cloudChapters.filter { here[$0] == nil && CloudRules.chapter(ofFile: $0).map(finished.contains) == true }
     }
 
     /// Nearby: the pictures of the chapter opened here, and the finished chapters' covers, that this phone doesn't have.
-    /// iCloud holds only the pictures in play.
+    /// iCloud holds only the pictures in play, and the host gives earlier ones only to a phone with a seat.
     var missingChapterPictures: [TablePicture] {
-        guard !usesCloud, let s = state, let story = s.storyID else { return [] }
+        guard !usesCloud, let s = state, s.you != nil, let story = s.storyID else { return [] }
         let opened = readingChapter.flatMap { pages[$0]?.pictures } ?? []
         let covers = (s.chapters ?? []).compactMap { row in row.cover.map { TablePicture(id: $0, chapter: row.number) } }
         var skip = TablePictures.here(story).union(s.pictures.map(\.id))
