@@ -78,6 +78,21 @@ final class ApplyNowTests: XCTestCase {
         XCTAssertEqual(ApplyNow.turnText(t, answeredBy: "[Fixed.]\nA) One\nB) Two\nC) Three"), t)
     }
 
+    func testApplyNowLeavesAQuestionAlone() {
+        let question = "[[ask: kit | private | otherwise: you say nothing]] Do you tell her?\nA) Tell her\nB) Not yet"
+        let alone = "Kit raises the lantern.\n" + question
+        XCTAssertEqual(ApplyNow.turnText(alone, answeredBy: "[Fixed.]\nA) One\nB) Two\nC) Three"), alone)
+
+        let both = alone + "\n[[moment: choice | hidden]]\nA) Ford\nB) Bridge\nC) Camp\n[[scene: a river | cast: kit]]"
+        let before = TurnParser.parse(both), after = TurnParser.parse(ApplyNow.turnText(both, answeredBy: "[Fixed.]\nA) One\nB) Two\nC) Three"))
+        XCTAssertEqual(after.options.map(\.text), ["One", "Two", "Three"])
+        XCTAssertEqual(before.questions.first?.answers.map(\.text), ["Tell her", "Not yet"])
+        XCTAssertEqual(after.questions, before.questions)
+        XCTAssertEqual(after.moment, MomentLine(kind: .choice, hidden: true))
+        XCTAssertEqual(after.body, "Kit raises the lantern.")
+        XCTAssertNotNil(after.scene)
+    }
+
     func testApplyingTwiceReplacesTheFirstAnswersOptions() {
         let once = ApplyNow.turnText(turn, answeredBy: "[One.]\nA) One\nB) Two\nC) Three")
         let twice = TurnParser.parse(ApplyNow.turnText(once, answeredBy: "[Two.]\nA) Four\nB) Five\nC) Six"))

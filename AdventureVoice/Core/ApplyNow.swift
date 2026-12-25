@@ -70,25 +70,27 @@ enum ApplyNow {
 
     /// A turn's text after the answer: with its options replaced by the answer's when it gave a full set,
     /// otherwise unchanged. The story text, speaker tags and scene line stay as they were. A check-in keeps its own
-    /// two answers (the DM is told to leave it alone).
+    /// two answers, and so does a turn that holds only a question (the DM is told to leave them alone).
     static func turnText(_ turn: String, answeredBy replyText: String) -> String {
-        let r = reply(replyText)
-        guard r.replacesChoices, TurnParser.parse(turn).yourCall == nil else { return turn }
+        let r = reply(replyText), now = TurnParser.parse(turn)
+        let onlyAsks = !now.questions.isEmpty && now.options.isEmpty && now.playerOptions.isEmpty
+        guard r.replacesChoices, now.yourCall == nil, !onlyAsks else { return turn }
         return withoutChoices(turn).trimmingCharacters(in: .whitespacesAndNewlines) + "\n\n" + choiceLines(r)
     }
 
     /// A turn's text without the lines TurnParser makes into options: the last clean A) B) C) run of shared options
-    /// and every player's [[options: key]] block. Lettered lines it keeps in the story text stay.
+    /// and every player's [[options: key]] block. Lettered lines it keeps in the story text stay, and so do the
+    /// moment line and a question with its answers.
     static func withoutChoices(_ text: String) -> String {
         let original = text.components(separatedBy: "\n")
-        // Read as the parser reads it (it only takes out brackets, so the lines stay where they are).
-        let read = TurnParser.withoutOutOfCharacterBrackets(text).components(separatedBy: "\n")
+        // Read as the parser reads it (the lines stay where they are).
+        let read = TurnAsides(TurnParser.withoutOutOfCharacterBrackets(text)).lines
         guard read.count == original.count else { return text }
         var drop = Set<Int>()
         var shared: [(index: Int, letter: String)] = []
         var owner = OptionOwner(), inCall = false
-        for (i, tagged) in read.enumerated() {
-            let line = StoryText.stripTags(tagged).trimmingCharacters(in: .whitespaces)
+        for (i, told) in read.enumerated() {
+            let line = StoryText.stripTags(told.text).trimmingCharacters(in: .whitespaces)
             if TurnParser.optionsMarker(line) != nil { owner.beginBlock(); drop.insert(i); continue }
             if YourCallRules.marker(line) != nil { inCall = true; continue }
             if line.hasPrefix("[[") { continue }                             // the scene line and the app's other markers
@@ -103,7 +105,10 @@ enum ApplyNow {
                 break
             }
         }
-        return original.enumerated().filter { !drop.contains($0.offset) }.map(\.element).joined(separator: "\n")
+        return original.indices.compactMap { i in
+            guard drop.contains(i) else { return original[i] }
+            return read[i].aside.isEmpty ? nil : read[i].aside       // on an option's own line
+        }.joined(separator: "\n")
     }
 
     /// The answer's options written back as a turn writes them: the shared ones first, then each player's block.

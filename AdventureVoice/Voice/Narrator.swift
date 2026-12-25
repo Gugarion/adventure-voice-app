@@ -137,6 +137,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     private let synth = AVSpeechSynthesizer()
     private let player = NeuralAudioPlayer()
     private var buffer = ""
+    private var asides = AsideFilter()
     private var speaker: String?       // nil = narrator
     private var mood: String?
     /// After a speaker tag: true when their words are in quotes (then only the quoted words are theirs and
@@ -208,6 +209,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
 
     func beginTurn() {
         buffer = ""
+        asides = AsideFilter()
         speaker = nil
         mood = nil
         quoteMode = nil
@@ -238,7 +240,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
 
     func feed(_ delta: String) {
         guard !muted else { return }
-        buffer += delta
+        buffer += asides.feed(delta)        // a question to one player is never read to the table
         while let r = buffer.range(of: "[[") {
             let after = buffer[r.upperBound...]
             if let close = after.range(of: "]]"),
@@ -300,6 +302,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     }
 
     func finishTurn() {
+        if !muted { buffer += asides.finish() }
         if let r = buffer.range(of: "[[") { buffer = String(buffer[..<r.lowerBound]) }   // an unfinished marker
         flush(all: true)
         turnClosed = true
@@ -351,6 +354,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         ready.removeAll()
         pendingTiming.removeAll()
         buffer = ""
+        asides = AsideFilter()
         producing = false
         playing = false
         preparing = nil

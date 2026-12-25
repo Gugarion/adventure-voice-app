@@ -45,7 +45,7 @@ enum OptionLine {
     }
 
     /// Markdown around and inside the option's text goes; quotes, dashes and the words stay.
-    private static func clean(_ s: String) -> String {
+    static func clean(_ s: String) -> String {
         var t = s
         for junk in ["**", "__", "`"] { t = t.replacingOccurrences(of: junk, with: "") }
         t = t.trimmingCharacters(in: CharacterSet(charactersIn: "* ").union(.whitespaces))

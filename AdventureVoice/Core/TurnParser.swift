@@ -21,10 +21,13 @@ struct ParsedTurn: Hashable {
     var reconcile: Reconciliation? = nil     // two moves clashed: only these players answer, with their own options
     var clock: String? = nil                 // a split scene's story-time countdown, "the guards return in 3 minutes"
     var stakes: FateStakes? = nil            // the next move's outcome is in doubt: the app may draw a fate check for it
+    var moment: MomentLine? = nil            // how the table answers this turn, as the DM wrote it (MomentRules)
+    var questions: [AskLine] = []            // put to named players, each with its own answers; never in the body
 
     /// The whole table got the same options: none written for one player, and no question put to some of them.
     var offersTheTable: Bool {
         !options.isEmpty && playerOptions.isEmpty && yourCall == nil && !snap && reconcile == nil
+            && moment?.kind != .everyone && !(moment?.kind == .call && moment?.quick == true)
     }
 
     /// The options for a player, found by any of their keys (character key, character or player name),
@@ -98,8 +101,9 @@ enum TurnParser {
         var clock: String?
         var stakes: FateStakes?
 
-        for tagged in withoutOutOfCharacterBrackets(text).components(separatedBy: "\n") {
-            let (raw, speech) = SpeechMarks.line(tagged)    // {speaker|mood} tags never show
+        let asides = TurnAsides(withoutOutOfCharacterBrackets(text))
+        for told in asides.lines where !told.isOnlyAside {
+            let (raw, speech) = SpeechMarks.line(told.text) // {speaker|mood} tags never show
             let line = raw.trimmingCharacters(in: .whitespaces)
             if let key = optionsMarker(line) { blocks.append((key, [])); owner.beginBlock(); continue }
             if let m = YourCallRules.marker(line) { call = YourCallCheck(key: m.key, text: m.text); continue }
@@ -167,7 +171,8 @@ enum TurnParser {
         }
         let buttons = chosen.map { range in options[range].map { TurnOption(letter: $0.letter, text: $0.text) } } ?? []
         return ParsedTurn(body: body, speech: speech, options: buttons, scene: scene, playerOptions: players, yourCall: call, snap: snap,
-                          startsInterviews: interviews, reconcile: reconcile, clock: clock, stakes: stakes)
+                          startsInterviews: interviews, reconcile: reconcile, clock: clock, stakes: stakes, moment: asides.moment,
+                          questions: asides.questions)
     }
 
     /// Out-of-character replies (session zero, recaps) come wrapped in [square brackets]. The brackets are for the
@@ -200,11 +205,13 @@ enum TurnParser {
     }
 
     /// A turn as another phone reads it aloud: speaker tags kept, without the options written for other players
-    /// (`keys`: this phone's player's) and without the scene line, which names who is in the picture.
-    static func spoken(_ text: String, keys: [String]) -> String {
+    /// (`keys`: this phone's player's), without the scene line, which names who is in the picture, and without the
+    /// moment line and any question to a player. `whole`: false while the turn is still being written.
+    static func spoken(_ text: String, keys: [String], whole: Bool = true) -> String {
         let mine = Set(keys.map { $0.lowercased() })
         var out: [String] = [], owner = OptionOwner(), ownBlock = false, hasOwn = false, inCall = false, inScene = false
-        for tagged in text.components(separatedBy: "\n") {
+        for told in TurnAsides(text, whole: whole).lines where !told.isOnlyAside {
+            let tagged = told.text
             let line = StoryText.stripTags(tagged).trimmingCharacters(in: .whitespaces)
             if inScene {
                 if line.contains("]]") { inScene = false }
