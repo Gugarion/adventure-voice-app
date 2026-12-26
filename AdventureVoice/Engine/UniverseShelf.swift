@@ -36,6 +36,26 @@ struct UniverseShelf: Equatable {
 
     var isBare: Bool { about == nil && sections.isEmpty && hidden == 0 }
 
+    /// What a universe's card in the list says, from its small files only.
+    struct Listing: Hashable {
+        var from: String
+        var fanWorld: Bool
+        var line: String?
+    }
+
+    static func listing(_ u: UniverseMeta, store: StoryStore) -> Listing {
+        let store = StoryStore(lookingAt: store)
+        let info = store.libraryInfo(for: u)
+        return Listing(from: UniversePages.from(info), fanWorld: info?.manifest.isFanWorld ?? false,
+                       line: UniversePages.line(blurb: info?.manifest.blurb ?? "", notes: StoryText.playerView(of: store.universeNotes(u))))
+    }
+
+    /// The offers from the universes Home has read out of the app.
+    static func offers(_ offered: [UniverseManifest], store: StoryStore) -> [UniversePages.Offer] {
+        let store = StoryStore(lookingAt: store)
+        return UniversePages.offers(offered, here: Set(store.universes().compactMap { store.origin(of: $0)?.id }))
+    }
+
     /// Can take a moment with a large world: call it off the main thread. `stories` are the universe's, the one played
     /// last first.
     static func read(_ u: UniverseMeta, stories: [StoryMeta], store: StoryStore) -> UniverseShelf {

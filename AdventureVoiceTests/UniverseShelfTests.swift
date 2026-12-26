@@ -144,6 +144,42 @@ final class UniverseShelfTests: XCTestCase {
         }
     }
 
+    // MARK: The list
+
+    func testWhatACardInTheListSays() throws {
+        XCTAssertEqual(UniverseShelf.listing(try made(), store: store),
+                       .init(from: "From Vale Maker", fanWorld: true, line: "A valley under ash."))
+        let own = store.createUniverse(name: "Harbour")
+        XCTAssertEqual(UniverseShelf.listing(own, store: store), .init(from: "Yours", fanWorld: false, line: nil))
+        store.saveUniverseBible("## Universe Vault\nThe cult is real.", for: own)
+        XCTAssertNil(UniverseShelf.listing(own, store: store).line)
+        store.saveUniverseBible("# Harbour\n\nMore boats than berths. Always.\n\n## Universe Vault\nThe cult is real.", for: own)
+        XCTAssertEqual(UniverseShelf.listing(own, store: store).line, "More boats than berths.")
+
+        let shelf = HomeShelf.full(store: store, maySee: ChapterPages.everything)
+        XCTAssertEqual(shelf.universes.first { $0.id == own.id }?.listing?.line, "More boats than berths.")
+        XCTAssertEqual(shelf.universes.count, 2)
+    }
+
+    func testReadingTheListChangesNoFile() throws {
+        let u = try made()
+        try Data("{ not a manifest".utf8).write(to: store.libraryURL(u))
+        let before = files()
+        _ = UniverseShelf.listing(u, store: store)
+        _ = UniverseShelf.offers([UniverseManifest(title: "New")], store: store)
+        XCTAssertEqual(files(), before)
+    }
+
+    func testAnUpdateIsToldFromAUniverseThatIsntHere() throws {
+        let u = try made()
+        var newer = try XCTUnwrap(store.libraryInfo(for: u)).manifest
+        newer.version = 4
+        let new = UniverseManifest(title: "Hollow Fen")
+        let offers = UniverseShelf.offers([newer, new], store: store)
+        XCTAssertEqual(offers.map(\.update), [4, nil])
+        XCTAssertEqual(offers.map(\.title), ["Ashen Vale", "Hollow Fen"])
+    }
+
     // MARK: What it never shows
 
     func testNothingHiddenReachesThePage() throws {

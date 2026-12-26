@@ -33,6 +33,8 @@ struct HomeShelf: Equatable {
         var cover: URL? = nil
         var stories = 0
         var shared = false              // came from someone else
+        var listing: UniverseShelf.Listing? = nil       // nil until it has been read
+        var news = false                // a story in it can take an update
         var id: UUID { universe.id }
     }
 
@@ -61,7 +63,9 @@ struct HomeShelf: Equatable {
         out.universes = store.universes().map { u in
             var card = known[u.id] ?? Universe(universe: u)
             card.universe = u
-            card.stories = out.stories.filter { $0.story.universeID == u.id }.count
+            let inIt = out.stories.filter { $0.story.universeID == u.id }
+            card.stories = inIt.count
+            card.news = inIt.contains(where: \.universeNews)
             return card
         }
         if let now = out.hero?.story, let was = before.hero?.story, now.id == was.id, now.chapter == was.chapter {
@@ -94,6 +98,8 @@ struct HomeShelf: Equatable {
         for i in out.universes.indices {
             let u = out.universes[i].universe
             out.universes[i].shared = store.libraryInfo(for: u).map { !$0.own } ?? false
+            out.universes[i].listing = UniverseShelf.listing(u, store: store)
+            out.universes[i].news = out.stories.contains { $0.story.universeID == u.id && $0.universeNews }
             own[u.id] = store.universeCover(u, latest: out.stories.first { $0.story.universeID == u.id }?.story)
             out.universes[i].cover = own[u.id] ?? newest[u.id]
         }

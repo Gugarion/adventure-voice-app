@@ -89,6 +89,34 @@ final class StoryPlantingTests: XCTestCase {
         XCTAssertFalse(store.universeUpdateWaiting(for: later))
     }
 
+    func testDeletingAUniverseLeavesItsStoriesWholeAndForgetsWhatTheyTook() throws {
+        let id = UUID()
+        func open(_ version: Int) throws -> UniverseLibrary.Opened {
+            try UniverseLibrary.open(Self.universeFile(id: id, version: version, mill: "Mill \(version).", orla: "red coat", picture: "orla-\(version).png"))
+        }
+        let u = try UniverseLibrary.install(open(1), store: store).universe
+        let s = store.createStory(title: "New run", bible: "# Bible", universe: u)
+        XCTAssertEqual(HomeShelf.full(store: store, maySee: ChapterPages.everything).universes.map(\.news), [false])
+        _ = try UniverseLibrary.install(open(2), store: store)
+        XCTAssertEqual(HomeShelf.full(store: store, maySee: ChapterPages.everything).universes.map(\.news), [true])
+        try Data("{}".utf8).write(to: store.plantingUndoURL(s))
+        store.saveBaseNotes("Notes.", for: s)
+        let looks = store.visualGuide(for: s), world = store.world(for: s)
+
+        store.delete(u)
+
+        let after = try XCTUnwrap(store.stories().first)
+        XCTAssertNil(after.universeID)
+        for url in [store.plantingURL(s), store.baseWorldURL(s), store.baseLooksURL(s), store.baseNotesURL(s), store.plantingUndoURL(s)] {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: url.path), url.lastPathComponent)
+        }
+        XCTAssertNil(store.planting(for: after))
+        XCTAssertEqual(store.visualGuide(for: after), looks)
+        XCTAssertEqual(store.world(for: after), world)
+        XCTAssertTrue(store.hasPicture("orla-1.png", in: after))
+        XCTAssertTrue(store.universes().isEmpty)
+    }
+
     func testStoriesWithoutASeededUniverseHaveNoPlanting() {
         let plain = store.createStory(title: "Alone", bible: "")
         XCTAssertNil(store.planting(for: plain))

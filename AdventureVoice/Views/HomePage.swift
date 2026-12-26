@@ -7,6 +7,7 @@ struct HomeActions {
     var chapter: (Int) -> Void = { _ in }          // a chapter of the story on top
     var all: () -> Void = {}                       // every story
     var universe: (UniverseMeta) -> Void = { _ in }
+    var universes: () -> Void = {}                 // every universe
     var newStory: () -> Void = {}
     var join: () -> Void = {}
     var addKey: () -> Void = {}
@@ -167,7 +168,13 @@ struct HomePage: View {
 
     private var universes: some View {
         VStack(alignment: .leading, spacing: 12) {
-            title("Your universes")
+            ButtonRow {
+                Text("Your universes").font(.title3.bold()).foregroundStyle(.theme(.text))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityAddTraits(.isHeader)
+                Button("See all", action: actions.universes).pill().accessibilityLabel("See all universes")
+            }
+            .padding(.horizontal)
             cards {
                 ForEach(shelf.universes) { u in
                     let count = LibraryRules.count(stories: u.stories)
@@ -183,19 +190,9 @@ struct HomePage: View {
             title("Ready to play")
             VStack(alignment: .leading, spacing: 10) {
                 ForEach(ready) { r in
-                    Button { r.kind == .universe ? actions.curated(r.id) : actions.install(r.id) } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(r.title).font(.headline).foregroundStyle(.theme(.text))
-                            if !r.blurb.isEmpty {
-                                Text(r.blurb).font(.subheadline).foregroundStyle(.theme(.quietText)).lineLimit(3)
-                            }
-                            Text(r.kind == .universe ? "See this universe" : "Add this story")
-                                .font(.subheadline.bold()).foregroundStyle(.theme(.accent))
-                        }
-                        .multilineTextAlignment(.leading)
-                        .modifier(OnCard())
+                    OfferCard(title: r.title, blurb: r.blurb, does: r.kind == .universe ? "See this universe" : "Add this story") {
+                        r.kind == .universe ? actions.curated(r.id) : actions.install(r.id)
                     }
-                    .buttonStyle(.plain)
                 }
             }
             .padding(.horizontal)
@@ -213,7 +210,28 @@ struct HomePage: View {
     }
 }
 
-/// The buttons that stay at the bottom of Home and of a universe's page.
+/// Something that comes with the app, all of it one button. `does` says what a tap does.
+struct OfferCard: View {
+    let title: String
+    let blurb: String
+    let does: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.headline).foregroundStyle(.theme(.text))
+                if !blurb.isEmpty { Text(blurb).font(.subheadline).foregroundStyle(.theme(.quietText)).lineLimit(3) }
+                Text(does).font(.subheadline.bold()).foregroundStyle(.theme(.accent))
+            }
+            .multilineTextAlignment(.leading)
+            .modifier(OnCard())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// The buttons that stay at the bottom of Home, the universe list and a universe's page.
 struct BottomBar: ViewModifier {
     func body(content: Content) -> some View {
         content

@@ -17,6 +17,7 @@ struct LayoutGallery: View {
         case longChapter                      // the real Play screen at the end of a long chapter
         case home, homeFirst, homeAll     // Home with stories, Home on a new phone, and All stories
         case universePage, universePagePlain, universePageNew     // a universe's page: with pictures, without, and brand new
+        case universes, universesNone     // the list of universes, and without any
         case tours, welcome
         case universe                     // a shared universe's page, before it's added
         case universeUpdate               // Update from universe, with something in every section
@@ -260,6 +261,10 @@ struct LayoutGallery: View {
                     Self.universePage(screen)
                         .navigationDestination(for: StoryMeta.self) { Text($0.title) }
                 }
+            } else if screen == .universes || screen == .universesNone {
+                NavigationStack {
+                    UniverseListView(universes: screen == .universes ? Self.shelf.universes : [], offers: Self.offers)
+                }
             } else if screen == .universe {
                 // The curated kingdom's page, as a friend's file or Home opens it.
                 if let kingdom = CuratedUniverses.bundled().first {
@@ -425,7 +430,7 @@ struct LayoutGallery: View {
             // longest step, with an outlined spot under them.
             ForEach(Self.tourCards, id: \.self) { run in TourCard(run: run) }
         case .play, .playNoPicture, .playGroup, .playSpeakers, .playJoined, .longChapter, .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .namePage, .namePageGuest, .groupPage, .placeViews, .lookWindows, .rowWindows, .tableRules, .tableRulesGuest, .tableRulesWizard, .codex, .codexGuest, .storySoFar,
-             .privacy, .statsQuestion, .sharedScreen, .themes, .themeEditor, .storyTheme, .home, .homeFirst, .homeAll, .universePage, .universePagePlain, .universePageNew, .welcome, .chapterPage, .chapterPageThin, .chapterPageNoPictures, .chapterPageGuest, .chapterNotHere, .codexGuestOlderHost, .chapterPicture, .chapterEnd, .chapterEndSolo, .universe, .universeUpdate, .universeEraGone, .eraPicker, .rowActions:
+             .privacy, .statsQuestion, .sharedScreen, .themes, .themeEditor, .storyTheme, .home, .homeFirst, .homeAll, .universePage, .universePagePlain, .universePageNew, .universes, .universesNone, .welcome, .chapterPage, .chapterPageThin, .chapterPageNoPictures, .chapterPageGuest, .chapterNotHere, .codexGuestOlderHost, .chapterPicture, .chapterEnd, .chapterEndSolo, .universe, .universeUpdate, .universeEraGone, .eraPicker, .rowActions:
             EmptyView()
         }
     }
@@ -447,8 +452,11 @@ struct LayoutGallery: View {
             HomeShelf.Story(story: story("The Clockmaker's Unfortunate Apprentice", 1), cover: sample(.tall), friends: 3, waiting: 2),
             HomeShelf.Story(story: story("Tide", 1, harbour)),
         ]
-        shelf.universes = [HomeShelf.Universe(universe: road, cover: sample(.scene), stories: 2),
-                           HomeShelf.Universe(universe: harbour, stories: 1, shared: true)]
+        shelf.universes = [HomeShelf.Universe(universe: road, cover: sample(.scene), stories: 2,
+                                              listing: .init(from: "From The Lamplighters' Reading Circle", fanWorld: true,
+                                                             line: "A cold coast where one lit road joins the hill towns, and nobody says who pays for the oil."),
+                                              news: true),
+                           HomeShelf.Universe(universe: harbour, stories: 1, shared: true, listing: .init(from: "Shared with you", fanWorld: false, line: nil))]
         shelf.chapters = [HomeShelf.Chapter(number: 1, cover: sample(.scene), finished: true),
                           HomeShelf.Chapter(number: 2, cover: sample(.tall), finished: true),
                           HomeShelf.Chapter(number: 3, finished: true), HomeShelf.Chapter(number: 4, finished: false)]
@@ -498,6 +506,12 @@ struct LayoutGallery: View {
         ReadyToPlay(id: "kingdom", title: "The Kingdom Under the Hill", kind: .universe),
         ReadyToPlay(id: "road", title: "Night Train to Varrow", blurb: "Eleven passengers, ten tickets, and a conductor who won't say which stop is next.",
                     kind: .story),
+    ]
+
+    private static let offers = [
+        UniversePages.Offer(id: UUID(), title: "The Kingdom Under the Hill",
+                            blurb: "Seven halls below one mountain, a queen who hasn't slept since spring, and a door nobody remembers building."),
+        UniversePages.Offer(id: UUID(), title: "The Lantern Road Country", blurb: "", update: 3),
     ]
 
     /// A made-up universe's eras: a long name, a long summary, and one without any.

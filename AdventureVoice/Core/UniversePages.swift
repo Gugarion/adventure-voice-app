@@ -77,6 +77,23 @@ enum UniversePages {
     /// How many of a section's cards show before "Show all".
     static func limit(sideways: Bool) -> Int { sideways ? 12 : 4 }
 
+    // MARK: Universes that come with the app
+
+    /// One to add, or a newer update of one that's here.
+    struct Offer: Identifiable, Hashable {
+        var id: UUID
+        var title: String
+        var blurb: String
+        /// The update's number, for a universe that's here already.
+        var update: Int? = nil
+    }
+
+    /// `offered` is what Home has read: not here yet, or newer than here. `here` holds the ids of the files the
+    /// universes on this phone came from.
+    static func offers(_ offered: [UniverseManifest], here: Set<UUID>) -> [Offer] {
+        offered.map { Offer(id: $0.id, title: $0.title, blurb: $0.blurb, update: here.contains($0.id) ? $0.version : nil) }
+    }
+
     // MARK: Hidden
 
     /// How many entries stay hidden until a story reveals them. An open entry with a secret isn't one of them, and
@@ -105,8 +122,8 @@ enum UniversePages {
         return pen.isEmpty ? "Shared with you" : "From \(pen)"
     }
 
-    /// The line under the name: "Official · Fan world · 2 stories".
-    static func facts(from: String, fanWorld: Bool, stories: Int) -> String {
+    /// The line under the name: "Official · Fan world · 2 stories". `from` is nil until it has been read.
+    static func facts(from: String?, fanWorld: Bool, stories: Int) -> String {
         [from, fanWorld ? "Fan world" : nil, stories == 0 ? "No stories yet" : LibraryRules.count(stories: stories)]
             .compactMap { $0 }.joined(separator: " · ")
     }
@@ -117,6 +134,9 @@ enum UniversePages {
         let blurb = blurb.trimmingCharacters(in: .whitespacesAndNewlines)
         return blurb.isEmpty ? openingParagraph(notes) : blurb
     }
+
+    /// The one line on the universe's card: the first sentence of what introduces it.
+    static func line(blurb: String, notes: String) -> String? { about(blurb: blurb, notes: notes).flatMap(firstSentence) }
 
     /// The first paragraph of running text: headings, lists, tables and quotes are passed over.
     static func openingParagraph(_ notes: String) -> String? {

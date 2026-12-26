@@ -489,9 +489,14 @@ final class StoryStore {
         write(u, dir(u).appendingPathComponent("universe.json"))
     }
 
-    /// Deletes the universe's shared bible. Its stories are kept and become standalone.
+    /// Deletes the universe. Its stories are kept and become standalone, with their looks and pictures; what they noted
+    /// down to take its updates goes.
     func delete(_ u: UniverseMeta) {
-        for var s in stories(in: u) { s.universeID = nil; save(s, played: false) }
+        for var s in stories(in: u) {
+            forgetPlanting(for: s)
+            s.universeID = nil
+            save(s, played: false)
+        }
         try? fm.removeItem(at: dir(u))
     }
 

@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 @MainActor final class HomeModel: ObservableObject {
     @Published private(set) var shelf = HomeShelf.titles(store: .shared)
     @Published private(set) var curated: [UniverseLibrary.Opened] = []
+    @Published private(set) var offers: [UniversePages.Offer] = []       // the same, for the universe list
     @Published private(set) var bundled: [(title: String, text: String)] = []
     @Published var message: String?
     /// Goes up with every refresh, for a universe's page: what it shows can change while the shelf stays the same.
@@ -14,6 +15,7 @@ import UniformTypeIdentifiers
     func refresh() {
         shelf = HomeShelf.titles(store: .shared, before: shelf)
         curated = CuratedUniverses.offered()
+        offers = UniverseShelf.offers(curated.map(\.manifest), store: .shared)
         let have = Set(shelf.stories.map(\.story.title))
         bundled = StoryStore.bundledBibles().filter { !have.contains($0.title) }
         reads += 1
@@ -65,6 +67,7 @@ struct HomeView: View {
     @State private var renamingStory: StoryMeta?
     @State private var renamingUniverse: UniverseMeta?
     @State private var renameText = ""
+    @State private var makingUniverse = false
     @State private var showTutorial = false
     @State private var openedUniverse: OpenedUniverse?        // a universe file being previewed
     @State private var sharingUniverseOf: StoryMeta?           // making a universe file from this story
@@ -80,6 +83,8 @@ struct HomeView: View {
 
     /// The list of every story.
     struct AllStories: Hashable {}
+    /// The list of every universe.
+    struct AllUniverses: Hashable {}
 
     private var page: some View {
         HomePage(shelf: model.shelf, notices: notices, ready: model.ready, actions: actions)
@@ -92,6 +97,7 @@ struct HomeView: View {
                 ToolbarItem(placement: .primaryAction) {
                     Menu {
                         Button("New story", systemImage: "sparkles") { newStoryIn = NewStoryTarget(universe: nil) }
+                        Button("Make a universe", systemImage: "plus.circle", action: askUniverseName)
                         Button("Import a story from a file", systemImage: "square.and.arrow.down") { importing = true }
                         Button("Open a universe file", systemImage: "globe") {
                             windows.importFile([.universeFile]) { openUniverseFile($0) }
@@ -117,15 +123,14 @@ struct HomeView: View {
             },
             all: { if path.isEmpty { path.append(AllStories()) } },
             universe: { if path.isEmpty { path.append($0) } },
+            universes: { if path.isEmpty { path.append(AllUniverses()) } },
             newStory: { newStoryIn = NewStoryTarget(universe: nil) },
             join: { invite = nil; joiningTable = true },
             addKey: { showSettings = true },
             closeMessage: { model.message = nil },
             tutorial: { showTutorial = true },
             skipTutorial: { guide.skipTutorial() },
-            curated: { id in
-                if let o = model.curated.first(where: { $0.manifest.id.uuidString == id }) { openedUniverse = OpenedUniverse(opened: o, curated: true) }
-            },
+            curated: seeCurated,
             install: { title in
                 guard let b = model.bundled.first(where: { $0.title == title }) else { return }
                 StoryStore.shared.createStory(title: b.title, bible: b.text)
@@ -141,6 +146,14 @@ struct HomeView: View {
             share: { sharingUniverseOf = $0 },
             delete: { pendingUniverseDelete = $0 })
     }
+
+    /// The preview of a universe that comes with the app.
+    private func seeCurated(_ id: String) {
+        guard let o = model.curated.first(where: { $0.manifest.id.uuidString == id }) else { return }
+        openedUniverse = OpenedUniverse(opened: o, curated: true)
+    }
+
+    private func askUniverseName() { renameText = ""; makingUniverse = true }
 
     /// A universe's page. It stays readable when the universe goes while it's open: deleting it from here leaves it.
     private func universePage(_ u: UniverseMeta) -> some View {
@@ -166,7 +179,24 @@ struct HomeView: View {
                     AllStoriesView(shelf: model.shelf, message: model.message, story: storyActions, universe: universeActions,
                                    open: { path.append($0) })
                 }
+                .navigationDestination(for: AllUniverses.self) { _ in
+                    UniverseListView(universes: model.shelf.universes, offers: model.offers,
+                                     open: { if path.count == 1 { path.append($0) } },         // as on Home: one page per tap
+                                     offer: { seeCurated($0.id.uuidString) }, make: askUniverseName)
+                }
                 .navigationDestination(for: UniverseMeta.self) { universePage($0) }
+        }
+        .alert("Make a universe", isPresented: $makingUniverse) {
+            TextField("Name", text: $renameText)
+            Button("Make it") {
+                guard let name = LibraryRules.cleanName(renameText) else { return }
+                let u = StoryStore.shared.createUniverse(name: name)
+                refresh()
+                path.append(u)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Stories you start in it share its world, its history and its characters.")
         }
         .alert("Rename story", isPresented: Binding(get: { renamingStory != nil }, set: { if !$0 { renamingStory = nil } })) {
             TextField("Title", text: $renameText)
@@ -287,7 +317,7 @@ struct HomeView: View {
             }
             Button("Cancel", role: .cancel) { pendingUniverseDelete = nil }
         } message: { _ in
-            Text("This deletes the shared universe notes. Its stories are kept and become standalone. It can't be undone.")
+            Text("This deletes the universe and its notes. Its stories are kept with their looks and pictures, and become standalone. It can't be undone.")
         }
     }
 

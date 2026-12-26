@@ -63,6 +63,12 @@ extension StoryStore {
         saveBaseNotes(nil, for: s)
     }
 
+    /// For a story whose universe is gone. The pictures that came from it stay: the story's looks use them.
+    func forgetPlanting(for s: StoryMeta) {
+        removeBase(for: s)
+        for url in [plantingURL(s), plantingUndoURL(s)] { try? FileManager.default.removeItem(at: url) }
+    }
+
     /// The universe's canon now, at an era: its seed's world and looks with the era's changes. Nil for a universe
     /// without a seed, and for an era it no longer has.
     func universeCanon(_ u: UniverseMeta, era: String?) -> CanonRules.Canon? {

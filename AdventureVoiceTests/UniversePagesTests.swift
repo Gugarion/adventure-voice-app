@@ -28,6 +28,14 @@ final class UniversePagesTests: XCTestCase {
         XCTAssertEqual(UniversePages.hiddenLine(4), "4 things stay hidden until a story reveals them.")
     }
 
+    func testACardsLine() {
+        XCTAssertEqual(UniversePages.facts(from: nil, fanWorld: false, stories: 1), "1 story")
+        XCTAssertEqual(UniversePages.line(blurb: "A cold coast. In full.", notes: "Notes."), "A cold coast.")
+        XCTAssertEqual(UniversePages.line(blurb: "", notes: "# Vale\n\nA misty valley. More."), "A misty valley.")
+        let onlyVault = StoryText.playerView(of: "## Universe Vault\nThe cult is real.")
+        XCTAssertNil(UniversePages.line(blurb: "", notes: onlyVault))
+    }
+
     func testFirstSentence() {
         XCTAssertEqual(UniversePages.firstSentence("A misty valley. Nobody leaves it."), "A misty valley.")
         XCTAssertEqual(UniversePages.firstSentence("Old St. Orrin's bell. It rings."), "Old St. Orrin's bell.")

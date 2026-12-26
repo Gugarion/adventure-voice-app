@@ -44,6 +44,63 @@ struct StoryRowWords: View {
     }
 }
 
+/// Every universe on this phone, then the ones that come with the app. Making one stays at the bottom.
+struct UniverseListView: View {
+    let universes: [HomeShelf.Universe]
+    var offers: [UniversePages.Offer] = []
+    var open: (UniverseMeta) -> Void = { _ in }
+    var offer: (UniversePages.Offer) -> Void = { _ in }
+    var make: () -> Void = {}
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                if universes.isEmpty {
+                    Text(offers.isEmpty ? "No universes yet. Make one to start." : "No universes yet. Make one, or add an official one.")
+                        .font(.subheadline).foregroundStyle(.theme(.quietText))
+                }
+                ForEach(universes) { u in
+                    Button { open(u.universe) } label: { card(u) }.buttonStyle(.plain)
+                }
+                if !offers.isEmpty { official }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding()
+        }
+        .background(.theme(.background))
+        .safeAreaInset(edge: .bottom) {
+            ButtonRow { Button("Make a universe", systemImage: "plus", action: make).pill() }.modifier(BottomBar())
+        }
+        .navigationTitle("Universes")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func card(_ u: HomeShelf.Universe) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            // Decoration, as on Home's cards: the words below say it all.
+            CoverPicture(url: u.cover).frame(height: 170).accessibilityHidden(true).padding(.bottom, 4)
+            Text(u.universe.name).font(.headline).foregroundStyle(.theme(.text))
+            if let line = u.listing?.line { Text(line).font(.subheadline).foregroundStyle(.theme(.text)).lineLimit(3) }
+            Text(UniversePages.facts(from: u.listing?.from, fanWorld: u.listing?.fanWorld ?? false, stories: u.stories))
+                .font(.caption).foregroundStyle(.theme(.quietText))
+            if u.news { UniverseNewsLabel() }
+        }
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
+    private var official: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Official").font(.title3.bold()).foregroundStyle(.theme(.text)).accessibilityAddTraits(.isHeader)
+            ForEach(offers) { o in
+                OfferCard(title: o.title, blurb: o.update.map { "Update \($0) is available." } ?? o.blurb,
+                          does: o.update == nil ? "See this universe" : "See this update") { offer(o) }
+            }
+        }
+    }
+}
+
 /// A universe's page with its world, read again (`reads`) after every change.
 struct UniverseScreen: View {
     let card: HomeShelf.Universe
