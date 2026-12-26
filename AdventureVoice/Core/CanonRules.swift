@@ -90,6 +90,8 @@ enum CanonRules {
         var e = e
         e.firstMet = nil
         e.face = nil
+        e.ageHidden = nil
+        e.dropChest()
         e.dropGuessed()
         e.layers = canonLayers(e.layers)
         return e

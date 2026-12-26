@@ -464,7 +464,7 @@ enum DossierRules {
         for line in text.split(whereSeparator: \.isNewline) {
             let parts = line.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
             guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty else { continue }
-            out[parts[0].lowercased()] = parts[1]
+            out[BodyFacts.name(parts[0].lowercased())] = parts[1]
         }
         return out
     }

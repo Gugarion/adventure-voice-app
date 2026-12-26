@@ -28,7 +28,7 @@ enum LookTools {
         guard let o = j?.objectValue else { return nil }
         let list = o.compactMap { k, v -> LookTrait? in
             guard let t = v.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else { return nil }
-            return LookTrait(key: k.lowercased().trimmingCharacters(in: .whitespaces), text: t)
+            return LookTrait(key: BodyFacts.name(k.lowercased().trimmingCharacters(in: .whitespaces)), text: t)
         }
         return list.sorted { (DossierRules.beingKeys.firstIndex(of: $0.key) ?? 99, $0.key) < (DossierRules.beingKeys.firstIndex(of: $1.key) ?? 99, $1.key) }
     }
@@ -122,7 +122,10 @@ enum LookTools {
             switch paint {
             case .swap:
                 guard let s = sets(j["sets"]) else { return .failure(LookToolError("A swap needs `sets`: the traits it replaces, such as {\"eyes\": \"amber wolf eyes\"}.")) }
-                l.sets = s
+                if let bad = BodyFacts.adultOnly.sorted().first(where: { k in s[k].map { BodyFacts.checked(k, $0) == nil } ?? false }) {
+                    return .failure(LookToolError("The value for \(bad) isn't one of the allowed ones."))
+                }
+                l.sets = Dictionary(uniqueKeysWithValues: s.map { k, v in (k, BodyFacts.adultOnly.contains(k) ? BodyFacts.checked(k, v) ?? v : v) })
             case .replace, .onTop, .restated:
                 guard let text, !text.isEmpty else { return .failure(LookToolError("`text` is missing: what shows, in plain words for the painter.")) }
                 l.text = text

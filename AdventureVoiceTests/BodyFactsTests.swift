@@ -133,6 +133,75 @@ final class BodyFactsTests: XCTestCase {
         XCTAssertFalse(isAdult(e, at: StoryMoment(chapter: 4)))
     }
 
+    private func corrected(_ old: VisualEntry, _ traits: [String: String]) -> (entry: VisualEntry, refused: [String]) {
+        var e = old
+        e.setAnchor(traits: traits.sorted { $0.key < $1.key }.map { LookTrait(key: $0.key, text: $0.value) })
+        let refused = e.settleBody(after: old)
+        return (e, refused)
+    }
+
+    func testACorrectionWithoutAnAgeKeepsTheStatedOne() {
+        let adult = saved(entry("odile", traits: ["age": "19 years old", "gender": "woman", "hair": "red hair"]))
+        let e = corrected(adult, ["gender": "woman", "hair": "short hair"]).entry
+        XCTAssertEqual(value("age", e), "19 years old")
+        XCTAssertTrue(isAdult(e))
+        let child = saved(entry("tilda", traits: ["age": "15 years old", "hair": "red hair"]))
+        let c = corrected(child, ["gender": "woman", "hair": "short hair"]).entry
+        XCTAssertEqual(value("age", c), "15 years old")
+        XCTAssertFalse(isAdult(c))
+        XCTAssertFalse(isAdult(corrected(child, ["age": "30 years old", "hair": "red hair"]).entry), "a child isn't corrected into an adult")
+    }
+
+    func testARefusedValueLeavesTheSavedOne() {
+        let old = saved(entry("odile", traits: ["age": "30 years old", "height": "172 cm tall", "hair": "red hair"]))
+        let r = corrected(old, ["height": "imposing", "hair": "black hair"])
+        XCTAssertEqual(r.refused, ["height"])
+        XCTAssertEqual(value("height", r.entry), "172 cm tall")
+    }
+
+    func testFitnessIsOnlyAKnownAdults() {
+        var hidden = entry("odile", "A woman who looks 20, red hair")
+        hidden.ageHidden = true
+        XCTAssertNil(value("fitness", saved(hidden)))
+        let old = saved(entry("odile", traits: ["age": "30 years old", "gender": "woman", "fitness": "fit", "chest": "small"]))
+        let young = corrected(old, ["age": "12 years old", "gender": "girl"]).entry
+        XCTAssertNil(value("fitness", young))
+        XCTAssertNil(value("chest", young))
+        var later = old
+        later.ageHidden = true
+        XCTAssertFalse(VisualGuide(entries: [later]).pictureLook(later).contains("itness"))
+    }
+
+    func testEditingTheTextDoesntSayTheFitnessTwice() {
+        let old = saved(entry("odile", traits: ["age": "30 years old", "gender": "woman", "fitness": "fit"]))
+        var e = old
+        e.setAnchor(old.look.replacingOccurrences(of: "Fitness: fit", with: "Fitness: weak") + " Red hair.")
+        _ = e.settleBody(after: old)
+        XCTAssertEqual(e.look.components(separatedBy: "itness:").count, 2, e.look)
+        XCTAssertTrue(e.look.contains("weak"))
+    }
+
+    func testAYearOfBirthIsNoReasonToGuessAnAge() {
+        var e = entry("odile", "A woman with red hair")
+        e.born = 1990
+        XCTAssertNil(value("age", saved(e)))
+    }
+
+    func testTheSameWordsAsTraitsKeepTheWording() {
+        let old = entry("odile", "Lean. A woman of thirty. Skin like old parchment under a hard white sun at noon.")
+        var e = old
+        e.traits = [LookTrait(key: "build", text: "lean"), LookTrait(key: "look", text: "A woman of thirty."),
+                    LookTrait(key: "skin", text: "Skin like old parchment under a hard white sun at noon.")]
+        XCTAssertEqual(e.settleBody(after: old), [])
+        XCTAssertEqual(e.look, old.look)
+        XCTAssertEqual(value("build", e), "lean")
+    }
+
+    func testOtherNamesForTheChestAreTheChest() {
+        for k in ["chest_size", "bust", "breasts", "chest size"] { XCTAssertEqual(BodyFacts.name(k), "chest", k) }
+        XCTAssertEqual(BodyFacts.name("chest_armour"), "chest_armour")
+    }
+
     // MARK: Pictures
 
     func testTheChestIsOnlyInAKnownAdultsOwnSheet() {
@@ -185,7 +254,12 @@ final class BodyFactsTests: XCTestCase {
     func testAFigureIsOnlySpokenOfForAKnownAdult() {
         XCTAssertEqual(BodyFacts.plain("A girl of twelve with a small chest, red hair, blue dress."), "A girl of twelve, red hair, blue dress.")
         XCTAssertEqual(BodyFacts.plain("Curvy figure. Red hair."), "Red hair.")
-        for same in ["A guard in a steel breastplate, a leather chest strap", "a robin with a red breast", "a curved sword at the belt", "an old oak chest"] {
+        XCTAssertEqual(BodyFacts.plain("A girl of twelve. Chest size: full. Red hair."), "A girl of twelve. Red hair.")
+        XCTAssertEqual(BodyFacts.plain("A mermaid of twelve with a large bust, green tail."), "A mermaid of twelve, green tail.")
+        XCTAssertEqual(BodyFacts.plain("A hooded woman, her chest is large, grey cloak"), "A hooded woman, grey cloak")
+        XCTAssertEqual(BodyFacts.plain("A boy of ten. Fitness: fit. Red hair."), "A boy of ten. Red hair.")
+        for same in ["a boy carrying a small chest of coins", "a girl with a small chest of coins", "a boy beside a marble bust", "a girl with an hourglass pendant",
+                     "A guard in a steel breastplate, a leather chest strap", "a robin with a red breast", "a curved sword at the belt", "an old oak chest"] {
             XCTAssertEqual(BodyFacts.plain(same), same)
         }
         let unknown = entry("shade", "a hooded figure with ample curves, grey cloak")
@@ -201,6 +275,34 @@ final class BodyFactsTests: XCTestCase {
         XCTAssertNil(value("chest", e))
         XCTAssertEqual(e.guessed, ["age"])
         XCTAssertFalse(isAdult(e))
+    }
+
+    func testAFilesAgeStaysAClaimInAStoryThatHadNone() {
+        for mine in [entry("odile", traits: ["age": "young woman", "hair": "red hair"]), entry("odile", "a hooded figure"),
+                     entry("odile", traits: ["age": "15 years old"])] {
+            var theirs = entry("odile", traits: ["age": "30 years old", "hair": "black hair"], voice: "female, 30s")
+            theirs.fromElsewhere()
+            XCTAssertFalse(isAdult(CanonRules.adopt(theirs, keeping: mine)), mine.look)
+        }
+    }
+
+    func testMarkingAFilesAgeIsNoDifference() {
+        let before = entry("odile", traits: ["age": "30 years old", "hair": "black hair"])
+        var marked = before
+        marked.fromElsewhere()
+        XCTAssertEqual(CanonRules.comparable(marked), CanonRules.comparable(before))
+        var hidden = before
+        hidden.ageHidden = true
+        hidden.traits?.append(LookTrait(key: "chest", text: "small"))
+        XCTAssertEqual(CanonRules.comparable(hidden), CanonRules.comparable(before))
+    }
+
+    func testASharedFileNeverHasAChestSize() {
+        var e = entry("odile", traits: ["age": "30 years old", "chest": "small"])
+        e.layers = [LookLayer(id: "years", label: "Years later", start: StoryMoment(chapter: 1), paint: .swap, sets: ["chest": "full", "hair": "grey"], world: true)]
+        let out = UniverseLibrary.exportGuide(VisualGuide(entries: [e]), players: [], readyMade: [], pictures: []).guide.entry("odile")
+        XCTAssertEqual(out?.anchorTraits.map(\.key), ["age"])
+        XCTAssertEqual(out?.layers?.first?.sets, ["hair": "grey"])
     }
 
     func testAnOldSaveOpensAndStaysAsItWas() throws {

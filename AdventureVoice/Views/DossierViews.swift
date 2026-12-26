@@ -85,7 +85,7 @@ struct AddChangeSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     private var traitKeys: [String] {
-        let keys = (session.visualGuide.entry(entry.key)?.anchorTraits ?? []).map(\.key).filter { $0 != "look" }
+        let keys = (session.visualGuide.entry(entry.key)?.anchorTraits ?? []).map(\.key).filter { $0 != "look" && $0 != "chest" }
         return keys.isEmpty ? ["eyes", "hair", "face", "marks", "voice"] : keys
     }
 

@@ -170,6 +170,7 @@ enum UniverseLibrary {
             e.since = nil
             e.earlier = nil
             e.ageHidden = nil
+            e.dropChest()
             e.firstMet = StoryMoment(chapter: 1)
             e.look = UniversePackage.capped(e.look)
             // Only changes that are part of the world as it stands; anything begun in play stays with the story.
