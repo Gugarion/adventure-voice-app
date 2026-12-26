@@ -455,7 +455,7 @@ struct PlayView: View {
             StorySync.openStory = session.story.id
             session.closed = false
             session.start()
-            if session.inLobby || tableOpen { startHostTour() }
+            if session.inLobby || tableOpen { startHostTour() } else { askForVoiceMakerOnce() }
         }
         // The host's tour, the first time this phone hosts friends (GuidedTours).
         .onChange(of: session.inLobby || tableOpen) { _, hosting in if hosting { startHostTour() } }
@@ -638,6 +638,12 @@ struct PlayView: View {
     }
 
     /// The one-time question about anonymous stats, at the end of a chapter, if this phone hasn't answered yet.
+    /// "Voice library" used to give new characters other voices, so whoever had chosen it is asked once.
+    private func askForVoiceMakerOnce() {
+        guard session.settings.characterEngine == .custom, VoiceMakerDownload.mayAskOnce else { return }
+        windows.withVoiceMaker { [weak session] in session?.makeVoicesIfIdle() }
+    }
+
     private func askAboutStats() {
         guard !statsAsked, PhoneStats.model.consent == .notAsked else { return }
         statsAsked = true

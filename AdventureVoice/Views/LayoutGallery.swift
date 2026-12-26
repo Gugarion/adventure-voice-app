@@ -15,6 +15,7 @@ struct LayoutGallery: View {
         case playSpeakers                     // eight people talking in one turn
         case playJoined                       // the same on a joined phone, with its own controls
         case longChapter                      // the real Play screen at the end of a long chapter
+        case voices, voiceWaiting             // the characters' voices, one still to be made, and that one's page
         case home, homeFirst, homeAll     // Home with stories, Home on a new phone, and All stories
         case universePage, universePagePlain, universePageNew     // a universe's page: with pictures, without, and brand new
         case universes, universesNone     // the list of universes, and without any
@@ -107,6 +108,13 @@ struct LayoutGallery: View {
                         }
                         .font(.system(size: 11))            // small at every text size, clear of the swipes
                     }
+            } else if screen == .voices {
+                CastVoicesView(session: Self.voicesSample)
+            } else if screen == .voiceWaiting {
+                NavigationStack {
+                    CharacterVoiceEditor(session: Self.voicesSample,
+                                         speaker: .init(key: "mira", name: "Mira of the Lantern Road", description: "low and dry, a little hoarse"))
+                }
             } else if screen == .playJoined {
                 NavigationStack {
                     if let state = Self.joinedPlay.state {
@@ -429,7 +437,7 @@ struct LayoutGallery: View {
             // A guided tour's card: a first step (no Back), a step waiting for the player and the
             // longest step, with an outlined spot under them.
             ForEach(Self.tourCards, id: \.self) { run in TourCard(run: run) }
-        case .play, .playNoPicture, .playGroup, .playSpeakers, .playJoined, .longChapter, .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .namePage, .namePageGuest, .groupPage, .placeViews, .lookWindows, .rowWindows, .tableRules, .tableRulesGuest, .tableRulesWizard, .codex, .codexGuest, .storySoFar,
+        case .play, .playNoPicture, .playGroup, .playSpeakers, .playJoined, .longChapter, .voices, .voiceWaiting, .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .namePage, .namePageGuest, .groupPage, .placeViews, .lookWindows, .rowWindows, .tableRules, .tableRulesGuest, .tableRulesWizard, .codex, .codexGuest, .storySoFar,
              .privacy, .statsQuestion, .sharedScreen, .themes, .themeEditor, .storyTheme, .home, .homeFirst, .homeAll, .universePage, .universePagePlain, .universePageNew, .universes, .universesNone, .welcome, .chapterPage, .chapterPageThin, .chapterPageNoPictures, .chapterPageGuest, .chapterNotHere, .codexGuestOlderHost, .chapterPicture, .chapterEnd, .chapterEndSolo, .universe, .universeUpdate, .universeEraGone, .eraPicker, .rowActions:
             EmptyView()
         }
@@ -835,6 +843,29 @@ struct LayoutGallery: View {
         settings.narratorProfile = VoiceProfile(engine: .apple, voice: settings.voiceID)
         settings.characterEngine = .apple
         return GameSession(story: story, settings: settings)
+    }()
+
+    /// Characters in every state: a voice still to be made, one that failed, one nobody knows yet, and a plain one.
+    @MainActor private static let voicesSample: GameSession = {
+        let story = StoryMeta(id: UUID(uuidString: "00000000-0000-0000-0000-0000000000C3")!, title: "The Lantern Road", chapter: 1)
+        let store = StoryStore.shared
+        store.delete(story)
+        try? FileManager.default.createDirectory(at: store.artDir(story), withIntermediateDirectories: true)
+        let settings = AppSettings()
+        settings.narratorProfile = VoiceProfile(engine: .apple, voice: settings.voiceID)
+        settings.characterEngine = .apple
+        let session = GameSession(story: story, settings: settings)
+        let looks: JSON = [
+            ["key": "mira", "kind": "character", "name": "Mira of the Lantern Road", "look": "a woman of forty in a grey coat", "voice": "low and dry, a little hoarse"],
+            ["key": "bo", "kind": "character", "name": "Bo", "look": "a broad man of sixty in an apron", "voice": "warm and slow"],
+        ]
+        _ = session.runTool(DMToolCall(id: "gallery", name: "save_looks", input: ["entries": looks]), invalid: [], truncated: false)
+        func waiting(_ tries: Int? = nil) -> VoiceProfile { VoiceProfile(engine: .custom, voice: UUID().uuidString, design: true, tries: tries) }
+        session.setVoice(waiting(), for: "mira")
+        session.setVoice(waiting(3), for: "bo")
+        session.setVoice(waiting(), for: "a-voice-in-the-dark")
+        session.setVoice(VoiceProfile(engine: .kokoro, voice: "bm_george"), for: "gatekeeper")
+        return session
     }()
 
     private static func viewPlate(_ id: String, _ label: String, draft: Bool? = nil) -> Plate {

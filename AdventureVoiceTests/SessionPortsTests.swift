@@ -764,6 +764,55 @@ final class SessionPortsTests: XCTestCase {
         XCTAssertEqual(session.voices["mira"]?.isWaiting, true, "still nobody else's voice")
     }
 
+    /// Asked for by hand: the character keeps the voice they have until the new one is there.
+    func testAnAskedForVoiceReplacesTheOldOneWhenItsReady() throws {
+        let session = makeSession(), old = VoiceProfile(engine: .kokoro, voice: "af_heart")
+        saveLooks(session, [["key": "mira", "kind": "character", "name": "Mira", "look": "a woman of forty in a grey coat"],
+                            ["key": "bo", "kind": "character", "name": "Bo", "look": "a man of sixty in an apron"]])
+        session.setVoice(old, for: "mira")
+        session.setVoice(old, for: "bo")
+        let before = platform.voicesMade
+        session.designVoices(["mira", "bo", "a-stranger"])
+        XCTAssertEqual(session.voiceRequests.map(\.key), ["mira", "bo"], "nothing is known of the stranger")
+        XCTAssertEqual(platform.voicesMade, before + 1)
+        XCTAssertEqual(session.voices["mira"], old)
+
+        let mira = try XCTUnwrap(session.nextVoiceToDesign())
+        XCTAssertEqual(mira.key, "mira")
+        session.voiceMade(mira)
+        XCTAssertEqual(session.voices["mira"], VoiceProfile(engine: .custom, voice: mira.id.uuidString))
+
+        // Three wrong ones: Bo simply keeps his voice.
+        for _ in 0..<3 { session.voiceCameOutWrong(try XCTUnwrap(session.nextVoiceToDesign())) }
+        XCTAssertNil(session.nextVoiceToDesign())
+        XCTAssertEqual(session.voices["bo"], old)
+
+        // The player picks another meanwhile: the request ends.
+        session.designVoices(["bo"])
+        let bo = try XCTUnwrap(session.nextVoiceToDesign())
+        session.setVoice(VoiceProfile(engine: .kokoro, voice: "bm_george"), for: "bo")
+        XCTAssertFalse(session.stillNeeds(bo))
+        XCTAssertNil(session.nextVoiceToDesign())
+    }
+
+    func testMakeItNowStartsAFailedVoiceAgain() throws {
+        let session = makeSession(), id = UUID()
+        saveLooks(session, [["key": "mira", "kind": "character", "name": "Mira", "look": "a woman of forty in a grey coat"]])
+        session.setVoice(VoiceProfile(engine: .custom, voice: id.uuidString, design: true, tries: 3), for: "mira")
+        XCTAssertNil(session.nextVoiceToDesign())
+        XCTAssertEqual(session.waitingVoice("mira", ready: true), "The voice didn't come out right")
+        session.designVoices(["mira"])
+        let job = try XCTUnwrap(session.nextVoiceToDesign())
+        XCTAssertEqual(job.id, id)
+        XCTAssertEqual(session.waitingVoice("mira", ready: false), "Waiting for the voice designer")
+        session.voiceCameOutWrong(job)
+        XCTAssertEqual(session.nextVoiceToDesign()?.attempt, 1)
+        XCTAssertEqual(session.voices["mira"]?.tries, 1)
+        session.voiceMade(job)
+        XCTAssertNil(session.waitingVoice("mira", ready: true))
+        XCTAssertTrue(session.voiceRequests.isEmpty)
+    }
+
     func testAVoiceNobodyWaitsForAnymoreIsDropped() throws {
         let session = makeSession(), chosen = VoiceProfile(engine: .kokoro, voice: "af_heart")
         saveLooks(session, [["key": "mira", "kind": "character", "name": "Mira", "look": "a woman of forty in a grey coat"]])

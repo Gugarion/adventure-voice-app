@@ -22,13 +22,13 @@ extension GameSession {
     /// The next voice this story needs made: a Qwen3 voice to lock (see VoiceAnchors), so its next lines already
     /// sound like they always will, or a character's own voice to design. Never one that needs a download first.
     fileprivate func nextVoiceJob() -> VoiceJob? {
+        voiceBeingMade = nil
         guard !closed, ThisPhone.mayRun(.neuralVoices), settings.ttsRepos[.custom] != nil, !TTSHost.isDisabled(.custom) else { return nil }
         if VoiceAnchors.enabled, let q = settings.ttsRepos[.qwen3], TTSHost.wasDownloaded(q), !TTSHost.isDisabled(.qwen3),
            let source = (Array(voices.values) + [narratorProfile]).first(where: { $0.engine == .qwen3 && !$0.voice.isEmpty && !VoiceAnchors.exists($0) }) {
             return .lock(source)
         }
-        guard let c = settings.ttsRepos[.custom], let d = settings.ttsRepos[.design], !TTSHost.isDisabled(.design),
-              TTSHost.wasDownloaded(c), TTSHost.wasDownloaded(d) else { return nil }
+        guard !TTSHost.isDisabled(.design), VoiceMakerDownload.missing.isEmpty else { return nil }
         while let v = nextVoiceToDesign() {
             guard CustomVoices.voice(v.id.uuidString) != nil else { return .design(v) }
             voiceMade(v)            // saved just before the app closed
@@ -111,14 +111,27 @@ final class PhonePlatform: PlatformPort {
         makingVoices?.cancel()
         let repos = session.settings.ttsRepos
         makingVoices = Task { [weak session] in
-            await TTSHost.shared.makeVoices(repos: repos, next: { [weak session] in session?.nextVoiceJob() },
-                                            made: { [weak session] job, audio in session?.finished(job, audio) ?? false })
+            let problem = await TTSHost.shared.makeVoices(
+                repos: repos, next: { [weak session] in session?.nextVoiceJob() },
+                starts: { [weak session] job in
+                    guard case .design(let v) = job else { return }
+                    session?.voiceBeingMade = v.key
+                },
+                made: { [weak session] job, audio in session?.finished(job, audio) ?? false })
+            guard !Task.isCancelled, let session else { return }     // stopped: the next one may already be at work
+            session.voiceBeingMade = nil
+            // Said only to a player who asked; otherwise it's simply tried again later.
+            if let problem, !session.voiceRequests.isEmpty {
+                session.voiceRequests = []
+                session.notice = problem
+            }
         }
     }
 
     func stopMakingVoices() {
         makingVoices?.cancel()
         makingVoices = nil
+        if session?.voiceBeingMade != nil { session?.voiceBeingMade = nil }
     }
 }
 

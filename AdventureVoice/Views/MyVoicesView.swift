@@ -102,7 +102,7 @@ struct MyVoicesView: View {
                 refresh()
             }
         } message: {
-            Text("Characters using it go back to a built-in voice.")
+            Text("Lines of characters using it are shown but not read until you give them another voice.")
         }
     }
 
@@ -129,6 +129,8 @@ struct VoiceDesignerView: View {
     var onKeep: (CustomVoice) -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.windows) private var windows
+    @ObservedObject private var maker = VoiceMakerDownload.shared
     @State private var name: String
     @State private var description: String
     @State private var line = "Here is how I sound. The road ahead is long, so stay close and keep your wits about you."
@@ -165,7 +167,7 @@ struct VoiceDesignerView: View {
             }
             Section {
                 Button(working ? "Designing..." : audio == nil ? "Make a sample" : "Re-roll",
-                       systemImage: audio == nil ? "wand.and.stars" : "dice") { make() }
+                       systemImage: audio == nil ? "wand.and.stars" : "dice") { windows.withVoiceMaker { make() } }
                     .disabled(working || description.trimmingCharacters(in: .whitespaces).isEmpty || line.isEmpty)
                 if working { ProgressView() }
                 VoiceDownloadBars()
@@ -174,9 +176,9 @@ struct VoiceDesignerView: View {
                     Button("Keep this voice", systemImage: "checkmark.circle.fill") { keep() }
                         .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
-                if let error { Text(error).font(.caption).foregroundStyle(.theme(.alert)) }
+                if let error = error ?? maker.problem { Text(error).font(.caption).foregroundStyle(.theme(.alert)) }
             } footer: {
-                Text("The designer is a large model (about 2 GB, downloaded once). Other voices are closed while it works, and it's freed when you leave this screen.")
+                Text("The designer is a large model (about 2.3 GB, downloaded once). Other voices are closed while it works, and it's freed when you leave this screen.")
             }
         }
         .navigationTitle(existing == nil ? "Design a voice" : "Re-roll \(existing!.name)")

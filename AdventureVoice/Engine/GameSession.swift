@@ -89,6 +89,8 @@ final class GameSession: ObservableObject {
     @Published var illustrations: [Illustration]
     @Published var illustrating: Set<Int> = []  // DM turns being drawn
     @Published private(set) var voices: [String: VoiceProfile]  // each speaker's voice, by visual guide key
+    @Published var voiceRequests: [VoiceRequest] = []           // voices the player asked for (Engine/VoiceDesignSession.swift)
+    @Published var voiceBeingMade: String?                      // the character whose voice is made right now
     @Published var notice: String?                           // a short message in the status strip
     var noticeLink: LinkedNotice?                            // what it opens, when `tell` said one (NoticeLink.swift)
     var pendingVoiceUndo: UUID?                              // "undo that" said aloud: waits for a yes
@@ -416,7 +418,9 @@ final class GameSession: ObservableObject {
             startInterviewsIfAsked()
         }
         // Start fetching the neural voices now, so the first lines wait as little as possible.
-        for engine in Set([narratorProfile.engine, settings.characterEngine]) where engine.isNeural {
+        // A new character's voice from the library is made first; its models load then, and never download unasked.
+        let speaks = settings.characterEngine != .custom || voices.values.contains { $0.engine == .custom && !$0.isWaiting }
+        for engine in Set([narratorProfile.engine] + (speaks ? [settings.characterEngine] : [])) where engine.isNeural {
             if let repo = settings.ttsRepos[engine] { narrator.prepareInBackground(engine, repo: repo) }
         }
         listener.silenceTimeout = settings.silenceSeconds
@@ -430,6 +434,7 @@ final class GameSession: ObservableObject {
         platform.resumeCloud()
         platform.configureAudio()
         resumeWaiting()
+        makeVoicesIfIdle()
         if story.lobby == true && messages.isEmpty {
             // Started with friends: the lobby waits for the host to start.
         } else if messages.isEmpty && !story.chapterComplete {
@@ -900,7 +905,10 @@ final class GameSession: ObservableObject {
 
     var toldCache: (raw: [String], told: [String])?      // toldTexts()
 
-    struct Speaker: Identifiable { var key: String; var name: String; var description: String?; var id: String { key } }
+    struct Speaker: Identifiable {
+        static let unnamed = "Someone not named yet"
+        var key: String; var name: String; var description: String?; var id: String { key }
+    }
 
     /// Everyone who has a voice or could speak, as far as the host may know: voiced speakers first, then other
     /// characters in the guide. One the world record still keeps from them goes under the name the story
@@ -917,7 +925,7 @@ final class GameSession: ObservableObject {
                 return Speaker(key: k, name: name, description: nil)
             }
             let named = told.contains { WorldRules.says(StoryText.stripTags($0), name) }
-            return Speaker(key: k, name: named ? name : "Someone not named yet", description: nil)
+            return Speaker(key: k, name: named ? name : Speaker.unnamed, description: nil)
         }
         for e in looks where e.kind == "character" && voices[e.key] == nil {
             out.append(Speaker(key: e.key, name: e.name, description: e.voice))

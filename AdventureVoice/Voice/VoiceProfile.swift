@@ -6,7 +6,7 @@ extension VoiceProfile {
         let name: String
         switch engine {
         case .apple: name = AVSpeechSynthesisVoice(identifier: voice)?.name ?? "Apple voice"
-        case .custom: name = CustomVoices.voice(voice)?.name ?? "Missing voice"
+        case .custom: name = isWaiting ? "Voice is being made" : voice.isEmpty ? "No voice yet" : CustomVoices.voice(voice)?.name ?? "Missing voice"
         default: name = voice
         }
         return "\(name) · \(engine == .custom ? "Voice library" : engine.displayName)"

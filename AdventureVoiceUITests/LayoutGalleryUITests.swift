@@ -54,6 +54,8 @@ final class LayoutGalleryUITests: XCTestCase {
     func testPrivacy() throws { try check("privacy") }
     func testStatsQuestion() throws { try check("statsQuestion") }
     func testSharedScreen() throws { try check("sharedScreen") }
+    func testVoices() throws { try check("voices") }
+    func testVoiceWaiting() throws { try check("voiceWaiting") }
     func testThemes() throws { try check("themes") }
     func testThemeEditor() throws { try check("themeEditor") }
     func testStoryTheme() throws { try check("storyTheme") }

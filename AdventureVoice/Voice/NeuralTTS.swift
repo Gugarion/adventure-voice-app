@@ -274,6 +274,14 @@ actor TTSHost {
         return dir
     }
 
+    /// Downloads a model without loading it, so it's there when it's needed.
+    static func fetch(_ e: TTSEngine, repo: String) async throws {
+        guard !wasDownloaded(repo) else { return }
+        let dir = try await download(e, repo: repo)
+        _ = try validate(e, dir: dir)
+        UserDefaults.standard.set(true, forKey: "tts.downloaded.\(repo)")
+    }
+
     private func dropOthers(keeping repo: String) {
         guard models.keys.contains(where: { $0 != repo }) else { return }
         unloadAll()
@@ -419,7 +427,7 @@ actor TTSHost {
     private var mustGiveWay: Bool { Self.shouldStop() || !modelWaiters.isEmpty }
 
     /// When the designer last didn't load, so the voices aren't unloaded for nothing after every turn.
-    private var designerFailed: Date?
+    private var designerFailed: (at: Date, why: String)?
 
     private func releaseModel() {
         if modelWaiters.isEmpty { modelBusy = false } else { modelWaiters.removeFirst().resume() }
@@ -628,20 +636,24 @@ extension TTSHost {
     /// Makes the voices a story still needs, one after another, whenever nothing else wants the models. It ends when
     /// `next` has nothing more, when `made` says so, when a model can't load, or when it's cancelled. While something
     /// else uses the models or the app is off screen, it waits. `made` gets no audio for a job that made none.
+    /// Returns why the designer couldn't load, if that ended it.
     func makeVoices(repos: [TTSEngine: String], next: @escaping @MainActor @Sendable () -> VoiceJob?,
-                    made: @escaping @MainActor @Sendable (VoiceJob, Audio?) -> Bool) async {
+                    starts: @escaping @MainActor @Sendable (VoiceJob) -> Void,
+                    made: @escaping @MainActor @Sendable (VoiceJob, Audio?) -> Bool) async -> String? {
         while !Task.isCancelled, await next() != nil {
             if !Self.isPaused, tryAcquireModel() {
-                let goOn = await makeWhileFree(repos: repos, next: next, made: made)
+                let goOn = await makeWhileFree(repos: repos, next: next, starts: starts, made: made)
                 releaseModel()
-                guard goOn else { return }
+                guard goOn else { return designerFailed?.why }
             }
             try? await Task.sleep(nanoseconds: 5_000_000_000)
         }
+        return nil
     }
 
     /// Call while holding the model gate. Leaves neither maker loaded, however it ends. False: no use going on now.
     private func makeWhileFree(repos: [TTSEngine: String], next: @MainActor @Sendable () -> VoiceJob?,
+                               starts: @MainActor @Sendable (VoiceJob) -> Void,
                                made: @MainActor @Sendable (VoiceJob, Audio?) -> Bool) async -> Bool {
         guard let cloneRepo = repos[.custom] else { return false }
         defer {
@@ -651,6 +663,7 @@ extension TTSHost {
         while !mustGiveWay, let job = await next() {
             if mustGiveWay { return true }
             var audio: Audio?
+            await starts(job)
             switch job {
             case .lock(let source):
                 guard let repo = repos[.qwen3] else { return false }
@@ -659,10 +672,10 @@ extension TTSHost {
             case .design(let v):
                 guard let repo = repos[.design] else { return false }
                 if models[repo] == nil {
-                    if let d = designerFailed, Date().timeIntervalSince(d) < 900 { return false }
+                    if let d = designerFailed, Date().timeIntervalSince(d.at) < 900 { return false }
                     unloadAll()
                     do { _ = try await loadForDesign(repo: repo) } catch {
-                        if !Self.isPaused { designerFailed = Date() }
+                        if !Self.isPaused { designerFailed = (Date(), error.localizedDescription) }
                         return Self.isPaused
                     }
                     designerFailed = nil
