@@ -34,10 +34,12 @@ enum BodyPage {
 }
 
 extension VisualGuide {
-    /// Whether they are a known adult both as first met, which is when their body traits are said, and as they are now.
+    /// Whether they are a known adult as first met, which is when their body traits are said.
+    private func isKnownAdult(_ e: VisualEntry) -> Bool { AdultLooks.isKnownAdult(person(e, look: pictureLook(e), at: nil)) }
+
+    /// And as they are now too: only then are fitness and chest shown.
     private func isKnownAdult(_ e: VisualEntry, now: StoryMoment) -> Bool {
-        AdultLooks.isKnownAdult(person(e, look: pictureLook(e), at: nil))
-            && AdultLooks.isKnownAdult(person(e, look: pictureLook(e, at: now), at: now))
+        isKnownAdult(e) && AdultLooks.isKnownAdult(person(e, look: pictureLook(e, at: now), at: now))
     }
 
     /// Whether the story has them as a child at any time: as first met, before a correction, or in a change.
@@ -91,7 +93,7 @@ extension VisualGuide {
     }
 
     /// Body traits the player says are so; nothing else of the look changes. Returns why not, or nil when it's done.
-    mutating func stateBody(_ said: [LookTrait], for key: String, now: StoryMoment) -> String? {
+    mutating func stateBody(_ said: [LookTrait], for key: String) -> String? {
         guard let i = entries.firstIndex(where: { $0.key == key }) else { return "This can't be changed here." }
         let old = entries[i], keys = Set(said.map(\.key))
         var e = old
@@ -103,9 +105,10 @@ extension VisualGuide {
             return old.ageHidden == true ? "This can't be changed here."
                 : "\(old.name) is a child in this story. Growing up goes under Changes over time."
         }
-        if grows, wasEverChild(old), !isKnownAdult(old, now: now) { return "The story has had \(old.name) as a child, so this age can't be set here." }
-        // Chest and fitness are only ever kept for a known adult.
-        if e.anchorTraits.contains(where: { BodyFacts.adultOnly.contains($0.key) }), !isKnownAdult(e, now: now) {
+        // Says no more than that: the change may be a secret, and so may the age.
+        if grows, wasEverChild(old), !isKnownAdult(old) { return "This can't be changed here." }
+        // Chest and fitness are only ever kept for a known adult. A change for a while (a raven's body) takes nothing away.
+        if e.anchorTraits.contains(where: { BodyFacts.adultOnly.contains($0.key) }), !isKnownAdult(e) {
             e.setAnchor(traits: e.anchorTraits.filter { !BodyFacts.adultOnly.contains($0.key) })
             e.guessed = e.guessed?.filter { !BodyFacts.adultOnly.contains($0) }
         }
@@ -118,7 +121,7 @@ extension VisualGuide {
         guard let i = entries.firstIndex(where: { $0.key == key }),
               bodyRows(key, now: now).contains(where: { $0.canConfirm }) else { return nil }
         if let t = proposedBody(entries[i], now: now).first(where: { $0.key == "age" }) {
-            return stateBody([t], for: key, now: now) == nil ? [t] : nil
+            return stateBody([t], for: key) == nil ? [t] : nil
         }
         entries[i].guessed = entries[i].guessed?.filter { $0 != "age" }
         return []
@@ -133,7 +136,7 @@ extension GameSession {
         // The chest has its own line, for known adults only.
         guard trait == "chest" || BodyFacts.plain(text) == text else { return BodyFacts.hint(trait) }
         let said = [LookTrait(key: trait, text: text)]
-        if let problem = visualGuide.stateBody(said, for: key, now: storyNow) { return problem }
+        if let problem = visualGuide.stateBody(said, for: key) { return problem }
         keepBody(said, of: key)
         return nil
     }
@@ -143,7 +146,7 @@ extension GameSession {
     func useSuggestedBody(for key: String) -> Bool {
         guard let e = visualGuide.entry(key) else { return false }
         let new = visualGuide.proposedBody(e, now: storyNow).filter { $0.key != "age" }
-        guard !new.isEmpty, visualGuide.stateBody(new, for: key, now: storyNow) == nil else { return false }
+        guard !new.isEmpty, visualGuide.stateBody(new, for: key) == nil else { return false }
         keepBody(new, of: key)
         return true
     }

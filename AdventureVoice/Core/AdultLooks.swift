@@ -130,7 +130,11 @@ enum AdultLooks {
         let alone = #"(?:^|[.,;(]\s*|\b(?:appearance|looks?|build|body)\s*:\s*)"# + about + "(" + number + #")(?:\s+(?:years?(?:\s+old)?|summers|winters)|[\s-]years?[\s-]old)?\s*(?=[.,;)]|$)"#
         let named = #"\b(?:aged?:?|(?:man|woman|person|human|adult|boy|girl|child|lad|lass)\s+of)\s+"# + about + "(" + number + #")(?![\w-])(?:\s+years?\b)?"#
         let yearsOld = "\\b" + about + "(" + number + #")[\s-]years?[\s-]old(?=\s*(?:[.,;)]|$)|\s+(?:[\w'’-]+\s+){0,3}(?:"# + people + #")\b)"#
-        return [alone, named, yearsOld].flatMap { p in
+        // "A fourteen-year-old apprentice": whatever they are, when a sentence starts with it. Only a child's age, since
+        // it could be a thing's.
+        let first = #"(?:^|[.;]\s*|\bis\s+)(?:(?:an?|the)\s+(?:[\w'’-]+,?\s+){0,2})?("# + number + #")[\s-]year[\s-]old\b"#
+        let young = all(first, text).compactMap { value($0.group) }.filter { $0 < 18 }
+        return young + [alone, named, yearsOld].flatMap { p in
             all(p, text).compactMap { hit -> Int? in
                 guard let n = value(hit.group) else { return nil }
                 // A year ("1912") or a count ("hundreds") isn't an age unless it says so.
@@ -167,7 +171,8 @@ enum AdultLooks {
     }
 
     private static let childNoun = "girl|boy|child|kid|lad|lass|toddler|infant|teenager|teen|youngster|urchin|waif"
-    private static let childWord = #"\b(?:"# + childNoun + #"|baby|adolescent|preteen|school(?:girl|boy|child)|infant|youngster|(?<!sea )urchin)\b(?!['’]s)"#
+    /// Not kid gloves, a baby blue coat or a sea urchin.
+    private static let childWord = #"\b(?!(?<=sea )urchin)(?:"# + childNoun + #"|baby|adolescent|preteen|teenaged?|school(?:girl|boy|child))\b(?!['’]s|\s+(?:gloves?|leather|boots|blue|pink)\b)"#
     /// Written out: "human" and "German" say nothing of an age.
     static let grownPerson = "(?:fisher|noble|boat|hunts|swords|crafts|trades|clans|watch|guards|horse|gentle|police|fire|spokes|states|business)?(?:woman|man)"
     private static let adultWord = #"\b(?:"# + grownPerson + #"|adult|lady|elderly|elder|middle-aged)\b"#

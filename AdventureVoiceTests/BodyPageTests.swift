@@ -33,7 +33,7 @@ final class BodyPageTests: XCTestCase {
     func testUsingThemLeavesTheAgeOut() {
         var g = guide("A woman with red hair, blue coat")
         let new = g.proposedBody(g.entries[0], now: now).filter { $0.key != "age" }
-        XCTAssertNil(g.stateBody(new, for: "odile", now: now))
+        XCTAssertNil(g.stateBody(new, for: "odile"))
         XCTAssertEqual(row("height", g)?.source, .stated)
         XCTAssertEqual(row("age", g)?.source, .proposed)
         XCTAssertTrue(g.entries[0].look.contains("red hair"))
@@ -60,9 +60,9 @@ final class BodyPageTests: XCTestCase {
     }
 
     func testAChildIsNeverMadeAnAdult() {
-        for look in ["A girl of twelve with red hair", "A girl with red hair"] {
+        for look in ["A girl of twelve with red hair", "A girl with red hair", "A fourteen-year-old with red hair"] {
             var g = guide(look)
-            XCTAssertNotNil(g.stateBody([LookTrait(key: "age", text: "25 years old"), LookTrait(key: "gender", text: "woman")], for: "odile", now: now), look)
+            XCTAssertNotNil(g.stateBody([LookTrait(key: "age", text: "25 years old"), LookTrait(key: "gender", text: "woman")], for: "odile"), look)
             XCTAssertEqual(g.entries[0].look, look)
             XCTAssertNil(row("chest", g))
         }
@@ -73,7 +73,7 @@ final class BodyPageTests: XCTestCase {
         XCTAssertEqual(row("age", g)?.canConfirm, true)
         XCTAssertNotNil(g.confirmAge(for: "odile", now: now))
         XCTAssertFalse(isAdult(g))
-        XCTAssertNotNil(g.stateBody([LookTrait(key: "age", text: "25 years old")], for: "odile", now: now))
+        XCTAssertNotNil(g.stateBody([LookTrait(key: "age", text: "25 years old")], for: "odile"))
     }
 
     func testACorrectionThatMakesAChildAnAdultCantBeConfirmed() {
@@ -95,10 +95,10 @@ final class BodyPageTests: XCTestCase {
 
     func testAChildsAgeStaysAChilds() {
         var g = guide("Red hair, green eyes")
-        XCTAssertNil(g.stateBody([LookTrait(key: "age", text: "12 years old")], for: "odile", now: now))
+        XCTAssertNil(g.stateBody([LookTrait(key: "age", text: "12 years old")], for: "odile"))
         XCTAssertEqual(row("age", g)?.value, "12 years old")
-        XCTAssertNotNil(g.stateBody([LookTrait(key: "age", text: "30 years old")], for: "odile", now: now))
-        XCTAssertNil(g.stateBody([LookTrait(key: "age", text: "14 years old")], for: "odile", now: now))
+        XCTAssertNotNil(g.stateBody([LookTrait(key: "age", text: "30 years old")], for: "odile"))
+        XCTAssertNil(g.stateBody([LookTrait(key: "age", text: "14 years old")], for: "odile"))
     }
 
     func testAnAgeUnderEighteenTakesTheAdultTraitsAway() {
@@ -106,7 +106,7 @@ final class BodyPageTests: XCTestCase {
         g.entries[0].setAnchor(traits: [LookTrait(key: "age", text: "30 years old"), LookTrait(key: "gender", text: "woman"),
                                         LookTrait(key: "fitness", text: "fit"), LookTrait(key: "chest", text: "average")])
         XCTAssertNotNil(row("chest", g))
-        XCTAssertNil(g.stateBody([LookTrait(key: "age", text: "15 years old")], for: "odile", now: now))
+        XCTAssertNil(g.stateBody([LookTrait(key: "age", text: "15 years old")], for: "odile"))
         XCTAssertTrue(Set(g.entries[0].anchorTraits.map(\.key)).isDisjoint(with: BodyFacts.adultOnly))
         XCTAssertNil(row("chest", g))
     }
@@ -125,17 +125,17 @@ final class BodyPageTests: XCTestCase {
     func testALookAnOlderStoryRewroteWholeHasNoLines() {
         let g = guide("A woman of 30 with red hair") { $0.layers = [self.layer("A girl in a blue dress", .restated)] }
         XCTAssertTrue(g.bodyRows("odile", now: now).isEmpty)
-        XCTAssertEqual(g.pictureLook(g.entries[0], at: now), "A girl in a blue dress")
+        XCTAssertEqual(g.pictureLook(g.entries[0], at: now), "A girl in a blue dress.")
     }
 
     func testAChildDoesntGrowUpInTwoSteps() {
         // On the page: the word that says child can't be taken away first.
         var g = guide("")
         g.entries[0].setAnchor(traits: [LookTrait(key: "gender", text: "girl"), LookTrait(key: "hair", text: "red hair")])
-        XCTAssertNotNil(g.stateBody([LookTrait(key: "gender", text: "nonbinary")], for: "odile", now: now))
+        XCTAssertNotNil(g.stateBody([LookTrait(key: "gender", text: "nonbinary")], for: "odile"))
         XCTAssertEqual(row("gender", g)?.value, "girl")
         // In the look: through words that say nothing of an age.
-        for look in ["A girl with red hair", "A schoolgirl with red hair"] {
+        for look in ["A girl with red hair", "A schoolgirl with red hair", "A teenage sailor with red hair", "A fourteen-year-old apprentice with red hair"] {
             g = guide(look)
             for words in ["Red hair, freckles", "A woman of 25 with red hair"] {
                 let old = g.entries[0]
@@ -149,18 +149,31 @@ final class BodyPageTests: XCTestCase {
     }
 
     func testASmallAdultCanStillBeConfirmed() {
-        var g = guide("Red hair, small frame")
-        let old = g.entries[0]
-        g.entries[0].setAnchor("A woman of 25 with red hair")
-        _ = g.entries[0].settleBody(after: old, clock: nil)
-        XCTAssertNil(g.entries[0].wasChild)
-        XCTAssertNotNil(g.confirmAge(for: "odile", now: now))
-        XCTAssertTrue(isAdult(g))
+        for look in ["Red hair, small frame", "Red hair, kid gloves", "Red hair, a baby blue coat", "Red hair, a sea urchin brooch",
+                     "Red hair, wears a ten year old coat"] {
+            var g = guide(look)
+            let old = g.entries[0]
+            g.entries[0].setAnchor("A woman of 25 with red hair")
+            _ = g.entries[0].settleBody(after: old, clock: nil)
+            XCTAssertNil(g.entries[0].wasChild, look)
+            XCTAssertNotNil(g.confirmAge(for: "odile", now: now), look)
+            XCTAssertTrue(isAdult(g), look)
+        }
+    }
+
+    func testAChangeForAWhileTakesNothingAway() {
+        var g = guide("")
+        g.entries[0].setAnchor(traits: [LookTrait(key: "age", text: "30 years old"), LookTrait(key: "gender", text: "woman"),
+                                        LookTrait(key: "fitness", text: "fit"), LookTrait(key: "chest", text: "average")])
+        g.entries[0].layers = [layer("A large black raven", .replace)]
+        XCTAssertNil(row("chest", g))
+        XCTAssertNil(g.stateBody([LookTrait(key: "height", text: "172 cm tall")], for: "odile"))
+        XCTAssertTrue(BodyFacts.adultOnly.allSatisfy { k in g.entries[0].anchorTraits.contains { $0.key == k } })
     }
 
     func testAChangeThatMakesThemAChildCloses() {
         var g = guide("Red hair, green eyes") { $0.layers = [self.layer("A girl of ten", .replace)] }
-        XCTAssertNotNil(g.stateBody([LookTrait(key: "age", text: "25 years old")], for: "odile", now: now))
+        XCTAssertEqual(g.stateBody([LookTrait(key: "age", text: "25 years old")], for: "odile"), "This can't be changed here.")
         XCTAssertNil(g.confirmAge(for: "odile", now: now))
         g = guide("A woman of 30 with red hair") { $0.layers = [self.layer("A girl of ten in rags", .replace)] }
         XCTAssertNil(row("chest", g))
@@ -174,7 +187,7 @@ final class BodyPageTests: XCTestCase {
         g.clock?.set(1000, from: 1)
         XCTAssertFalse(g.bodyRows("odile", now: now).contains { $0.canConfirm })
         XCTAssertFalse(g.proposedBody(g.entries[0], now: now).contains { $0.text == "girl" })
-        XCTAssertEqual(g.stateBody([LookTrait(key: "age", text: "31 years old")], for: "odile", now: now), "This can't be changed here.")
+        XCTAssertEqual(g.stateBody([LookTrait(key: "age", text: "31 years old")], for: "odile"), "This can't be changed here.")
     }
 
     private func layer(_ text: String, _ paint: LookLayer.Paint) -> LookLayer {
