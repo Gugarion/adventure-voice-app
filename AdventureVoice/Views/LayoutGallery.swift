@@ -447,7 +447,7 @@ struct LayoutGallery: View {
             // A guided tour's card: a first step (no Back), a step waiting for the player and the
             // longest step, with an outlined spot under them.
             ForEach(Self.tourCards, id: \.self) { run in TourCard(run: run) }
-        case .play, .playNoPicture, .playGroup, .playSpeakers, .playJoined, .longChapter, .voices, .voiceWaiting, .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .namePage, .namePageGuest, .groupPage, .placeViews, .lookWindows, .rowWindows, .tableRules, .tableRulesGuest, .tableRulesWizard, .codex, .codexGuest, .storySoFar,
+        case .play, .playNoPicture, .playGroup, .playSpeakers, .playJoined, .longChapter, .voices, .voiceWaiting, .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .namePage, .namePageGuest, .bodyFacts, .bodyFactEdit, .groupPage, .placeViews, .lookWindows, .rowWindows, .tableRules, .tableRulesGuest, .tableRulesWizard, .codex, .codexGuest, .storySoFar,
              .privacy, .statsQuestion, .sharedScreen, .themes, .themeEditor, .storyTheme, .home, .homeFirst, .homeAll, .universePage, .universePagePlain, .universePageNew, .universeSeed, .universes, .universesNone, .welcome, .chapterPage, .chapterPageThin, .chapterPageNoPictures, .chapterPageGuest, .chapterNotHere, .codexGuestOlderHost, .chapterPicture, .chapterEnd, .chapterEndSolo, .universe, .universeUpdate, .universeEraGone, .eraPicker, .rowActions:
             EmptyView()
         }

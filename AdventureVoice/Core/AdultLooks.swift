@@ -125,16 +125,17 @@ enum AdultLooks {
 
     /// "Nineteen. Slight build.", "young man, 19", "a woman of sixty", "a nineteen-year-old sailor", "Early twenties".
     private static func statedAges(_ look: String) -> [Int] {
-        let text = swap(backThen, "", in: look)
+        // The four-year-old on somebody's hip is somebody else.
+        let other = #"\b(?:with|carr(?:y|ies|ying)|holds?|holding|beside|mother|father)\s+(?:of\s+)?(?:an?|the|her|his)\s+(?:[\w-]+\s+){0,2}"# + number + #"[\s-]year[\s-]old\b"#
+        let text = swap(other, "", in: swap(backThen, "", in: look))
         let years = #"\b(?:years?|summers|winters|old|century|centuries)\b"#
         let alone = #"(?:^|[.,;(]\s*|\b(?:appearance|looks?|build|body)\s*:\s*)"# + about + "(" + number + #")(?:\s+(?:years?(?:\s+old)?|summers|winters)|[\s-]years?[\s-]old)?\s*(?=[.,;)]|$)"#
         let named = #"\b(?:aged?:?|(?:man|woman|person|human|adult|boy|girl|child|lad|lass)\s+of)\s+"# + about + "(" + number + #")(?![\w-])(?:\s+years?\b)?"#
         let yearsOld = "\\b" + about + "(" + number + #")[\s-]years?[\s-]old(?=\s*(?:[.,;)]|$)|\s+(?:[\w'’-]+\s+){0,3}(?:"# + people + #")\b)"#
         // "A freckled fourteen-year-old", "a fourteen-year-old apprentice": whatever they are, wherever it stands. Not a
-        // ten-year-old scar, "a ten-year-old's coat", nor the four-year-old on somebody's hip.
-        let other = #"\b(?:with|carr(?:y|ies|ying)|holds?|holding|beside|mother|father)\s+(?:of\s+)?(?:an?|the|her|his)\s+(?:[\w-]+\s+){0,2}"# + number + #"[\s-]year[\s-]old\b"#
+        // ten-year-old scar, nor "a ten-year-old's coat".
         let bare = #"(?<![\w.,-])(?<!hundred and )"# + "(" + number + #")[\s-]year[\s-]old\b(?!['’]s)(?!"# + gap + #"\s+(?:"# + things + #")\b)"#
-        let young = all(bare, swap(other, "", in: text)).compactMap { value($0.group) }.filter { $0 < 18 }
+        let young = all(bare, text).compactMap { value($0.group) }.filter { $0 < 18 }
         return young + [alone, named, yearsOld].flatMap { p in
             all(p, text).compactMap { hit -> Int? in
                 guard let n = value(hit.group) else { return nil }
