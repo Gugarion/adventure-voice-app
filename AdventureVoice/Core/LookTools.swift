@@ -146,7 +146,7 @@ enum LookTools {
 
     static let traitsSchema: JSON = [
         "type": "object",
-        "description": "The look as named parts, each a short phrase that names the part itself ('dark blue eyes', not 'dark blue'): age, build, skin, face, eyes, hair, marks, clothing, footwear, carried (others allowed). Named parts let a later change swap one part instead of adding a second, contradicting one. When sent, `look` is written from them.",
+        "description": "The look as named parts, each a short phrase that names the part itself ('dark blue eyes', not 'dark blue'): age, gender, height, build, fitness, skin, face, eyes, hair, marks, clothing, footwear, carried (others allowed). Every character, of any kind, gets age ('19 years old'; '312 years old, looks about 30'), gender, height ('172 cm tall'), build (lean, average, athletic, muscular, overweight or morbidly obese, then your own words) and skin; an adult also fitness for their kind (weak, average, fit or very fit) and chest (small, average or full, nothing else). Under 18, or age in doubt: never fitness or chest. Named parts let a later change swap one part instead of adding a second, contradicting one. When sent, `look` is written from them.",
         "additionalProperties": ["type": "string"],
     ]
 
@@ -170,6 +170,7 @@ enum LookTools {
                             "traits": traitsSchema,
                             "species": ["type": "string", "description": "A member of a made-up kind: the key of its species entry."],
                             "born": ["type": "integer", "description": "The in-world year they were born, once the story has a year (set_clock). Their age, and their kind's life stages, follow from it."],
+                            "age_hidden": ["type": "boolean", "description": "Characters only: true when how old they look isn't how old they are and the players don't know. The traits say only how old they look. Shown to nobody."],
                             "form": ["type": "string", "enum": ["emblem", "clothing", "building", "pattern"], "description": "Designs only: what the design is."],
                             "worn_by": ["type": "array", "items": ["type": "string", "enum": ["serves", "member", "rules", "part"]], "description": "Designs only: who wears it among those linked to its owner in the world record (a house's livery worn by those who serve it and its members, not by those merely sworn to it). Leave out for everyone linked."],
                             "setting": ["type": "string", "enum": ["exterior", "interior", "landscape", "settlement"], "description": "Places only: the outside of a building, a room or hall inside one, open country, or a town or city."],

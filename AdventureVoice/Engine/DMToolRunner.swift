@@ -161,6 +161,7 @@ extension GameSession {
         var lockedDesigns: [String] = []
         var takenOff: [(key: String, designs: Set<String>)] = []
         var written: [(name: String, kind: String, look: String)] = []
+        var refused: [(name: String, keys: [String])] = []
         var count = 0
         for e in raw {
             guard let key = e["key"]?.stringValue?.trimmingCharacters(in: .whitespaces).lowercased(), !key.isEmpty else { continue }
@@ -198,6 +199,8 @@ extension GameSession {
             } else if old?.look != look {
                 entry.setAnchor(look)
             }
+            if e["age_hidden"]?.boolValue == true { entry.ageHidden = true }
+            refused.append((entry.name, entry.settleBody(after: old)))
             if entry.kind == KindRules.kind {
                 let c = LookTools.card(e, old: old?.card)
                 entry.card = c.card
@@ -225,6 +228,7 @@ extension GameSession {
         let parts: [String?] = ["Saved \(count) entries; the others stay as they were.",
                                 locked.isEmpty ? nil : KindRules.lockedNote(locked),
                                 lockedDesigns.isEmpty ? nil : SharedDesignRules.lockedNote(lockedDesigns),
+                                BodyFacts.refusedNote(refused),
                                 check, gaps.isEmpty ? nil : LookUpkeep.note(gaps)]
         return parts.compactMap { $0 }.joined(separator: " ")
     }

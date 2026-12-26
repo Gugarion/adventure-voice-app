@@ -90,6 +90,7 @@ enum CanonRules {
         var e = e
         e.firstMet = nil
         e.face = nil
+        e.dropGuessed()
         e.layers = canonLayers(e.layers)
         return e
     }
@@ -127,6 +128,7 @@ enum CanonRules {
         var e = theirs
         e.firstMet = mine.firstMet
         e.face = mine.face ?? theirs.face
+        e.keepBody(of: mine)
         e.photo = mine.photo
         let own = (mine.layers ?? []).filter { $0.world != true }
         let layers = (canonLayers(theirs.layers) ?? []) + own

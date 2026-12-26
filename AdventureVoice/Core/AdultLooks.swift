@@ -32,6 +32,9 @@ enum AdultLooks {
         var voice: String? = nil
         /// From the year they were born, when the story keeps one.
         var age: Int? = nil
+        /// The age comes from the app or a shared file, or the storyteller keeps the true one hidden: nobody who
+        /// plays has stated it. It can only make someone less surely an adult.
+        var ageGuessed = false
 
         var facts: Facts { AdultLooks.facts(look: look, voice: voice, age: age) }
     }
@@ -40,10 +43,10 @@ enum AdultLooks {
     static let proportions = "realistic adult proportions, about eight heads tall, long legs, hands in proportion"
     private static let ofTheirAge = "Natural proportions for their age, hands in proportion."
 
-    /// The sentence about the body on a character sheet. A child's sheet used to ask for an adult's too. `known`:
-    /// what the story knows of them, where a look alone may not name the age.
+    /// The sentence about the body on a character sheet: an adult's only for someone the story makes an adult.
+    /// `known`: what the story knows of them, where a look alone may not name the age.
     static func sheetProportions(look: String, facts known: Facts? = nil) -> String {
-        if (known ?? facts(look: look)).stage == .child { return ofTheirAge }
+        guard (known ?? facts(look: look)).stage == .adult else { return ofTheirAge }
         return proportions.prefix(1).uppercased() + proportions.dropFirst() + "."
     }
 
@@ -79,6 +82,11 @@ enum AdultLooks {
     /// A number, or at least the decade ("early thirties", "middle-aged"), in the look, the voice or the story's record.
     static func ageIsKnown(_ p: Person) -> Bool {
         p.facts.age != nil || has(decade + #"|\b(?:middle-aged|elderly)\b"#, p.look) || p.voice.map { has(anyDecade + #"|\b(?:middle-aged|elderly)\b"#, $0) } == true
+    }
+
+    /// Surely an adult: someone stated an age of 18 or more, and nothing in the look is childlike.
+    static func isKnownAdult(_ p: Person) -> Bool {
+        p.facts.stage == .adult && ageIsKnown(p) && !p.ageGuessed && !IntimateSceneRules.isChildlike(p.look)
     }
 
     private static let decadeName = #"(?:(?:twen|thir|for|fif|six|seven|eigh|nine)ties|[2-9]0s)\b"#

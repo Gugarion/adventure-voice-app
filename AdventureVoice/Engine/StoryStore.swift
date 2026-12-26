@@ -66,13 +66,19 @@ struct VisualEntry: Codable, Identifiable, Hashable {
     var setting: String? = nil
     /// Pictures of what this kind, building style or land looks like (Core/PlateRules.swift), one per role.
     var plates: [Plate]? = nil
+    /// The body traits (BodyFacts.keys) nobody stated: filled in by the app, or an age from a shared file. Nil for
+    /// a character from before the app filled them.
+    var guessed: [String]? = nil
+    /// The storyteller keeps their true age hidden: the look shows only how old they seem.
+    var ageHidden: Bool? = nil
     var id: String { key }
 
     /// How this looks at a moment (Core/Dossier.swift): its anchor with the layers in effect then, and the
     /// reference picture to paint from (a layer's own sheet, or the anchor's). `card` and `clock` age a member
     /// of a kind; `viewer` leaves out an illusion that character sees through.
-    func resolved(at m: StoryMoment, card: KindCard? = nil, clock: StoryClock? = nil, viewer: String? = nil) -> ResolvedLook {
-        DossierRules.resolve(anchor: anchorTraits, layers: layers ?? [], at: m, card: card, born: born, clock: clock, viewer: viewer)
+    func resolved(at m: StoryMoment, card: KindCard? = nil, clock: StoryClock? = nil, viewer: String? = nil,
+                  without: Set<String> = []) -> ResolvedLook {
+        DossierRules.resolve(anchor: anchorTraits, layers: layers ?? [], at: m, card: card, born: born, clock: clock, viewer: viewer, without: without)
     }
 
     /// The anchor as traits: the saved ones, or the whole look as one trait while it's still written as prose.
@@ -214,10 +220,12 @@ struct VisualGuide: Codable, Hashable {
     /// (KindRules), the shared designs after it unless a layer took them off (its own, its kind's, then those it
     /// inherits through the world record's links: a knight of a house wears the house livery), and changes that
     /// sit on top last. Reaction faces leave the designs out (`designs: false`): a sigil there lands on the face.
+    /// `ownSheet`: for their own reference sheet from words, the only picture whose words name a known adult's chest.
+    /// `fromPhoto`: a photo shows the body, so what the app guessed about it stays out.
     func pictureLook(_ e: VisualEntry, at m: StoryMoment? = nil, world: World? = nil, designs: Bool = true,
-                     viewer: String? = nil) -> String {
+                     viewer: String? = nil, ownSheet: Bool = false, fromPhoto: Bool = false) -> String {
         let k = kind(of: e)
-        let r = resolved(e, at: m, viewer: viewer)
+        let r = resolved(e, at: m, viewer: viewer, without: fromPhoto ? Set(e.guessed ?? []) : [])
         let own = e.kind == KindRules.kind ? KindRules.ownSheetLook(r.look, kindName: e.name) : r.look   // the kind's own sheet
         let withKind = r.replacedBy == nil ? (k.map { KindRules.look(own, kindName: $0.name, kindLook: $0.look) } ?? own) : own
         var lines: [String] = []
@@ -233,14 +241,28 @@ struct VisualGuide: Codable, Hashable {
         } else {
             lines = [withKind]
         }
-        return DossierRules.pictureText(ResolvedLook(look: lines[0], onTop: r.onTop, showsDesigns: false), designs: [])
+        if ownSheet, !fromPhoto, let chest = r.chest.flatMap({ BodyFacts.chestWords([$0]) }),
+           AdultLooks.isKnownAdult(person(e, look: withKind, at: m)) {
+            lines[0] += (lines[0].hasSuffix(".") ? " " : ". ") + chest
+        }
+        let text = DossierRules.pictureText(ResolvedLook(look: lines[0], onTop: r.onTop, showsDesigns: false), designs: [])
+        return e.kind == "character" && !AdultLooks.isKnownAdult(person(e, look: withKind, at: m)) ? BodyFacts.plain(text) : text
+    }
+
+    /// What the story knows of a character at a moment, for AdultLooks. An age only a change gives, to someone first
+    /// met without one, counts as guessed too.
+    func person(_ e: VisualEntry, look: String, at m: StoryMoment?) -> AdultLooks.Person {
+        let first = resolved(e, at: nil).look
+        let known = e.born != nil || AdultLooks.ageIsKnown(.init(key: e.key, look: first, voice: e.voice))
+        return .init(key: e.key, look: look, voice: e.voice, age: resolved(e, at: m).age,
+                     ageGuessed: e.ageHidden == true || e.guessed?.contains("age") == true || !known)
     }
 
     /// An entry's dossier resolved at a moment, aged by its kind's life stages on the story clock. Nil moment:
     /// the anchor as first met.
-    func resolved(_ e: VisualEntry, at m: StoryMoment?, viewer: String? = nil) -> ResolvedLook {
-        guard let m else { return DossierRules.resolve(anchor: e.anchorTraits, layers: [], at: e.firstMet ?? StoryMoment(chapter: 1)) }
-        return e.resolved(at: m, card: kind(of: e)?.card, clock: clock, viewer: viewer)
+    func resolved(_ e: VisualEntry, at m: StoryMoment?, viewer: String? = nil, without: Set<String> = []) -> ResolvedLook {
+        guard let m else { return DossierRules.resolve(anchor: e.anchorTraits, layers: [], at: e.firstMet ?? StoryMoment(chapter: 1), without: without) }
+        return e.resolved(at: m, card: kind(of: e)?.card, clock: clock, viewer: viewer, without: without)
     }
 
     /// The designs an entry takes on through the world record (what it serves, belongs to or rules), each form

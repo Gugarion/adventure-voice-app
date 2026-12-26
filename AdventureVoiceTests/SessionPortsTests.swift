@@ -606,7 +606,8 @@ final class SessionPortsTests: XCTestCase {
         // The same words split into traits are not a new look: the sheet stays and nothing is rechecked.
         XCTAssertFalse(call("save_looks", ["entries": [["key": "ael", "kind": "character", "name": "Ael",
                                                         "traits": ["clothing": "in a red jerkin", "age": "a young woman"]]]]).text.contains("picture check"))
-        XCTAssertEqual(session.visualGuide.entry("ael")?.look, "a young woman in a red jerkin")
+        let ael = session.visualGuide.entry("ael")?.look ?? ""
+        XCTAssertTrue(ael.contains("A young woman.") && ael.contains("In a red jerkin."), ael)
         XCTAssertFalse(session.staleSheets.contains("ael"))
         // A later save with one entry leaves the others as they were.
         let r = call("save_looks", ["entries": [["key": "ferry", "kind": "vehicle", "name": "Ferry", "look": "a flat wooden ferry"]]])
@@ -729,7 +730,7 @@ final class SessionPortsTests: XCTestCase {
     /// "Voice library": a new character waits for a voice of their own, which is made once and then stays.
     func testADesignedVoiceIsMadeOnceAndKept() throws {
         let session = makeSession(), id = UUID()
-        saveLooks(session, [["key": "mira", "kind": "character", "name": "Mira", "look": "a woman of forty in a grey coat", "voice": "low and dry"]])
+        saveLooks(session, [["key": "mira", "kind": "character", "name": "Mira", "look": "a slim woman of forty in a grey coat", "voice": "low and dry"]])
         session.setVoice(VoiceProfile(engine: .custom, voice: id.uuidString, design: true), for: "mira")
         session.setVoice(VoiceProfile(engine: .custom, voice: UUID().uuidString, design: true), for: "a-stranger")
         session.setVoice(VoiceProfile(engine: .custom, voice: UUID().uuidString), for: "bo")
@@ -4735,7 +4736,8 @@ extension SessionPortsTests {
         XCTAssertEqual(session.world.entry(KingdomTutorial.arms)?.kind, .design, "a design saved with save_looks is in the world")
         XCTAssertEqual(session.visualGuide.clock?.year(in: 1), 412)
         try await pick("B", session)                       // king
-        XCTAssertEqual(session.visualGuide.entry(KingdomTutorial.king)?.traits?.count, 6)
+        let king = try XCTUnwrap(session.visualGuide.entry(KingdomTutorial.king))
+        XCTAssertEqual(king.anchorTraits.filter { king.guessed?.contains($0.key) != true }.count, 6)
         XCTAssertEqual(WorldRules.designs(for: KingdomTutorial.king, in: session.world).map(\.design),
                        [KingdomTutorial.arms, KingdomTutorial.stone], "the king shows the realm's designs through rules")
         try await pick("A", session)                       // houses
