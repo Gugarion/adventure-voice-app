@@ -241,7 +241,7 @@ final class UniverseShelfTests: XCTestCase {
     /// A file this build can't read (a newer one wrote it, or it broke) stays for the story that owns it.
     func testLookingLeavesAFileThatCantBeReadAlone() throws {
         let u = store.createUniverse(name: "Vale")
-        _ = played(in: u, "First")
+        let first = played(in: u, "First")
         let newest = played(in: u, "Second")
         let broken = Data("{ not a world".utf8)
         try broken.write(to: store.worldURL(for: newest))
@@ -249,8 +249,9 @@ final class UniverseShelfTests: XCTestCase {
         let seeded = try made()
         try broken.write(to: store.seedDir(seeded).appendingPathComponent("looks.json"))
         let before = files()
-        XCTAssertEqual(read(u).takenFrom, "First")
-        XCTAssertFalse(read(u).fromLatest)
+        let page = UniverseShelf.read(u, stories: [newest, first], store: store)
+        XCTAssertEqual(page.takenFrom, "First")
+        XCTAssertFalse(page.fromLatest)
         XCTAssertTrue(read(seeded).sections.isEmpty)
         XCTAssertEqual(files(), before)
     }

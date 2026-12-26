@@ -242,12 +242,12 @@ final class LayoutGalleryUITests: XCTestCase {
             .filter { !$0.1.isNull && !$0.1.isEmpty && $0.1.intersects(screen) }
         guard !pictures.isEmpty else { return }
         let texts = app.staticTexts.allElementsBoundByIndex.filter(\.exists)
-            .map { ($0.label, $0.frame) }.filter { !$0.1.isEmpty && $0.1.intersects(screen) }
+            .map { ($0.label, $0.frame, $0.identifier == "pictureCard") }.filter { !$0.1.isEmpty && $0.1.intersects(screen) }
         for (picture, p) in pictures {
             if p.minX < screen.minX - 1 || (p.maxX > screen.maxX + 1 && !goesOn(p, in: rows)) {
                 XCTFail("\(place): picture \"\(picture)\" \(box(p)) runs off the screen")
             }
-            for (text, t) in texts {
+            for (text, t, isCard) in texts where !(isCard && holds(t, p)) {
                 let overlap = p.intersection(t)
                 if !overlap.isNull, overlap.width > 2, overlap.height > 2, !isWholeButton(t, around: p, app) {
                     XCTFail("\(place): picture \"\(picture)\" \(box(p)) covers \"\(text.prefix(40))\" \(box(t))")

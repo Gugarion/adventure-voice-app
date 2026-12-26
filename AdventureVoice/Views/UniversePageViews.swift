@@ -185,12 +185,9 @@ struct UniversePageView: View {
         let all = showsAll.contains(s.id)
         let shown = all ? s.cards : Array(s.cards.prefix(limit))
         if !s.hasPictures {
-            LazyVStack(alignment: .leading, spacing: 10) {
-                ForEach(shown) { CardWords(title: $0.name, line: $0.line) }
-            }
-            .padding(.horizontal)
+            column(spacing: 10, long: all) { ForEach(shown) { CardWords(title: $0.name, line: $0.line) } }
         } else if !sideways {
-            LazyVStack(alignment: .leading, spacing: 20) { ForEach(shown) { face($0) } }.padding(.horizontal)
+            column(spacing: 20, long: all) { ForEach(shown) { face($0) } }
         } else if all {
             // Thousands of cards in one sideways row can't be looked through, so they go down the page.
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12, alignment: .top)], alignment: .leading, spacing: 20) {
@@ -213,8 +210,19 @@ struct UniversePageView: View {
         }
     }
 
+    /// Cards down the page. Only a long list is made as it scrolls: that guesses its height, which leaves a gap below a
+    /// short one.
+    @ViewBuilder private func column(spacing: CGFloat, long: Bool, @ViewBuilder cards: () -> some View) -> some View {
+        if long {
+            LazyVStack(alignment: .leading, spacing: spacing, content: cards).padding(.horizontal)
+        } else {
+            VStack(alignment: .leading, spacing: spacing, content: cards).padding(.horizontal)
+        }
+    }
+
     private func face(_ c: UniverseShelf.Card) -> some View {
         CardFace(cover: c.picture, title: c.name, line: c.line).accessibilityElement(children: .combine)
+            .accessibilityIdentifier("pictureCard")           // the layout check knows its words are reported as big as the card
     }
 
     // MARK: Stories and pictures
