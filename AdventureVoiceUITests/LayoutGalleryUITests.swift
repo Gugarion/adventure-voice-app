@@ -61,6 +61,7 @@ final class LayoutGalleryUITests: XCTestCase {
     func testHomeFirst() throws { try check("homeFirst") }
     func testHomeAll() throws { try check("homeAll") }
     func testUniversePage() throws { try check("universePage") }
+    func testUniverseSeed() throws { try check("universeSeed") }
     func testUniverses() throws { try check("universes") }
     func testUniversesNone() throws { try check("universesNone") }
     func testUniversePagePlain() throws { try check("universePagePlain") }
@@ -145,7 +146,7 @@ final class LayoutGalleryUITests: XCTestCase {
             }
             if screen.hasPrefix("play") { checkJump(app, where: "\(screen) at \(short)") }
             var last: Data?, named = false, ended = false
-            for page in 1...(screen.hasPrefix("home") || screen.hasPrefix("universePage") || screen == "universes" || screen == "settings" ? 12 : 6) {     // these run down the page at the largest sizes
+            for page in 1...(screen.hasPrefix("home") || screen.hasPrefix("universePage") || screen == "universes" || screen == "universeSeed" || screen == "settings" ? 12 : 6) {     // these run down the page at the largest sizes
                 let shot = XCUIScreen.main.screenshot()
                 let png = shot.pngRepresentation
                 if png == last { ended = true; break }          // scrolled to the end

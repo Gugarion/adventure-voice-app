@@ -36,7 +36,7 @@ struct PlantingUndo: Codable {
 /// A story's link to its universe's canon (docs: the picture-foundation decision record, D1 and D3). A new story in
 /// a universe with a seed gets a copy of the seed (world, looks, voices, pictures) and keeps that canon as its base
 /// (base-world.json, base-looks.json), so a later "Update from universe" can tell what the universe changed from
-/// what the story changed. Stories without a universe, or in one made on this phone, have no planting.
+/// what the story changed. Stories in a universe without a seed, or in none, have no planting.
 extension StoryStore {
     func plantingURL(_ s: StoryMeta) -> URL { dir(s).appendingPathComponent("planted.json") }
     func baseWorldURL(_ s: StoryMeta) -> URL { dir(s).appendingPathComponent("base-world.json") }
@@ -104,7 +104,7 @@ extension StoryStore {
     }
 
     /// Gives a new story a copy of its universe's seed and keeps it as the story's base. Returns false when the
-    /// universe has no seed (one made on this phone), so the caller can fall back. In a universe with eras the story
+    /// universe has no seed: one made on this phone, before a starting point is saved. In a universe with eras the story
     /// starts in `era`, or in the earliest.
     @discardableResult
     func plant(_ u: UniverseMeta, in s: StoryMeta, era picked: String? = nil) -> Bool {
@@ -156,9 +156,12 @@ extension StoryStore {
 
     /// True when the story's universe has an update the story hasn't taken: the badge on its row.
     func universeUpdateWaiting(for s: StoryMeta) -> Bool {
-        // Checked for every story row on each refresh of Home: two small files are read, never the seed.
+        // Checked for every story row on each refresh of Home: a few small files are read, never the seed.
         guard let u = universe(s.universeID), let have = seedNumber(u) else { return false }
-        guard let p = savedPlanting(for: s), p.universe == u.id else { return true }   // legacy or moved, not opened since
+        let saved = savedPlanting(for: s).flatMap { $0.universe == u.id ? $0 : nil }
+        // One made here: a story that never took its starting point has a world of its own.
+        if saved?.universeVersion == nil, startingPoint(u) != nil { return false }
+        guard let p = saved else { return true }        // legacy or moved, not opened since
         return p.universeVersion != have && !universeEraGone(for: p, in: u)
     }
 }
@@ -175,6 +178,8 @@ extension GameSession {
         var plan: CanonRules.Plan
         /// The storyteller would read newer notes too. What they say isn't shown: they hold the story's secrets.
         var notesAreNewer = false
+        /// The story never took the universe's starting point: it has a world of its own.
+        var ownWorld = false
 
         var isEmpty: Bool { plan.isEmpty && !notesAreNewer }
     }
@@ -203,7 +208,8 @@ extension GameSession {
         let plan = CanonRules.plan(base: store.baseCanon(for: story), mine: canon, theirs: theirs,
                                    shownWorld: seenMine.union(seenNew), shownLooks: shownLooks)
         return UniverseUpdate(universe: u.name, from: planting.universeVersion, to: store.seedNumber(u), plan: plan,
-                              notesAreNewer: store.notesAreNewer(u, for: story))
+                              notesAreNewer: store.notesAreNewer(u, for: story),
+                              ownWorld: planting.universeVersion == nil && store.startingPoint(u) != nil)
     }
 
     /// Why there's nothing to update from, when it's because the story's era is gone from its universe.

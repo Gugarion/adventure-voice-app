@@ -7,6 +7,7 @@ struct UniverseActions {
     var rename: (UniverseMeta) -> Void = { _ in }
     var notes: (UniverseMeta) -> Void = { _ in }
     var share: (StoryMeta) -> Void = { _ in }            // from the universe's latest story
+    var startingPoint: (UniverseMeta) -> Void = { _ in }
     var delete: (UniverseMeta) -> Void = { _ in }
 }
 
@@ -163,6 +164,7 @@ struct UniversePageView: View {
                             world(page)
                         }
                         if !stories.isEmpty || !page.isBare { storyList }
+                        if !gone, let new = page.newStories { newStories(new) }
                         if page.hasLooks { pictures }
                     }
                 }
@@ -305,6 +307,23 @@ struct UniversePageView: View {
                 }
             }
             .padding(.horizontal)
+        }
+    }
+
+    private func newStories(_ new: UniverseShelf.NewStories) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            title("New stories")
+            if let start = new.start {
+                words(StartingPointRules.from(title: new.title, day: start.made.formatted(.dateTime.day().month(.wide))))
+                if let leftOut = StartingPointRules.leftOut(start) { words(leftOut) }
+            } else {
+                words(StartingPointRules.none)
+            }
+            if new.canSave {
+                Button(new.start == nil ? "Save a starting point" : "Save a new one", systemImage: "flag") { actions.startingPoint(universe) }
+                    .pill()
+                    .padding(.horizontal)
+            }
         }
     }
 

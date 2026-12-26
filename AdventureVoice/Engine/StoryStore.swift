@@ -438,11 +438,9 @@ final class StoryStore {
         try? fm.createDirectory(at: dir(s).appendingPathComponent("bible-history"), withIntermediateDirectories: true)
         save(s)
         saveBible(bible, for: s)
-        // A new story in a universe inherits the universe's art style and established looks: a shared universe's
-        // seed at the chosen era, planted with its base (Engine/StoryPlanting.swift), or else the looks of a story already in it.
-        if let universe, !plant(universe, in: s, era: era), let sibling = stories(in: universe).first(where: { $0.id != s.id && !visualGuide(for: $0).entries.isEmpty }) {
-            saveVisualGuide(visualGuide(for: sibling), for: s)
-        }
+        // A new story in a universe begins with the universe's seed at the chosen era: its world, looks, voices and
+        // pictures (Engine/StoryPlanting.swift). Without a seed it has the universe's notes only.
+        if let universe { plant(universe, in: s, era: era) }
         return s
     }
 

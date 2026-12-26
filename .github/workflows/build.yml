@@ -139,7 +139,7 @@ jobs:
           # Parts 1 to 3 run only their own list; part 4 skips all three, so it gets every other test, a newly added one too.
           PART_1="testPictures testSummary testLobby testFaces testFaceSection testTips testSheetFix
             testNamePageGuest testTableRules testTableRulesWizard testCodexGuest testPrivacy testSharedScreen
-            testThemeEditor testTours testUniverse testUniverseEraGone testRowActions testSharedScreenInStarlight
+            testThemeEditor testTours testUniverse testUniverseSeed testUniverseEraGone testRowActions testSharedScreenInStarlight
             testChapterPage testChapterPageThin testChapterPageNoPictures testChapterPicture testChapterEnd testChapterEndSolo
             testChapterPageGuest testChapterNotHere testCodexGuestOlderHost testGroupPage"
           PART_2="testHome testHomeFirst testHomeAll testHomeInParchment testPlay testPlayNoPicture testPlayGroup

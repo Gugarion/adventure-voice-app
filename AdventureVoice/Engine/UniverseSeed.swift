@@ -1,9 +1,10 @@
 import Foundation
 
-/// A universe's seed: everything that came with its file, in one folder. An update replaces that folder whole and
-/// touches nothing else, so what was written while playing is never at risk.
+/// A universe's seed: everything its new stories begin with, in one folder. It came with the universe's file, or was
+/// saved from a story here (Engine/StartingPoint.swift). A newer one replaces that folder whole and touches nothing
+/// else, so what was written while playing is never at risk.
 ///
-/// Whose file it was is kept inside, as seed/info.json. library.json beside the seed says what the universe is to
+/// Where it came from is kept inside, as seed/info.json. library.json beside the seed says what the universe is to
 /// others. Sharing it from here moves that number up although the seed stays as it was, so stories are compared with
 /// the seed's own. For a universe that wasn't shared from here it's a copy of info.json: older builds, on another
 /// phone too, know a universe only by it.
@@ -11,7 +12,7 @@ extension StoryStore {
     func seedInfoURL(_ u: UniverseMeta) -> URL { seedDir(u).appendingPathComponent("info.json") }
     func libraryURL(_ u: UniverseMeta) -> URL { dir(u).appendingPathComponent("library.json") }
 
-    /// True when the universe has a seed: it came from a file. The file is looked for, not read.
+    /// True when the universe has a seed: it came from a file, or it has a starting point. Looked for, not read.
     func hasSeed(_ u: UniverseMeta) -> Bool {
         FileManager.default.fileExists(atPath: seedDir(u).appendingPathComponent("looks.json").path)
     }
@@ -19,7 +20,7 @@ extension StoryStore {
     /// The file the universe was installed or last updated from.
     func received(_ u: UniverseMeta) -> LibraryInfo? {
         let older = load(LibraryInfo.self, libraryURL(u)).flatMap { $0.own ? nil : $0 }
-        guard let info = load(LibraryInfo.self, seedInfoURL(u)) else { return older }
+        guard let info = load(LibraryInfo.self, seedInfoURL(u)), !info.own else { return older }
         // An older build may have updated it since, on another phone.
         if let older, older.manifest.version > info.manifest.version { return older }
         return info
@@ -27,8 +28,10 @@ extension StoryStore {
 
     /// What the universe is called and numbered to others: its own share, or else the file it came from.
     func libraryInfo(for u: UniverseMeta) -> LibraryInfo? {
-        if let own = load(LibraryInfo.self, libraryURL(u)), own.own { return own }
-        return received(u)
+        let own = load(LibraryInfo.self, libraryURL(u)).flatMap { $0.own ? $0 : nil }
+        // Saving a starting point was stopped just before library.json: its number is taken all the same.
+        if let start = startingPoint(u), start.manifest.version > own?.manifest.version ?? 0 { return start }
+        return own ?? received(u)
     }
 
     /// The file the seed came from: its id and number. One shared from here by an older build no longer has that file's
@@ -41,6 +44,7 @@ extension StoryStore {
     /// The number a story's planted number is compared with; nil without a seed.
     func seedNumber(_ u: UniverseMeta) -> Int? {
         guard hasSeed(u) else { return nil }
+        if let start = startingPoint(u) { return start.manifest.version }
         return origin(of: u)?.version ?? libraryInfo(for: u)?.manifest.version
     }
 
@@ -122,8 +126,9 @@ extension StoryStore {
             finishSeedSwap(u)
             throw error
         }
-        // A stop before this does no harm: the seed's own details count (received).
-        if load(LibraryInfo.self, libraryURL(u))?.own != true, let info = load(LibraryInfo.self, seedInfoURL(u)) {
+        // A stop before this does no harm: the seed's own details count (received, libraryInfo).
+        if var info = load(LibraryInfo.self, seedInfoURL(u)), info.own || load(LibraryInfo.self, libraryURL(u))?.own != true {
+            info.start = nil
             store(info, libraryURL(u))
             step()
         }

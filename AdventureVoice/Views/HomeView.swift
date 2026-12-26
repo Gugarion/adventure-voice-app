@@ -62,6 +62,7 @@ struct HomeView: View {
     @State private var pendingDelete: StoryMeta?
     @State private var pendingUniverseDelete: UniverseMeta?
     @State private var notesFor: UniverseMeta?
+    @State private var startingPointFor: UniverseMeta?
     @State private var joiningTable = false
     @State private var invite: Invite?
     @State private var renamingStory: StoryMeta?
@@ -144,6 +145,7 @@ struct HomeView: View {
             rename: { renameText = $0.name; renamingUniverse = $0 },
             notes: { notesFor = $0 },
             share: { sharingUniverseOf = $0 },
+            startingPoint: { startingPointFor = $0 },
             delete: { pendingUniverseDelete = $0 })
     }
 
@@ -271,6 +273,7 @@ struct HomeView: View {
             }
         }
         .window(item: $sharingUniverseOf, onDismiss: refresh) { s in ShareUniverseView(story: s).environmentObject(settings) }
+        .window(item: $startingPointFor, onDismiss: refresh) { u in StartingPointView(universe: u, onSaved: refresh) }
         .onReceive(DeepLinks.shared.$universeFile.compactMap { $0 }) { url in
             DeepLinks.shared.universeFile = nil
             openUniverseFile(url)
@@ -317,8 +320,8 @@ struct HomeView: View {
                 refresh()
             }
             Button("Cancel", role: .cancel) { pendingUniverseDelete = nil }
-        } message: { _ in
-            Text("This deletes the universe and its notes. Its stories are kept with their looks and pictures, and become standalone. It can't be undone.")
+        } message: { u in
+            Text("This deletes the universe\(StoryStore.shared.startingPoint(u) == nil ? " and its notes" : ", its notes and its starting point"). Its stories are kept with their looks and pictures, and become standalone. It can't be undone.")
         }
     }
 

@@ -3,8 +3,9 @@ import Foundation
 /// A universe's own page, read from its files when it's opened. Nothing is written or changed by looking: an older
 /// story's files stay as they are until that story opens.
 ///
-/// A universe that came from a file shows that file's world. One made here shows its latest story's, through the same
-/// filter as "Share universe", so nothing the players haven't found out is on it.
+/// A universe that came from a file shows that file's world, and one with a starting point shows that. One made here
+/// without one shows its latest story's, through the same filter as "Share universe", so nothing the players haven't
+/// found out is on it.
 struct UniverseShelf: Equatable {
     struct Card: Identifiable, Hashable {
         var id: String
@@ -25,14 +26,25 @@ struct UniverseShelf: Equatable {
     var fanWorld = false
     var about: String? = nil
     var sections: [Section] = []
-    /// How many entries the universe's file keeps hidden. Only a universe with a file says so.
+    /// How many entries the universe's seed keeps hidden. Only a universe with a seed says so.
     var hidden = 0
-    /// The story the world was taken from, for a universe without a file.
+    /// The story the world was taken from, for a universe without a seed.
     var takenFrom: String? = nil
     /// That story is the one played last.
     var fromLatest = false
-    /// Its file brought looks, which new stories paint from.
+    /// Its seed has looks, which new stories paint from.
     var hasLooks = false
+    /// How new stories begin, in a universe made here; nil where there's nothing to say or choose.
+    var newStories: NewStories? = nil
+
+    struct NewStories: Equatable {
+        /// Nil before a starting point is saved: new stories have the universe's notes only.
+        var start: StartingPoint? = nil
+        /// What its story is called now; nil when that story is gone or moved.
+        var title: String? = nil
+        /// A story here has a world to take one from.
+        var canSave = false
+    }
 
     var isBare: Bool { about == nil && sections.isEmpty && hidden == 0 }
 
@@ -68,6 +80,13 @@ struct UniverseShelf: Equatable {
         out.from = UniversePages.from(info)
         out.fanWorld = info?.manifest.isFanWorld ?? false
         out.about = UniversePages.about(blurb: info?.manifest.blurb ?? "", notes: StoryText.playerView(of: store.universeNotes(u)))
+        if store.isMadeHere(u) {
+            let start = store.startingPoint(u)?.start
+            let canSave = stories.contains { FileManager.default.fileExists(atPath: store.worldURL(for: $0).path) }
+            if start != nil || canSave {
+                out.newStories = NewStories(start: start, title: stories.first { $0.id == start?.story }?.title, canSave: canSave)
+            }
+        }
         guard let source = source(u, stories: stories, store: store) else { return out }
         // An ending the table hasn't heard of doesn't show by its card going away.
         let secretly = source.world.entries.filter { e in

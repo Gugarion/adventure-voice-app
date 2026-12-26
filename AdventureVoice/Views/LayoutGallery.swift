@@ -17,6 +17,7 @@ struct LayoutGallery: View {
         case longChapter                      // the real Play screen at the end of a long chapter
         case home, homeFirst, homeAll     // Home with stories, Home on a new phone, and All stories
         case universePage, universePagePlain, universePageNew     // a universe's page: with pictures, without, and brand new
+        case universeSeed                 // Save a starting point, replacing an older one, with something in every section
         case universes, universesNone     // the list of universes, and without any
         case tours, welcome
         case universe                     // a shared universe's page, before it's added
@@ -272,6 +273,8 @@ struct LayoutGallery: View {
                 }
             } else if screen == .universeUpdate {
                 UniverseUpdateList(update: Self.sampleUniverseUpdate, canUndo: true, apply: { _ in }, undo: {})
+            } else if screen == .universeSeed {
+                StartingPointForm(universe: "The Lantern Road Country", model: .constant(Self.startingPoint))
             } else if screen == .universeEraGone {
                 UniverseUpdateList(update: nil, canUndo: true, apply: { _ in }, undo: {}, eraGone: true)
             } else if screen == .eraPicker {
@@ -430,7 +433,7 @@ struct LayoutGallery: View {
             // longest step, with an outlined spot under them.
             ForEach(Self.tourCards, id: \.self) { run in TourCard(run: run) }
         case .play, .playNoPicture, .playGroup, .playSpeakers, .playJoined, .longChapter, .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .namePage, .namePageGuest, .groupPage, .placeViews, .lookWindows, .rowWindows, .tableRules, .tableRulesGuest, .tableRulesWizard, .codex, .codexGuest, .storySoFar,
-             .privacy, .statsQuestion, .sharedScreen, .themes, .themeEditor, .storyTheme, .home, .homeFirst, .homeAll, .universePage, .universePagePlain, .universePageNew, .universes, .universesNone, .welcome, .chapterPage, .chapterPageThin, .chapterPageNoPictures, .chapterPageGuest, .chapterNotHere, .codexGuestOlderHost, .chapterPicture, .chapterEnd, .chapterEndSolo, .universe, .universeUpdate, .universeEraGone, .eraPicker, .rowActions:
+             .privacy, .statsQuestion, .sharedScreen, .themes, .themeEditor, .storyTheme, .home, .homeFirst, .homeAll, .universePage, .universePagePlain, .universePageNew, .universeSeed, .universes, .universesNone, .welcome, .chapterPage, .chapterPageThin, .chapterPageNoPictures, .chapterPageGuest, .chapterNotHere, .codexGuestOlderHost, .chapterPicture, .chapterEnd, .chapterEndSolo, .universe, .universeUpdate, .universeEraGone, .eraPicker, .rowActions:
             EmptyView()
         }
     }
@@ -495,12 +498,36 @@ struct LayoutGallery: View {
             page.sections = [.init(section: .people, cards: plain(people)), .init(section: .places, cards: plain(places))]
             page.takenFrom = "Tide"
             page.fromLatest = true
+            page.newStories = .init(canSave: true)
             return UniversePageView(card: harbour, stories: stories(harbour), page: page, story: { _ in storyRowActions })
         default:
             return UniversePageView(card: HomeShelf.Universe(universe: UniverseMeta(name: "The Country Behind the Clockmaker's Door")),
                                     stories: [], page: UniverseShelf())
         }
     }
+
+    /// Replacing a starting point, with a choice of stories and one of everything.
+    private static let startingPoint: StartingPointForm.Model = {
+        func story(_ title: String) -> StoryMeta { var s = shelf.stories[0].story; s.id = UUID(); s.title = title; return s }
+        let sources = [StartingPointSource(story: story("The Lamplighter's Long Way Home Through the Drowned Harbour"), state: .ready),
+                       StartingPointSource(story: story("Tide"), state: .nothing), StartingPointSource(story: story("Salt"), state: .openFirst)]
+        var m = StartingPointForm.Model()
+        m.sources = sources
+        m.chosen = sources[0].id
+        m.options = .init(title: "The Lantern Road Country", blurb: "A cold coast where one lit road joins the hill towns.")
+        m.choices.changed = [WorldEntry(id: "mill", kind: .place, name: "The Old Mill Below the Salt Gate")]
+        m.choices.changedHidden = 2
+        m.choices.players = [VisualEntry(key: "maren", kind: "character", name: "Maren Oake of the Upper Lantern Road", look: "")]
+        m.replaces = true
+        var plan = CanonRules.Plan()
+        plan.added = [.init(area: .world, key: "gate", name: "The Salt Gate of the Drowned Harbour", outcome: .added), .init(area: .world, key: "x", name: nil, outcome: .added)]
+        plan.changed = [.init(area: .look, key: "kit", name: "Kit", outcome: .takeTheirs)]
+        plan.removed = [.init(area: .world, key: "ford", name: "The Ford", outcome: .removedByThem)]
+        m.preview = StartingPointPreview(entries: 48, designs: 3, pictures: 61, voices: 9, bytes: 184_000_000, hidden: 3,
+                                         leftOut: [.init(name: "Maren Oake of the Upper Lantern Road", reason: .player), .init(name: "Odo", reason: .recordedVoice)],
+                                         changes: plan)
+        return m
+    }()
 
     private static let ready = [
         ReadyToPlay(id: "kingdom", title: "The Kingdom Under the Hill", kind: .universe),

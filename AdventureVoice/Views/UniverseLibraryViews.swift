@@ -21,6 +21,10 @@ enum UniverseVoices {
             guard let info = try? e.encode(v) else { return nil }
             return (info, clip)
         }
+        a.clipBytes = { id in
+            guard let v = CustomVoices.voice(id), v.kind == .designed else { return 0 }
+            return (try? CustomVoices.sampleURL(v.id).resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+        }
         return a
     }
 
@@ -183,9 +187,7 @@ struct ShareUniverseView: View {
     @EnvironmentObject var settings: AppSettings
     @Environment(\.dismiss) private var dismiss
     @State private var options: UniverseLibrary.ExportOptions
-    @State private var changed: [WorldEntry] = []
-    @State private var changedHidden = 0
-    @State private var players: [VisualEntry] = []
+    @State private var choices = UniverseLibrary.Choices()
     @State private var preview: [UniverseLibrary.LeftOut] = []
     @State private var made: URL?
     @State private var problem: String?
@@ -195,16 +197,8 @@ struct ShareUniverseView: View {
     init(story: StoryMeta) {
         self.story = story
         let store = StoryStore.shared
-        let u = store.universe(story.universeID)
-        previous = u.flatMap { store.libraryInfo(for: $0) }
-        var o = UniverseLibrary.ExportOptions(title: u?.name ?? story.title)
-        if let p = previous {
-            o.blurb = p.manifest.blurb
-            o.penName = p.manifest.penName
-            o.tone = p.manifest.tone
-            o.ceiling = p.manifest.ceiling
-            if p.own { o.license = p.manifest.license }
-        }
+        previous = store.universe(story.universeID).flatMap { store.libraryInfo(for: $0) }
+        let o = UniverseLibrary.options(for: story, store: store)
         _options = State(initialValue: o)
         _kidsOnly = State(initialValue: o.ceiling == .kidsOnly)
     }
@@ -222,9 +216,9 @@ struct ShareUniverseView: View {
                 } else {
                     nameSection
                     includeSection
-                    if !changed.isEmpty || changedHidden > 0 { changedSection }
-                    if !players.isEmpty { playersSection }
-                    if !preview.isEmpty { privacySection }
+                    ChangedInPlaySection(choices: choices, options: $options)
+                    ReadyMadeSection(choices: choices, options: $options)
+                    LeftOutSection(leftOut: preview)
                     creditSection
                     toneSection
                     makeSection
@@ -234,6 +228,7 @@ struct ShareUniverseView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Close") { dismiss() } }
             .task { load() }
+            .onChange(of: options.readyMade) { refreshPreview() }
         }
     }
 
@@ -264,49 +259,6 @@ struct ShareUniverseView: View {
             Text(options.secrets == .sealed
                  ? "Sealed secrets go only to the DM; the host never sees them. Sealed keeps secrets out of sight, not out of reach: someone determined could read the file."
                  : "Shared pictures mean everyone sees the same characters, kinds and places, and nobody waits for them to be painted. Story scenes are never shared.")
-        }
-    }
-
-    private var changedSection: some View {
-        Section {
-            ForEach(changed) { e in
-                Picker(e.name, selection: Binding(get: { options.changed[e.id] ?? .leaveOut }, set: { options.changed[e.id] = $0 })) {
-                    ForEach(UniverseRules.ChangedChoice.allCases, id: \.self) { Text($0.label).tag($0) }
-                }
-            }
-            if changedHidden > 0 {
-                Text(changedHidden == 1 ? "1 entry you haven't discovered yet is left out."
-                                        : "\(changedHidden) entries you haven't discovered yet are left out.")
-                    .foregroundStyle(.secondary)
-            }
-        } header: {
-            Text("Changed in your story")
-        } footer: {
-            Text("These changed during play (a death, a fall). Left out by default, so the next group isn't spoiled. Set back makes them as they began.")
-        }
-    }
-
-    private var playersSection: some View {
-        Section {
-            ForEach(players) { p in
-                Toggle("Include \(p.name) as a ready-made character", isOn: Binding(
-                    get: { options.readyMade.contains(p.key) },
-                    set: { if $0 { options.readyMade.insert(p.key) } else { options.readyMade.remove(p.key) }; refreshPreview() }))
-            }
-        } header: {
-            Text("Player characters")
-        } footer: {
-            Text("Left out unless you include them. A ready-made character keeps their looks and dossier, nothing of the player.")
-        }
-    }
-
-    private var privacySection: some View {
-        Section {
-            ForEach(preview) { Label($0.line, systemImage: "hand.raised") }
-        } header: {
-            Text("Left out for privacy")
-        } footer: {
-            Text("Anything drawn from a real person never leaves your phone.")
         }
     }
 
@@ -357,24 +309,12 @@ struct ShareUniverseView: View {
     }
 
     private func load() {
-        let store = StoryStore.shared
-        (changed, changedHidden) = UniverseRules.changedInPlay(store.world(for: story), base: store.baseCanon(for: story)?.world)
-        let keys = UniverseLibrary.players(of: story, store: store).keys
-        players = store.visualGuide(for: story).entries.filter { keys.contains($0.key) && $0.photo == nil }
+        choices = UniverseLibrary.choices(in: story, store: .shared)
         refreshPreview()
     }
 
     private func refreshPreview() {
-        let store = StoryStore.shared
-        var list = UniverseLibrary.openPart(world: store.world(for: story), base: store.baseCanon(for: story)?.world,
-                                            looks: store.visualGuide(for: story), players: UniverseLibrary.players(of: story, store: store),
-                                            options: options).leftOut
-        let names = Dictionary(store.visualGuide(for: story).entries.map { ($0.key, $0.name) }, uniquingKeysWith: { a, _ in a })
-        let voices = UniverseVoices.access
-        for (key, p) in store.voices(for: story) where p.engine == .custom && voices.isRecorded(p.voice) {
-            list.append(.init(name: names[key] ?? key, reason: .recordedVoice))
-        }
-        preview = list
+        preview = (try? UniverseLibrary.contents(of: story, store: .shared, options: options, voices: UniverseVoices.access))?.leftOut ?? []
     }
 
     private func make() {
