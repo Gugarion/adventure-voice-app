@@ -150,7 +150,7 @@ struct CastVoicesView: View {
                             Text("New characters are silent until the voice designer is on this iPhone.")
                                 .font(.caption).foregroundStyle(.secondary)
                             Button("Download it (\(VoiceMakerDownload.sizeLabel))", systemImage: "arrow.down.circle") {
-                                windows.withVoiceMaker { [weak session] in session?.makeVoicesIfIdle() }
+                                windows.withVoiceMaker { [weak session] in session?.platform.makeVoices() }
                             }
                             .pill(prominent: true)
                         }
@@ -241,7 +241,8 @@ struct CharacterVoiceEditor: View {
                         ProgressView()
                     } else if session.canDesignVoice(speaker.key) {
                         Button("Make it now", systemImage: "wand.and.stars") {
-                            windows.withVoiceMaker { [weak session] in session?.designVoices([speaker.key]) }
+                            let asked = session.voices, key = speaker.key
+                            windows.withVoiceMaker { [weak session] in session?.designVoices([key], asked: asked) }
                         }
                     }
                     if let problem = maker.problem { Text(problem).font(.caption).foregroundStyle(.theme(.alert)) }
@@ -266,9 +267,12 @@ struct CharacterVoiceEditor: View {
                     ForEach(TTSEngine.speaking) { e in
                         Button(e.label) {
                             guard e == .custom else { return recast(e) }
-                            windows.withVoiceMaker {
-                                recast(e)
-                                session.makeVoicesIfIdle()
+                            // They may pick another voice, or close the story, while the designer downloads.
+                            let key = speaker.key, had = session.voices[key]
+                            windows.withVoiceMaker { [weak session] in
+                                guard let session, !session.closed, session.voices[key] == had else { return }
+                                session.recast(key, engine: e)
+                                session.platform.makeVoices()
                             }
                         }
                     }
@@ -286,8 +290,8 @@ struct CharacterVoiceEditor: View {
 
     /// What the designer would be told, unless the story still hides who this is.
     private var designText: String {
-        guard speaker.name != GameSession.Speaker.unnamed else { return "" }
-        return session.designText(speaker.key) ?? speaker.description ?? ""
+        guard let said = speaker.description else { return "" }
+        return session.designText(speaker.key) ?? said
     }
 
     private func recast(_ e: TTSEngine) {
@@ -302,7 +306,8 @@ extension CastVoicesView {
     }
 
     private func designAll() {
-        windows.withVoiceMaker { session.designVoices(session.speakers.filter(needsDesign).map(\.key)) }
+        let keys = session.speakers.filter(needsDesign).map(\.key), asked = session.voices
+        windows.withVoiceMaker { [weak session] in session?.designVoices(keys, asked: asked) }
     }
 }
 

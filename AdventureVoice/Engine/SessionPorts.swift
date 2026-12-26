@@ -144,7 +144,8 @@ protocol PlatformPort: AnyObject {
     func refreshTableActivity()
     /// Reconnects the story's table over the internet, if it had one.
     func resumeCloud()
-    /// Between turns, makes the voices this story's characters still need, one after another.
+    /// Makes the voices this story's characters still need, one after another, whenever the story is quiet
+    /// (`GameSession.isQuiet`). Does nothing when it's already at it.
     func makeVoices()
     /// The voices' memory is needed for something else now: a turn, listening, a preview, or the story closed.
     func stopMakingVoices()

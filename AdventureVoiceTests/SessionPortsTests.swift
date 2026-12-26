@@ -714,9 +714,10 @@ final class SessionPortsTests: XCTestCase {
         XCTAssertEqual(deviceRecords().usage, deviceBefore.usage, "the device's usage file is untouched")
 
         // When the narration ends, the session readies the voices and waits for the player.
+        let made = platform.voicesMade
         narrator.onFinished?()
         XCTAssertEqual(session.phase, .idle)
-        XCTAssertEqual(platform.voicesMade, 1)
+        XCTAssertEqual(platform.voicesMade, made + 1)
         XCTAssertFalse(listener.isListening)
 
         // Leaving the story stops that work.
@@ -803,7 +804,8 @@ final class SessionPortsTests: XCTestCase {
         XCTAssertEqual(session.waitingVoice("mira", ready: true), "The voice didn't come out right")
         session.designVoices(["mira"])
         let job = try XCTUnwrap(session.nextVoiceToDesign())
-        XCTAssertEqual(job.id, id)
+        XCTAssertNotEqual(job.id, id, "the same id would sound the same again")
+        XCTAssertEqual(session.voices["mira"]?.voice, job.id.uuidString)
         XCTAssertEqual(session.waitingVoice("mira", ready: false), "Waiting for the voice designer")
         session.voiceCameOutWrong(job)
         XCTAssertEqual(session.nextVoiceToDesign()?.attempt, 1)
@@ -811,6 +813,54 @@ final class SessionPortsTests: XCTestCase {
         session.voiceMade(job)
         XCTAssertNil(session.waitingVoice("mira", ready: true))
         XCTAssertTrue(session.voiceRequests.isEmpty)
+    }
+
+    /// Voices are only made while nobody reads, listens or is about to; and that goes on by itself afterwards.
+    func testVoicesAreOnlyMadeWhileItsQuiet() {
+        let session = makeSession()
+        session.phase = .idle
+        XCTAssertTrue(session.isQuiet)
+        session.listenSoon = true
+        XCTAssertFalse(session.isQuiet)
+        session.listenSoon = false
+        for phase in [GameSession.Phase.speaking, .thinking, .listening] {
+            session.phase = phase
+            XCTAssertFalse(session.isQuiet)
+        }
+        session.phase = .idle
+        let made = platform.voicesMade, stopped = platform.voicesStopped
+        session.previewVoice(VoiceProfile(engine: .kokoro, voice: "af_heart"), name: "Mira")
+        XCTAssertEqual(platform.voicesStopped, stopped + 1)
+        XCTAssertEqual(platform.voicesMade, made + 1, "it goes on by itself")
+    }
+
+    /// The designer took a while to download: a voice picked by hand meanwhile stays, and so does a closed story.
+    func testAVoicePickedDuringTheDownloadStays() throws {
+        let session = makeSession(), old = VoiceProfile(engine: .kokoro, voice: "af_heart")
+        saveLooks(session, [["key": "mira", "kind": "character", "name": "Mira", "look": "a woman of forty"],
+                            ["key": "bo", "kind": "character", "name": "Bo", "look": "a man of sixty"]])
+        session.setVoice(old, for: "mira")
+        session.setVoice(old, for: "bo")
+        let asked = session.voices
+        session.setVoice(VoiceProfile(engine: .kokoro, voice: "bf_emma"), for: "mira")
+        session.designVoices(["mira", "bo"], asked: asked)
+        XCTAssertEqual(session.voiceRequests.map(\.key), ["bo"])
+        session.voiceRequests = []
+        session.closed = true
+        session.designVoices(["bo"])
+        XCTAssertTrue(session.voiceRequests.isEmpty)
+    }
+
+    /// The text, the check of the clip and the voice agree on who it is; speed and pitch set while waiting stay.
+    func testTheDesignAgreesOnWhoItIs() throws {
+        let session = makeSession()
+        saveLooks(session, [["key": "mira", "kind": "character", "name": "Mira", "look": "a wizard of forty in grey, she carries a staff"]])
+        session.setVoice(VoiceProfile(engine: .custom, voice: UUID().uuidString, speed: 1.2, pitch: 0.9, design: true), for: "mira")
+        let job = try XCTUnwrap(session.nextVoiceToDesign())
+        XCTAssertEqual(job.facts.sex, .female)
+        XCTAssertTrue(job.description.hasPrefix("A woman"))
+        session.voiceMade(job)
+        XCTAssertEqual(session.voices["mira"], VoiceProfile(engine: .custom, voice: job.id.uuidString, speed: 1.2, pitch: 0.9))
     }
 
     func testAVoiceNobodyWaitsForAnymoreIsDropped() throws {

@@ -642,7 +642,7 @@ struct PlayView: View {
     /// "Voice library" used to give new characters other voices, so whoever had chosen it is asked once.
     private func askForVoiceMakerOnce() {
         guard session.settings.characterEngine == .custom, VoiceMakerDownload.mayAskOnce else { return }
-        windows.withVoiceMaker { [weak session] in session?.makeVoicesIfIdle() }
+        windows.withVoiceMaker { [weak session] in session?.platform.makeVoices() }
     }
 
     private func askAboutStats() {

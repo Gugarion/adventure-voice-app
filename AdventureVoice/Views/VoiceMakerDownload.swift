@@ -25,6 +25,8 @@ final class VoiceMakerDownload: ObservableObject {
     static var mayAskOnce: Bool { !missing.isEmpty && shared.task == nil && !UserDefaults.standard.bool(forKey: askedKey) }
     static func asked() { UserDefaults.standard.set(true, forKey: askedKey) }
 
+    var isDownloading: Bool { task != nil }
+
     func refresh() {
         let ready = Self.missing.isEmpty
         if ready != isReady { isReady = ready }
@@ -59,12 +61,13 @@ extension Windows {
         let maker = VoiceMakerDownload.shared
         maker.refresh()
         guard !maker.isReady else { return action() }
+        guard !maker.isDownloading else { return maker.download(then: action) }     // they said yes already
         VoiceMakerDownload.asked()
         let mobile = DataSaver.mayDownloadBig ? "" : " This iPhone isn't on Wi-Fi, so it may use a lot of your data plan."
         ask(Question(title: "Download the voice designer (\(VoiceMakerDownload.sizeLabel))?",
                      message: "With Voice library, each new character gets a voice of their own, made on this iPhone from what the story says of them. It's free and downloaded once. Until then new characters are silent." + mobile,
                      choices: [.init(title: "Download now") { maker.download(then: action) },
-                               .cancel(mobile.isEmpty ? "Not now" : "Wait for Wi-Fi")]))
+                               .cancel("Not now")]))
     }
 }
 

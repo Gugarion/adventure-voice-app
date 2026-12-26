@@ -634,15 +634,22 @@ extension TTSHost {
     }
 
     /// Makes the voices a story still needs, one after another, whenever nothing else wants the models. It ends when
-    /// `next` has nothing more, when `made` says so, when a model can't load, or when it's cancelled. While something
-    /// else uses the models or the app is off screen, it waits. `made` gets no audio for a job that made none.
-    /// Returns why the designer couldn't load, if that ended it.
-    func makeVoices(repos: [TTSEngine: String], next: @escaping @MainActor @Sendable () -> VoiceJob?,
+    /// `next` has nothing more, when `made` says so, when a model can't load, or when it's cancelled. While the story
+    /// isn't quiet, something else uses the models or the app is off screen, it waits. `made` gets no audio for a job
+    /// that made none. Returns why the designer couldn't load, if that ended it.
+    func makeVoices(repos: [TTSEngine: String], isQuiet: @escaping @MainActor @Sendable () -> Bool,
+                    next: @escaping @MainActor @Sendable () -> VoiceJob?,
                     starts: @escaping @MainActor @Sendable (VoiceJob) -> Void,
                     made: @escaping @MainActor @Sendable (VoiceJob, Audio?) -> Bool) async -> String? {
         while !Task.isCancelled, await next() != nil {
-            if !Self.isPaused, tryAcquireModel() {
-                let goOn = await makeWhileFree(repos: repos, next: next, starts: starts, made: made)
+            // Quiet for a moment, not just between two things: a mic that opens by itself needs that long.
+            var quiet = await isQuiet()
+            if quiet {
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                quiet = await isQuiet()
+            }
+            if quiet, !Self.shouldStop(), tryAcquireModel() {
+                let goOn = await makeWhileFree(repos: repos, isQuiet: isQuiet, next: next, starts: starts, made: made)
                 releaseModel()
                 guard goOn else { return designerFailed?.why }
             }
@@ -652,7 +659,8 @@ extension TTSHost {
     }
 
     /// Call while holding the model gate. Leaves neither maker loaded, however it ends. False: no use going on now.
-    private func makeWhileFree(repos: [TTSEngine: String], next: @MainActor @Sendable () -> VoiceJob?,
+    private func makeWhileFree(repos: [TTSEngine: String], isQuiet: @MainActor @Sendable () -> Bool,
+                               next: @MainActor @Sendable () -> VoiceJob?,
                                starts: @MainActor @Sendable (VoiceJob) -> Void,
                                made: @MainActor @Sendable (VoiceJob, Audio?) -> Bool) async -> Bool {
         guard let cloneRepo = repos[.custom] else { return false }
@@ -660,7 +668,7 @@ extension TTSHost {
             for e in [TTSEngine.qwen3, .design] { free(e, repo: repos[e]) }
             Memory.clearCache()
         }
-        while !mustGiveWay, let job = await next() {
+        while !mustGiveWay, await isQuiet(), let job = await next() {
             if mustGiveWay { return true }
             var audio: Audio?
             await starts(job)
@@ -668,7 +676,7 @@ extension TTSHost {
             case .lock(let source):
                 guard let repo = repos[.qwen3] else { return false }
                 free(.design, repo: repos[.design])
-                guard await makeAnchor(source, qwenRepo: repo, givesWay: true) else { return mustGiveWay }
+                if await !makeAnchor(source, qwenRepo: repo, givesWay: true), mustGiveWay { return true }
             case .design(let v):
                 guard let repo = repos[.design] else { return false }
                 if models[repo] == nil {
@@ -693,7 +701,7 @@ extension TTSHost {
             guard await made(job, audio) else { return false }
         }
         // All made: the voice that speaks them loads now, so the next turn doesn't wait for it.
-        if !mustGiveWay {
+        if !mustGiveWay, await isQuiet() {
             for e in [TTSEngine.qwen3, .design] { free(e, repo: repos[e]) }
             if models[cloneRepo] == nil {
                 loadingNow = true

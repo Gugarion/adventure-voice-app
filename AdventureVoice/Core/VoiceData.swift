@@ -115,4 +115,5 @@ struct VoiceOverrides: Codable {
     var narrator: VoiceProfile?
     var characters: [String: VoiceProfile] = [:]
     var isEmpty: Bool { narrator == nil && characters.isEmpty }
+    var voiceIDs: [String] { ([narrator].compactMap { $0 } + characters.values).map(\.voice) }
 }

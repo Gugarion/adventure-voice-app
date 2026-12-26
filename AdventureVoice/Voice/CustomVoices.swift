@@ -53,8 +53,8 @@ enum CustomVoices {
     @MainActor static func sweep() {
         let made = all().filter { $0.madeFor != nil }
         guard !made.isEmpty, let named = StoryStore.shared.voicesNamed(among: Set(made.map(\.id.uuidString))) else { return }
-        let narrator = AppSettings.savedNarrator?.voice
-        for v in made where !named.contains(v.id.uuidString) && v.id.uuidString != narrator { delete(v.id) }
+        let narrator = AppSettings.savedNarrator?.voice, picked = TableVoices.pickedVoices()
+        for v in made where !named.contains(v.id.uuidString) && !picked.contains(v.id.uuidString) && v.id.uuidString != narrator { delete(v.id) }
     }
 
     /// Tells open voice pickers the list changed, so a voice just designed shows up without leaving the screen.

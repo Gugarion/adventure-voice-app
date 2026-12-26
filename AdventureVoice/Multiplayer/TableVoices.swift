@@ -102,6 +102,13 @@ enum TableVoices {
         return (try? JSONDecoder().decode(VoiceOverrides.self, from: d)) ?? VoiceOverrides()
     }
 
+    /// Every voice this phone's player picked for someone at any table.
+    static func pickedVoices() -> Set<String> {
+        let all = UserDefaults.standard.dictionaryRepresentation().filter { $0.key.hasPrefix("table.voiceOverrides.") }
+        let kept = all.values.compactMap { ($0 as? Data).flatMap { try? JSONDecoder().decode(VoiceOverrides.self, from: $0) } }
+        return Set(kept.flatMap(\.voiceIDs))
+    }
+
     static func saveOverrides(_ o: VoiceOverrides, story: UUID) {
         UserDefaults.standard.set(o.isEmpty ? nil : try? JSONEncoder().encode(o), forKey: "table.voiceOverrides.\(story.uuidString)")
     }
@@ -130,7 +137,7 @@ extension GameSession {
             names[key] = visualGuide.entry(key)?.name ?? key
         }
         var narrator = Self.shareable(hostNarrator)
-        // A recorded voice the host hasn't chosen to share stays on this phone; other phones use a built-in voice.
+        // A recorded voice the host hasn't chosen to share stays on this phone; other phones skip those lines.
         func allowed(_ p: VoiceProfile) -> VoiceProfile {
             guard p.engine == .custom, let v = CustomVoices.voice(p.voice), !v.shareable else { return p }
             return VoiceProfile(engine: .apple, voice: "")

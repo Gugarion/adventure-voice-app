@@ -62,11 +62,13 @@ enum VoiceCasting {
 
     // MARK: Woman or man
 
-    /// What the words for the voice call them, then what the look calls them, then "she" or "he". People they only
-    /// have to do with don't count: "speaks softly to the girl", "his father's coat".
+    /// What the words for the voice call them, then what the look calls them. "She" or "he" goes before a title or a
+    /// trade ("a wizard in grey, she carries a staff"). People they only have to do with don't count: "speaks softly
+    /// to the girl", "his father's coat".
     static func sex(voice: String, look: String) -> AdultLooks.Sex? {
         let voice = withoutOthers(voice), look = withoutOthers(look)
-        return named(voice) ?? named(look) ?? pronoun(look) ?? pronoun(voice)
+        return named(voice, plainly) ?? named(look, plainly) ?? subject(look) ?? subject(voice)
+            ?? named(voice, person) ?? named(look, person) ?? pronoun(look) ?? pronoun(voice)
     }
 
     private static let women = "woman|girl|lady|lass|queen|princess|duchess|countess|baroness|empress|priestess|sorceress|huntress|witch|matron|widow|nun|mother|grandmother|sister|daughter|aunt|wife"
@@ -84,10 +86,18 @@ enum VoiceCasting {
         return others.reduce(text) { $0.replacingOccurrences(of: $1, with: " ", options: [.regularExpression, .caseInsensitive]) }
     }
 
-    /// "Female" and "male" say it outright; otherwise the first word for a woman or a man.
-    private static func named(_ text: String) -> AdultLooks.Sex? {
+    /// Words that only say woman or man, unlike a title or a trade.
+    private static let plainly = "(?:" + AdultLooks.grownPerson + "|girl|lady|lass|boy|gentleman|lad)"
+
+    /// "She" or "he" doing something.
+    private static func subject(_ text: String) -> AdultLooks.Sex? {
+        first(#"\b(?:she|he)\b"#, text).map { $0 == "she" ? .female : .male }
+    }
+
+    /// "Female" and "male" say it outright; otherwise the first of these words for a woman or a man.
+    private static func named(_ text: String, _ words: String) -> AdultLooks.Sex? {
         if let word = first(#"\b(?:female|feminine|male|masculine)\b"#, text) { return word.hasPrefix("fem") ? .female : .male }
-        guard let word = first(#"\b"# + person + #"\b(?!-made)"#, text) else { return nil }
+        guard let word = first(#"\b"# + words + #"\b(?!-made)"#, text) else { return nil }
         return word.hasSuffix("woman") || women.split(separator: "|").contains(Substring(word)) ? .female : .male
     }
 

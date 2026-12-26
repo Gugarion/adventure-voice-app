@@ -434,7 +434,7 @@ final class GameSession: ObservableObject {
         platform.resumeCloud()
         platform.configureAudio()
         resumeWaiting()
-        makeVoicesIfIdle()
+        platform.makeVoices()
         if story.lobby == true && messages.isEmpty {
             // Started with friends: the lobby waits for the host to start.
         } else if messages.isEmpty && !story.chapterComplete {
@@ -753,7 +753,7 @@ final class GameSession: ObservableObject {
         defer { endBackground() }
         phase = .thinking
         liveText = ""
-        platform.stopMakingVoices()
+        pauseMakingVoices()
         narrator.beginTurn()
         let engine = TurnEngine(provider: settings.dm)
         let started = Date()
@@ -937,7 +937,7 @@ final class GameSession: ObservableObject {
         keepWaitingWords()
         cancelPendingSend()
         listener.stop()
-        platform.stopMakingVoices()
+        pauseMakingVoices()
         if phase == .speaking { phase = .idle }    // a preview shouldn't start hands-free listening afterwards
         narrator.repos = settings.ttsRepos
         narrator.preview("This is how \(name) sounds. Are you ready to go?", profile: profile)

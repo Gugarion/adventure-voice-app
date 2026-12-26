@@ -42,7 +42,6 @@ extension GameSession {
             listenAutomatically(retry: true)
         } else {
             relistened = false
-            if phase == .idle { platform.makeVoices() }      // nobody is talking: time for it
         }
     }
 
@@ -59,7 +58,7 @@ extension GameSession {
         keepWaitingWords()
         cancelPendingSend()
         narrator.stop()
-        platform.stopMakingVoices()
+        pauseMakingVoices()
         Task {
             guard await listener.requestPermissions() else {
                 error = "Allow the microphone and speech recognition in Settings to talk to the story."

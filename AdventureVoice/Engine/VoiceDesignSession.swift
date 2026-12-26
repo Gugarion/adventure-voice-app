@@ -7,6 +7,8 @@ struct VoiceToDesign: Equatable {
     var id: UUID
     var name: String
     var description: String
+    /// The player may know how they're described. Otherwise the description isn't kept with the voice.
+    var isOpen: Bool
     var facts: AdultLooks.Facts
     /// 0 for the first try. Each try sounds different.
     var attempt: Int
@@ -62,19 +64,22 @@ extension GameSession {
         return VoiceCasting.designText(voice: entry?.voice ?? "", look: entry?.look ?? "")
     }
 
-    /// The player wants voices made for these characters, now if nothing else is going on, else after the turn.
-    func designVoices(_ keys: [String]) {
-        for key in keys where canDesignVoice(key) {
+    /// The player wants voices made for these characters. `asked` is what they had when the player asked, if the
+    /// designer had to be downloaded first: whoever got another voice since keeps it.
+    func designVoices(_ keys: [String], asked: [String: VoiceProfile]? = nil) {
+        guard !closed else { return }
+        for key in keys where canDesignVoice(key) && (asked == nil || asked?[key] == voices[key]) {
             voiceRequests.removeAll { $0.key == key }
             var now = voices[key]
-            if now?.isWaiting == true, now?.tries != nil {       // a new start for one that came out wrong
+            if now?.isWaiting == true, now?.tries != nil {       // a new start: under the old id it would sound the same
                 now?.tries = nil
+                now?.voice = UUID().uuidString
                 setVoice(now!, for: key)
             }
             let id = now?.isWaiting == true ? now.flatMap { UUID(uuidString: $0.voice) } : nil
             voiceRequests.append(VoiceRequest(key: key, id: id ?? UUID(), replaces: now))
         }
-        makeVoicesIfIdle()
+        platform.makeVoices()
     }
 
     /// The player pressed Stop. Characters without a voice still get theirs, later.
@@ -83,14 +88,20 @@ extension GameSession {
         platform.stopMakingVoices()
     }
 
-    func makeVoicesIfIdle() {
-        if phase == .idle { platform.makeVoices() }
+    /// Nobody is reading, listening or about to: the only time voices are made, as they need the memory the
+    /// speaking voices use.
+    var isQuiet: Bool { phase == .idle && !listenSoon && pendingSend == nil && !narrator.isSpeaking }
+
+    /// Something else needs the phone now. The work goes on by itself once the story is quiet again.
+    func pauseMakingVoices() {
+        platform.stopMakingVoices()
+        platform.makeVoices()
     }
 
     /// The next character to make a voice for: the player's requests first. Someone of whom nothing is known waits.
     func nextVoiceToDesign() -> VoiceToDesign? {
         guard !closed else { return nil }
-        voiceRequests.removeAll { !isWanted($0) }
+        if voiceRequests.contains(where: { !isWanted($0) }) { voiceRequests.removeAll { !isWanted($0) } }
         if let r = voiceRequests.first(where: { canDesignVoice($0.key) }) { return voiceToDesign(r.key, id: r.id, attempt: r.tries) }
         for (key, profile) in voices.sorted(by: { $0.key < $1.key }) where profile.isWaiting && (profile.tries ?? 0) < Self.designTries {
             if let id = UUID(uuidString: profile.voice), let v = voiceToDesign(key, id: id, attempt: profile.tries ?? 0) { return v }
@@ -100,9 +111,11 @@ extension GameSession {
 
     private func voiceToDesign(_ key: String, id: UUID, attempt: Int) -> VoiceToDesign? {
         guard let text = designText(key) else { return nil }
-        let entry = visualGuide.entry(key)
-        return VoiceToDesign(key: key, id: id, name: speakers.first { $0.key == key }?.name ?? Speaker.unnamed, description: text,
-                             facts: AdultLooks.facts(look: entry?.look ?? "", voice: entry?.voice), attempt: attempt)
+        let entry = visualGuide.entry(key), speaker = speakers.first { $0.key == key }
+        var facts = AdultLooks.facts(look: entry?.look ?? "", voice: entry?.voice)
+        facts.sex = VoiceCasting.sex(voice: entry?.voice ?? "", look: entry?.look ?? "")      // as the text says it
+        return VoiceToDesign(key: key, id: id, name: speaker?.name ?? Speaker.unnamed, description: text,
+                             isOpen: speaker?.description != nil, facts: facts, attempt: attempt)
     }
 
     /// A request ends when the player picks another voice for them meanwhile.
@@ -121,7 +134,12 @@ extension GameSession {
     func voiceMade(_ v: VoiceToDesign) {
         guard stillNeeds(v) else { return }
         voiceRequests.removeAll { $0.id == v.id }
-        setVoice(VoiceProfile(engine: .custom, voice: v.id.uuidString), for: v.key)
+        var profile = VoiceProfile(engine: .custom, voice: v.id.uuidString)
+        if let now = voices[v.key], now.isWaiting {         // the speed and pitch set meanwhile stay
+            profile.speed = now.speed
+            profile.pitch = now.pitch
+        }
+        setVoice(profile, for: v.key)
         if v.name != Speaker.unnamed { notice = "\(v.name) has a voice now." }
     }
 

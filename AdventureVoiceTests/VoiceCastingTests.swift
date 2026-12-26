@@ -32,6 +32,14 @@ final class VoiceCastingTests: XCTestCase {
         XCTAssertEqual(sex("", "The mountain of a man in a green coat."), .male)
     }
 
+    func testSheOrHeGoesBeforeATitle() {
+        XCTAssertEqual(sex("", "A wizard in grey robes, she carries a staff."), .female)
+        XCTAssertEqual(sex("", "A witch hunter in black. He limps."), .male)
+        XCTAssertEqual(sex("", "Sworn under the old king, she wears his badge."), .female)
+        XCTAssertEqual(sex("", "A wizard with a white beard."), .male)
+        XCTAssertEqual(sex("", "A woman of forty; he taught her."), .female)
+    }
+
     func testOtherPeopleDoNotCount() {
         XCTAssertEqual(sex("male, speaks softly to her"), .male)
         XCTAssertNil(sex("speaks softly to her"))

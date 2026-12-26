@@ -22,10 +22,11 @@ extension GameSession {
     /// The next voice this story needs made: a Qwen3 voice to lock (see VoiceAnchors), so its next lines already
     /// sound like they always will, or a character's own voice to design. Never one that needs a download first.
     fileprivate func nextVoiceJob() -> VoiceJob? {
-        voiceBeingMade = nil
-        guard !closed, ThisPhone.mayRun(.neuralVoices), settings.ttsRepos[.custom] != nil, !TTSHost.isDisabled(.custom) else { return nil }
+        if voiceBeingMade != nil { voiceBeingMade = nil }
+        guard !closed, ThisPhone.mayRun(.neuralVoices), !TTSHost.isDisabled(.custom),
+              let speaks = settings.ttsRepos[.custom], TTSHost.wasDownloaded(speaks) else { return nil }
         if VoiceAnchors.enabled, let q = settings.ttsRepos[.qwen3], TTSHost.wasDownloaded(q), !TTSHost.isDisabled(.qwen3),
-           let source = (Array(voices.values) + [narratorProfile]).first(where: { $0.engine == .qwen3 && !$0.voice.isEmpty && !VoiceAnchors.exists($0) }) {
+           let source = (Array(voices.values) + [narratorProfile]).first(where: { $0.engine == .qwen3 && !$0.voice.isEmpty && !VoiceAnchors.exists($0) && !VoiceAnchors.failed.contains(VoiceAnchors.key($0)) }) {
             return .lock(source)
         }
         guard !TTSHost.isDisabled(.design), VoiceMakerDownload.missing.isEmpty else { return nil }
@@ -41,7 +42,10 @@ extension GameSession {
     fileprivate func finished(_ job: VoiceJob, _ audio: TTSHost.Audio?) -> Bool {
         switch job {
         case .lock(let source):
-            guard VoiceAnchors.exists(source) else { return false }
+            guard VoiceAnchors.exists(source) else {
+                VoiceAnchors.failed.insert(VoiceAnchors.key(source))
+                return true
+            }
             notice = "Made a steady Qwen3 voice so it sounds the same every line."
         case .design(let v):
             guard stillNeeds(v) else { return true }
@@ -49,7 +53,7 @@ extension GameSession {
                 voiceCameOutWrong(v)
                 return true
             }
-            let voice = CustomVoice(id: v.id, name: v.name, kind: .designed, description: v.description, transcript: VoiceAnchors.line,
+            let voice = CustomVoice(id: v.id, name: v.name, kind: .designed, description: v.isOpen ? v.description : "", transcript: VoiceAnchors.line,
                                     female: v.facts.sex.map { $0 == .female }, madeFor: story.id)
             guard (try? CustomVoices.save(voice, samples: audio.samples, sampleRate: audio.sampleRate)) != nil else { return false }
             voiceMade(v)
@@ -107,19 +111,21 @@ final class PhonePlatform: PlatformPort {
     func resumeCloud() { session?.resumeCloud() }
 
     func makeVoices() {
-        guard let session, session.nextVoiceJob() != nil else { return }
-        makingVoices?.cancel()
+        guard makingVoices == nil, let session, session.nextVoiceJob() != nil else { return }
         let repos = session.settings.ttsRepos
-        makingVoices = Task { [weak session] in
+        makingVoices = Task { [weak self, weak session] in
             let problem = await TTSHost.shared.makeVoices(
-                repos: repos, next: { [weak session] in session?.nextVoiceJob() },
+                repos: repos, isQuiet: { [weak session] in session?.isQuiet ?? false },
+                next: { [weak session] in session?.nextVoiceJob() },
                 starts: { [weak session] job in
-                    guard case .design(let v) = job else { return }
+                    guard !Task.isCancelled, case .design(let v) = job else { return }
                     session?.voiceBeingMade = v.key
                 },
                 made: { [weak session] job, audio in session?.finished(job, audio) ?? false })
-            guard !Task.isCancelled, let session else { return }     // stopped: the next one may already be at work
-            session.voiceBeingMade = nil
+            guard !Task.isCancelled else { return }     // stopped: the next one may already be at work
+            self?.makingVoices = nil
+            guard let session else { return }
+            if session.voiceBeingMade != nil { session.voiceBeingMade = nil }
             // Said only to a player who asked; otherwise it's simply tried again later.
             if let problem, !session.voiceRequests.isEmpty {
                 session.voiceRequests = []
