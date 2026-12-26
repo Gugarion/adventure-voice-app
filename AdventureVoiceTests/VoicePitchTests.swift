@@ -39,6 +39,11 @@ final class VoicePitchTests: XCTestCase {
         XCTAssertTrue(VoicePitch.fits(260, AdultLooks.facts(look: "A boy of nine.")))
         XCTAssertTrue(VoicePitch.fits(260, AdultLooks.facts(look: "A tall figure in grey.")))
         XCTAssertTrue(VoicePitch.fits(nil, man), "too little to tell")
+        XCTAssertFalse(VoicePitch.fits(228, AdultLooks.facts(look: "A dwarf man of ninety, stocky build.")), "size is no excuse")
+        XCTAssertTrue(VoicePitch.fits(115, woman, asked: "A woman of about 30. Her voice: deep and slow"))
+        XCTAssertFalse(VoicePitch.fits(90, woman, asked: "A woman of about 30. Her voice: deep and slow"))
+        XCTAssertTrue(VoicePitch.fits(240, man, asked: "A man of about 30. His voice: high-pitched, quick"))
+        XCTAssertFalse(VoicePitch.fits(240, man, asked: "A man of about 30. His voice: highly trained, quick"))
     }
 
     // MARK: What the designer is told

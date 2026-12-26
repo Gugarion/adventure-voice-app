@@ -49,7 +49,8 @@ extension GameSession {
             notice = "Made a steady Qwen3 voice so it sounds the same every line."
         case .design(let v):
             guard stillNeeds(v) else { return true }
-            guard let audio, VoicePitch.clipFits(audio.samples, sampleRate: audio.sampleRate, text: VoiceAnchors.line, facts: v.facts) else {
+            guard let audio, VoicePitch.clipFits(audio.samples, sampleRate: audio.sampleRate, text: VoiceAnchors.line,
+                                                             asked: v.description, facts: v.facts) else {
                 voiceCameOutWrong(v)
                 return true
             }

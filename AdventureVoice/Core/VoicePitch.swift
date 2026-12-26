@@ -36,15 +36,23 @@ enum VoicePitch {
     }
 
     /// Whether a designed clip can be kept: it reads `text` at a believable length, and isn't clearly the wrong gender.
-    static func clipFits(_ samples: [Float], sampleRate: Int, text: String, facts: AdultLooks.Facts) -> Bool {
+    /// `asked`: what the designer was told.
+    static func clipFits(_ samples: [Float], sampleRate: Int, text: String, asked: String, facts: AdultLooks.Facts) -> Bool {
         NarrationRules.clipLooksRight(NarrationRules.stats(samples: samples, sampleRate: sampleRate), characters: text.count)
-            && fits(median(samples, sampleRate: sampleRate), facts)
+            && fits(median(samples, sampleRate: sampleRate), facts, asked: asked)
     }
 
-    /// Only a clear miss counts: low women and high men are voices too. Children, unknown genders, and those of
-    /// another size than people (a giant, a fairy) always pass.
-    static func fits(_ pitch: Double?, _ facts: AdultLooks.Facts) -> Bool {
-        guard let pitch, let sex = facts.sex, facts.stage != .child, !facts.hasSize, !facts.hasWings else { return true }
-        return sex == .female ? pitch >= 130 : pitch <= 190
+    /// Only a clear miss counts. Of 36 designed clips (2026-12) women came out at 137 to 320 Hz, the lowest one asked
+    /// for as low; men at 80 to 181, and the ones above 200 were misses. A man asked for as high or a woman asked for
+    /// as deep may go further. Children and unknown genders always pass. The designer isn't told anyone's size, so a
+    /// dwarf or a giant is checked like everyone else.
+    static func fits(_ pitch: Double?, _ facts: AdultLooks.Facts, asked: String = "") -> Bool {
+        guard let pitch, let sex = facts.sex, facts.stage != .child else { return true }
+        func says(_ words: String) -> Bool {
+            asked.range(of: "\\b(?:" + words + ")\\b", options: [.regularExpression, .caseInsensitive]) != nil
+        }
+        return sex == .female
+            ? pitch >= (says("deep|low|gravelly|husky|rumbling|bass") ? 105 : 130)
+            : pitch <= (says("high|high-pitched|piping|squeaky|shrill|reedy|falsetto") ? 280 : 190)
     }
 }
