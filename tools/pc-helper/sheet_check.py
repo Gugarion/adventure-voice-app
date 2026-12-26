@@ -76,7 +76,7 @@ LETTERS = ("""This is a part of a painting. Describe only what is painted.
 - writing: "yes" = there are letters that spell a word, a name, initials or a signature; "no" = there are none. An emblem, a drawing on a shield, embroidery, scratches and patterns are no writing""",
            form(writing=["yes", "no"]))
 SEX = ("""This is a painted figure from the head to the waist. Describe only what is painted.
-- sex: does the face and body look like a "man" or a "woman"? "unclear" when it can't be told""",
+- sex: is this plainly a "man" or plainly a "woman"? A woman may be old, broad, muscular, stern or weathered, with a square jaw, short hair and work clothes: look for breasts under the clothes. A man may be slender, with a smooth face and long hair: look for a beard, stubble or a flat chest. "unclear" when the figure could be either""",
        form(sex=["man", "woman", "unclear"]))
 EARS = ("""This is a close-up of one painted head. Look only at the ears.
 - ears: "pointed" = an ear ends in a clear point, like an elf's; "round" = an ear can be seen and it is an ordinary human ear; "animal" = the ears of a beast; "hidden" = hair, a hood or a helmet covers them""",
@@ -326,11 +326,11 @@ def check(im, wants=None, log=None):
     # what was asked for
     if wants.get("sex"):
         other = {"man": "woman", "woman": "man"}[wants["sex"]]
-        for i in faces:
-            if figs[i]["sex"] == other:
-                s = eye.look("sexes", SEX, fit(part(views[i], 0, .5)))
-                if s and s["sex"] == other:
-                    faults.append("wrong sex")
+        # Only when every view agrees: from one side alone a broad old woman is easily taken for a man.
+        if any(figs[i]["sex"] == other for i in faces):
+            seen = [eye.look("sexes", SEX, fit(part(views[i], 0, .5))) for i in faces]
+            if all(s and s["sex"] == other for s in seen):
+                faults.append("wrong sex")
     if wants.get("ears"):
         seen = {e["ears"] for e in (eye.look("ears", EARS, fit(head(views[i], .17))) for i in faces) if e}
         other = {"pointed": "round", "round": "pointed"}[wants["ears"]]
