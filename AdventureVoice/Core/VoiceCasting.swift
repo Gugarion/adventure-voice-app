@@ -36,6 +36,30 @@ enum VoiceCasting {
         return 1
     }
 
+    /// What the voice designer is told of someone: who they are, then how the story says they sound. Nil while
+    /// neither is known, so nobody gets a voice made from nothing.
+    static func designText(voice: String, look: String) -> String? {
+        let voice = voice.trimmingCharacters(in: .whitespacesAndNewlines)
+        let facts = AdultLooks.facts(look: look, voice: voice), sex = sex(voice: voice, look: look)
+        guard !voice.isEmpty || sex != nil || facts.age != nil else { return nil }
+        var who = ""
+        if sex != nil || facts.age != nil {
+            switch (sex, facts.stage) {
+            case (.female?, .child?): who = "A girl"
+            case (.male?, .child?): who = "A boy"
+            case (nil, .child?): who = "A child"
+            case (.female?, _): who = "A woman"
+            case (.male?, _): who = "A man"
+            default: who = "Someone"
+            }
+            if let age = facts.age { who += " of about \(age)" }
+            if let build = first(#"\b[a-z]+(?:\s+and\s+[a-z]+)?\s+build\b"#, look) { who += ", " + build }
+        }
+        guard !voice.isEmpty else { return who + "." }
+        let whose = sex == nil ? "The" : sex == .female ? "Her" : "His"
+        return (who.isEmpty ? "" : who + ". ") + "\(whose) voice: \(voice)"
+    }
+
     // MARK: Woman or man
 
     /// What the words for the voice call them, then what the look calls them, then "she" or "he". People they only

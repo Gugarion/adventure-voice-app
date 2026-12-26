@@ -36,6 +36,10 @@ struct VoiceProfile: Codable, Hashable {
     var speed: Double = 1.0      // 0.5 to 2.0
     var pitch: Double = 1.0      // 0.5 to 2.0 (1.0 = unchanged)
     var style: String = ""       // Qwen3 only: how the voice should sound, e.g. "low, gravelly, weary"
+    /// Their own voice is still to be designed under the id in `voice`; their lines are skipped until it is.
+    /// Only this asks for a new voice: a clip that's merely missing was deleted or lost, and stays gone.
+    var design: Bool? = nil
+    var isWaiting: Bool { design == true }
 }
 
 /// A voice made in the app: designed from a description, or cloned from a recording.
