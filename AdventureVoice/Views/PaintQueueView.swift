@@ -18,6 +18,7 @@ struct PaintQueueView: View {
                             Text(job.key.flatMap { session.sheetName($0) }.map { "Reference sheet: \($0)" } ?? job.label)
                                 .font(.callout).lineLimit(2)
                             Text(session.onPC && session.pcUnreachable ? "Waiting for your PC"
+                                 : session.sheetsBeingChecked.contains(job.id) ? "Checking the picture"
                                  : i > 0 ? "Queued (\(GameSession.ordinal(i + 1)))"
                                  : PictureCheckRules.tryName(repaints: job.repaints).map { "Painting it again (\($0))" } ?? "Painting")
                                 .font(.caption).foregroundStyle(.secondary)

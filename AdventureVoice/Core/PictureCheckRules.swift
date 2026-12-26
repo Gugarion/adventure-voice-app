@@ -4,7 +4,7 @@ import CoreGraphics
 #endif
 
 /// Checks on a finished sheet or plate before it's used: writing in it (TextCheckRules), and for a character sheet
-/// from the PC a background that isn't plain. A picture with writing is painted again with a new seed. So is a
+/// from the PC a background that isn't plain, and faults a vision model sees (SheetCheckRules). A picture with writing is painted again with a new seed. So is a
 /// creature's with a painted background; a person's is edited, since the words that brought the scenery bring it back
 /// every time. At most `repaints` tries more, each checked like the first.
 enum PictureCheckRules {
@@ -198,8 +198,10 @@ enum PictureCheckRules {
     /// is kept: a story needs its people's sheets, and a false read would otherwise take one away for good. An uneven
     /// background is measured, not guessed, and every scene painted from the sheet would copy it. `person`: only a
     /// person's sheet is edited, since an edit can change an animal's body. `mended`: its background was edited. Once
-    /// that is plain it stays, writing or not: painting it anew would bring the scenery back.
-    static func outcome(writing: Bool, uneven: Bool, done: Int, plate: Bool, person: Bool, mended: Bool = false) -> Outcome {
+    /// that is plain it stays, writing or not: painting it anew would bring the scenery back. `faulty`: something is
+    /// wrong with the figure itself. No edit mends that, so it's painted anew, and never kept.
+    static func outcome(writing: Bool, uneven: Bool, faulty: Bool = false, done: Int, plate: Bool, person: Bool, mended: Bool = false) -> Outcome {
+        if faulty { return done < repaints ? .repaint : .giveUp }
         guard writing || uneven else { return .keep }
         if mended, !uneven { return .keep }
         if done < repaints { return uneven && person ? .edit : .repaint }

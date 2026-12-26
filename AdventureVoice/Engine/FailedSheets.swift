@@ -61,11 +61,11 @@ extension GameSession {
 
     /// What becomes of a checked sheet or plate. One that failed is let go when its look or change is gone, or when
     /// another job paints the same picture; and when its words, style or pictures changed meanwhile, its tries start over.
-    func sheetFate(_ job: PendingArt, writing: Bool, uneven: Bool, mended: Bool) -> SheetFate {
+    func sheetFate(_ job: PendingArt, writing: Bool, uneven: Bool, faulty: Bool = false, mended: Bool) -> SheetFate {
         // A creature's picture from all sides counts as a sheet: a plate still written on after its last try is let
         // go, and this one would be painted again at every start of the app.
         let plate = job.plate != nil && job.plate != .turnaround
-        let outcome = PictureCheckRules.outcome(writing: writing, uneven: uneven, done: job.repaints ?? 0,
+        let outcome = PictureCheckRules.outcome(writing: writing, uneven: uneven, faulty: faulty, done: job.repaints ?? 0,
                                                 plate: plate, person: showsAPerson(job), mended: mended)
         if outcome == .keep { return .keep }
         guard outcome != .drop, let key = job.key, let now = sheetMark(key, layer: job.layer), !hasTwin(job, now: now) else { return .drop }
