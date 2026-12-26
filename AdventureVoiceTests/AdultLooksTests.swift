@@ -1,5 +1,7 @@
 import XCTest
+#if canImport(AdventureCore)
 @testable import AdventureCore
+#endif
 
 final class AdultLooksTests: XCTestCase {
     private let odile = AdultLooks.Person(key: "odile", look: "Nineteen. Small, slight build. Long red hair. Speckled grey and white wings.", voice: "female, soft and quick")
