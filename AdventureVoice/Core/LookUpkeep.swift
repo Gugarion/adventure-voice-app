@@ -22,11 +22,6 @@ enum LookUpkeep {
             }
             if (card?.varies ?? [:]).isEmpty {
                 out.append(Gap(key: k.key, message: "\(k.name) has no `varies`: what members differ in (hair, build, colouring) and the range, so they don't all look alike."))
-            } else {
-                let named = DossierRules.varyingKeys(card).filter { k.look.lowercased().contains($0.hasSuffix("s") ? String($0.dropLast()) : $0) }
-                if !named.isEmpty {
-                    out.append(Gap(key: k.key, message: "\(k.name)'s look names \(named.joined(separator: " and ")), which members differ in, so every member gets painted with it. Tell the host: only they can take it out of the locked look, in Looks."))
-                }
             }
             let members = guide.entries.filter { $0.species == k.key && $0.key != k.key }
             for m in members {
@@ -53,6 +48,21 @@ enum LookUpkeep {
             }
         }
         return Array(out.prefix(limit))
+    }
+
+    /// Kinds whose shared look mentions what members differ in. That's right when it only says they have it ("frilled
+    /// crests") and wrong when it gives everyone the same ("silver hair"), which only reading it can tell: so it's for
+    /// the host's Looks check, never for the storyteller, who can't change a locked look and would tell the table.
+    static func sharedVariety(guide: VisualGuide) -> [Gap] {
+        guide.entries.filter { $0.kind == KindRules.kind }.compactMap { k in
+            let words = Set(k.look.lowercased().split { !$0.isLetter }.map(String.init))
+            let named = DossierRules.varyingKeys(k.card).filter { key in
+                let one = key.hasSuffix("s") ? String(key.dropLast()) : key
+                return words.contains(key) || words.contains(one) || words.contains(one + "s")
+            }
+            guard !named.isEmpty else { return nil }
+            return Gap(key: k.key, message: "\(k.name)'s look mentions \(named.joined(separator: " and ")), which members differ in. If it gives all of them the same, suggest a look without that; if it only says they have it, leave it.")
+        }
     }
 
     /// The gaps for the DM, as one note. It comes with every request until they are filled, so it says itself that

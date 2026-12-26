@@ -73,7 +73,7 @@ struct PlayView: View {
         let reactions = options.isEmpty ? [:] : session.optionReactions.filter { $0.key.hasPrefix("\(entry.id):") }
         let players = reactions.isEmpty ? [] : session.party.players
         let passage = entry.parsed?.body ?? entry.text, speech = entry.parsed?.speech ?? []
-        return PastTurnView(id: entry.id, text: passage, speech: speech, notes: entry.notes,
+        return PastTurnView(id: entry.id, text: passage, speech: speech, notes: entry.hostSees,
                             identifier: entry.dmTurn.map { "storyTurn\($0)" } ?? "",
                             names: speech.isEmpty ? [:] : names, sheets: speech.isEmpty ? [:] : sheets, links: links,
                             narrator: session.phoneNarrator, options: options, reply: reply, revised: session.isRetouched(entry),
@@ -708,7 +708,7 @@ private struct EntryView: View {
                 .equatable()
                 .tourSpot(.story, active: isLatest)
                 .passageMenu(passage, ask: { ask(passage) }, revise: revise, pictures: pictures(entry))
-            DMNoteLines(notes: entry.notes)
+            DMNoteLines(notes: entry.hostSees)
             if !(isLatest && session.streaming) {
                 TurnActionsMenu(ask: { ask(passage) }, copy: { UIPasteboard.general.string = passage }, revise: revise,
                                 pictures: pictures(entry),

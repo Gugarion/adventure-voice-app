@@ -220,7 +220,11 @@ final class DossierRulesTests: XCTestCase {
         var b = a; b.key = "bryn"; b.name = "Bryn"
         let g = LookUpkeep.gaps(guide: VisualGuide(style: "", entries: [kind, a, b]), now: at(1)).map(\.message)
         XCTAssertTrue(g.contains { $0.contains("has no `source`") })
-        XCTAssertTrue(g.contains { $0.contains("look names hair") })
+        XCTAssertFalse(g.contains { $0.contains("host") && $0.contains("hair") }, "the storyteller can't change a locked look, so it isn't told")
+        XCTAssertEqual(LookUpkeep.sharedVariety(guide: VisualGuide(style: "", entries: [kind, a, b])).map(\.key), ["sillari-people"])
+        kind.look = "Scaled people with frilled crests"
+        kind.card?.varies = ["scales": "green or blue"]
+        XCTAssertTrue(LookUpkeep.sharedVariety(guide: VisualGuide(style: "", entries: [kind])).isEmpty, "scaled skin names no scales")
         XCTAssertTrue(g.contains { $0.contains("Ael and Bryn look the same") })
     }
 

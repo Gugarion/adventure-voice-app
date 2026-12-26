@@ -28,12 +28,13 @@ enum ChapterHandover {
                 inTurn = false
                 continue
             }
-            let text = m.parts.enumerated().compactMap { j, part -> String? in
+            let parts = m.parts.enumerated().compactMap { j, part -> String? in
                 guard case .text(let t) = part, !SessionZero.isSetup(message: i, part: j, in: setup) else { return nil }
                 return t
-            }.joined(separator: "\n")
+            }
+            let text = parts.dropFirst().reduce(parts.first ?? "") { ChoiceList.joined($0, $1) }
             guard !applying, !text.isEmpty else { continue }
-            if inTurn { told[told.count - 1] += "\n" + text } else { told.append(text) }
+            if inTurn { told[told.count - 1] = ChoiceList.joined(told[told.count - 1], text) } else { told.append(text) }
             inTurn = true
         }
         let last = told.filter { !isOutOfCharacter($0) }.suffix(turns)
