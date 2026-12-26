@@ -3932,6 +3932,29 @@ extension SessionPortsTests {
         XCTAssertTrue(store.universeUpdateWaiting(for: session.story))
     }
 
+    /// The universe is gone: the story opens, plays and steps back as a standalone one.
+    func testAStoryStepsBackAfterItsUniverseWasDeleted() async throws {
+        _ = playing([.text(Self.turnReply)])
+        let u = try fen(UUID(), 1, notes: Self.fenNotes)
+        let first = sessionInTheFen(u)
+        first.send("I look around.")
+        await first.turnTask?.value
+        store.delete(u)
+
+        let kept = try XCTUnwrap(store.stories().first { $0.id == first.story.id })
+        XCTAssertNil(kept.universeID)
+        let session = GameSession(story: kept, settings: settings, narrator: narrator,
+                                  listener: listener, table: table, cloud: cloud, platform: platform, pictures: pictures,
+                                  records: SessionRecords(usage: usage, telemetry: stats, once: flags), store: store)
+        session.refreshRewind()
+        session.performUndo(try XCTUnwrap(session.rewindList.last).id, redo: false)
+        XCTAssertNil(session.story.universeID)
+        XCTAssertNil(store.savedPlanting(for: session.story))
+        XCTAssertNil(session.universeUpdate())
+        XCTAssertTrue(store.universes().isEmpty)
+        XCTAssertFalse(try readsNow(session).isEmpty)
+    }
+
     func testAStepBackKeepsWhatAnotherStoryWroteInTheUniverse() throws {
         let u = try fen(UUID(), 1, notes: Self.fenNotes)
         let session = sessionInTheFen(u)

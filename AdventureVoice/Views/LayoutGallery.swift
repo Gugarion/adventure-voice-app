@@ -453,10 +453,10 @@ struct LayoutGallery: View {
             HomeShelf.Story(story: story("Tide", 1, harbour)),
         ]
         shelf.universes = [HomeShelf.Universe(universe: road, cover: sample(.scene), stories: 2,
-                                              listing: .init(from: "From The Lamplighters' Reading Circle", fanWorld: true,
+                                              listing: .init(from: "From The Lamplighters' Reading Circle", fanWorld: true, shared: true,
                                                              line: "A cold coast where one lit road joins the hill towns, and nobody says who pays for the oil."),
                                               news: true),
-                           HomeShelf.Universe(universe: harbour, stories: 1, shared: true, listing: .init(from: "Shared with you", fanWorld: false, line: nil))]
+                           HomeShelf.Universe(universe: harbour, stories: 1, listing: .init(from: "Shared with you", shared: true))]
         shelf.chapters = [HomeShelf.Chapter(number: 1, cover: sample(.scene), finished: true),
                           HomeShelf.Chapter(number: 2, cover: sample(.tall), finished: true),
                           HomeShelf.Chapter(number: 3, finished: true), HomeShelf.Chapter(number: 4, finished: false)]

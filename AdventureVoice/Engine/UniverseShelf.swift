@@ -39,19 +39,22 @@ struct UniverseShelf: Equatable {
     /// What a universe's card in the list says, from its small files only.
     struct Listing: Hashable {
         var from: String
-        var fanWorld: Bool
-        var line: String?
+        var fanWorld = false
+        var shared = false              // came from someone else
+        var line: String? = nil
     }
 
     static func listing(_ u: UniverseMeta, store: StoryStore) -> Listing {
         let store = StoryStore(lookingAt: store)
         let info = store.libraryInfo(for: u)
         return Listing(from: UniversePages.from(info), fanWorld: info?.manifest.isFanWorld ?? false,
+                       shared: info.map { !$0.own } ?? false,
                        line: UniversePages.line(blurb: info?.manifest.blurb ?? "", notes: StoryText.playerView(of: store.universeNotes(u))))
     }
 
     /// The offers from the universes Home has read out of the app.
     static func offers(_ offered: [UniverseManifest], store: StoryStore) -> [UniversePages.Offer] {
+        guard !offered.isEmpty else { return [] }           // the usual case, once they're all added
         let store = StoryStore(lookingAt: store)
         return UniversePages.offers(offered, here: Set(store.universes().compactMap { store.origin(of: $0)?.id }))
     }

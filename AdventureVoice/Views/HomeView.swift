@@ -194,6 +194,7 @@ struct HomeView: View {
                 refresh()
                 path.append(u)
             }
+            .disabled(LibraryRules.cleanName(renameText) == nil)
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Stories you start in it share its world, its history and its characters.")

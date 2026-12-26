@@ -148,9 +148,9 @@ final class UniverseShelfTests: XCTestCase {
 
     func testWhatACardInTheListSays() throws {
         XCTAssertEqual(UniverseShelf.listing(try made(), store: store),
-                       .init(from: "From Vale Maker", fanWorld: true, line: "A valley under ash."))
+                       .init(from: "From Vale Maker", fanWorld: true, shared: true, line: "A valley under ash."))
         let own = store.createUniverse(name: "Harbour")
-        XCTAssertEqual(UniverseShelf.listing(own, store: store), .init(from: "Yours", fanWorld: false, line: nil))
+        XCTAssertEqual(UniverseShelf.listing(own, store: store), .init(from: "Yours"))
         store.saveUniverseBible("## Universe Vault\nThe cult is real.", for: own)
         XCTAssertNil(UniverseShelf.listing(own, store: store).line)
         store.saveUniverseBible("# Harbour\n\nMore boats than berths. Always.\n\n## Universe Vault\nThe cult is real.", for: own)
@@ -165,7 +165,7 @@ final class UniverseShelfTests: XCTestCase {
         let u = try made()
         try Data("{ not a manifest".utf8).write(to: store.libraryURL(u))
         let before = files()
-        _ = UniverseShelf.listing(u, store: store)
+        XCTAssertEqual(HomeShelf.full(store: store, maySee: ChapterPages.everything).universes.count, 1)
         _ = UniverseShelf.offers([UniverseManifest(title: "New")], store: store)
         XCTAssertEqual(files(), before)
     }

@@ -492,8 +492,10 @@ final class StoryStore {
     /// Deletes the universe. Its stories are kept and become standalone, with their looks and pictures; what they noted
     /// down to take its updates goes.
     func delete(_ u: UniverseMeta) {
-        for var s in stories(in: u) {
-            forgetPlanting(for: s)
+        for var s in stories() {
+            // A story moved away since still has what this universe gave it, and one moved here has another's.
+            if (savedPlanting(for: s)?.universe ?? s.universeID) == u.id { forgetPlanting(for: s) }
+            guard s.universeID == u.id else { continue }
             s.universeID = nil
             save(s, played: false)
         }

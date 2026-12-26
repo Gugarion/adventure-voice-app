@@ -117,6 +117,43 @@ final class StoryPlantingTests: XCTestCase {
         XCTAssertTrue(store.universes().isEmpty)
     }
 
+    /// What a story kept follows the universe it came from, wherever the story is now.
+    func testDeletingAUniverseAfterItsStoriesMoved() throws {
+        let a = try UniverseLibrary.install(try UniverseLibrary.open(
+            Self.universeFile(id: UUID(), version: 2, mill: "A mill.", orla: "red coat", picture: "orla-a.png")), store: store).universe
+        let b = store.createUniverse(name: "Made here")
+        var gone = store.createStory(title: "Moved out", bible: "", universe: a)
+        gone.universeID = nil
+        store.save(gone)
+        var moved = store.createStory(title: "Moved over", bible: "", universe: a)
+        moved.universeID = b.id
+        store.save(moved)
+
+        store.delete(b)
+        XCTAssertTrue(store.stories().allSatisfy { $0.universeID == nil })
+        XCTAssertNotNil(store.baseCanon(for: moved), "the universe it came from is still here")
+        XCTAssertEqual(store.savedPlanting(for: moved)?.universe, a.id)
+
+        store.delete(a)
+        for s in [gone, moved] {
+            for url in [store.plantingURL(s), store.baseWorldURL(s), store.baseLooksURL(s), store.baseNotesURL(s)] {
+                XCTAssertFalse(FileManager.default.fileExists(atPath: url.path), "\(s.title): \(url.lastPathComponent)")
+            }
+        }
+        XCTAssertEqual(store.stories().count, 2)
+    }
+
+    func testAMovedStoryDoesntBringItsOldUniversesNews() {
+        let a = store.createUniverse(name: "Before"), b = store.createUniverse(name: "After")
+        var s = store.createStory(title: "Wanderer", bible: "", universe: a)
+        var shelf = HomeShelf.titles(store: store)
+        shelf.stories[0].universeNews = true
+        XCTAssertEqual(HomeShelf.titles(store: store, before: shelf).universes.first { $0.id == a.id }?.news, true)
+        s.universeID = b.id
+        store.save(s)
+        XCTAssertTrue(HomeShelf.titles(store: store, before: shelf).universes.allSatisfy { !$0.news })
+    }
+
     func testStoriesWithoutASeededUniverseHaveNoPlanting() {
         let plain = store.createStory(title: "Alone", bible: "")
         XCTAssertNil(store.planting(for: plain))
