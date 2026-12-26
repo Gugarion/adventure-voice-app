@@ -82,6 +82,39 @@ final class ChoiceListTests: XCTestCase {
         XCTAssertEqual(TurnParser.parse(mid).body, mid)
     }
 
+    /// Told to "you", and still not put to the players: nothing moves and nothing gets lost.
+    func testListsThatAskNothingStayWhole() {
+        let letter = "You unfold the letter. It reads:\n1. Bring the lamp.\n2. Tell nobody.\n3. Burn this."
+        let hero = "Before we begin, tell me about your hero:\n1. What is their name?\n2. What do they want?"
+        let recap = "Here is where things stand.\n1. Mira holds the key.\n2. The inn burned down."
+        for text in [letter, hero, recap] {
+            XCTAssertEqual(TurnParser.parse(text).body, text)
+            XCTAssertTrue(TurnParser.parse(text).options.isEmpty, text)
+            XCTAssertEqual(ApplyNow.withoutChoices(text), text)
+        }
+        XCTAssertEqual(TurnParser.parse("[\(recap)]").body, recap)
+        let roll = "[Insight 14 against 11: a clerk's hand.]"
+        XCTAssertEqual(TurnParser.parse("\(letter)\n\n\(roll)\n\n\(list)").body, "\(letter)\n\n\(roll)")
+        XCTAssertTrue(TurnParser.parse(ChoiceList.joined(letter, "Ivo nods.\n\(list)")).body.hasPrefix(letter))
+    }
+
+    func testAnAnswerToApplyNowKeepsItsList() {
+        let r = ApplyNow.reply("[Done. Is this what you meant?\n1. Mira's hair is red now.\n2. The inn is the Heron.\n3. The storm came last night.]")
+        XCTAssertFalse(r.replacesChoices)
+        XCTAssertTrue(r.note.contains("the Heron"))
+        let h = ApplyNow.reply("[Done.]\n[Note for the host: check Looks.]")
+        XCTAssertEqual(h.note, "Done.")
+        XCTAssertEqual(h.hostNotes, ["Check Looks."])
+    }
+
+    func testANoteLeftOpenLeavesTheChoices() {
+        let t = TurnParser.parse("\(scene)\n[Note for the host: check Looks.\n\(list)\n[[scene: fog | cast: ]]")
+        XCTAssertEqual(t.hostNotes, ["Check Looks."])
+        XCTAssertEqual(t.options.count, 3)
+        XCTAssertNotNil(t.scene)
+        XCTAssertEqual(t.body, scene)
+    }
+
     func testOnlyTheTablesOwnListWithoutOtherChoices() {
         let t = TurnParser.parse("Go.\n[[options: mira]]\nA) Cut the rope\nB) Hide\n[[scene: x | cast: ]]\nThe list says\n1. Rope\n2. Oil")
         XCTAssertTrue(t.options.isEmpty)
@@ -143,6 +176,13 @@ final class ChoiceListTests: XCTestCase {
         XCTAssertEqual(list.components(separatedBy: "\n").map { heard.isRepeat($0) }, [true, true, true])
         XCTAssertTrue(heard.isRepeat("2. Go ashore with Ivo to find the clerk"))
         XCTAssertFalse(heard.isRepeat("A) Burn the boat"))
+        XCTAssertTrue(["C", "2", "2.", "- ", "**1", "Opt", "D) Wait"].allSatisfy(ChoiceList.mayBeMark))
+        XCTAssertFalse(["The", "He runs", "3 men", "a man", "*Run*"].contains(where: ChoiceList.mayBeMark))
+        var bullets = HeardChoices()
+        XCTAssertEqual(["- Stay", "- Go", "- Hide", "", "A) Stay", "B) Go", "C) Hide"].map { bullets.isRepeat($0) },
+                       [false, false, false, false, true, true, true])
+        XCTAssertTrue(bullets.goesOn("D) Wait for dawn"))
+        XCTAssertEqual(ChoiceList.spoken("D) Wait for dawn"), "D. Wait for dawn")
         var alike = HeardChoices()
         XCTAssertFalse(alike.isRepeat("A) Ask Mara about the brass key"))
         XCTAssertFalse(alike.isRepeat("B) Ask Ivo about the brass key"), "two choices of one list")

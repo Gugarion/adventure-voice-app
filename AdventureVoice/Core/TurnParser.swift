@@ -89,9 +89,10 @@ enum TurnParser {
         return parse(s, whole: false)
     }
 
-    static func parse(_ text: String) -> ParsedTurn { parse(text, whole: true) }
+    /// `onlyLettered`: only A) B) C) are choices, any other list is text (an answer to Apply now may list what it did).
+    static func parse(_ text: String, onlyLettered: Bool = false) -> ParsedTurn { parse(text, whole: true, onlyLettered: onlyLettered) }
 
-    private static func parse(_ text: String, whole isWhole: Bool) -> ParsedTurn {
+    private static func parse(_ text: String, whole isWhole: Bool, onlyLettered: Bool = false) -> ParsedTurn {
         var lines: [Line] = []
         var scene: SceneLine?
         var blocks: [(key: String, options: [(String, String)])] = []
@@ -145,7 +146,7 @@ enum TurnParser {
             case .note: return .note
             }
         }
-        let separate = !blocks.isEmpty || call != nil || reconcile != nil || !asides.questions.isEmpty
+        let separate = onlyLettered || !blocks.isEmpty || call != nil || reconcile != nil || !asides.questions.isEmpty
         let choices = ChoiceList.read(listed, separate: separate, whole: isWhole)
         var bodyLines: [(text: String, speech: [SpeechMark])] = []
         var tookOut = false                                     // what stood here isn't shown, nor are its blank lines

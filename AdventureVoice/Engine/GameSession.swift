@@ -21,8 +21,10 @@ final class GameSession: ObservableObject {
         var notes: [String] = []       // the DM's short out-of-turn answers to Apply now, shown under the turn
         var setup = false              // part of session zero (SessionZero), folded away once the story begins
 
-        /// What stands under the turn on the host's phone: `notes`, and what the storyteller wrote to the host.
-        var hostSees: [String] { notes + (parsed?.hostNotes ?? []) }
+        var hostNotes: [String] = []   // what Apply now's answers say to the host about the app; never sent to a joined phone
+
+        /// What stands under the turn on the host's phone.
+        var hostSees: [String] { notes + hostNotes + (parsed?.hostNotes ?? []) }
     }
 
     @Published var story: StoryMeta
@@ -762,6 +764,8 @@ final class GameSession: ObservableObject {
         let engine = TurnEngine(provider: settings.dm)
         let started = Date()
         var firstWords: Date?
+        // A tool call splits the turn: what comes after it starts on a line of its own, as in the finished turn.
+        var before = "", part = "", split = false
         do {
             messages = try await engine.run(
                 instructions: instructions(table: table), messages: messages,
@@ -770,14 +774,26 @@ final class GameSession: ObservableObject {
                 onText: { [weak self] delta in
                     guard let self else { return }
                     if firstWords == nil { firstWords = Date() }
-                    self.liveText += delta
+                    if split {
+                        (before, part, split) = (self.liveText, "", false)
+                        if !before.isEmpty { self.narrator.feed("\n") }
+                    }
+                    part += delta
+                    if before.isEmpty {
+                        self.liveText += delta
+                    } else {
+                        self.liveText = self.sessionZero.isRunning ? before + "\n" + part : ChoiceList.joined(before, part)
+                    }
                     self.narrator.feed(delta)
                     if self.phase == .thinking { self.phase = .speaking }
                 },
                 onReply: { reply in if let used = reply.conversationSize { story.contextTokens = used } },
                 runTool: { call, invalid, truncated in runTool(call, invalid: invalid, truncated: truncated, for: t) },
                 onMessages: { messages = $0 },
-                onToolRound: { saveToolRound(of: t) })
+                onToolRound: {
+                    split = true
+                    saveToolRound(of: t)
+                })
             guard isStillWaiting(for: t) else { cameTooLate(); return }
             checkContextSize()
             records.usage.count(.turn)
@@ -1016,7 +1032,8 @@ final class GameSession: ObservableObject {
                     if let t = a.target {
                         out[t].text = ApplyNow.turnText(a.text, answeredBy: a.reply)
                         out[t].parsed = TurnParser.parse(out[t].text)
-                        let note = ApplyNow.reply(a.reply).note
+                        let answer = ApplyNow.reply(a.reply), note = answer.note
+                        out[t].hostNotes += answer.hostNotes.filter { !out[t].hostNotes.contains($0) }
                         out[t].notes = a.notes + (note.isEmpty ? [] : [note])
                     }
                 }

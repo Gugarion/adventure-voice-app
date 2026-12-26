@@ -48,6 +48,27 @@ enum ChoiceList {
         return nil
     }
 
+    /// Whether a line still being written may turn out to start with such a mark.
+    static func mayBeMark(_ partial: String) -> Bool {
+        let t = StoryText.stripTags(partial).trimmingCharacters(in: .whitespaces)
+        if t.isEmpty { return false }
+        if mark(t) != nil { return true }
+        var rest = Substring(t).drop { "-•*( ".contains($0) }
+        for word in ["Option ", "option "] where rest.hasPrefix(word) || (rest.count > 1 && word.hasPrefix(rest)) {
+            rest = rest.hasPrefix(word) ? rest.dropFirst(word.count) : ""
+        }
+        guard let first = rest.first else { return true }
+        guard ("A"..."H").contains(first) || ("a"..."h").contains(first) || ("1"..."9").contains(first) else { return false }
+        let after = rest.dropFirst()
+        guard let sign = after.first else { return true }
+        return ").:".contains(sign) && after.dropFirst().allSatisfy { "* ".contains($0) }
+    }
+
+    /// What's read aloud for a choice after C: "D. Wait for dawn".
+    static func spoken(_ line: String) -> String? {
+        mark(line).flatMap { $0.style == .capital ? "\(letter($0.place - 1)). \($0.text)" : nil }
+    }
+
     static func letter(_ index: Int) -> String { String(Character(UnicodeScalar(UInt8(65 + index)))) }
 
     private static func place(of letter: String) -> Int {
@@ -66,14 +87,14 @@ enum ChoiceList {
             out.chosen += run.drop { $0 <= last }.prefix(most - 3)
         }
         if whole, !separate, out.chosen.isEmpty, let run = runs.last, (2...most).contains(run.count),
-           endsTheTurn(after: run[run.count - 1], in: lines), !isInTheStory(run, in: lines) {
+           endsTheTurn(after: run[run.count - 1], in: lines), isOffered(run, in: lines) {
             out.chosen = run
         }
         guard let first = out.chosen.first, let last = out.chosen.last else {
             if !whole { out.repeated.formUnion(unfinished(runs, in: lines)) }
             return out
         }
-        out.closing = endsTheTurn(after: last, in: lines) && !isInTheStory(out.chosen, in: lines)
+        out.closing = endsTheTurn(after: last, in: lines) && isOffered(out.chosen, in: lines)
         let choices = out.chosen.compactMap { text(of: lines[$0]) }
         for run in runs where Set(run).isDisjoint(with: out.chosen) {
             let texts = run.compactMap { text(of: lines[$0]) }
@@ -158,11 +179,19 @@ enum ChoiceList {
         return out
     }
 
-    /// The list being written at the end of the text. It isn't shown until it's clear what it is.
+    /// What is being written at the end of the text, while it's a list that may be the choices or a mark that may
+    /// start one. It isn't shown until it's clear what it is.
     private static func unfinished(_ runs: [[Int]], in lines: [Line]) -> [Int] {
-        guard let run = runs.last, let first = told(lines[run[0]]).flatMap(mark), first.style != .bullet,
-              lines[(run[run.count - 1] + 1)...].allSatisfy({ told($0) == nil }), !isInTheStory(run, in: lines) else { return [] }
-        return run
+        guard var end = lines.indices.last else { return [] }
+        var out: [Int] = []
+        if let last = told(lines[end]), mark(last) == nil, mayBeMark(last) {
+            out = [end]
+            end -= 1
+        }
+        guard let run = runs.last, let last = run.last, last <= end, lines[(last + 1)..<(end + 1)].allSatisfy({ told($0) == nil }),
+              let style = style(of: run, in: lines), !isInTheStory(run, in: lines), style == .capital || asks(lead(of: run, in: lines))
+        else { return out }
+        return run + out
     }
 
     private static func endsTheTurn(after last: Int, in lines: [Line]) -> Bool {
@@ -172,16 +201,41 @@ enum ChoiceList {
         return rest.isEmpty || (rest.count == 1 && rest[0].hasSuffix("?") && rest[0].count <= 80)
     }
 
-    /// "The sign reads:" before a list that isn't put to the players, or a list somebody says. Bullets only count as
-    /// choices right after a question.
+    private static func style(of run: [Int], in lines: [Line]) -> Style? {
+        run.first.flatMap { told(lines[$0]) }.flatMap(mark)?.style
+    }
+
+    /// The line before a list.
+    private static func lead(of run: [Int], in lines: [Line]) -> String {
+        lines[..<run[0]].reversed().lazy.compactMap { told($0) }.first ?? ""
+    }
+
+    /// Whether the sentence right before a list puts it to the players: "What do you do?", "Pick one.", "You can:".
+    private static func asks(_ lead: String) -> Bool {
+        let t = lead.trimmingCharacters(in: CharacterSet(charactersIn: "*_ "))
+        guard let end = t.last else { return false }
+        if end == "?" { return true }
+        let sentence = t.dropLast().split(whereSeparator: { ".!?".contains($0) }).last.map(String.init) ?? ""
+        let words = Set(sentence.lowercased().split { !$0.isLetter }.map(String.init))
+        if sentence.count <= 60, !words.isDisjoint(with: ["choose", "choice", "choices", "option", "options", "pick"]) { return true }
+        return end == ":" && words.contains("you") && !words.isDisjoint(with: ["can", "could", "might", "do"])
+    }
+
+    /// "The sign reads:" before a list that isn't put to the players, or a list somebody says.
     private static func isInTheStory(_ run: [Int], in lines: [Line]) -> Bool {
-        if let first = text(of: lines[run[0]]), let c = first.first, "\"\u{201C}".contains(c),
-           run.allSatisfy({ text(of: lines[$0])?.first.map { "\"\u{201C}".contains($0) } == true }) { return true }
-        let lead = lines[..<run[0]].reversed().lazy.compactMap { told($0) }.first ?? ""
-        if told(lines[run[0]]).flatMap(mark)?.style == .bullet { return !lead.hasSuffix("?") }
-        guard lead.hasSuffix(":") else { return false }
-        let asks: Set<String> = ["you", "your", "option", "options", "choice", "choices", "choose", "pick"]
-        return Set(lead.lowercased().split { !$0.isLetter }.map(String.init)).isDisjoint(with: asks)
+        if run.allSatisfy({ text(of: lines[$0])?.first.map { "\"\u{201C}".contains($0) } == true }) { return true }
+        let before = lead(of: run, in: lines)
+        return before.hasSuffix(":") && !asks(before)
+    }
+
+    /// Whether a list is one the players choose from. A) B) C) is how choices are written; any other list may as well
+    /// be a letter, a recap or a row of questions, so it only counts when the players are asked right before or after it.
+    private static func isOffered(_ run: [Int], in lines: [Line]) -> Bool {
+        guard !isInTheStory(run, in: lines) else { return false }
+        if run.count >= 3, style(of: run, in: lines) == .capital { return true }
+        guard !run.allSatisfy({ text(of: lines[$0])?.hasSuffix("?") == true }) else { return false }
+        return asks(lead(of: run, in: lines))
+            || lines[(run[run.count - 1] + 1)...].lazy.compactMap { told($0) }.first?.hasSuffix("?") == true
     }
 
     /// Lines of a paragraph in [square brackets]: out of character, not the story going on.
@@ -206,7 +260,7 @@ enum ChoiceList {
     /// The choices, a note, and then the choices: the second list stands for the first, even if it's worded anew.
     /// Not when the first one describes the choices at length.
     private static func isBeforeNote(_ run: [Int], _ first: Int, _ lines: [Line], _ list: [String], _ choices: [String]) -> Bool {
-        guard list.count >= 2, told(lines[run[0]]).flatMap(mark)?.style != .bullet, !isInTheStory(run, in: lines) else { return false }
+        guard list.count >= 2, isOffered(run, in: lines) else { return false }
         let between = (run[run.count - 1] + 1)..<first
         let aside = bracketed(lines)
         var note = false
@@ -220,20 +274,24 @@ enum ChoiceList {
 /// The choices already read aloud in a turn, so a list the storyteller writes twice is heard once.
 struct HeardChoices {
     private var texts: [Int: String] = [:]
+    private var bullets = 0         // a bullet doesn't say its place, so they are counted
 
     /// Whether the line only says a choice again. Otherwise it counts as heard from here on.
     mutating func isRepeat(_ line: String) -> Bool {
-        guard let m = ChoiceList.mark(line), m.place > 0 else { return false }
-        if let before = texts[m.place], ChoiceList.isSameChoice(before, m.text) { return true }
-        texts[m.place] = m.text
+        guard let m = ChoiceList.mark(line) else {
+            if !line.trimmingCharacters(in: .whitespaces).isEmpty { bullets = 0 }
+            return false
+        }
+        if m.style == .bullet { bullets += 1 } else { bullets = 0 }
+        let place = m.style == .bullet ? bullets : m.place
+        if let before = texts[place], ChoiceList.isSameChoice(before, m.text) { return true }
+        texts[place] = m.text
         return false
     }
 
-    /// Whether the start of a line, still being written, may turn out to be a choice said again.
-    func mayRepeat(_ partial: String) -> Bool {
-        guard !texts.isEmpty else { return false }
-        let t = StoryText.stripTags(partial).trimmingCharacters(in: .whitespaces)
-        if let m = ChoiceList.mark(t) { return m.place > 0 }
-        return t.count < 6 && t.allSatisfy { "-•*(). ".contains($0) || ("a"..."h").contains($0) || ("1"..."9").contains($0) }
+    /// Whether the line is a choice after C: "D) Wait for dawn".
+    func goesOn(_ line: String) -> Bool {
+        guard let m = ChoiceList.mark(line), m.style == .capital, m.place > 3 else { return false }
+        return texts[m.place - 1] != nil
     }
 }

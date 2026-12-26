@@ -390,8 +390,8 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
                 // or a speaker tag inside it, so no part of it goes to another voice, or is skipped with one.
                 let end = buffer.firstIndex(of: "\n")
                 let line = String(buffer[..<(end ?? buffer.endIndex)])
-                if end == nil && !all && line.count < 600 && (OptionLine.mayBeOption(line) || heard.mayRepeat(line)) { return }   // wait for the rest
-                let isOption = OptionLine.match(line) != nil, isRepeat = heard.isRepeat(line)
+                if end == nil && !all && line.count < 600 && (OptionLine.mayBeOption(line) || ChoiceList.mayBeMark(line)) { return }   // wait for the rest
+                let isOption = OptionLine.match(line) != nil || heard.goesOn(line), isRepeat = heard.isRepeat(line)
                 if isOption || isRepeat {
                     if !isRepeat { enqueueOption(line) }
                     buffer = end.map { String(buffer[buffer.index(after: $0)...]) } ?? ""
@@ -504,14 +504,15 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
 
     /// Whether an option is another player's. The table's own, written after such a block, are read.
     private func isSkipped(_ line: String) -> Bool {
-        guard skippingOptions, let m = OptionLine.match(line) else { return false }
+        guard skippingOptions else { return false }
+        guard let m = OptionLine.match(line) else { return true }       // a choice after C, in the same list
         if !optionOwner.isOwn(m.letter) { skippingOptions = false }
         return skippingOptions
     }
 
     /// A whole option line: "B. Hide in the crates.", in the narrator's voice, a short breath before it.
     private func enqueueOption(_ line: String) {
-        guard readOptions, !isSkipped(line), let spoken = OptionLine.spoken(line) else { return }   // still shown on screen
+        guard readOptions, !isSkipped(line), let spoken = OptionLine.spoken(line) ?? ChoiceList.spoken(line) else { return }   // still shown on screen
         add(spoken, profile: narratorProfile, mood: nil, narrator: true, pause: 0.35, option: true)
     }
 

@@ -156,7 +156,7 @@ struct TurnAsides {
                                         "host note", "app note", "note about the app", "note from the app"]
 
     /// A note named as one for the host, then a colon or a dash: "[Note to the host of the inn: ...]" is the story's.
-    /// It ends with its bracket, or, left open, with its paragraph.
+    /// It ends with its bracket, or, left open, with its paragraph or before the choices.
     private static func hostNote(in s: [Unicode.Scalar], from open: Int, whole: Bool) -> HostNote {
         let marks = "*_` ".unicodeScalars
         var i = open, brackets = 0
@@ -173,8 +173,12 @@ struct TurnAsides {
         guard ":,—–-".unicodeScalars.contains(s[i]) else { return .other }
         let words = i + 1
         i = words
-        var depth = 0
+        var depth = 0, below: Int?          // where the choices or a marker start, should it turn out to be left open
         while i < s.count {
+            if s[i] == "\n", below == nil {
+                let line = string(s[(i + 1)...].prefix { $0 != "\n" }).trimmingCharacters(in: .whitespaces)
+                if line.hasPrefix("[[") || OptionLine.match(line) != nil { below = i }
+            }
             if s[i] == "[" { depth += 1 }
             if s[i] == "]" {
                 if depth == 0 {
@@ -186,11 +190,11 @@ struct TurnAsides {
                 depth -= 1
             }
             if s[i] == "\n", let next = s[(i + 1)...].first(where: { $0 == "\n" || !isBlank($0) }), next == "\n" {
-                return .note(hostWords(s[words..<i]), end: i)
+                return .note(hostWords(s[words..<(below ?? i)]), end: below ?? i)
             }
             i += 1
         }
-        return whole ? .note(hostWords(s[words...]), end: s.count) : .unsure
+        return whole ? .note(hostWords(s[words..<(below ?? s.count)]), end: below ?? s.count) : .unsure
     }
 
     private static func hostWords(_ s: ArraySlice<Unicode.Scalar>) -> String {

@@ -48,6 +48,8 @@ enum ApplyNow {
         var note: String
         var options: [TurnOption]
         var playerOptions: [PlayerOptions]
+        /// What it says to the host about the app: never part of the note, which every phone shows.
+        var hostNotes: [String] = []
 
         /// The answer came with a full set of options, so the ones on screen are replaced.
         var replacesChoices: Bool { options.count >= 3 || !playerOptions.isEmpty }
@@ -55,17 +57,17 @@ enum ApplyNow {
 
     /// Reads the DM's answer: its note, and the options it gave, if any (read exactly as a turn's are).
     static func reply(_ text: String) -> Reply {
-        let parsed = TurnParser.parse(text)
+        let parsed = TurnParser.parse(text, onlyLettered: true)
         let lines = parsed.body.components(separatedBy: "\n")
             .filter { OptionLine.match($0) == nil }                         // a broken set (A and B only) isn't a note
             .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "[] ").union(.whitespaces)) }
             .filter { !$0.isEmpty }
-        var note = (lines.isEmpty ? parsed.hostNotes : lines).joined(separator: " ")
+        var note = lines.joined(separator: " ")
         if note.count > maxNoteLength {
             let cut = note.prefix(maxNoteLength - 3)
             note = (cut.lastIndex(of: " ").map { String(cut[..<$0]) } ?? String(cut)) + "..."
         }
-        return Reply(note: note, options: parsed.options, playerOptions: parsed.playerOptions)
+        return Reply(note: note, options: parsed.options, playerOptions: parsed.playerOptions, hostNotes: parsed.hostNotes)
     }
 
     /// A turn's text after the answer: with its options replaced by the answer's when it gave a full set,
