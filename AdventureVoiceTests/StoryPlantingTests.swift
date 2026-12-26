@@ -43,6 +43,60 @@ final class StoryPlantingTests: XCTestCase {
         XCTAssertFalse(store.universeUpdateWaiting(for: s))
     }
 
+    /// Voices made for characters go when nothing names them, and never on a guess.
+    func testVoicesStillNamedAnywhereAreFound() throws {
+        let cast = UUID().uuidString, narrator = UUID().uuidString, undo = UUID().uuidString, seed = UUID().uuidString
+        let aside = UUID().uuidString, unused = UUID().uuidString
+        let ids: Set<String> = [cast, narrator, undo, seed, aside, unused]
+        let u = try UniverseLibrary.install(try UniverseLibrary.open(
+            try Self.universeFile(id: UUID(), version: 1, mill: "A mill.", orla: "red coat", picture: "orla-1.png")), store: store).universe
+        try FileManager.default.createDirectory(at: store.seedDir(u), withIntermediateDirectories: true)
+        store.store(["orla": VoiceProfile(engine: .custom, voice: seed)], store.seedDir(u).appendingPathComponent("voices.json"))
+        var s = store.createStory(title: "Run", bible: "")
+        let other = store.createStory(title: "Other", bible: "")
+        store.saveVoices(["bo": VoiceProfile(engine: .custom, voice: cast)], for: s)
+        s.narratorVoice = VoiceProfile(engine: .custom, voice: narrator)
+        store.save(s)
+        try Data("{ \"voice\": \"\(undo)\" }".utf8).write(to: store.plantingUndoURL(other))
+        try Data("broken \(aside.lowercased())".utf8).write(to: store.dir(other).appendingPathComponent("voices.json.bad-1"))
+        XCTAssertEqual(store.voicesNamed(among: ids), [cast, narrator, undo, seed, aside])
+
+        store.delete(s)
+        XCTAssertEqual(store.voicesNamed(among: ids), [undo, seed, aside])
+        // Something that can't be read: no answer, so nothing is deleted.
+        try FileManager.default.createDirectory(at: store.dir(other).appendingPathComponent("voices.json"), withIntermediateDirectories: true)
+        XCTAssertNil(store.voicesNamed(among: ids))
+    }
+
+    func testAVoiceStillToBeMadeIsMadeForEachStoryAlone() throws {
+        let made = VoiceProfile(engine: .custom, voice: UUID().uuidString)
+        let waiting = VoiceProfile(engine: .custom, voice: UUID().uuidString, design: true, tries: 2)
+        XCTAssertEqual(made.planted, made)
+        XCTAssertNotEqual(waiting.planted.voice, waiting.voice)
+        XCTAssertTrue(waiting.planted.isWaiting)
+        XCTAssertNil(waiting.planted.tries)
+        let u = try UniverseLibrary.install(try UniverseLibrary.open(
+            try Self.universeFile(id: UUID(), version: 1, mill: "A mill.", orla: "red coat", picture: "orla-1.png")), store: store).universe
+        store.store(["orla": waiting, "bo": made], store.seedDir(u).appendingPathComponent("voices.json"))
+        let one = store.voices(for: store.createStory(title: "One", bible: "", universe: u))
+        let two = store.voices(for: store.createStory(title: "Two", bible: "", universe: u))
+        XCTAssertEqual(one["bo"], made)
+        XCTAssertEqual(one["orla"]?.isWaiting, true)
+        XCTAssertNotEqual(one["orla"]?.voice, two["orla"]?.voice)
+    }
+
+    func testAnOlderSavedVoiceOpensAndATablesCopyIsBare() throws {
+        let old = Data(#"{"id":"00000000-0000-0000-0000-0000000000A1","name":"Low","kind":"designed","description":"a low voice","transcript":"Hello.","consent":false,"created":0}"#.utf8)
+        var v = try JSONDecoder().decode(CustomVoice.self, from: old)
+        XCTAssertNil(v.madeFor)
+        v.madeFor = UUID()
+        XCTAssertNil(v.untied.madeFor)
+        let p = VoiceProfile(engine: .custom, voice: v.id.uuidString, speed: 1.1, style: "what the story hides")
+        XCTAssertEqual(p.forTable, VoiceProfile(engine: .custom, voice: v.id.uuidString, speed: 1.1))
+        let q = VoiceProfile(engine: .qwen3, voice: "Ryan", style: "weary")
+        XCTAssertEqual(q.forTable, q)
+    }
+
     func testAStoryStartedBeforePlantingsGetsALegacyOneWithoutABase() throws {
         let data = try Self.universeFile(id: UUID(), version: 1, mill: "A mill.", orla: "red coat", picture: "orla-1.png")
         let u = try UniverseLibrary.install(try UniverseLibrary.open(data), store: store).universe

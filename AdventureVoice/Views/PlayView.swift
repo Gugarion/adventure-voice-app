@@ -469,6 +469,7 @@ struct PlayView: View {
             session.stopAll()
             session.phoneTable.close()
             session.phoneCloud.disconnect()
+            CustomVoices.sweep()
             TableActivityController.shared.end()
             StorySync.openStory = nil
             Task { await StorySync.shared.sync() }

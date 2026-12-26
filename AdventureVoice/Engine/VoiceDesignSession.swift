@@ -20,6 +20,33 @@ struct VoiceRequest: Equatable {
     var tries = 0
 }
 
+extension StoryStore {
+    /// Which of these voices any story or universe still names: its characters, its narrator, what Undo would put
+    /// back, and files set aside as unreadable. Nil when a file can't be read, so nothing is deleted then.
+    func voicesNamed(among ids: Set<String>) -> Set<String>? {
+        let fm = FileManager.default
+        var named = Set<String>()
+        func look(in folder: URL, for names: [String]) throws {
+            for file in try fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+            where names.contains(where: { file.lastPathComponent.hasPrefix($0) }) {
+                let text = String(decoding: try Data(contentsOf: file), as: UTF8.self).uppercased()
+                named.formUnion(ids.filter { text.contains($0.uppercased()) })
+            }
+        }
+        func folders(_ parent: URL) throws -> [URL] {
+            try fm.contentsOfDirectory(at: parent, includingPropertiesForKeys: [.isDirectoryKey])
+                .filter { try $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true }
+        }
+        do {
+            for story in try folders(root) { try look(in: story, for: ["voices.json", "meta.json", "planting-undo.json"]) }
+            for universe in try folders(universeRoot) {
+                for seed in try folders(universe) where seed.lastPathComponent == "seed" { try look(in: seed, for: ["voices.json"]) }
+            }
+        } catch { return nil }
+        return named
+    }
+}
+
 // Designed voices for this story's characters: whose turn it is, and what comes of it. The device makes them
 // between turns (App/SessionOnPhone.swift, Voice/NeuralTTS.swift).
 extension GameSession {

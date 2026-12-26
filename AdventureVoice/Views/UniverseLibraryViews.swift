@@ -18,7 +18,7 @@ enum UniverseVoices {
             guard let v = CustomVoices.voice(id), v.kind == .designed, let uuid = UUID(uuidString: id),
                   let clip = try? Data(contentsOf: CustomVoices.sampleURL(uuid)) else { return nil }
             let e = JSONEncoder(); e.dateEncodingStrategy = .iso8601
-            guard let info = try? e.encode(v) else { return nil }
+            guard let info = try? e.encode(v.untied) else { return nil }
             return (info, clip)
         }
         return a
@@ -36,6 +36,7 @@ enum UniverseVoices {
             guard FileManager.default.fileExists(atPath: clip.path) else { continue }
             v.shareWithTable = nil
             v.fromTable = nil
+            v.madeFor = nil
             try? FileManager.default.createDirectory(at: CustomVoices.dir(v.id), withIntermediateDirectories: true)
             try? FileManager.default.copyItem(at: clip, to: CustomVoices.sampleURL(v.id))
             try? CustomVoices.save(v)

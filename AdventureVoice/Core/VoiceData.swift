@@ -42,6 +42,24 @@ struct VoiceProfile: Codable, Hashable {
     /// How many designed voices came out wrong so far (see `GameSession.designTries`).
     var tries: Int? = nil
     var isWaiting: Bool { design == true }
+
+    /// As a story gets it from its universe: a voice still to be made is made for that story alone.
+    var planted: VoiceProfile {
+        guard isWaiting else { return self }
+        var p = self
+        p.voice = UUID().uuidString
+        p.tries = nil
+        return p
+    }
+
+    /// As other players' phones get it. What the voice was made from stays on the host's phone.
+    var forTable: VoiceProfile {
+        guard engine == .custom else { return self }
+        var p = self
+        p.style = ""
+        p.tries = nil
+        return p
+    }
 }
 
 /// A voice made in the app: designed from a description, or cloned from a recording.
@@ -59,6 +77,10 @@ struct CustomVoice: Codable, Identifiable, Hashable {
     var created = Date()
     var shareWithTable: Bool? = nil   // recorded: the owner lets players' phones at their table use it
     var fromTable: Bool? = nil        // a host's voice kept on a joined phone only while at that table
+    var madeFor: UUID? = nil          // the story whose character the app made it for; goes when nothing uses it
+
+    /// The same voice, no longer tied to a story: for a universe file, a table, or the player's own voices.
+    var untied: CustomVoice { var v = self; v.madeFor = nil; return v }
 
     /// Whether a host's phone may send this voice's clip to players' phones.
     var shareable: Bool { kind != .recorded || shareWithTable == true }

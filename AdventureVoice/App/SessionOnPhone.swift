@@ -50,7 +50,7 @@ extension GameSession {
                 return true
             }
             let voice = CustomVoice(id: v.id, name: v.name, kind: .designed, description: v.description, transcript: VoiceAnchors.line,
-                                    female: v.facts.sex.map { $0 == .female })
+                                    female: v.facts.sex.map { $0 == .female }, madeFor: story.id)
             guard (try? CustomVoices.save(voice, samples: audio.samples, sampleRate: audio.sampleRate)) != nil else { return false }
             voiceMade(v)
         }

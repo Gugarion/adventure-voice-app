@@ -34,7 +34,7 @@ struct MyVoicesView: View {
                             HStack {
                                 Text(v.name).font(.headline)
                                 Spacer()
-                                Text(v.kind == .designed ? "Designed" : "Recorded").font(.caption).foregroundStyle(.secondary)
+                                Text(v.madeFor != nil ? "Made for a story" : v.kind == .designed ? "Designed" : "Recorded").font(.caption).foregroundStyle(.secondary)
                                 RowActionsButton(name: v.name, actions: actions(v))
                             }
                             if !v.description.isEmpty {
@@ -112,6 +112,12 @@ struct MyVoicesView: View {
     private func actions(_ v: CustomVoice) -> [RowAction] {
         var out = [RowAction(title: "Rename", systemImage: "pencil") { newName = v.name; renaming = v }]
         if v.kind == .designed { out.append(RowAction(title: "Re-roll", systemImage: "dice") { rerolling = v }) }
+        if v.madeFor != nil {          // otherwise it goes with the last story that uses it
+            out.append(RowAction(title: "Keep in my voices", systemImage: "tray.and.arrow.down") {
+                try? CustomVoices.save(v.untied)
+                refresh()
+            })
+        }
         out.append(.removeAsked("Delete") { pendingDelete = v })
         return out
     }

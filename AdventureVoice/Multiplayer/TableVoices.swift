@@ -9,7 +9,7 @@ enum TableVoices {
     static func clip(_ id: String) -> TableVoiceClip? {
         guard let v = CustomVoices.voice(id), let uuid = UUID(uuidString: id), let audio = CustomVoices.load(uuid),
               let data = compressed(audio) else { return nil }
-        return TableVoiceClip(voice: v, audio: data)
+        return TableVoiceClip(voice: v.untied, audio: data)
     }
 
     /// The clip as AAC (small), trying lower bit rates if the encoder refuses one, else as 16-bit WAV.
@@ -119,7 +119,7 @@ extension GameSession {
     /// A Qwen3 voice the host's phone speaks through its locked clip goes to other phones as that clip,
     /// so it sounds the same there.
     static func shareable(_ p: VoiceProfile) -> VoiceProfile {
-        guard p.engine == .qwen3, VoiceAnchors.enabled, VoiceAnchors.exists(p) else { return p }
+        guard p.engine == .qwen3, VoiceAnchors.enabled, VoiceAnchors.exists(p) else { return p.forTable }
         return VoiceProfile(engine: .custom, voice: VoiceAnchors.id(p).uuidString, speed: p.speed, pitch: p.pitch)
     }
 

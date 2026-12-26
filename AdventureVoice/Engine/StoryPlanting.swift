@@ -113,7 +113,7 @@ extension StoryStore {
         saveWorld(canon.world, for: s)
         saveVisualGuide(canon.looks, for: s)
         if let voices = load([String: VoiceProfile].self, seedDir(u).appendingPathComponent("voices.json")), !voices.isEmpty {
-            saveVoices(voices, for: s)
+            saveVoices(voices.mapValues(\.planted), for: s)
         }
         let copied = copySeedArt(u, into: s, only: CanonRules.artFiles(canon))     // not the other eras' pictures
         saveBase(canon, for: s)
@@ -255,7 +255,7 @@ extension GameSession {
         let added = Set(update.plan.added.filter { $0.area == .look }.map(\.key))
         if !added.isEmpty, let seedVoices = store.load([String: VoiceProfile].self, store.seedDir(u).appendingPathComponent("voices.json")) {
             var v = voices
-            for key in added where v[key] == nil { if let p = seedVoices[key] { v[key] = p } }
+            for key in added where v[key] == nil { if let p = seedVoices[key] { v[key] = p.planted } }
             replaceVoices(v)
         }
         world = merged.world
