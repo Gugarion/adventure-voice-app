@@ -200,5 +200,27 @@ final class ChoiceListTests: XCTestCase {
         XCTAssertEqual(read(first + ["The ferry leaves without you."] + anew).suffix(4), [false, false, false, false], "the story went on")
         XCTAssertEqual(read(first + ["", "A) Burn the bridge", "B) Hide", "C) Sing"]).suffix(3), [false, false, false], "other choices")
         XCTAssertEqual(read(["A) Ask the ferryman for passage", "B) Ask the ferryman about the old boathouse", "C) Wait"]), [false, false, false])
+        XCTAssertEqual(read(first + ["{narrator} [A word out of character.]"] + anew).suffix(4), [true, true, true, false], "a note after a tag")
+        XCTAssertEqual(read(["A) Walk into the tavern", "B) Hide", "C) Sing", "[You rolled a 4.]", "A) Slip into the crypt"]).last, false,
+                       "\"into\" says nothing of what a choice is about")
+    }
+
+    /// The narrator gets a line in pieces and asks once, as soon as it needn't wait for the rest.
+    func testANoteWrittenInPiecesEndsWhereItEnds() {
+        func read(_ text: String) -> [Bool] {
+            var heard = HeardChoices(), out: [Bool] = []
+            for line in text.components(separatedBy: "\n") {
+                let pieces = line.indices.map { String(line[...$0]) }
+                let asked = pieces.first { !OptionLine.mayBeOption($0) && !ChoiceList.mayBeMark($0) && !heard.isInNote($0) } ?? line
+                let again = heard.isRepeat(asked)
+                if ChoiceList.mark(line) != nil { out.append(again) }
+            }
+            return out
+        }
+        let first = "A) Ask the ferryman for passage\nB) Search the old boathouse\nC) Wait for the tide\n"
+        let anew = "\nA) Pay the ferryman\nB) Break into the boathouse\nC) Sit out the tide"
+        XCTAssertEqual(read(first + "[You rolled a 4.]" + anew), [false, false, false, true, true, true])
+        XCTAssertEqual(read(first + "[A word out of character,\nover two lines.]" + anew).suffix(3), [true, true, true])
+        XCTAssertEqual(read(first + "[You rolled a 4.]\nThe gate falls." + anew).suffix(3), [false, false, false], "the story went on")
     }
 }

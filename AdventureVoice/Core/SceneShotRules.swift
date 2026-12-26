@@ -43,7 +43,7 @@ enum SceneShotRules {
         let several = onPC && (framing == .wide || !scene.focus.isEmpty)
         let most = framing == .closeUp ? 1 : several ? mostOnPC : mostElsewhere
         var seen = Set<String>()
-        return Array(named.filter { seen.insert($0.lowercased()).inserted }.prefix(most))
+        return Array(named.filter { $0 != scene.place && seen.insert($0.lowercased()).inserted }.prefix(most))
     }
 
     /// How many people each reference picture shows: one each for one or two people; more stand side by side in two

@@ -126,8 +126,18 @@ enum ChoiceList {
 
     /// Whether two choices share a word that says something: the same choice worded anew, when the list is given again.
     static func isReworded(_ a: String, _ b: String) -> Bool {
-        words(a).intersection(words(b)).contains { $0.count > 3 }
+        words(a).intersection(words(b)).contains { $0.count > 3 && !joiningWords.contains($0) }
     }
+
+    /// Longer words that say nothing of what a choice is about.
+    private static let joiningWords: Set<String> = [
+        "about", "above", "across", "after", "again", "against", "ahead", "along", "another", "around", "away", "back", "before",
+        "behind", "below", "beside", "between", "both", "closer", "down", "each", "everyone", "first", "from", "have", "head", "here", "hers",
+        "inside", "into", "just", "keep", "leave", "let's", "like", "look", "make", "more", "near", "next", "once", "only", "onto", "other",
+        "others", "outside", "over", "past", "quickly", "quietly", "right", "round", "some", "something", "still", "straight", "take", "that",
+        "their", "them", "then", "there", "these", "they", "this", "those", "through", "together", "toward", "towards", "under", "until",
+        "what", "when", "where", "while", "whoever", "without", "yours", "yourself",
+    ]
 
     // MARK: Parts
 
@@ -287,7 +297,7 @@ struct HeardChoices {
     /// Whether the line only says a choice again. Otherwise it counts as heard from here on.
     mutating func isRepeat(_ line: String) -> Bool {
         guard let m = ChoiceList.mark(line) else {
-            let words = line.trimmingCharacters(in: .whitespaces)
+            let words = Self.words(of: line)
             if words.isEmpty { inBrackets = false; return false }
             bullets = 0
             if words.hasPrefix("[") { inBrackets = true }
@@ -310,6 +320,12 @@ struct HeardChoices {
         texts[place] = m.text
         return false
     }
+
+    /// Whether a line still being written belongs to a note in [square brackets], so it has to be whole for `isRepeat`
+    /// to see where the note ends.
+    func isInNote(_ partial: String) -> Bool { inBrackets || Self.words(of: partial).hasPrefix("[") }
+
+    private static func words(of line: String) -> String { StoryText.stripTags(line).trimmingCharacters(in: .whitespaces) }
 
     /// Whether the line is a choice after C: "D) Wait for dawn".
     func goesOn(_ line: String) -> Bool {

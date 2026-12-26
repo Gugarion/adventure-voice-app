@@ -37,6 +37,8 @@ final class SceneShotRulesTests: XCTestCase {
         XCTAssertEqual(focus("close-up", ["b", "a"]), ["b"])
         XCTAssertEqual(focus("medium", ["a", "b", "A", "c"]), ["a", "b", "c"], "a key said twice is one person")
         XCTAssertEqual(focus("wide", []), ["a", "b", "c", "d", "e"])
+        XCTAssertEqual(SceneShotRules.focus(SceneLine(scene: "x", cast: six, place: "hall", shot: "medium", focus: ["hall", "a", "b"]), onPC: false),
+                       ["a", "b"], "the place has its own picture")
         XCTAssertEqual(focus(nil, []), ["a", "b"], "the scene's words don't say who does what")
     }
 
