@@ -243,8 +243,8 @@ struct NamePageView: View {
             let sheet = bodyChanged && session.canMakeSheets && session.visualGuide.entry(key)?.sheet == true
                 && !session.paintingSheets.contains(key) && session.sheetDrafts[key] == nil
             BodySection(rows: rows, edit: { editingFact = $0 },
-                        use: { session.useSuggestedBody(for: key); bodyChanged = true },
-                        confirmAge: { session.confirmAge(for: key); bodyChanged = true },
+                        use: { if session.useSuggestedBody(for: key) { bodyChanged = true } },
+                        confirmAge: { if session.confirmAge(for: key) { bodyChanged = true } },
                         paintAgain: sheet ? {
                             if session.phoneHoldsPictures { return windows.explainHeld(.pictures) }
                             session.repaintSheet(key)

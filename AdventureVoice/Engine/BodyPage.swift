@@ -34,37 +34,41 @@ enum BodyPage {
 }
 
 extension VisualGuide {
-    /// Whether they are a known adult as first met, which is when their body traits are said.
-    private func isKnownAdult(_ e: VisualEntry) -> Bool {
+    /// Whether they are a known adult both as first met, which is when their body traits are said, and as they are now.
+    private func isKnownAdult(_ e: VisualEntry, now: StoryMoment) -> Bool {
         AdultLooks.isKnownAdult(person(e, look: pictureLook(e), at: nil))
+            && AdultLooks.isKnownAdult(person(e, look: pictureLook(e, at: now), at: now))
     }
 
-    /// The traits before any change: the look as first met, or an older story's latest whole rewrite of it.
-    private func bodyTraits(_ e: VisualEntry, now: StoryMoment) -> [LookTrait] {
-        let rewrite = (e.layers ?? []).filter { $0.paint == .restated && $0.secret != true && $0.applies(at: now) }
-            .max { $0.start < $1.start }?.text
-        return rewrite.map { DossierRules.restated($0, over: e.anchorTraits) } ?? e.anchorTraits
+    /// Whether the story has them as a child at any time: as first met, before a correction, or in a change.
+    private func wasEverChild(_ e: VisualEntry) -> Bool {
+        e.wasChild == true || e.readsAsChild(e.look, clock) || (e.layers ?? []).contains { l in
+            ([l.text].compactMap { $0 } + (l.sets ?? [:]).values).contains { AdultLooks.facts(look: $0).stage == .child }
+        }
     }
 
-    /// What the app would fill in for what nobody said: the same values every time.
+    private static func isAdultAge(_ text: String) -> Bool { AdultLooks.facts(look: text).stage == .adult }
+
+    /// What the app would fill in for what nobody said: the same values every time. A hidden year of birth has no say.
     func proposedBody(_ e: VisualEntry, now: StoryMoment) -> [LookTrait] {
-        let traits = bodyTraits(e, now: now)
-        return BodyFacts.missing(traits: traits, look: DossierRules.text(traits), voice: e.voice, key: e.key, isMember: e.species != nil,
-                                 hasBorn: e.born != nil, bornAge: e.age(by: clock), knownAdult: isKnownAdult(e))
+        BodyFacts.missing(traits: e.anchorTraits, look: e.look, voice: e.voice, key: e.key, isMember: e.species != nil,
+                          hasBorn: e.born != nil, bornAge: e.ageHidden == true ? nil : e.age(by: clock), knownAdult: isKnownAdult(e, now: now))
     }
 
-    /// The lines on a character's page; none for anything else.
+    /// The lines on a character's page. None for anything else, nor for someone whose look an older story rewrote
+    /// whole: their pictures go by those words, not by the traits here.
     func bodyRows(_ key: String, now: StoryMoment) -> [BodyPage.Row] {
-        guard let e = entry(key), e.kind == "character", !e.look.isEmpty else { return [] }
-        let traits = bodyTraits(e, now: now), look = DossierRules.text(traits)
-        let animal = SheetSubject.firstSign(look) == .animal || SheetSubject.hasAnimalBody(look)
+        guard let e = entry(key), e.kind == "character", !e.look.isEmpty,
+              !(e.layers ?? []).contains(where: { $0.paint == .restated }) else { return [] }
+        let animal = SheetSubject.firstSign(e.look) == .animal || SheetSubject.hasAnimalBody(e.look)
         let proposed = proposedBody(e, now: now)
-        let adult = !animal && isKnownAdult(e)
+        let adult = !animal && isKnownAdult(e, now: now)
         let keys = animal ? ["age", "height", "build", "skin"] : BodyFacts.keys.filter { adult || !BodyFacts.adultOnly.contains($0) }
-        // An adult's age is never confirmed for someone first met as a child, only a child's own.
-        let child = e.stage(e.look, clock) == .child
+        // An adult's age is never confirmed for someone the story has had as a child, only a child's own. A hidden age
+        // stays unproven whatever is confirmed.
+        let child = wasEverChild(e)
         func confirms(_ key: String, _ value: String?) -> Bool {
-            guard key == "age", !animal, e.wasChild != true else { return false }
+            guard key == "age", !animal, e.ageHidden != true else { return false }
             return !child || value.map { !Self.isAdultAge($0) } ?? false
         }
         return keys.map { k -> BodyPage.Row in
@@ -72,12 +76,13 @@ extension VisualGuide {
             let source: BodyPage.Source = guessed ? .guessed : .stated
             // A hidden age is told nowhere, so its year of birth isn't either.
             if k == "age", e.ageHidden != true, let n = DossierRules.age(born: e.born, clock: clock, chapter: now.chapter) {
-                return .init(key: k, value: "\(n) years old", source: source, canEdit: false, canConfirm: guessed && confirms(k, "\(n) years old"))
+                let years = "\(n) years old"
+                return .init(key: k, value: years, source: source, canEdit: false, canConfirm: guessed && confirms(k, years))
             }
-            if let t = traits.first(where: { $0.key == k }) {
+            if let t = e.anchorTraits.first(where: { $0.key == k }) {
                 return .init(key: k, value: t.text, source: source, canEdit: true, canConfirm: guessed && confirms(k, t.text))
             }
-            if BodyFacts.says(k, look) { return .init(key: k, source: .inLook, canEdit: false, canConfirm: guessed && confirms(k, nil)) }
+            if BodyFacts.says(k, e.look) { return .init(key: k, source: .inLook, canEdit: false, canConfirm: guessed && confirms(k, nil)) }
             if let t = proposed.first(where: { $0.key == k }) {
                 return .init(key: k, value: t.text, source: .proposed, canEdit: true, canConfirm: confirms(k, t.text))
             }
@@ -85,22 +90,22 @@ extension VisualGuide {
         }
     }
 
-    private static func isAdultAge(_ text: String) -> Bool { AdultLooks.facts(look: text).stage == .adult }
-
     /// Body traits the player says are so; nothing else of the look changes. Returns why not, or nil when it's done.
-    mutating func stateBody(_ said: [LookTrait], for key: String) -> String? {
+    mutating func stateBody(_ said: [LookTrait], for key: String, now: StoryMoment) -> String? {
         guard let i = entries.firstIndex(where: { $0.key == key }) else { return "This can't be changed here." }
         let old = entries[i], keys = Set(said.map(\.key))
         var e = old
         e.setAnchor(traits: old.anchorTraits.filter { !keys.contains($0.key) } + said)
         e.guessed = old.guessed?.filter { !keys.contains($0) }
-        // One tap never makes an adult of a child.
-        if old.stage(old.look, clock) == .child,
-           e.stage(e.look, clock) == .adult || said.contains(where: { $0.key == "age" && Self.isAdultAge($0.text) }) {
-            return "\(old.name) is a child in this story. Growing up goes under Changes over time."
+        // One tap never makes an adult of a child, nor someone whose age can't be told.
+        let grows = said.contains { $0.key == "age" && Self.isAdultAge($0.text) }
+        if old.readsAsChild(old.look, clock), grows || !e.readsAsChild(e.look, clock) {
+            return old.ageHidden == true ? "This can't be changed here."
+                : "\(old.name) is a child in this story. Growing up goes under Changes over time."
         }
+        if grows, wasEverChild(old), !isKnownAdult(old, now: now) { return "The story has had \(old.name) as a child, so this age can't be set here." }
         // Chest and fitness are only ever kept for a known adult.
-        if e.anchorTraits.contains(where: { BodyFacts.adultOnly.contains($0.key) }), !isKnownAdult(e) {
+        if e.anchorTraits.contains(where: { BodyFacts.adultOnly.contains($0.key) }), !isKnownAdult(e, now: now) {
             e.setAnchor(traits: e.anchorTraits.filter { !BodyFacts.adultOnly.contains($0.key) })
             e.guessed = e.guessed?.filter { !BodyFacts.adultOnly.contains($0) }
         }
@@ -113,7 +118,7 @@ extension VisualGuide {
         guard let i = entries.firstIndex(where: { $0.key == key }),
               bodyRows(key, now: now).contains(where: { $0.canConfirm }) else { return nil }
         if let t = proposedBody(entries[i], now: now).first(where: { $0.key == "age" }) {
-            return stateBody([t], for: key) == nil ? [t] : nil
+            return stateBody([t], for: key, now: now) == nil ? [t] : nil
         }
         entries[i].guessed = entries[i].guessed?.filter { $0 != "age" }
         return []
@@ -125,23 +130,29 @@ extension GameSession {
     func setBody(_ trait: String, to value: String, for key: String) -> String? {
         guard visualGuide.bodyRows(key, now: storyNow).contains(where: { $0.key == trait && $0.canEdit }) else { return "This can't be changed here." }
         guard let text = BodyFacts.checked(trait, value) else { return BodyFacts.hint(trait) }
+        // The chest has its own line, for known adults only.
+        guard trait == "chest" || BodyFacts.plain(text) == text else { return BodyFacts.hint(trait) }
         let said = [LookTrait(key: trait, text: text)]
-        if let problem = visualGuide.stateBody(said, for: key) { return problem }
+        if let problem = visualGuide.stateBody(said, for: key, now: storyNow) { return problem }
         keepBody(said, of: key)
         return nil
     }
 
-    /// "Use these": what the app proposed becomes what the player says. The age is confirmed by itself.
-    func useSuggestedBody(for key: String) {
-        guard let e = visualGuide.entry(key) else { return }
+    /// "Use these": what the app proposed becomes what the player says. The age is confirmed by itself. Returns whether
+    /// the look changed.
+    func useSuggestedBody(for key: String) -> Bool {
+        guard let e = visualGuide.entry(key) else { return false }
         let new = visualGuide.proposedBody(e, now: storyNow).filter { $0.key != "age" }
-        guard !new.isEmpty, visualGuide.stateBody(new, for: key) == nil else { return }
+        guard !new.isEmpty, visualGuide.stateBody(new, for: key, now: storyNow) == nil else { return false }
         keepBody(new, of: key)
+        return true
     }
 
-    func confirmAge(for key: String) {
-        guard let said = visualGuide.confirmAge(for: key, now: storyNow) else { return }
+    /// Returns whether the look changed: confirming an age it already had changes no words.
+    func confirmAge(for key: String) -> Bool {
+        guard let said = visualGuide.confirmAge(for: key, now: storyNow) else { return false }
         keepBody(said, of: key)
+        return !said.isEmpty
     }
 
     /// Saves it and tells the DM. The chest is for their own sheet only, so the DM isn't told.

@@ -71,7 +71,7 @@ struct VisualEntry: Codable, Identifiable, Hashable {
     var guessed: [String]? = nil
     /// The storyteller keeps their true age hidden: the look shows only how old they seem.
     var ageHidden: Bool? = nil
-    /// The story once had them as a child and a correction made them an adult: no confirmation makes that age count.
+    /// The story once had them as a child and a correction took that away: no confirmation makes an adult's age count.
     var wasChild: Bool? = nil
     var id: String { key }
 
