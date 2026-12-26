@@ -13,7 +13,7 @@ enum IntimateSceneRules {
         let known = Set(people.map { $0.key.lowercased() } + [place?.lowercased()].compactMap { $0 })
         guard (named + marks(scene)).allSatisfy({ known.contains($0.lowercased()) }) else { return false }
         for p in people {
-            guard p.facts.stage == .adult, AdultLooks.ageIsKnown(p), !has(childlike, p.look) else { return false }
+            guard AdultLooks.isKnownAdult(p) else { return false }
         }
         if people.count == 1, takesTwo(scene, only: people[0].facts.sex) { return false }
         // Someone the scene shows who can't be told to be one of them has no known age.
@@ -67,6 +67,8 @@ enum IntimateSceneRules {
     private static let together = #"\b(?:together|side\s+by\s+side)\b"#
 
     /// Words for a child, or for someone who looks like one.
+    static func isChildlike(_ look: String) -> Bool { has(childlike, look) }
+
     private static let childlike = [
         #"\b(?:girl\w*|boy\w*|child\w*|kids?|lads?|lass\w*|toddler\w*|infants?|bab(?:y|ies)|baby[\s-]?faced|youthful|doll-?like|teen\w*|adolescen\w*|preteens?|youngsters?|urchins?|waifs?|schoolgirls?|schoolboys?|minors?|underage|juvenile|pubescent)\b"#,
         #"\b(?:small|tiny|little|undersized),?\s+(?:(?!(?:and|with|of|in)\b)[\w-]+,?\s+){0,3}(?:woman|man|person|figure|frame|body|build|stature|creature)\b"#,

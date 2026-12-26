@@ -77,8 +77,14 @@ extension StoryStore {
     func universeCanon(_ u: UniverseMeta, era: String?) -> CanonRules.Canon? {
         let seed = seedDir(u)
         guard let looks = load(VisualGuide.self, seed.appendingPathComponent("looks.json")) else { return nil }
-        let canon = CanonRules.Canon(world: load(World.self, seed.appendingPathComponent("world.json")) ?? World(), looks: looks)
-        return era == nil ? canon : CanonRules.resolve(canon, timeline: timeline(for: u), era: era)?.canon
+        var canon = CanonRules.Canon(world: load(World.self, seed.appendingPathComponent("world.json")) ?? World(), looks: looks)
+        if era != nil {
+            guard let then = CanonRules.resolve(canon, timeline: timeline(for: u), era: era)?.canon else { return nil }
+            canon = then
+        }
+        // Someone else's universe, also one put here before ages from a file were marked.
+        if origin(of: u) != nil { for i in canon.looks.entries.indices { canon.looks.entries[i].fromElsewhere() } }
+        return canon
     }
 
     /// True when the universe's version here no longer has the era the story started in. The story then keeps what it

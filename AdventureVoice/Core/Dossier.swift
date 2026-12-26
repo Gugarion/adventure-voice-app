@@ -208,18 +208,21 @@ struct ResolvedLook: Hashable {
     var speech: String? = nil
     var voice: String? = nil
     var age: Int? = nil
+    /// The chest trait in effect, which the look's words leave out. Nil once a layer replaced the body.
+    var chest: LookTrait? = nil
     /// Labels of the layers in effect, for the DM's line and the timeline.
     var layers: [String] = []
 }
 
 enum DossierRules {
     /// The trait keys every being's look is split into, in the order they're written.
-    static let beingKeys = ["age", "build", "skin", "face", "eyes", "hair", "marks", "clothing", "footwear", "carried"]
+    static let beingKeys = ["age", "gender", "height", "build", "fitness", "skin", "face", "eyes", "hair", "marks", "clothing", "footwear", "carried"]
 
-    /// Traits in a fixed order (known keys first, then any others as written), joined into one look.
+    /// Traits in a fixed order (known keys first, then any others as written), joined into one look. The chest is
+    /// left out: only a known adult's own sheet says it (VisualGuide.pictureLook).
     static func text(_ traits: [LookTrait]) -> String {
         let order = beingKeys
-        let sorted = traits.enumerated().sorted { a, b in
+        let sorted = traits.filter { $0.key != "chest" }.enumerated().sorted { a, b in
             let ia = order.firstIndex(of: a.element.key) ?? order.count + a.offset
             let ib = order.firstIndex(of: b.element.key) ?? order.count + b.offset
             return ia < ib
@@ -228,7 +231,7 @@ enum DossierRules {
     }
 
     /// Parts whose words always say what they are ("young woman", "a white surcoat").
-    private static let selfNamed: Set<String> = ["age", "build", "face", "marks", "clothing", "footwear", "carried", "look"]
+    private static let selfNamed: Set<String> = ["age", "gender", "height", "build", "face", "marks", "clothing", "footwear", "carried", "look"]
 
     /// A trait's words, with the part named when they don't say it: an eyes trait of only "dark blue" became
     /// a sentence of its own ("Dark blue.") and the painter gave her dark blue hair (build 57). It's "Eyes: dark
@@ -267,7 +270,7 @@ enum DossierRules {
     /// still written as prose); `viewer` is a character key when the look is for what one character sees (an
     /// illusion they see through is left out), nil for the table and its pictures.
     static func resolve(anchor: [LookTrait], layers: [LookLayer], at m: StoryMoment, card: KindCard? = nil,
-                        born: Int? = nil, clock: StoryClock? = nil, viewer: String? = nil) -> ResolvedLook {
+                        born: Int? = nil, clock: StoryClock? = nil, viewer: String? = nil, without: Set<String> = []) -> ResolvedLook {
         var active = layers.filter { $0.applies(at: m) && $0.secret != true }
         if let viewer { active.removeAll { $0.seenThroughBy?.contains(viewer) == true } }
         active.sort { $0.start < $1.start }
@@ -282,11 +285,14 @@ enum DossierRules {
             sheet = r.id
         }
         for l in active where l.paint == .swap { traits = swapped(traits, l.sets ?? [:]); sheet = l.id }
+        traits.removeAll { without.contains($0.key) }
         var out = ResolvedLook(look: text(traits), age: age)
+        out.chest = traits.first { $0.key == "chest" }
         out.layers = active.map(\.label)
         if let r = active.last(where: { $0.paint == .replace }) {
             let keep = Set(r.keeps ?? [])
-            let kept = traits.filter { keep.contains($0.key) }.map { "still with \(lowered(trimmed($0.text)))" }
+            out.chest = nil
+            let kept = traits.filter { keep.contains($0.key) && $0.key != "chest" }.map { "still with \(lowered(trimmed($0.text)))" }
             out.look = ([trimmed(r.text ?? "")] + kept).filter { !$0.isEmpty }.map(sentence).joined(separator: " ")
             out.replacedBy = r.id
             out.keeps = r.keeps ?? []
@@ -458,7 +464,7 @@ enum DossierRules {
         for line in text.split(whereSeparator: \.isNewline) {
             let parts = line.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
             guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty else { continue }
-            out[parts[0].lowercased()] = parts[1]
+            out[BodyFacts.name(parts[0].lowercased())] = parts[1]
         }
         return out
     }

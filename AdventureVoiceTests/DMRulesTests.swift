@@ -68,6 +68,9 @@ final class DMRulesTests: XCTestCase {
         for marker in ["{narrator}", "[[scene:", "[[your call", "[[host note]]", "[[table rules]]"] {
             XCTAssertTrue(try text("dm-core").contains(marker), marker)
         }
+        for fact in ["age as a number", "gender", "height", "build", "skin", "fitness"] {
+            XCTAssertTrue(try text("dm-core").contains(fact), fact)
+        }
     }
 
     /// A rule about a tool the DM isn't given would send it after something it can't do.

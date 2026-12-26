@@ -141,7 +141,7 @@ enum LookReview {
         for item in r.items {
             guard let i = g.entries.firstIndex(where: { $0.key == item.key }) else { continue }
             var e = g.entries[i]
-            if let w = item.rewrite { e.setAnchor(w) }
+            if let w = item.rewrite { e.setAnchor(w); _ = e.settleBody(after: g.entries[i]) }
             if item.mustShow != nil || item.varies != nil {
                 var c = e.card ?? KindCard()
                 if let m = item.mustShow { c.mustShow = m }

@@ -124,7 +124,7 @@ extension GameSession {
 
     /// What the story knows of a character, for AdultLooks.
     private func person(_ e: VisualEntry, look: String, at m: StoryMoment?) -> AdultLooks.Person {
-        .init(key: e.key, look: look, voice: e.voice, age: visualGuide.resolved(e, at: m).age)
+        visualGuide.person(e, look: look, at: m)
     }
 
     /// Unnamed members of a kind may be in a scene whenever the scene names the kind: each is painted different
@@ -333,6 +333,7 @@ extension GameSession {
             var prompt: ImagePrompt
             if let entryID = job.world {
                 guard let e = world.entry(entryID) else { finishArt(job.id); return }
+                guard allowsLorePicture(e) else { finishArt(job.id); return }
                 prompt = lorePrompt(e)
             } else if let key = job.key, let rejected = rejectedSheets[job.id] {
                 guard canMakeSheets, let e = visualGuide.entry(key),
@@ -364,7 +365,7 @@ extension GameSession {
                 let photo = e.kind == "character" ? characterPhoto(e) : nil
                 let kind = photo == nil ? visualGuide.kind(of: e) : nil
                 let figure = e.kind == "character" || e.kind == KindRules.kind
-                prompt = ImagePrompt(scene: e.name, style: visualGuide.style, looks: [(e.name, visualGuide.pictureLook(e, world: world))],
+                prompt = ImagePrompt(scene: e.name, style: visualGuide.style, looks: [(e.name, visualGuide.pictureLook(e, world: world, ownSheet: true, fromPhoto: photo != nil))],
                                      references: photo.map { [$0] } ?? [], seed: 0,
                                      kind: figure ? .characterSheet : .placeSheet)
                 if let k = kind {

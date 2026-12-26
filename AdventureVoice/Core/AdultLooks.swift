@@ -32,6 +32,9 @@ enum AdultLooks {
         var voice: String? = nil
         /// From the year they were born, when the story keeps one.
         var age: Int? = nil
+        /// The age comes from the app or a shared file, or the storyteller keeps the true one hidden: nobody who
+        /// plays has stated it. It can only make someone less surely an adult.
+        var ageGuessed = false
 
         var facts: Facts { AdultLooks.facts(look: look, voice: voice, age: age) }
     }
@@ -39,11 +42,14 @@ enum AdultLooks {
     /// The one sentence about an adult's body, for sheets and scenes alike.
     static let proportions = "realistic adult proportions, about eight heads tall, long legs, hands in proportion"
     private static let ofTheirAge = "Natural proportions for their age, hands in proportion."
+    private static let ofTheirSize = "Realistic adult proportions for someone of their size, head and hands in proportion."
 
-    /// The sentence about the body on a character sheet. A child's sheet used to ask for an adult's too. `known`:
-    /// what the story knows of them, where a look alone may not name the age.
+    /// The sentence about the body on a character sheet: an adult's only for someone the story makes an adult.
+    /// `known`: what the story knows of them, where a look alone may not name the age.
     static func sheetProportions(look: String, facts known: Facts? = nil) -> String {
-        if (known ?? facts(look: look)).stage == .child { return ofTheirAge }
+        let f = known ?? facts(look: look)
+        guard f.stage == .adult else { return ofTheirAge }
+        if f.hasSize { return ofTheirSize }
         return proportions.prefix(1).uppercased() + proportions.dropFirst() + "."
     }
 
@@ -79,6 +85,11 @@ enum AdultLooks {
     /// A number, or at least the decade ("early thirties", "middle-aged"), in the look, the voice or the story's record.
     static func ageIsKnown(_ p: Person) -> Bool {
         p.facts.age != nil || has(decade + #"|\b(?:middle-aged|elderly)\b"#, p.look) || p.voice.map { has(anyDecade + #"|\b(?:middle-aged|elderly)\b"#, $0) } == true
+    }
+
+    /// Surely an adult: someone stated an age of 18 or more, and nothing in the look is childlike.
+    static func isKnownAdult(_ p: Person) -> Bool {
+        p.facts.stage == .adult && ageIsKnown(p) && !p.ageGuessed && !IntimateSceneRules.isChildlike(p.look)
     }
 
     private static let decadeName = #"(?:(?:twen|thir|for|fif|six|seven|eigh|nine)ties|[2-9]0s)\b"#
@@ -205,6 +216,8 @@ enum AdultLooks {
         guard let clause = clause(f, calledChild: calledChild) else { return look }
         let body = f.hasSize ? look : swap(#"\b([Ss])mall(,?\s+(?:(?!and\b)[\w-]+,?\s+){0,2}(?:build|frame|body|stature|figure)\b)"#, "petite$2", in: look, caseless: false)
             .replacingOccurrences(of: ". petite", with: ". Petite")
+            // The clause says it already.
+            .replacingOccurrences(of: #"^An? (?:young )?(?:woman|man|person) of \d+\.\s*"#, with: "", options: .regularExpression)
         let start = clause.prefix(1).uppercased() + clause.dropFirst() + "."
         return body.isEmpty ? start : start + " " + body.prefix(1).uppercased() + body.dropFirst()
     }
@@ -313,6 +326,11 @@ enum AdultLooks {
             }
             out.text.replaceSubrange(f.range, with: article + " " + adjectives + noun)
         }
+        // "the baker @marl", "the elf @odile": any words right before a mark stand for them.
+        for key in marked where out.words[key] == nil {
+            let before = #"\b(?:an?|the)\s+((?:(?!(?:an?|the|and|or|of|in|on|at|with|to|by|from)\b)[\w'’-]+\s+){1,5})@"#
+            out.words[key] = groups(before + NSRegularExpression.escapedPattern(for: key) + #"(?![\w-])"#, text).first?[1]?.trimmingCharacters(in: .whitespaces)
+        }
         return out
     }
 
@@ -326,16 +344,21 @@ enum AdultLooks {
         let clause = clause(f, calledChild: calledChild).map { $0 + ". " } ?? ""
         let rest = clause.isEmpty ? own : String(own.dropFirst(clause.count))
         let about = f.stage == .child ? "a child. " : clause
-        let text = "The \(words) is \(about.isEmpty ? "described so: " : about)\(shortLook(rest))"
+        let short = shortLook(rest)
+        let opens = has(opening, short)
+        let text = "The \(words) is " + (!about.isEmpty ? about + short : opens ? short.prefix(1).lowercased() + short.dropFirst() : "described so: " + short)
         return text.hasSuffix(".") ? text : text + "."
     }
 
-    /// The parts of a look that tell people apart from some way off, at most about thirty words.
+    /// "A man of 44.", as BodyFacts.spoken starts a look.
+    private static let opening = #"^An? (?:[\w-]+ ){1,3}of \d+\b"#
+
+    /// The parts of a look that tell people apart from some way off, at most about forty words.
     private static func shortLook(_ look: String) -> String {
         var out: [String] = [], words = 0
-        for s in SceneShotRules.sentences(look) where has(#"\b(?:hair\w*|skin|beard\w*|wing\w*|feather\w*|horn\w*|tail|crest|build|coat|cloak|robes?|dress|armou?r|tunic|smock|shirt|breastplate|uniform)\b"#, s) {
+        for s in SceneShotRules.sentences(look) where has(opening, s) || BodyFacts.saysHeight(s) || BodyFacts.saysBuild(s) || has(#"\b(?:hair\w*|skin|beard\w*|wing\w*|feather\w*|horn\w*|ears|tail|crest|build|coat|cloak|robes?|dress|gown|armou?r|tunic|smock|shirt|jacket|sweater|breastplate|uniform)\b"#, s) {
             let count = s.split(separator: " ").count
-            if words > 0, words + count > 30 { break }
+            if words > 0, words + count > 40 { break }
             words += count
             out.append(s)
         }
