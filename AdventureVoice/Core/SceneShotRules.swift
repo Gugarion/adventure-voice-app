@@ -193,6 +193,7 @@ enum SceneShotRules {
         case crowds            // the kinds' crowd lines
         case settingWords      // the words of a setting that has its own picture (the picture still shows it)
         case shortMoment       // `moment` for `shortMoment`
+        case shortPeople       // people without a picture of their own, and the long words for an adult's body
         static func < (a: Trim, b: Trim) -> Bool { a.rawValue < b.rawValue }
     }
 
@@ -211,12 +212,12 @@ enum SceneShotRules {
 
     /// A scene's prompt for the PC: the camera and the action first, then who the pictures show, then anyone in
     /// front without a picture yet, then the setting, then the kinds' crowd lines. People in the background are
-    /// only the DM's few words in the scene. Looks are described, not named, since a name beside a figure gets
+    /// only the DM's few words in the scene, and `bystanders` (AdultLooks.bystander). Looks are described, not named, since a name beside a figure gets
     /// painted on as a label. A lore picture (no shot) is just its description and pictures. PictureWords cleans
     /// it afterwards. `trim` shortens it for the phone (`Trim`).
     static func prompt(style: String, shot: Shot?, scene: String, pictured: [(name: String, look: String)],
                        pictureKeys: [String] = [], unpictured: [(name: String, look: String)], placeName: String?,
-                       crowds: [String] = [], fromView: Bool = false, trim: Trim = .full) -> String {
+                       crowds: [String] = [], bystanders: [String] = [], fromView: Bool = false, trim: Trim = .full) -> String {
         func sentence(_ t: String) -> String { t.hasSuffix(".") ? t : t + "." }
         func look(_ l: (name: String, look: String)) -> String { l.look.isEmpty ? l.name : withoutExpression(l.look) }
         let people = pictured.filter { $0.name != placeName }.count
@@ -247,8 +248,10 @@ enum SceneShotRules {
         for l in unpictured {
             parts.append(l.name == placeName ? "Setting: \(look(l))." : "Also in front: \(look(l)).")
         }
+        if trim < .shortPeople { parts += bystanders }
         if let shot, shot != .closeUp { parts.append(view ? viewOnlyDescribed : onlyDescribed) }
         if trim < .crowds { parts += crowds }
-        return parts.joined(separator: " ")
+        let text = parts.joined(separator: " ")
+        return trim >= .shortPeople ? AdultLooks.shortened(text) : text
     }
 }

@@ -19,6 +19,10 @@ struct ImagePrompt {
     var shot: SceneShotRules.Shot? = nil
     var referenceKeys: [String] = []        // the visual guide key of each reference picture, for "from picture N"
     var background: [String] = []
+    /// A scene's people without a picture, in a few words of their own (AdultLooks.bystander).
+    var bystanders: [String] = []
+    /// Who a character sheet is of, as far as their look doesn't say it (AdultLooks).
+    var facts: AdultLooks.Facts? = nil
     var placeName: String? = nil
     /// Picture 1 is one of the place's views (a wide shot that names it): the view clause introduces it.
     var fromView = false
@@ -293,14 +297,16 @@ struct QwenEditBackend: ImageBackend {
         if let edit = p.fixEdit, !p.references.isEmpty, p.kind != .scene {
             return SheetFixRules.prompt(edit: edit, character: p.kind == .characterSheet)
         }
+        // An adult's sheet says so (AdultLooks), or a slight nineteen-year-old comes out a child.
+        func grown(_ look: String) -> String { p.kind == .characterSheet ? AdultLooks.sheetLook(look, facts: p.facts) : look }
         // A change's own sheet.
         if let layer = p.layerSheet, let l = p.looks.first {
             switch layer {
-            case .form: return LayerSheetRules.formPrompt(l.look, style: style)
+            case .form: return LayerSheetRules.formPrompt(grown(l.look), style: style)
             case .swap(let changes) where !p.references.isEmpty:
                 return LayerSheetRules.swapPrompt(changes, character: p.kind == .characterSheet)
             case .restated where !p.references.isEmpty:
-                return LookRules.changedSheetPrompt(look: l.look, style: style, character: p.kind == .characterSheet)
+                return LookRules.changedSheetPrompt(look: grown(l.look), style: style, character: p.kind == .characterSheet)
             default: break       // no anchor sheet to start from: painted from the words below
             }
         }
@@ -310,13 +316,13 @@ struct QwenEditBackend: ImageBackend {
             // Without `leadingStyle` the style is left out here and `prompt(for:)` puts it last.
             let lead = leadingStyle ? style : ""
             if !p.references.isEmpty, let l = p.looks.first {
-                return CharacterPhotoRules.sheetPrompt(name: l.name, look: l.look, style: lead)
+                return CharacterPhotoRules.sheetPrompt(name: l.name, look: grown(l.look), style: lead)
             }
             if let kind = p.kindName, let l = p.looks.first {
                 let own = KindRules.ownLook(l.look, kindName: kind, kindLook: p.kindLook)
-                return KindRules.memberSheetPrompt(look: own, kindName: kind, kindLook: p.kindLook, style: lead, mustShow: p.mustShow)
+                return KindRules.memberSheetPrompt(look: AdultLooks.sheetLook(own, facts: p.facts ?? AdultLooks.facts(look: l.look)), kindName: kind, kindLook: p.kindLook, style: lead, mustShow: p.mustShow)
             }
-            let who = p.looks.first.map { $0.look.isEmpty ? "a character" : $0.look } ?? p.scene   // names get painted as labels
+            let who = p.looks.first.map { $0.look.isEmpty ? "a character" : grown($0.look) } ?? p.scene   // names get painted as labels
             return CharacterPhotoRules.styled(lead, "Full-figure reference painting of \(who). \(CharacterPhotoRules.sheetLayout(look: who))")
         case .placeSheet:
             let what = p.looks.first.map { $0.look.isEmpty ? $0.name : $0.look } ?? p.scene      // a place's name becomes a sign
@@ -327,7 +333,7 @@ struct QwenEditBackend: ImageBackend {
                 && l.name != p.secondPass?.name }      // added in the second pass
             return SceneShotRules.prompt(style: style, shot: p.shot, scene: p.scene, pictured: pictured,
                                          pictureKeys: Array(p.referenceKeys.prefix(pictured.count)),
-                                         unpictured: unpictured, placeName: p.placeName, crowds: p.crowds, fromView: p.fromView, trim: trim)
+                                         unpictured: unpictured, placeName: p.placeName, crowds: p.crowds, bystanders: p.bystanders, fromView: p.fromView, trim: trim)
         }
     }
 }

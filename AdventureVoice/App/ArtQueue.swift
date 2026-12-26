@@ -11,6 +11,7 @@ extension GameSession {
     func illustrate(_ entry: Entry) {
         guard let turn = entry.dmTurn, let scene = entry.parsed?.scene else { return }
         let chapter = story.chapter
+        if settings.backendKind != .off, !allowsPicture(scene, turn: turn, chapter: chapter) { return }
         switch settings.backendKind {
         case .off:
             return
@@ -48,12 +49,20 @@ extension GameSession {
     func scenePrompt(_ scene: SceneLine, turn: Int, chapter: Int? = nil) -> ImagePrompt {
         let chapter = chapter ?? story.chapter
         let moment = StoryMoment(chapter: chapter, turn: turn)
-        let inView = sceneEntries(scene).map { e in (key: e.key, look: inViewLook(e, at: moment)) }
+        let entries = sceneEntries(scene)
+        var inView = entries.map { e in (key: e.key, look: inViewLook(e, at: moment)) }
+        // Adults are called adults and described as adults, whatever the scene line says (AdultLooks).
+        let people = zip(entries, inView).filter { $0.0.kind == "character" }.map { person($0.0, look: $0.1.look.look, at: moment) }
+        let told = AdultLooks.scene(scene.scene, people: people)
+        for i in inView.indices {
+            guard let p = people.first(where: { $0.key == inView[i].key }) else { continue }
+            inView[i].look.look = AdultLooks.look(p.look, facts: p.facts, calledChild: told.calledChildren.contains(p.key))
+        }
         // A stable seed per story keeps the web generator's look steady for a first picture. A repaint gets a
         // fresh one: only one earlier picture is kept now, so counting them would give the same seed every time.
         let storySeed = story.id.uuidString.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) % 900_000_000 }
         let repaint = !pictures(chapter: chapter, turn: turn).isEmpty
-        var prompt = ImagePrompt(scene: scene.scene, style: visualGuide.style,
+        var prompt = ImagePrompt(scene: told.text, style: visualGuide.style,
                                  looks: inView.map { ($0.look.name, $0.look.look) },
                                  references: [], seed: repaint ? Int.random(in: 1..<900_000_000) : storySeed + 1)
         let focus = SceneShotRules.focus(scene)
@@ -90,13 +99,31 @@ extension GameSession {
         // A third person in focus is added on the PC in a second pass, when the scene gives them their own
         // sentence; otherwise they are left to the scene's words as before.
         if qwen, let key = SceneShotRules.third(scene), let e = inView.first(where: { $0.key == key }),
-           let parts = SceneShotRules.split(scene.scene, third: key), let image = picture(e) {
+           let parts = SceneShotRules.split(told.text, third: key), let image = picture(e) {
             prompt.scene = parts.first + " " + SceneShotRules.roomForOneMore
             prompt.background.removeAll { $0 == e.look.name }
             prompt.secondPass = .init(reference: image, name: e.look.name, look: e.look.look, key: key, then: parts.then,
-                                       whole: scene.scene)
+                                       whole: told.text)
+        }
+        let left = inView.filter { prompt.background.contains($0.look.name) }.map(\.key)
+        prompt.bystanders = prompt.shot == .closeUp ? [] : people.filter { left.contains($0.key) }.compactMap {
+            AdultLooks.bystander($0, words: told.words[$0.key], calledChild: told.calledChildren.contains($0.key))
         }
         return prompt
+    }
+
+    /// Whether this scene may have a picture at all (IntimateSceneRules); when not, a notice says there's none.
+    private func allowsPicture(_ scene: SceneLine, turn: Int, chapter: Int) -> Bool {
+        let moment = StoryMoment(chapter: chapter, turn: turn)
+        let people = sceneEntries(scene).filter { $0.kind == "character" }.map { person($0, look: inViewLook($0, at: moment).look, at: moment) }
+        if IntimateSceneRules.allowsPicture(scene.scene, people: people) { return true }
+        notice = "This scene gets no picture."
+        return false
+    }
+
+    /// What the story knows of a character, for AdultLooks.
+    private func person(_ e: VisualEntry, look: String, at m: StoryMoment?) -> AdultLooks.Person {
+        .init(key: e.key, look: look, voice: e.voice, age: visualGuide.resolved(e, at: m).age)
     }
 
     /// Unnamed members of a kind may be in a scene whenever the scene names the kind: each is painted different
@@ -348,7 +375,13 @@ extension GameSession {
                                                                style: ArtStyleRules.forPainting(paintingStyle))
                 }
             } else {
+                // Checked again: the job may be a repaint, or from before the rule.
+                guard allowsPicture(job.sceneLine, turn: job.turn ?? 0, chapter: job.chapter ?? story.chapter) else { finishArt(job.id); return }
                 prompt = scenePrompt(job.sceneLine, turn: job.turn ?? 0, chapter: job.chapter)
+            }
+            if prompt.kind == .characterSheet, let key = job.key, let e = visualGuide.entry(key), e.kind == "character", let l = prompt.looks.first {
+                let start = e.layers?.first { $0.id == job.layer }?.start
+                prompt.facts = person(e, look: l.look, at: start).facts
             }
             prompt.jobTag = job.tag
             // Painted again after a failed check: a new seed (the PC picks its own each time; the phone uses this one).

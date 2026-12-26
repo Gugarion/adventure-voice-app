@@ -56,7 +56,7 @@ enum CharacterPhotoRules {
         case .bare: (" and outfit", "\(bareFeet(look)) exactly as described, with no footwear of any kind, the same in all three views.", "feet")
         case .unnamed: (", outfit and footwear", "Plain closed boots, drawn the same way in all three views.", "soles")
         }
-        return "The same character shown three times side by side, identical face, hair\(same) in every view, in this order from left to right: a front view facing the viewer; a full side profile facing the right edge of the picture; a back view showing the back of the head and the back of the same outfit, every layer and colour still there from behind. Realistic adult proportions, about eight heads tall, long legs, hands in proportion. \(rule) Each full figure fits inside the frame with empty space above the head and below the \(below). Plain flat even grey background, the same grey everywhere, with no floor, horizon, vignette or shading."
+        return "The same character shown three times side by side, identical face, hair\(same) in every view, in this order from left to right: a front view facing the viewer; a full side profile facing the right edge of the picture; a back view showing the back of the head and the back of the same outfit, every layer and colour still there from behind. \(AdultLooks.sheetProportions(look: look)) \(rule) Each full figure fits inside the frame with empty space above the head and below the \(below). Plain flat even grey background, the same grey everywhere, with no floor, horizon, vignette or shading."
     }
 
     enum Feet { case worn, bare, unnamed }
