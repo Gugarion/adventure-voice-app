@@ -276,7 +276,11 @@ struct CharacterVoiceEditor: View {
                             }
                         }
                     }
-                } label: { Label("Pick a new voice automatically", systemImage: "wand.and.stars") }
+                } label: {
+                    // A menu centres its label; only a setting inside it changes that.
+                    Label("Pick a new voice automatically", systemImage: "wand.and.stars")
+                        .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+                }
             } footer: {
                 Text("Changes are saved for this story right away and used from the next line.")
             }
