@@ -23,6 +23,7 @@ struct ParsedTurn: Hashable {
     var stakes: FateStakes? = nil            // the next move's outcome is in doubt: the app may draw a fate check for it
     var moment: MomentLine? = nil            // how the table answers this turn, as the DM wrote it (MomentRules)
     var questions: [AskLine] = []            // put to named players, each with its own answers; never in the body
+    var hostNotes: [String] = []             // about the app, for the host only: beside the text, never read aloud
 
     /// The whole table got the same options: none written for one player, and no question put to some of them.
     var offersTheTable: Bool {
@@ -79,18 +80,19 @@ struct TurnOption: Codable, Hashable {
 }
 
 enum TurnParser {
-    private enum Line { case text(String, [SpeechMark]), option(Int) }
+    private enum Line { case text(String, [SpeechMark]), note }
 
     /// The turn while it streams in: no speaker tag still being written, and nothing from the first marker on.
     static func live(_ raw: String) -> ParsedTurn {
         var s = raw.components(separatedBy: "[[")[0]
         if let open = s.lastIndex(of: "{"), !s[open...].contains("}") { s = String(s[..<open]) }
-        return parse(s)
+        return parse(s, whole: false)
     }
 
-    static func parse(_ text: String) -> ParsedTurn {
+    static func parse(_ text: String) -> ParsedTurn { parse(text, whole: true) }
+
+    private static func parse(_ text: String, whole isWhole: Bool) -> ParsedTurn {
         var lines: [Line] = []
-        var options: [(letter: String, text: String, raw: String)] = []
         var scene: SceneLine?
         var blocks: [(key: String, options: [(String, String)])] = []
         var owner = OptionOwner()
@@ -101,8 +103,12 @@ enum TurnParser {
         var clock: String?
         var stakes: FateStakes?
 
-        let asides = TurnAsides(withoutOutOfCharacterBrackets(text))
-        for told in asides.lines where !told.isOnlyAside {
+        let asides = TurnAsides(withoutOutOfCharacterBrackets(text, whole: isWhole), whole: isWhole)
+        for told in asides.lines {
+            if told.isOnlyAside {
+                if told.isHostNote { lines.append(.note) }
+                continue
+            }
             let (raw, speech) = SpeechMarks.line(told.text) // {speaker|mood} tags never show
             let line = raw.trimmingCharacters(in: .whitespaces)
             if let key = optionsMarker(line) { blocks.append((key, [])); owner.beginBlock(); continue }
@@ -127,29 +133,33 @@ enum TurnParser {
                 } else if owner.isOwn(letter) {
                     blocks[blocks.count - 1].options.append((letter, optionText))
                 } else {
-                    lines.append(.option(options.count))
-                    options.append((letter, optionText, raw))
+                    lines.append(.text(raw, []))
                 }
                 continue
             }
             lines.append(.text(raw, speech))
         }
-        // The buttons are the last clean A, B, C run. The DM sometimes describes its ideas as a lettered list and
-        // then sums them up as short A) B) C) lines: the long ones stay in the text, the short ones are buttons.
-        // Anything that isn't a clean set (A and B only, say) stays in the text.
-        var chosen: Range<Int>?
-        if options.count >= 3 {
-            for start in stride(from: options.count - 3, through: 0, by: -1)
-            where options[start..<start + 3].map({ $0.letter }) == ["A", "B", "C"] {
-                chosen = start..<start + 3
-                break
+        let listed = lines.map { line -> ChoiceList.Line in
+            switch line {
+            case .text(let t, _): return .told(t)
+            case .note: return .note
             }
         }
-        var bodyLines: [(text: String, speech: [SpeechMark])] = lines.compactMap {
-            switch $0 {
-            case .text(let t, let speech): return (text: t, speech: speech)
-            case .option(let i): return chosen?.contains(i) == true ? nil : (text: options[i].raw, speech: [])
+        let separate = !blocks.isEmpty || call != nil || reconcile != nil || !asides.questions.isEmpty
+        let choices = ChoiceList.read(listed, separate: separate, whole: isWhole)
+        var bodyLines: [(text: String, speech: [SpeechMark])] = []
+        var tookOut = false                                     // what stood here isn't shown, nor are its blank lines
+        for (i, line) in lines.enumerated() {
+            guard case .text(let t, let speech) = line, !choices.chosen.contains(i), !choices.repeated.contains(i) else {
+                tookOut = true
+                continue
             }
+            if t.trimmingCharacters(in: .whitespaces).isEmpty {
+                if tookOut, bodyLines.last?.text.trimmingCharacters(in: .whitespaces).isEmpty != false { continue }
+            } else {
+                tookOut = false
+            }
+            bodyLines.append((text: t, speech: speech))
         }
         var players: [PlayerOptions] = []
         for b in blocks {
@@ -169,19 +179,24 @@ enum TurnParser {
             speech += line.speech.map { SpeechMark(key: $0.key, start: $0.start + at, length: $0.length) }
             at += line.text.utf16.count + 1
         }
-        let buttons = chosen.map { range in options[range].map { TurnOption(letter: $0.letter, text: $0.text) } } ?? []
+        let buttons = choices.chosen.compactMap { i -> String? in
+            guard case .text(let t, _) = lines[i] else { return nil }
+            return ChoiceList.mark(t)?.text
+        }.enumerated().map { TurnOption(letter: ChoiceList.letter($0.offset), text: $0.element) }
         return ParsedTurn(body: body, speech: speech, options: buttons, scene: scene, playerOptions: players, yourCall: call, snap: snap,
                           startsInterviews: interviews, reconcile: reconcile, clock: clock, stakes: stakes, moment: asides.moment,
-                          questions: asides.questions)
+                          questions: asides.questions, hostNotes: asides.hostNotes)
     }
 
     /// Out-of-character replies (session zero, recaps) come wrapped in [square brackets]. The brackets are for the
     /// DM's own bookkeeping; on screen they'd only cling to the first word and the last option ("...Landing]").
-    /// Removes the opening bracket and the one that closes it, leaving [[scene: ...]] lines alone.
-    static func withoutOutOfCharacterBrackets(_ text: String) -> String {
+    /// Removes the opening bracket and the one that closes it, leaving [[scene: ...]] lines and a note to the host
+    /// (TurnAsides) alone. `whole`: false while the turn is still being written.
+    static func withoutOutOfCharacterBrackets(_ text: String, whole: Bool = true) -> String {
         let chars = Array(text)
         guard let first = chars.firstIndex(where: { !$0.isWhitespace }), chars[first] == "[",
-              first + 1 >= chars.count || chars[first + 1] != "[" else { return text }
+              first + 1 >= chars.count || chars[first + 1] != "[",
+              !TurnAsides.mayOpenHostNote(String(chars[first...]), whole: whole) else { return text }
         var depth = 0, i = first + 1, close: Int?
         while i < chars.count {
             if chars[i] == "[" && i + 1 < chars.count && chars[i + 1] == "[" {      // skip a whole [[...]]

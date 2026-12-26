@@ -21,10 +21,10 @@ final class StoryTextTests: XCTestCase {
         XCTAssertEqual(turn.scene, SceneLine(scene: "a dark hall", cast: ["mira", "tal"], place: "great hall"))
     }
 
-    func testIncompleteOptionsStayInTheText() {
+    func testTwoClosingOptionsAreButtonsToo() {
         let turn = TurnParser.parse("Pick one.\nA) Left\nB) Right")
-        XCTAssertTrue(turn.options.isEmpty)
-        XCTAssertEqual(turn.body, "Pick one.\nA) Left\nB) Right")
+        XCTAssertEqual(turn.options.map(\.text), ["Left", "Right"])
+        XCTAssertEqual(turn.body, "Pick one.")
     }
 
     func testIdeasListedTwiceStillGiveButtons() {

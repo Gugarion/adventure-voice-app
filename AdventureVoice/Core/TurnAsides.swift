@@ -2,7 +2,8 @@ import Foundation
 
 /// The lines of a turn the storyteller writes to the app instead of telling them to the table: the moment line
 /// (`[[moment: choice | hidden]]`) and the questions to named players (`[[ask: ben | private | otherwise: you say
-/// nothing]] Do you tell her?` with its own lettered answers).
+/// nothing]] Do you tell her?` with its own lettered answers). And a note to the host about the app, which the
+/// storyteller sometimes writes into the story (`[Note for the host: ...]`): the host sees it beside the text.
 ///
 /// One reading for the screen, the voices and what goes back to the storyteller, because a question can be private:
 /// its words, its answers and even the fact that it was asked may never reach the shared text. So a question's block
@@ -12,6 +13,7 @@ struct TurnAsides {
         case story(String)
         case moment(String)
         case ask(String, AskLine)
+        case hostNote(String)
     }
 
     /// The whole text in order (together with `held`), split into what's told and what isn't.
@@ -19,6 +21,8 @@ struct TurnAsides {
     /// The turn's first moment line; a later one is taken out of the text and ignored.
     private(set) var moment: MomentLine?
     private(set) var questions: [AskLine] = []
+    /// What the notes to the host say.
+    private(set) var hostNotes: [String] = []
     /// While the turn is still being written: the end of it that may yet turn out to be one of these lines.
     private(set) var held = ""
 
@@ -38,7 +42,26 @@ struct TurnAsides {
         func tell(upTo end: Int) {
             if end > from { pieces.append(.story(Self.string(s[from..<end]))) }
         }
-        while let open = Self.brackets(in: s, from: at) {
+        while let open = s[at...].firstIndex(of: "[") {
+            switch Self.hostNote(in: s, from: open, whole: whole) {
+            case .unsure:
+                tell(upTo: open)
+                held = Self.string(s[open...])
+                return
+            case .note(let words, let end):
+                tell(upTo: open)
+                pieces.append(.hostNote(Self.string(s[open..<end])))
+                if !words.isEmpty { hostNotes.append(words) }
+                from = end
+                at = end
+                continue
+            case .other:
+                break
+            }
+            guard open + 1 < s.count, s[open + 1] == "[" else {
+                at = open + 1
+                continue
+            }
             let word = Self.wordStart(in: s, after: open)
             let end: Int?
             switch Self.kind(of: s[word...], whole: whole) {
@@ -86,8 +109,10 @@ struct TurnAsides {
         var aside = ""
         /// The question that starts on it.
         var question: AskLine?
-        /// Whether a moment line or a question touches it.
+        /// Whether a moment line, a question or a note to the host touches it.
         var taken = false
+        /// Whether a note to the host does.
+        var isHostNote = false
 
         /// Nothing on it is told: at most the markdown or the speaker tag around the brackets.
         var isOnlyAside: Bool {
@@ -110,12 +135,73 @@ struct TurnAsides {
                 add(s) { $0.text += $1 }
             case .moment(let s):
                 add(s) { $0.aside += $1; $0.taken = true }
+            case .hostNote(let s):
+                add(s) { $0.aside += $1; $0.taken = true; $0.isHostNote = true }
             case .ask(let s, let question):
                 if out[out.count - 1].question == nil { out[out.count - 1].question = question }
                 add(s) { $0.aside += $1; $0.taken = true }
             }
         }
         return out
+    }
+
+    // MARK: Notes to the host
+
+    private enum HostNote { case other, unsure, note(String, end: Int) }
+
+    private static let hostNoteNames = ["note for the host", "note to the host", "note for host", "note to host",
+                                        "notes for the host", "notes to the host", "note for you as the host",
+                                        "message for the host", "message to the host", "reminder for the host",
+                                        "reminder to the host", "heads-up for the host", "heads up for the host",
+                                        "host note", "app note", "note about the app", "note from the app"]
+
+    /// A note named as one for the host, then a colon or a dash: "[Note to the host of the inn: ...]" is the story's.
+    /// It ends with its bracket, or, left open, with its paragraph.
+    private static func hostNote(in s: [Unicode.Scalar], from open: Int, whole: Bool) -> HostNote {
+        let marks = "*_` ".unicodeScalars
+        var i = open, brackets = 0
+        while i < s.count, s[i] == "[" || marks.contains(s[i]) {
+            if s[i] == "[" { brackets += 1 }
+            i += 1
+        }
+        let start = string(s[i..<min(s.count, i + 48)]).lowercased()
+        if !whole, hostNoteNames.contains(where: { $0.hasPrefix(start) }) { return .unsure }
+        guard let name = hostNoteNames.first(where: { start.hasPrefix($0) }) else { return .other }
+        i += name.unicodeScalars.count
+        while i < s.count, marks.contains(s[i]) { i += 1 }
+        guard i < s.count else { return whole ? .other : .unsure }
+        guard ":,—–-".unicodeScalars.contains(s[i]) else { return .other }
+        let words = i + 1
+        i = words
+        var depth = 0
+        while i < s.count {
+            if s[i] == "[" { depth += 1 }
+            if s[i] == "]" {
+                if depth == 0 {
+                    var end = i
+                    while end < s.count, end - i < brackets, s[end] == "]" { end += 1 }
+                    if !whole, end == s.count, end - i < brackets { return .unsure }
+                    return .note(hostWords(s[words..<i]), end: end)
+                }
+                depth -= 1
+            }
+            if s[i] == "\n", let next = s[(i + 1)...].first(where: { $0 == "\n" || !isBlank($0) }), next == "\n" {
+                return .note(hostWords(s[words..<i]), end: i)
+            }
+            i += 1
+        }
+        return whole ? .note(hostWords(s[words...]), end: s.count) : .unsure
+    }
+
+    private static func hostWords(_ s: ArraySlice<Unicode.Scalar>) -> String {
+        let words = OptionLine.clean(string(s).split(whereSeparator: \.isWhitespace).joined(separator: " "))
+        return words.prefix(1).uppercased() + words.dropFirst()
+    }
+
+    /// Whether a text starts with a note to the host, or, still being written, may yet.
+    static func mayOpenHostNote(_ text: String, whole: Bool) -> Bool {
+        if case .other = hostNote(in: Array(text.unicodeScalars), from: 0, whole: whole) { return false }
+        return true
     }
 
     // MARK: Finding them

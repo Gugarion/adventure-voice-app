@@ -20,6 +20,9 @@ final class GameSession: ObservableObject {
         var fate: FateOutcome?         // the fate check drawn for this move, shown with it
         var notes: [String] = []       // the DM's short out-of-turn answers to Apply now, shown under the turn
         var setup = false              // part of session zero (SessionZero), folded away once the story begins
+
+        /// What stands under the turn on the host's phone: `notes`, and what the storyteller wrote to the host.
+        var hostSees: [String] { notes + (parsed?.hostNotes ?? []) }
     }
 
     @Published var story: StoryMeta
@@ -999,11 +1002,13 @@ final class GameSession: ObservableObject {
         return out
 
         func addEntry(_ m: DMMessage, index: Int, setup: Bool) {
-            var text = m.texts
+            let said = m.texts
                 .filter { !$0.hasPrefix("[[party]]") && !$0.hasPrefix("[[host note]]") && !$0.hasPrefix("[[app]]") && !TableRules.isNote($0)
                           && !$0.hasPrefix("[[player correction]]")
                           && !FateCheck.isNote($0) && !$0.hasPrefix(ContextBuilder.recallTag) }   // hidden notes
-                .joined(separator: "\n")
+            // Session zero may describe ideas at length and then sum them up, so nothing goes there.
+            var text = m.role == .dm && !setup ? said.dropFirst().reduce(said.first ?? "") { ChoiceList.joined($0, $1) }
+                                               : said.joined(separator: "\n")
             if m.role == .dm, var a = applying {
                 if !text.isEmpty {
                     a.reply += (a.reply.isEmpty ? "" : "\n") + text
@@ -1028,7 +1033,7 @@ final class GameSession: ObservableObject {
                 let newTurn = afterSecretMove
                 afterSecretMove = false
                 if !newTurn, let last = out.last, last.role == .dm, last.setup == setup {       // same DM turn, split by a tool call
-                    let merged = last.text + "\n" + text
+                    let merged = setup ? last.text + "\n" + text : ChoiceList.joined(last.text, text)
                     out[out.count - 1].text = merged
                     out[out.count - 1].parsed = TurnParser.parse(merged)
                 } else if !newTurn, let last = out.last, last.role == .dm, last.setup {
