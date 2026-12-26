@@ -199,9 +199,10 @@ enum PictureCheckRules {
     /// background is measured, not guessed, and every scene painted from the sheet would copy it. `person`: only a
     /// person's sheet is edited, since an edit can change an animal's body. `mended`: its background was edited. Once
     /// that is plain it stays, writing or not: painting it anew would bring the scenery back. `faulty`: something is
-    /// wrong with the figure itself. No edit mends that, so it's painted anew, and never kept.
+    /// wrong with the figure itself. No edit mends that, so it's painted anew; the last try is kept, since the look
+    /// for faults is sometimes wrong too.
     static func outcome(writing: Bool, uneven: Bool, faulty: Bool = false, done: Int, plate: Bool, person: Bool, mended: Bool = false) -> Outcome {
-        if faulty { return done < repaints ? .repaint : .giveUp }
+        if faulty, done < repaints { return .repaint }
         guard writing || uneven else { return .keep }
         if mended, !uneven { return .keep }
         if done < repaints { return uneven && person ? .edit : .repaint }

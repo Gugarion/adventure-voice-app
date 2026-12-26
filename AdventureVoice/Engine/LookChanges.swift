@@ -38,8 +38,9 @@ extension VisualEntry {
         var open = Set(old?.guessed ?? [])
         if !sameWords { open.formIntersection(kept.map(\.key)) }
         // An adult's age that turns up later, on someone who had none or was a child, is nobody's statement until the
-        // player confirms it, and one the app guessed stays so whatever is sent for it.
-        if let old, old.guessed?.contains("age") == true || (!old.saysAdult(old.look, clock) && saysAdult(words, clock)) { open.insert("age") }
+        // player confirms it, and one the app guessed stays so whatever is sent for it. A new year of birth counts even
+        // while the story has no clock to make an age of it.
+        if let old, old.guessed?.contains("age") == true || (!old.saysAdult(old.look, clock) && (saysAdult(words, clock) || (born != nil && born != old.born))) { open.insert("age") }
         let adult = AdultLooks.isKnownAdult(.init(key: key, look: words, voice: voice, age: age(by: clock), ageGuessed: open.contains("age") || ageHidden == true))
         if !adult {
             list.removeAll { t in
@@ -51,6 +52,7 @@ extension VisualEntry {
         if old == nil {
             let new = BodyFacts.missing(traits: list, look: words, voice: voice, key: key, isMember: species != nil,
                                         hasBorn: born != nil, bornAge: age(by: clock), knownAdult: adult)
+                .filter { $0.key != "age" || !refused.contains("age") }     // "ancient" was meant as something
             list += new
             open.formUnion(new.map(\.key))
         }
@@ -72,7 +74,6 @@ extension VisualEntry {
     private func age(by clock: StoryClock?) -> Int? {
         DossierRules.age(born: born, clock: clock, chapter: firstMet?.chapter ?? 1)
     }
-    private var statesAdult: Bool { saysAge && AdultLooks.facts(look: look, voice: voice).stage == .adult }
     private var saysAge: Bool { born != nil || AdultLooks.ageIsKnown(.init(key: key, look: look, voice: voice)) }
 
     /// Without what the app guessed, for comparing what was really said. The age stays: a shared file's is marked too,
@@ -97,7 +98,7 @@ extension VisualEntry {
 
     /// The universe's version of a look: what nobody stated in it gives way to what this story has, a hidden age stays
     /// hidden, and its age counts as stated only when this story already had an adult's.
-    mutating func keepBody(of mine: VisualEntry) {
+    mutating func keepBody(of mine: VisualEntry, clock: StoryClock?) {
         ageHidden = mine.ageHidden
         guard kind == "character" else { return }
         let g = guessed ?? []
@@ -105,8 +106,9 @@ extension VisualEntry {
         let keys = Set(own.map(\.key))
         if !own.isEmpty { setAnchor(traits: anchorTraits.filter { !keys.contains($0.key) } + own) }
         var open = Set(g).subtracting(keys).union(keys.filter { mine.guessed?.contains($0) == true })
-        if statesAdult {
-            if mine.statesAdult, mine.guessed?.contains("age") != true { open.remove("age") } else { open.insert("age") }
+        let had = mine.saysAdult(mine.look, clock)
+        if saysAdult(look, clock) || (born != nil && born != mine.born && !had) {
+            if had, mine.guessed?.contains("age") != true { open.remove("age") } else { open.insert("age") }
         }
         if !open.isEmpty || guessed != nil || mine.guessed != nil { guessed = BodyFacts.keys.filter(open.contains) }
         if let c = mine.traits?.first(where: { $0.key == "chest" }), !anchorTraits.contains(where: { $0.key == "chest" }) { traits = anchorTraits + [c] }

@@ -49,6 +49,19 @@ struct ImagePrompt {
     var words: String? = nil
     /// The picture's size on the PC when it isn't the kind's usual one (a plate: PlateRules.size).
     var size: (width: Int, height: Int)? = nil
+    /// For a sheet of someone who isn't a known adult: nothing in its words speaks of their figure, whichever way
+    /// the words came in (their look, a change to it, their kind, a fix the player typed).
+    mutating func keepBodyPlain() {
+        looks = looks.map { ($0.name, BodyFacts.plain($0.look)) }
+        kindLook = kindLook.map(BodyFacts.plain)
+        mustShow = mustShow.map(BodyFacts.plain)
+        fixEdit = fixEdit.map(BodyFacts.plain)
+        if case .swap(let changes)? = layerSheet {
+            let kept = changes.compactMap(BodyFacts.plainChange)
+            layerSheet = kept.isEmpty ? .restated : .swap(kept)
+        }
+    }
+
     struct SecondPass {
         var reference: CGImage      // their front view
         var name: String

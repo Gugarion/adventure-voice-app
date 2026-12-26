@@ -147,18 +147,20 @@ enum BodyFacts {
         }
         let sizes = "(?:" + size + #"[\s,-]+)+"#
         // Not a chest of coins, a chest strap or a marble bust.
-        let part = #"(?:chest|bust|breast)s?(?![\w-])(?!\s+(?:of\s+\w|straps?\b|plates?\b|pockets?\b|pieces?\b|harness|guards?\b|armou?r\b))"#
+        let part = #"(?:chest|bust|breast)s?(?![\w-])(?!\s+(?:of\s+\w|straps?\b|plates?\b|pockets?\b|pieces?\b|harness|guards?\b|armou?r\b|wounds?\b|scars?\b|pains?\b|cold\b|full\s+of\b))"#
         let whose = #"(?:(?:an?|the|her|his|their)\s+)?"#
-        // "Under a tight bodice", "painted with runes" go with it.
-        let how = #"(?:\s+(?:(?:is|are)\s+)?(?:under|beneath|in|inside|behind|above|straining|pushed|pushing|pressed|pressing|filling|spilling|painted|covered|marked|visible|showing)\b[^,.;]*)?"#
+        // "Straining at her bodice", "painted with runes" go with it.
+        let how = #"(?:\s+(?:(?:is|are)\s+)?(?:behind|above|straining|pushed|pushing|pressed|pressing|filling|spilling|painted|covered|marked|visible|showing)\b[^,.;]*)?"#
         // A chest that someone carries or stands by is a box: its name is hidden from the rules below.
         let box = "\u{E000}"
-        var out = swap(#"\b((?:carr(?:y|ies|ying)|hold(?:s|ing)?|hugg?(?:s|ing)|lift(?:s|ing)?|drag(?:s|ging)?|open(?:s|ing)?|guard(?:s|ing)?|haul(?:s|ing)?|beside|near|behind|on|atop)\s+(?:an?|the|one|two)\s+(?:(?:very|small|large|big|huge|heavy|flat|tiny|broad|wide|round|old|locked|iron|wooden|oak)\s+){0,3})chest\b"#,
+        var out = swap(#"\b((?:carr(?:y|ies|ying)|hold(?:s|ing)?|hugg?(?:s|ing)|lift(?:s|ing)?|drag(?:s|ging)?|pull(?:s|ing)?|push(?:es|ing)?|open(?:s|ing)?|guard(?:s|ing)?|haul(?:s|ing)?|beside|near|behind|on|atop)\s+(?:an?|the|one|two)\s+(?:(?:very|small|large|big|huge|heavy|flat|tiny|broad|wide|round|old|locked|iron|wooden|oak)\s+){0,3})chest\b"#,
                        "$1" + box, look)
         out = swap(#"\bfitness:\s*[\w ]+\.?"#, "", out)
         // "Chest size: full", "her chest is large", "his chest bare"
-        out = swap("\\b" + whose + #"(?:chest|bust|breasts?)(?:[\s_-]*size)?\s*(?::|\bis\b|\bare\b)\s*"# + size + #"(?:(?:[\s,-]+|\s+and\s+)"# + size + #")*\b"#, "", out)
+        out = swap("\\b" + whose + #"(?:chest|bust|breasts?)(?:[\s_-]*size)?\s*(?::|\bis\b|\bare\b)\s*(?:(?:still|yet|already|quite|rather)\s+)?"# + size + #"(?:(?:[\s,-]+|\s+and\s+)"# + size + #")*\b"#, "", out)
         out = swap(#"\b(?:her|his|their)\s+(?:chest|bust)\s+(?:left\s+)?(?:bare|exposed|uncovered)\b"#, "", out)
+        // "With a flat chest under a tight red uniform" keeps the red uniform.
+        out = swap(#"(?:\s*\b(?:with|and|has|having))?(?:\s*\b(?:an?|the|her|his|their))?\s*\b"# + sizes + part + #"\s+(?:(?:is|are)\s+)?(?:under|beneath|inside|in)\s+((?:an?|the|her|his|their)\s+)?(?:(?:tight|tight-fitting|skin-tight|snug|clinging|low-cut|sheer|revealing|thin),?\s+)*"#, " in $1", out)
         // "With a small chest and red hair" keeps the hair.
         out = swap(#"\b(with|has|having)\s+"# + whose + sizes + part + how + #"\s+and\s+"#, "$1 ", out)
         out = swap(#"(?:\s*\b(?:with|and|has|having|over|showing(?:\s+off)?|revealing|baring))?(?:\s*\b(?:an?|the|her|his|their))?\s*\b"# + sizes + part + how, "", out)
@@ -173,10 +175,17 @@ enum BodyFacts {
         return swap(#"[ \t]{2,}"#, " ", out).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private static let size = #"(?:very|full|fuller|large|larger|big|huge|heavy|ample|small|tiny|modest|flat|average|round|rounded|generous|bare|exposed|uncovered|deep|soft|firm|perky|shapely|swelling|budding|developing|(?:well[\s-])?developed|broad|wide|narrow|smooth|muscular|feminine|womanly)"#
+    /// One changed trait ("build: curvy") the same way, or nil when nothing of it may be said.
+    static func plainChange(_ change: String) -> String? {
+        if let colon = change.firstIndex(of: ":"), adultOnly.contains(name(String(change[..<colon]).lowercased())) { return nil }
+        let text = plain(change)
+        return text.isEmpty || text.hasSuffix(":") ? nil : text
+    }
+
+    private static let size = #"(?:very|full|fuller|large|larger|big|huge|heavy|ample|small|tiny|modest|flat|average|round|rounded|generous|bare|exposed|uncovered|deep|soft|firm|perky|shapely|swelling|budding|developing|(?:well[\s-])?developed|broad|wide|narrow|smooth|muscular|feminine|womanly|petite|slight|slim|ripe|pert|curvy|shapeless)"#
 
     /// Words that are only said of a body.
-    private static let figure = #"\b(?:breasts|bosom(?:y|ed)?|busty|cleavage|buxom|curvaceous|voluptuous|hourglass\s+(?:figure|shape|body|build|waist|curves)|curvy(?!\s+(?:swords?|blades?|daggers?|kni(?:fe|ves)|horns?|staff|lines?))|(?:feminine|womanly|full|ample|soft|generous|her)\s+curves|bare\s+(?:skin|midriff|thighs?)|(?:[a-z]+[\s-])?(?:chest|bust|breast)ed(?![\s-]+(?:coat|jacket|suit|doublet|waistcoat|vest|uniform|tunic|blazer)))\b"#
+    private static let figure = #"\b(?:breasts|topless|shirtless|naked|nude|(?:wide|broad|narrow|full|round|rounded|shapely|curvy|thick|soft|swaying|womanly|feminine)\s+(?:hips|thighs|buttocks|bottom)|[a-h]{1,2}[\s-]cups?|bosom(?:y|ed)?|busty|cleavage|buxom|curvaceous|voluptuous|hourglass\s+(?:figure|shape|body|build|waist|curves)|curvy(?!\s+(?:swords?|blades?|daggers?|kni(?:fe|ves)|horns?|staff|lines?))|(?:feminine|womanly|full|ample|soft|generous|her)\s+curves|bare\s+(?:skin|midriff|thighs?)|(?:[a-z]+[\s-])?(?:chest|bust|breast)ed(?![\s-]+(?:coat|jacket|suit|doublet|waistcoat|vest|uniform|tunic|blazer)))\b"#
 
     // MARK: What a text already says
 

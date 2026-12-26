@@ -388,7 +388,9 @@ extension GameSession {
             }
             if prompt.kind == .characterSheet, let key = job.key, let e = visualGuide.entry(key), e.kind == "character", let l = prompt.looks.first {
                 let start = e.layers?.first { $0.id == job.layer }?.start ?? e.firstMet ?? StoryMoment(chapter: 1)
-                prompt.facts = person(e, look: l.look, at: start).facts
+                let who = person(e, look: l.look, at: start)
+                prompt.facts = who.facts
+                if !AdultLooks.isKnownAdult(who) { prompt.keepBodyPlain() }
             }
             prompt.jobTag = job.tag
             // Painted again after a failed check: a new seed (the PC picks its own each time; the phone uses this one).
@@ -629,8 +631,9 @@ extension GameSession {
             : false
         guard let now = artJobs.first(where: { $0.id == job.id }) else { return true }
         let first = rejectedSheets[job.id]
-        // Only a sheet that would be kept is looked at for faults: the check takes the PC's graphics card for a while.
-        let faulty = sheetFate(now, writing: writing, uneven: uneven, mended: first != nil) == .keep
+        // Only a sheet that would be kept is looked at for faults, and not the last try, which stays either way: the
+        // check takes the PC's graphics card for a while.
+        let faulty = (now.repaints ?? 0) < PictureCheckRules.repaints && sheetFate(now, writing: writing, uneven: uneven, mended: first != nil) == .keep
             ? await hasFaults(job, by: painter) : false
         guard let i = artJobs.firstIndex(where: { $0.id == job.id }) else { return true }
         switch sheetFate(artJobs[i], writing: writing, uneven: uneven, faulty: faulty, mended: first != nil) {
@@ -699,7 +702,7 @@ extension GameSession {
 
     /// A sheet that failed the check, as long as the check applies: the PC paints, and it's switched on.
     func sheetFailed(_ key: String, layer: String? = nil) -> Bool {
-        canMakeSheets && onPC && (phoneSettings.checkSheets || phoneSettings.checkFaults) && failedSheet(key, layer: layer) != nil
+        canMakeSheets && onPC && phoneSettings.checkSheets && failedSheet(key, layer: layer) != nil
     }
 
     /// What a look's row says when its own sheet failed the check, or the sheet of one of its changes.

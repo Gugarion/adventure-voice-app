@@ -169,12 +169,12 @@ enum CanonRules {
 
     /// The universe's version of a look with this story's own parts kept: first met, reaction faces, a player's
     /// photo and the changes begun in play.
-    static func adopt(_ theirs: VisualEntry, keeping mine: VisualEntry?) -> VisualEntry {
+    static func adopt(_ theirs: VisualEntry, keeping mine: VisualEntry?, clock: StoryClock?) -> VisualEntry {
         guard let mine else { return theirs }
         var e = theirs
         e.firstMet = mine.firstMet
         e.face = mine.face ?? theirs.face
-        e.keepBody(of: mine)
+        e.keepBody(of: mine, clock: clock)
         e.photo = mine.photo
         let own = (mine.layers ?? []).filter { $0.world != true }
         let layers = (canonLayers(theirs.layers) ?? []) + own
@@ -253,7 +253,7 @@ enum CanonRules {
         let theirLooks = lookIndex(theirs.looks, comparable: false)
         var looks = mine.looks.entries.map { e -> VisualEntry in
             guard take.contains(Area.look.rawValue + ":" + e.key), let t = theirLooks[e.key] else { return e }
-            return adopt(t, keeping: e)
+            return adopt(t, keeping: e, clock: mine.looks.clock)
         }
         let haveKeys = Set(looks.map(\.key))
         looks += theirs.looks.entries.filter { !haveKeys.contains($0.key) && take.contains(Area.look.rawValue + ":" + $0.key) }

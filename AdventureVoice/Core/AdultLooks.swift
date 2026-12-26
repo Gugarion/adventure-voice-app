@@ -87,11 +87,18 @@ enum AdultLooks {
         p.facts.age != nil || has(decade + #"|\b(?:middle-aged|elderly)\b"#, p.look) || p.voice.map { has(anyDecade + #"|\b(?:middle-aged|elderly)\b"#, $0) } == true
     }
 
-    /// "An old woman", "an ancient sailor", "a grandmother": no number, but nobody of thirty. Not "a man of 30 with his
-    /// old father", "an old coat" or "19 years old. Woman."
+    /// "An old, bearded man", "a woman, very old, in grey", "a grandmother", "a village elder": no number, but nobody of
+    /// thirty. Only the first person named counts, so not "a man beside an old woman", nor "19 years old. Woman."
     static func readsOld(_ look: String) -> Bool {
-        has(#"(?:^|[.,;:(]\s*|\b(?:an?|the|this|that|is|very)\s+)(?:(?!(?:with|and|of|in|on|who|her|his|their|by|to|from|beside|years?)\b)[\w'’-]+\s+){0,3}?(?:(?:old|aged(?!\s*:?\s*\d)|ageing|aging|ancient|wizened)\s+(?:(?!(?:with|and|of|in|on|who|her|his|their|by|to|from|beside)\b)[\w-]+\s+){0,2}(?:"#
-            + people + #")|crone|hag|granny|grandma|grandpa|grandmother|grandfather)\b(?!['’]s)"#, look)
+        let elder = #"crone|hag|granny|grandma|grandpa|grandmother|grandfather|elder(?!\s+(?:sister|brother|son|daughter|sibling|tree|wood|berr\w+)\b)"#
+        guard let first = look.range(of: #"\b(?:"# + people + "|" + elder + #")\b(?!['’]s)"#, options: [.regularExpression, .caseInsensitive]) else { return false }
+        let old = #"(?:old|aged(?!\s*:?\s*\d)|ageing|aging|ancient|wizened)"#
+        if has(#"^(?:"# + elder + #")$"#, String(look[first])) { return true }
+        // The words right in front of them, as far as they belong to them, or right after: ", very old,".
+        let front = String(look[..<first.lowerBound].suffix(80)), after = String(look[first.upperBound...].prefix(40))
+        return has(#"(?:^|[.;:(]\s*|\b(?:an?|the|this|that|is|very)\s+|,\s*)"# + old + #"(?:,?\s+(?!(?:with|and|of|in|on|who|her|his|their|by|to|from|beside)\b)[\w-]+){0,3},?\s+$"#, front)
+            || has(#"\b(?:an?|the|this|that)\s+(?:(?!(?:with|of|in|on|who|her|his|their|by|to|from|beside|years?)\b)[\w'’-]+,?\s+){1,3}"# + old + #"(?:,?\s+(?!(?:with|of|in|on|who|her|his|their|by|to|from|beside)\b)[\w-]+){0,2},?\s+$"#, front)
+            || has(#"^,?\s*(?:is\s+|who\s+is\s+)?(?:(?:very|quite|extremely)\s+)?"# + old + #"\s*(?:[,.;]|$)"#, after)
     }
 
     /// Surely an adult: someone stated an age of 18 or more, and nothing in the look is childlike.

@@ -39,14 +39,14 @@ final class SheetCheckRulesTests: XCTestCase {
         XCTAssertEqual(SheetCheckRules.answer(nil), .unchecked)
     }
 
-    func testAFaultySheetIsPaintedAnewTwiceAndThenNotKept() {
+    func testAFaultySheetIsPaintedAnewTwiceAndThenKept() {
         for mended in [false, true] {
             func after(_ done: Int) -> PictureCheckRules.Outcome {
                 PictureCheckRules.outcome(writing: false, uneven: false, faulty: true, done: done, plate: false, person: true, mended: mended)
             }
             XCTAssertEqual(after(0), .repaint)
             XCTAssertEqual(after(1), .repaint, "an edit doesn't mend a body")
-            XCTAssertEqual(after(2), .giveUp)
+            XCTAssertEqual(after(2), .keep, "the look for faults may be wrong as well")
         }
     }
 

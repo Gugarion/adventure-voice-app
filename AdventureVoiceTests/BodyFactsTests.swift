@@ -207,14 +207,52 @@ final class BodyFactsTests: XCTestCase {
         XCTAssertTrue(AdultLooks.isKnownAdult(guide.person(e, look: "A woman, red hair.", at: nil)))
     }
 
+    func testANewYearOfBirthProvesNothingOnceTheClockIsSet() {
+        let old = entry("odile", "A woman, red hair")
+        var e = old
+        e.born = 1000
+        _ = e.settleBody(after: old, clock: nil)
+        var guide = VisualGuide(entries: [e])
+        guide.clock = StoryClock(years: ["1": 1030])
+        XCTAssertFalse(AdultLooks.isKnownAdult(guide.person(e, look: e.look, at: nil)))
+        // Stated from the start, it does.
+        var stated = old
+        stated.born = 1000
+        _ = stated.settleBody(after: nil, clock: nil)
+        XCTAssertTrue(AdultLooks.isKnownAdult(guide.person(stated, look: stated.look, at: nil)))
+    }
+
+    func testAnotherVersionOfAChildIsNoAdult() {
+        var mine = entry("odile", "A woman, red hair")
+        mine.born = 1000
+        let clock = StoryClock(years: ["1": 1015])
+        for born in [nil, 980] as [Int?] {
+            var theirs = entry("odile", born == nil ? "A woman of 30, red hair" : "A woman, black hair")
+            theirs.born = born
+            let e = CanonRules.adopt(theirs, keeping: mine, clock: clock)
+            XCTAssertEqual(e.guessed?.contains("age"), true)
+            var guide = VisualGuide(entries: [e])
+            guide.clock = clock
+            XCTAssertFalse(AdultLooks.isKnownAdult(guide.person(e, look: e.look, at: nil)))
+        }
+        // An adult by the clock stays one.
+        let grown = StoryClock(years: ["1": 1030])
+        var same = mine
+        same.setAnchor("A woman, black hair")
+        XCTAssertNil(CanonRules.adopt(same, keeping: mine, clock: grown).guessed)
+    }
+
     func testTheOldArentGuessedYoung() {
-        for look in ["An old woman with a stoop", "A tall, ancient man in grey", "The old fisherwoman", "Old man, white beard"] {
+        for look in ["An old woman with a stoop", "A tall, ancient man in grey", "The old fisherwoman", "Old man, white beard",
+                     "An old, bearded man", "A woman, very old, in grey", "A village elder in grey", "A stooped old woman beside a girl"] {
             let age = value("age", saved(entry("marl", look))).flatMap { Int($0.prefix(2)) } ?? 0
             XCTAssertGreaterThan(age, 65, look)
         }
-        for look in ["A woman in an old coat", "A man with his old father's sword", "A woman beside an old oak", "19 years old. Woman."] {
+        for look in ["A woman in an old coat", "A man with his old father's sword", "A woman beside an old oak", "19 years old. Woman.",
+                     "A man beside an old woman", "A tall woman who guards an old wizard", "A woman and her elder sister"] {
             XCTAssertFalse(AdultLooks.readsOld(look), look)
         }
+        XCTAssertNil(value("age", saved(entry("marl", traits: ["age": "ancient", "gender": "woman"]))), "a refused age isn't replaced by a guess")
         let guessed = saved(entry("marl", "A woman with red hair"))
         XCTAssertNil(value("age", corrected(guessed, ["look": "An old woman with a stoop"]).entry), "a guessed thirty doesn't stay beside it")
     }
@@ -292,16 +330,22 @@ final class BodyFactsTests: XCTestCase {
         XCTAssertEqual(BodyFacts.plain("A boy of ten. Fitness: fit. Red hair."), "A boy of ten. Red hair.")
         for (look, plain) in [
             ("A girl of 16. Slim build, a large bust, red hair.", "A girl of 16. Slim build, red hair."),
-            ("A girl of 14 with a full bust under a tight bodice, red hair.", "A girl of 14, red hair."),
+            ("A girl of 14 with a full bust under a tight bodice, red hair.", "A girl of 14 in a bodice, red hair."),
             ("A boy of 14, bare chest painted with runes, red hair.", "A boy of 14, red hair."),
             ("A girl of 15 with a large, firm bust and red hair.", "A girl of 15 with red hair."),
             ("A girl of 15 has small breasts.", "A girl of 15."),
             ("A girl of 15. Her chest is flat and her hair is red.", "A girl of 15. and her hair is red."),
             ("A flat-chested girl of 15.", "girl of 15."),
+            ("A girl of 14 with a flat chest in a red school uniform.", "A girl of 14 in a red school uniform."),
+            ("A girl of 14 with a petite bust, red hair.", "A girl of 14, red hair."),
+            ("A girl of 14. Her chest is still flat.", "A girl of 14."),
+            ("A girl of 14, wide hips, thick thighs, red hair.", "A girl of 14, red hair."),
+            ("A topless boy of 14, C-cup, red hair.", "boy of 14, red hair."),
         ] {
             XCTAssertEqual(BodyFacts.plain(look), plain)
         }
-        for same in ["a boy carrying a small chest, red hair", "a girl sitting on a large wooden chest", "a boy in a double-breasted coat",
+        XCTAssertEqual(["chest: full", "fitness: very fit", "build: curvy build", "hair: red"].compactMap(BodyFacts.plainChange), ["hair: red"])
+        for same in ["a boy pulling a heavy chest", "a boy with a deep chest wound", "a boy with a large chest full of coins", "a boy carrying a small chest, red hair", "a girl sitting on a large wooden chest", "a boy in a double-breasted coat",
                      "a girl with a small chest pocket on her shirt", "a boy carrying a small chest of coins", "a girl with a small chest of coins", "a boy beside a marble bust", "a girl with an hourglass pendant",
                      "A guard in a steel breastplate, a leather chest strap", "a robin with a red breast", "a curved sword at the belt", "an old oak chest"] {
             XCTAssertEqual(BodyFacts.plain(same), same)
@@ -356,7 +400,7 @@ final class BodyFactsTests: XCTestCase {
                      entry("odile", traits: ["age": "15 years old"])] {
             var theirs = entry("odile", traits: ["age": "30 years old", "hair": "black hair"], voice: "female, 30s")
             theirs.fromElsewhere()
-            XCTAssertFalse(isAdult(CanonRules.adopt(theirs, keeping: mine)), mine.look)
+            XCTAssertFalse(isAdult(CanonRules.adopt(theirs, keeping: mine, clock: nil)), mine.look)
         }
     }
 
@@ -397,7 +441,7 @@ final class BodyFactsTests: XCTestCase {
         let mine = entry("odile", traits: ["age": "30 years old", "height": "160 cm tall", "hair": "red hair"])
         var theirs = entry("odile", traits: ["age": "24 years old", "height": "171 cm tall", "hair": "black hair"])
         theirs.guessed = ["age", "height"]
-        let e = CanonRules.adopt(theirs, keeping: mine)
+        let e = CanonRules.adopt(theirs, keeping: mine, clock: nil)
         XCTAssertEqual(value("hair", e), "black hair")
         XCTAssertEqual(value("age", e), "30 years old")
         XCTAssertEqual(value("height", e), "160 cm tall")
