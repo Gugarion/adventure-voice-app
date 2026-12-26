@@ -753,6 +753,8 @@ struct LibraryInfo: Codable, Hashable {
     var installed = Date()
     /// Only in a seed that was saved from a story here (Engine/StartingPoint.swift).
     var start: StartingPoint? = nil
+    /// True when only starting points were saved so far, and nothing was ever shared from here.
+    var unshared: Bool? = nil
 }
 
 extension StoryStore {

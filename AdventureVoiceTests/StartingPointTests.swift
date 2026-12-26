@@ -163,20 +163,29 @@ final class StartingPointTests: XCTestCase {
         XCTAssertTrue(store.universeUpdateWaiting(for: early))
         XCTAssertFalse(store.universeUpdateWaiting(for: own), "a story with a world of its own isn't nagged")
         XCTAssertEqual(store.savedPlanting(for: early)?.universeVersion, first, "no story is changed by it")
+
+        // A step back to before an update takes the number away (GameSession.steppedBack): it's offered again.
+        var planting = try XCTUnwrap(store.savedPlanting(for: early))
+        planting.universeVersion = nil
+        store.savePlanting(planting, for: early)
+        XCTAssertTrue(store.universeUpdateWaiting(for: early))
     }
 
     func testAShareInBetweenLeavesTheStartingPointAloneAndNeverSharesItsNumber() throws {
         let s = played()
         try save(s)
         let first = try XCTUnwrap(store.seedNumber(u))
+        XCTAssertEqual(store.libraryInfo(for: u)?.unshared, true, "nothing was shared yet")
         let shared = try UniverseLibrary.export(story: s, store: store, options: options(s))
         store.markExported(shared.manifest, from: s)
         XCTAssertEqual(shared.manifest.version, first + 1)
+        XCTAssertEqual(store.libraryInfo(for: u)?.unshared, nil)
         XCTAssertEqual(store.seedNumber(u), first)
         XCTAssertFalse(store.universeUpdateWaiting(for: s))
         XCTAssertTrue(store.isMadeHere(u))
         try save(s)
         XCTAssertEqual(store.seedNumber(u), first + 2)
+        XCTAssertNil(store.libraryInfo(for: u)?.unshared, "it was shared before")
     }
 
     func testStoppedAnywhereItLeavesTheOldOrTheNew() throws {
@@ -263,6 +272,23 @@ final class StartingPointTests: XCTestCase {
         XCTAssertFalse(plan.all.contains { $0.name == "Wren Dovey" || $0.name == "The Quiet Hand" })
     }
 
+    /// Someone the table thinks alive has died: the list of what's gone mustn't tell.
+    func testADeathTheTableHasntHeardOfDoesntShow() throws {
+        let s = played()
+        try save(s)
+        var world = store.world(for: s)
+        let i = try XCTUnwrap(world.entries.firstIndex { $0.id == "mill" })
+        world.entries[i].status = .gone
+        world.entries[i].seenStatus = .active
+        store.saveWorld(world, for: s)
+        let p = try StartingPointPreview.read(s, store: store, options: options(s), voices: voices)
+        XCTAssertEqual(p.changes?.all, [])
+        XCTAssertEqual(store.startingPointChoices(for: s).changedHidden, 0)
+        try save(s)
+        XCTAssertEqual(store.universeCanon(u, era: nil)?.world.entry("mill")?.status, .active)
+        XCTAssertEqual(store.world(for: s).entry("mill")?.status, .gone, "the story keeps its own")
+    }
+
     /// Something the old one showed and the new one hides is only counted.
     func testANameThatIsASecretNowIsntShown() {
         func canon(_ common: Bool) -> CanonRules.Canon {
@@ -325,5 +351,42 @@ final class StartingPointTests: XCTestCase {
         XCTAssertEqual(out.world.entry("mill-2")?.known, "Burnt.")
         XCTAssertEqual(out.world.entry("ford")?.links.map(\.to), ["mill-2"])
         XCTAssertEqual(out.looks.entries.map(\.key), ["orla-b"])
+
+        // The next update still knows: what's new or changed there points at the story's own, and nothing else differs.
+        XCTAssertTrue(CanonRules.plan(base: theirs, mine: out, theirs: theirs, shownWorld: [], shownLooks: []).isEmpty)
+        var next = theirs
+        next.world.entries[1].known = "Colder."
+        var weir = WorldEntry(id: "weir", kind: .place, name: "Weir", known: "Loud.", common: true)
+        weir.links = ford.links
+        next.world.entries.append(weir)
+        var kit = VisualEntry(key: "kit", kind: "character", name: "Kit", look: "tall")
+        kit.shares = [SharedUse(key: "orla")]
+        next.looks.entries.append(kit)
+        let later = CanonRules.plan(base: theirs, mine: out, theirs: next, shownWorld: [], shownLooks: [])
+        XCTAssertEqual(later.changed.map(\.key), ["ford"])
+        XCTAssertEqual(later.added.map(\.key), ["weir", "kit"])
+        let then = CanonRules.apply(later, mine: out, theirs: next)
+        XCTAssertEqual(then.world.entry("ford")?.known, "Colder.")
+        XCTAssertEqual(then.world.entry("ford")?.links.map(\.to), ["mill-2"])
+        XCTAssertEqual(then.world.entry("weir")?.links.map(\.to), ["mill-2"])
+        XCTAssertEqual(then.looks.entry("kit")?.shares?.map(\.key), ["orla-b"])
+    }
+
+    /// A name alone isn't enough: another kind of thing, or two that could be meant, comes in as new.
+    func testOnlyTheSameThingCountsAsTheSame() {
+        func canon(_ entries: [WorldEntry]) -> CanonRules.Canon { CanonRules.Canon(world: World(entries: entries), looks: VisualGuide()) }
+        func entry(_ id: String, _ kind: WorldEntry.Kind, _ name: String, _ aliases: [String] = []) -> WorldEntry {
+            var e = WorldEntry(id: id, kind: kind, name: name, known: "Told.", common: true)
+            e.aliases = aliases
+            return e
+        }
+        func added(_ mine: [WorldEntry], _ theirs: [WorldEntry]) -> [String] {
+            CanonRules.plan(base: nil, mine: canon(mine), theirs: canon(theirs), shownWorld: [], shownLooks: []).added.map(\.key)
+        }
+        XCTAssertEqual(added([entry("a", .person, "Raven")], [entry("b", .house, "Raven")]), ["b"])
+        XCTAssertEqual(added([entry("a", .settlement, "Reed")], [entry("b", .place, "Reed")]), [])
+        XCTAssertEqual(added([entry("a", .person, "Captain Moss", ["Moss"])], [entry("b", .person, "Moss")]), [])
+        XCTAssertEqual(added([entry("a", .person, "Ada", ["Moss"]), entry("c", .person, "Bram", ["Moss"])], [entry("b", .person, "Moss")]), ["b"])
+        XCTAssertEqual(added([entry("a", .person, "Moss")], [entry("b", .person, "Moss"), entry("c", .person, "Bram", ["Moss"])]), ["c"])
     }
 }

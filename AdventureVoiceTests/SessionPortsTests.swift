@@ -4015,6 +4015,8 @@ extension SessionPortsTests {
         XCTAssertNil(store.baseCanon(for: story))
         XCTAssertTrue(store.universeUpdateWaiting(for: story))
 
+        XCTAssertEqual(store.savedPlanting(for: story)?.tookSeed, true, "or it would count as a world of its own")
+
         // A step back to a point after the update changes nothing.
         session.updateFromUniverse(useTheirs: [])
         session.steppedBack(to: .distantFuture)

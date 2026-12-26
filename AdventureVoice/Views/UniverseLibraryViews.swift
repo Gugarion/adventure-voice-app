@@ -268,7 +268,7 @@ struct ShareUniverseView: View {
             Picker("License", selection: $options.license) {
                 ForEach([UniverseManifest.License.shareRemix, .shareAsIs, .friendsOnly], id: \.self) { Text($0.label).tag($0) }
             }
-            if previous?.own == true {
+            if let previous, previous.own, previous.unshared != true {
                 TextField("What's new in this update", text: Binding(get: { options.whatsNew ?? "" }, set: { options.whatsNew = $0 }))
             }
         }

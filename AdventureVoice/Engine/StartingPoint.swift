@@ -31,6 +31,22 @@ extension StoryStore {
         }
     }
 
+    /// The choices for a starting point as they're used: who died without the table knowing is still about in it. Left
+    /// out, their name would show in the list of what's gone.
+    func startingPointOptions(_ o: UniverseLibrary.ExportOptions, for s: StoryMeta) -> UniverseLibrary.ExportOptions {
+        var o = o
+        o.changed.merge(UniverseRules.secretlyEnded(world(for: s), base: baseCanon(for: s)?.world)) { _, back in back }
+        return o
+    }
+
+    /// Its window's choices. What `startingPointOptions` keeps isn't counted as left out.
+    func startingPointChoices(for s: StoryMeta) -> UniverseLibrary.Choices {
+        var c = UniverseLibrary.choices(in: s, store: self)
+        c.changedHidden -= UniverseRules.secretlyEnded(world(for: s), base: baseCanon(for: s)?.world).count
+        c.changedHidden = max(0, c.changedHidden)
+        return c
+    }
+
     /// Saves `s` as it is now as what new stories in its universe begin with. No other story hears of it now: those that
     /// began from the last one are offered the changes. `step` is called after every change on disk.
     func saveStartingPoint(from s: StoryMeta, options o: UniverseLibrary.ExportOptions, voices: UniverseLibrary.VoiceAccess = .none,
@@ -40,6 +56,7 @@ extension StoryStore {
             throw DMError(message: "\(u.name) came from a shared file, and its stories start from that.")
         }
         guard keptWorld(for: s) != nil else { throw DMError(message: "Open \(s.title) once first.") }
+        let o = startingPointOptions(o, for: s)
         let contents = try UniverseLibrary.contents(of: s, store: self, options: o, voices: voices)
         let opened = try UniverseLibrary.open(files: UniverseLibrary.read(contents, of: s, store: self, options: o, voices: voices).files)
         var taken = try UniverseLibrary.taken(from: opened)
@@ -55,6 +72,7 @@ extension StoryStore {
         saveBase(canon, for: s)
         saveBaseNotes(nil, for: s)
         p.universeVersion = info.manifest.version
+        p.tookSeed = true
         p.era = nil
         p.eraLabel = nil
         p.updated = Date()
@@ -87,6 +105,7 @@ struct StartingPointPreview: Equatable {
     static func read(_ s: StoryMeta, store: StoryStore, options o: UniverseLibrary.ExportOptions,
                      voices: UniverseLibrary.VoiceAccess = .none) throws -> StartingPointPreview {
         guard store.keptWorld(for: s) != nil else { throw DMError(message: "Open \(s.title) once first.") }
+        let o = store.startingPointOptions(o, for: s)
         let c = try UniverseLibrary.contents(of: s, store: store, options: o, voices: voices)
         let (files, m) = try UniverseLibrary.read(c, of: s, store: store, options: o, voices: voices, namesOnly: true)
         func size(_ picture: String) -> Int64 {

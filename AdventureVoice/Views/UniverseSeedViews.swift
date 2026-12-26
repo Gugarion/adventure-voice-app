@@ -37,6 +37,7 @@ struct StartingPointView: View {
     }
 
     private func choose(_ s: StoryMeta) {
+        guard s.id != form.chosen else { return }       // nothing would be read again
         form.preview = nil
         form.problem = nil
         form.choices = .init()
@@ -54,7 +55,7 @@ struct StartingPointView: View {
         let o = form.options
         form.preview = nil
         let read = await Task.detached(priority: .userInitiated) {
-            (UniverseLibrary.choices(in: s, store: .shared),
+            (StoryStore.shared.startingPointChoices(for: s),
              Result { try StartingPointPreview.read(s, store: .shared, options: o, voices: UniverseVoices.access) })
         }.value
         guard !Task.isCancelled else { return }
@@ -217,7 +218,7 @@ struct StartingPointForm: View {
             Button(saving ? "Saving" : model.replaces ? "Replace starting point" : "Save starting point", systemImage: "flag", action: save)
                 .pill(prominent: true)
                 .disabled(saving || model.preview == nil)
-            if let problem = model.problem { Text(problem).font(.footnote).foregroundStyle(.secondary) }
+            if let problem = model.problem { Text(problem).font(.footnote).foregroundStyle(.theme(.quietText)) }
         }
     }
 }
@@ -240,7 +241,7 @@ struct ChangedInPlaySection: View {
                 if choices.changedHidden > 0 {
                     Text(choices.changedHidden == 1 ? "1 entry you haven't discovered yet is left out."
                                                     : "\(choices.changedHidden) entries you haven't discovered yet are left out.")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.theme(.quietText))
                 }
             } header: {
                 Text("Changed in your story")

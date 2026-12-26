@@ -38,6 +38,13 @@ enum UniverseRules {
         [.dead, .gone, .resolved].contains(e.status) && base?.entry(e.id)?.status != e.status
     }
 
+    /// Endings the table hasn't heard of. Where what's gone would show (a page's cards, what a new starting point no
+    /// longer has), these entries stay as the table knows them.
+    static func secretlyEnded(_ w: World, base: World?) -> [String: ChangedChoice] {
+        let ids = w.entries.filter { $0.seenStatus == .active && endedInPlay($0, base: base) }.map(\.id)
+        return Dictionary(ids.map { ($0, .backToActive) }, uniquingKeysWith: { a, _ in a })
+    }
+
     /// Entries whose status changed in play, for the export's "Changed in your story" step: the ones that may be
     /// named, and how many more the host hasn't discovered.
     static func changedInPlay(_ w: World, base: World?) -> (named: [WorldEntry], hidden: Int) {

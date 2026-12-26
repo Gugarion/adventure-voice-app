@@ -8,6 +8,9 @@ struct Planting: Codable, Equatable {
     /// The number of the universe's update the story was planted from or last took (Engine/UniverseSeed.swift); nil for a story planted before this
     /// file existed (its first update has no base: every difference is the host's choice).
     var universeVersion: Int?
+    /// True once the story began from the universe's seed or took an update. A step back can take the number away, but
+    /// not this: the update is offered again.
+    var tookSeed: Bool? = nil
     /// The universe era the story started in (Core/UniverseEras.swift), kept for good. Nil: the universe as it is,
     /// because it had no eras when the story started.
     var era: String? = nil
@@ -118,7 +121,7 @@ extension StoryStore {
         let copied = copySeedArt(u, into: s, only: CanonRules.artFiles(canon))     // not the other eras' pictures
         saveBase(canon, for: s)
         saveBaseNotes(seedNotes(u), for: s)
-        savePlanting(Planting(universe: u.id, universeVersion: seedNumber(u), era: era?.id, eraLabel: era?.label, planted: Date(),
+        savePlanting(Planting(universe: u.id, universeVersion: seedNumber(u), tookSeed: true, era: era?.id, eraLabel: era?.label, planted: Date(),
                               plantedArt: copied), for: s)
         return true
     }
@@ -154,13 +157,18 @@ extension StoryStore {
         return p
     }
 
+    /// True for a story that never took the starting point of its universe, made here.
+    func hasOwnWorld(_ p: Planting?, in u: UniverseMeta) -> Bool {
+        p?.universeVersion == nil && p?.tookSeed != true && startingPoint(u) != nil
+    }
+
     /// True when the story's universe has an update the story hasn't taken: the badge on its row.
     func universeUpdateWaiting(for s: StoryMeta) -> Bool {
         // Checked for every story row on each refresh of Home: a few small files are read, never the seed.
         guard let u = universe(s.universeID), let have = seedNumber(u) else { return false }
         let saved = savedPlanting(for: s).flatMap { $0.universe == u.id ? $0 : nil }
         // One made here: a story that never took its starting point has a world of its own.
-        if saved?.universeVersion == nil, startingPoint(u) != nil { return false }
+        if hasOwnWorld(saved, in: u) { return false }
         guard let p = saved else { return true }        // legacy or moved, not opened since
         return p.universeVersion != have && !universeEraGone(for: p, in: u)
     }
@@ -209,7 +217,7 @@ extension GameSession {
                                    shownWorld: seenMine.union(seenNew), shownLooks: shownLooks)
         return UniverseUpdate(universe: u.name, from: planting.universeVersion, to: store.seedNumber(u), plan: plan,
                               notesAreNewer: store.notesAreNewer(u, for: story),
-                              ownWorld: planting.universeVersion == nil && store.startingPoint(u) != nil)
+                              ownWorld: store.hasOwnWorld(planting, in: u))
     }
 
     /// Why there's nothing to update from, when it's because the story's era is gone from its universe.
@@ -233,6 +241,7 @@ extension GameSession {
                 || store.baseNotes(for: story, in: u) != store.seedNotes(u) else { return }
         store.saveBase(theirs, for: story)
         planting.universeVersion = update.to
+        planting.tookSeed = true
         planting.eraLabel = store.timeline(for: u).era(planting.era)?.label
         changingUniverse {
             store.saveBaseNotes(store.seedNotes(u), for: story)
@@ -270,6 +279,7 @@ extension GameSession {
         store.saveVisualGuide(merged.looks, for: story)
         store.saveBase(theirs, for: story)
         planting.universeVersion = update.to
+        planting.tookSeed = true
         planting.eraLabel = store.timeline(for: u).era(planting.era)?.label
         planting.updated = Date()
         planting.plantedArt += copied.filter { !planting.plantedArt.contains($0) }

@@ -128,6 +128,8 @@ extension StoryStore {
         }
         // A stop before this does no harm: the seed's own details count (received, libraryInfo).
         if var info = load(LibraryInfo.self, seedInfoURL(u)), info.own || load(LibraryInfo.self, libraryURL(u))?.own != true {
+            let shared = load(LibraryInfo.self, libraryURL(u))
+            if info.own, shared == nil || shared?.unshared == true { info.unshared = true }
             info.start = nil
             store(info, libraryURL(u))
             step()

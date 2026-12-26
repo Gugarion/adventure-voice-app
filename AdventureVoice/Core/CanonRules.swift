@@ -31,6 +31,45 @@ enum CanonRules {
         var hidden: Bool { name == nil }
     }
 
+    /// What the universe knows under another id than the story: two stories that grew apart may each have made the same
+    /// place or person. The universe's stays out, and whatever points at it points at the story's own.
+    struct StandIns: Equatable {
+        /// Their id, ours.
+        var world: [String: String] = [:]
+        var looks: [String: String] = [:]
+
+        func pointed(_ c: Canon) -> Canon {
+            guard !world.isEmpty || !looks.isEmpty else { return c }
+            func uses(_ s: [SharedUse]?) -> [SharedUse]? {
+                s?.map { u in
+                    var u = u
+                    u.key = looks[u.key] ?? u.key
+                    return u
+                }
+            }
+            var c = c
+            for i in c.world.entries.indices {
+                for l in c.world.entries[i].links.indices {
+                    let to = c.world.entries[i].links[l].to
+                    c.world.entries[i].links[l].to = world[to] ?? to
+                }
+            }
+            for i in c.looks.entries.indices {
+                var e = c.looks.entries[i]
+                e.species = e.species.map { looks[$0] ?? $0 }
+                e.shares = uses(e.shares)
+                e.anchorShares = uses(e.anchorShares)
+                e.layers = e.layers?.map { l in
+                    var l = l
+                    l.shares = uses(l.shares)
+                    return l
+                }
+                c.looks.entries[i] = e
+            }
+            return c
+        }
+    }
+
     /// What an update would do, grouped the way the update window shows it.
     struct Plan: Equatable {
         /// New in the universe: they come in.
@@ -43,10 +82,10 @@ enum CanonRules {
         var removed: [Change] = []
         /// World entries whose status (alive, gone, retired) play changed, or may have: theirs stays the story's own.
         var ownStatus: Set<String> = []
-        /// With no base: what the universe would add under a name the story already uses. It stays out, so nothing is
-        /// there twice. World entries that stay out, and the story's own entry for each.
-        var standIns: [String: String] = [:]
-        /// Their names and those of such looks, folded. They may be hidden from the host: only their number is shown.
+        /// What of the universe stays out because the story has the same under an id of its own.
+        var standIns = StandIns()
+        /// With no base: the names of what stayed out so, folded. They may be hidden from the host: only their number
+        /// is shown.
         var sameNames: Set<String> = []
 
         var all: [Change] { added + changed + conflicts + removed }
@@ -145,7 +184,9 @@ enum CanonRules {
     /// `shownWorld` and `shownLooks` are the ids and keys the host may see (WorldRules.view, Codex.visibleLooks);
     /// anything else is counted, never named.
     static func plan(base: Canon?, mine: Canon, theirs: Canon, shownWorld: Set<String>, shownLooks: Set<String>) -> Plan {
-        var plan = Plan(ownStatus: ownStatus(base: base?.world, mine: mine.world))
+        let standIns = standIns(base: base, mine: mine, theirs: theirs)
+        let base = base.map(standIns.pointed), theirs = standIns.pointed(theirs)
+        var plan = Plan(ownStatus: ownStatus(base: base?.world, mine: mine.world), standIns: standIns)
         func file(_ c: Change) {
             switch c.outcome {
             case .added: plan.added.append(c)
@@ -161,12 +202,10 @@ enum CanonRules {
                                                   theirs: worldIndex(theirs.world, ownStatus: plan.ownStatus))
         // The story's own name first: the universe may name openly what this story still keeps behind a cover name.
         let worldNames = Dictionary((mine.world.entries + theirs.world.entries).map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
-        let standIns = base == nil ? standIns(mine: mine.world, theirs: theirs.world) : [:]
         let theirNames = Dictionary(theirs.world.entries.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
         for id in order(mine.world.entries.map(\.id), theirs.world.entries.map(\.id)) {
             guard let o = worldOutcomes[id] else { continue }
-            if o == .added, let own = standIns[id] {
-                plan.standIns[id] = own
+            if o == .added, standIns.world[id] != nil {
                 plan.sameNames.insert(WorldRules.fold(theirNames[id] ?? id))
                 continue
             }
@@ -177,12 +216,10 @@ enum CanonRules {
                                                  mine: lookIndex(mine.looks, comparable: true),
                                                  theirs: lookIndex(theirs.looks, comparable: true))
         let lookNames = Dictionary((mine.looks.entries + theirs.looks.entries).map { ($0.key, $0.name) }, uniquingKeysWith: { a, _ in a })
-        let ownLooks = base == nil ? Set(mine.looks.entries.map { WorldRules.fold($0.name) }).subtracting([""]) : []
-        let theirLooks = Dictionary(theirs.looks.entries.map { ($0.key, WorldRules.fold($0.name)) }, uniquingKeysWith: { a, _ in a })
         for key in order(mine.looks.entries.map(\.key), theirs.looks.entries.map(\.key)) {
             guard let o = lookOutcomes[key] else { continue }
-            if o == .added, let name = theirLooks[key], ownLooks.contains(name) {
-                plan.sameNames.insert(name)
+            if o == .added, standIns.looks[key] != nil {
+                plan.sameNames.insert(WorldRules.fold(lookNames[key] ?? key))
                 continue
             }
             file(Change(area: .look, key: key, name: shownLooks.contains(key) ? lookNames[key] : nil, outcome: o))
@@ -198,6 +235,7 @@ enum CanonRules {
     static func apply(_ plan: Plan, mine: Canon, theirs: Canon, useTheirs: Set<String> = []) -> Canon {
         let take = Set(plan.added.map(\.id) + plan.changed.map(\.id) + plan.conflicts.map(\.id).filter { useTheirs.contains($0) })
         var out = mine
+        let theirs = plan.standIns.pointed(theirs)
 
         let theirWorld = Dictionary(theirs.world.entries.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         var entries = mine.world.entries.map { e -> WorldEntry in
@@ -205,11 +243,7 @@ enum CanonRules {
             return adopt(t, keeping: e, ownStatus: plan.ownStatus.contains(e.id))
         }
         let have = Set(entries.map(\.id))
-        entries += theirs.world.entries.filter { !have.contains($0.id) && take.contains(Area.world.rawValue + ":" + $0.id) }.map { e in
-            var e = e
-            for i in e.links.indices { if let own = plan.standIns[e.links[i].to] { e.links[i].to = own } }
-            return e
-        }
+        entries += theirs.world.entries.filter { !have.contains($0.id) && take.contains(Area.world.rawValue + ":" + $0.id) }
         out.world.entries = entries
 
         let theirLooks = lookIndex(theirs.looks, comparable: false)
@@ -249,16 +283,47 @@ enum CanonRules {
 
     // MARK: Helpers
 
-    /// The universe's entries that go by a name one of the story's own goes by, and that entry. Two stories that grew
-    /// apart may know the same place under different ids.
-    private static func standIns(mine: World, theirs: World) -> [String: String] {
-        func names(_ e: WorldEntry) -> [String] { ([e.name] + e.allNames).map(WorldRules.fold).filter { !$0.isEmpty } }
-        let own = Dictionary(mine.entries.flatMap { e in names(e).map { ($0, e.id) } }, uniquingKeysWith: { a, _ in a })
-        let have = Set(mine.entries.map(\.id))
-        let found = theirs.entries.filter { !have.contains($0.id) }.compactMap { e in
-            names(e).lazy.compactMap { own[$0] }.first.map { (e.id, $0) }
+    /// Finds what the story has under an id of its own: with no base, and for what an earlier update left out so.
+    private static func standIns(base: Canon?, mine: Canon, theirs: Canon) -> StandIns {
+        let hadWorld = base.map { Set($0.world.entries.map(\.id)) }, hadLooks = base.map { Set($0.looks.entries.map(\.key)) }
+        func kind(_ k: WorldEntry.Kind) -> String { k == .settlement ? WorldEntry.Kind.place.rawValue : k.rawValue }
+        func world(_ e: WorldEntry) -> Named { Named(id: e.id, kind: kind(e.kind), name: e.name, others: e.allNames) }
+        func look(_ e: VisualEntry) -> Named { Named(id: e.key, kind: e.kind, name: e.name, others: []) }
+        return StandIns(world: pairs(mine: mine.world.entries.map(world), theirs: theirs.world.entries.map(world), had: hadWorld),
+                        looks: pairs(mine: mine.looks.entries.map(look), theirs: theirs.looks.entries.map(look), had: hadLooks))
+    }
+
+    private struct Named {
+        var id: String
+        var kind: String
+        var name: String
+        var others: Set<String>
+        init(id: String, kind: String, name: String, others: [String]) {
+            self.id = id
+            self.kind = kind
+            self.name = WorldRules.fold(name)
+            self.others = Set((others + [name]).map(WorldRules.fold)).subtracting([""])
         }
-        return Dictionary(found, uniquingKeysWith: { a, _ in a })
+    }
+
+    /// Their ids and ours for the same thing: of one kind, by its main name or else by any other name, and only when
+    /// there's no doubt which is meant.
+    private static func pairs(mine: [Named], theirs: [Named], had: Set<String>?) -> [String: String] {
+        let have = Set(mine.map(\.id))
+        var out: [String: String] = [:]
+        for byMain in [true, false] {
+            func same(_ a: Named, _ b: Named) -> Bool {
+                a.kind == b.kind && (byMain ? !a.name.isEmpty && a.name == b.name : !a.others.isDisjoint(with: b.others))
+            }
+            let taken = Set(out.values), found = out
+            let own = mine.filter { !taken.contains($0.id) }
+            let new = theirs.filter { !have.contains($0.id) && found[$0.id] == nil && had?.contains($0.id) ?? true }
+            for t in new {
+                let matches = own.filter { same($0, t) }
+                if matches.count == 1, new.filter({ same(matches[0], $0) }).count == 1 { out[t.id] = matches[0].id }
+            }
+        }
+        return out
     }
 
     private static func order(_ mine: [String], _ theirs: [String]) -> [String] {

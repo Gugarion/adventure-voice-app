@@ -88,14 +88,10 @@ struct UniverseShelf: Equatable {
             }
         }
         guard let source = source(u, stories: stories, store: store) else { return out }
-        // An ending the table hasn't heard of doesn't show by its card going away.
-        let secretly = source.world.entries.filter { e in
-            e.seenStatus == .active && UniverseRules.endedInPlay(e, base: source.base)
-        }.map { ($0.id, UniverseRules.ChangedChoice.backToActive) }
         // Sealed, so the hidden entries are told apart from those that don't go at all.
         let part = UniverseLibrary.openPart(world: source.world, base: source.base, looks: source.looks, players: source.players,
                                             options: .init(title: u.name, secrets: .sealed,
-                                                           changed: Dictionary(secretly, uniquingKeysWith: { a, _ in a })))
+                                                           changed: UniverseRules.secretlyEnded(source.world, base: source.base)))
         let there = { (file: String) in FileManager.default.fileExists(atPath: source.picture(file).path) }
         out.sections = UniversePages.Section.allCases.compactMap { section in
             let cards = UniversePages.cards(section, world: part.world, looks: part.guide.entries, pictures: part.pictures, has: there)
