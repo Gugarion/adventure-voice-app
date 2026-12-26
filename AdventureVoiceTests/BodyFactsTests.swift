@@ -235,6 +235,10 @@ final class BodyFactsTests: XCTestCase {
             guide.clock = clock
             XCTAssertFalse(AdultLooks.isKnownAdult(guide.person(e, look: e.look, at: nil)))
         }
+        // The same unproven year of birth from the universe, before any clock is set.
+        var unproven = mine
+        unproven.guessed = ["age"]
+        XCTAssertEqual(CanonRules.adopt(mine, keeping: unproven, clock: nil).guessed, ["age"])
         // An adult by the clock stays one.
         let grown = StoryClock(years: ["1": 1030])
         var same = mine
@@ -249,7 +253,8 @@ final class BodyFactsTests: XCTestCase {
             XCTAssertGreaterThan(age, 65, look)
         }
         for look in ["A woman in an old coat", "A man with his old father's sword", "A woman beside an old oak", "19 years old. Woman.",
-                     "A man beside an old woman", "A tall woman who guards an old wizard", "A woman and her elder sister"] {
+                     "A man beside an old woman", "A tall woman who guards an old wizard", "A woman and her elder sister",
+                     "In an old coat, a man with a beard"] {
             XCTAssertFalse(AdultLooks.readsOld(look), look)
         }
         XCTAssertNil(value("age", saved(entry("marl", traits: ["age": "ancient", "gender": "woman"]))), "a refused age isn't replaced by a guess")
@@ -339,13 +344,18 @@ final class BodyFactsTests: XCTestCase {
             ("A girl of 14 with a flat chest in a red school uniform.", "A girl of 14 in a red school uniform."),
             ("A girl of 14 with a petite bust, red hair.", "A girl of 14, red hair."),
             ("A girl of 14. Her chest is still flat.", "A girl of 14."),
+            ("A girl of 14 with a flat chest covered by a red school uniform.", "A girl of 14 in a red school uniform."),
+            ("A girl of 14, well-endowed, red hair.", "A girl of 14, red hair."),
+            ("A girl of 14 with curves, red hair.", "A girl of 14, red hair."),
+            ("make her chest bigger", ""),
+            ("a boy with a rune painted on the small chest", "a boy with a rune painted"),
             ("A girl of 14, wide hips, thick thighs, red hair.", "A girl of 14, red hair."),
             ("A topless boy of 14, C-cup, red hair.", "boy of 14, red hair."),
         ] {
             XCTAssertEqual(BodyFacts.plain(look), plain)
         }
         XCTAssertEqual(["chest: full", "fitness: very fit", "build: curvy build", "hair: red"].compactMap(BodyFacts.plainChange), ["hair: red"])
-        for same in ["a boy pulling a heavy chest", "a boy with a deep chest wound", "a boy with a large chest full of coins", "a boy carrying a small chest, red hair", "a girl sitting on a large wooden chest", "a boy in a double-breasted coat",
+        for same in ["A boy of 12 holding a cup", "a cup-bearer of 12", "a boy with a cup", "a boy pulling a heavy chest", "a boy with a deep chest wound", "a boy with a large chest full of coins", "a boy carrying a small chest, red hair", "a girl sitting on a large wooden chest", "a boy in a double-breasted coat",
                      "a girl with a small chest pocket on her shirt", "a boy carrying a small chest of coins", "a girl with a small chest of coins", "a boy beside a marble bust", "a girl with an hourglass pendant",
                      "A guard in a steel breastplate, a leather chest strap", "a robin with a red breast", "a curved sword at the belt", "an old oak chest"] {
             XCTAssertEqual(BodyFacts.plain(same), same)

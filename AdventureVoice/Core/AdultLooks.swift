@@ -96,8 +96,8 @@ enum AdultLooks {
         if has(#"^(?:"# + elder + #")$"#, String(look[first])) { return true }
         // The words right in front of them, as far as they belong to them, or right after: ", very old,".
         let front = String(look[..<first.lowerBound].suffix(80)), after = String(look[first.upperBound...].prefix(40))
-        return has(#"(?:^|[.;:(]\s*|\b(?:an?|the|this|that|is|very)\s+|,\s*)"# + old + #"(?:,?\s+(?!(?:with|and|of|in|on|who|her|his|their|by|to|from|beside)\b)[\w-]+){0,3},?\s+$"#, front)
-            || has(#"\b(?:an?|the|this|that)\s+(?:(?!(?:with|of|in|on|who|her|his|their|by|to|from|beside|years?)\b)[\w'’-]+,?\s+){1,3}"# + old + #"(?:,?\s+(?!(?:with|of|in|on|who|her|his|their|by|to|from|beside)\b)[\w-]+){0,2},?\s+$"#, front)
+        return has(#"(?:^|[.;:(]\s*|\b(?:an?|the|this|that|is|very)\s+|,\s*)"# + old + #"(?:,?\s+(?!(?:an?|the|with|and|of|in|on|who|her|his|their|by|to|from|beside)\b)[\w-]+){0,3},?\s+$"#, front)
+            || has(#"\b(?:an?|the|this|that)\s+(?:(?!(?:with|of|in|on|who|her|his|their|by|to|from|beside|years?)\b)[\w'’-]+,?\s+){1,3}"# + old + #"(?:,?\s+(?!(?:an?|the|with|of|in|on|who|her|his|their|by|to|from|beside)\b)[\w-]+){0,2},?\s+$"#, front)
             || has(#"^,?\s*(?:is\s+|who\s+is\s+)?(?:(?:very|quite|extremely)\s+)?"# + old + #"\s*(?:[,.;]|$)"#, after)
     }
 

@@ -110,6 +110,8 @@ extension VisualEntry {
         if saysAdult(look, clock) || (born != nil && born != mine.born && !had) {
             if had, mine.guessed?.contains("age") != true { open.remove("age") } else { open.insert("age") }
         }
+        // The same year of birth that proved nothing here proves nothing from there.
+        if born != nil, born == mine.born, mine.guessed?.contains("age") == true { open.insert("age") }
         if !open.isEmpty || guessed != nil || mine.guessed != nil { guessed = BodyFacts.keys.filter(open.contains) }
         if let c = mine.traits?.first(where: { $0.key == "chest" }), !anchorTraits.contains(where: { $0.key == "chest" }) { traits = anchorTraits + [c] }
     }
