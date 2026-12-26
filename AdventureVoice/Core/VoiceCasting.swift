@@ -42,6 +42,10 @@ enum VoiceCasting {
         let voice = voice.trimmingCharacters(in: .whitespacesAndNewlines)
         let facts = AdultLooks.facts(look: look, voice: voice), sex = sex(voice: voice, look: look)
         guard !voice.isEmpty || sex != nil || facts.age != nil else { return nil }
+        if soundsFrail(voice: voice, look: look, facts) {
+            let (who, whose) = sex == nil ? ("person", "Their") : sex == .female ? ("grandmother", "Her") : ("grandfather", "His")
+            return "A very old, frail \(who) of ninety. \(whose) voice: " + frail + (voice.isEmpty ? "" : ". " + voice)
+        }
         var who = ""
         if sex != nil || facts.age != nil {
             switch (sex, facts.stage) {
@@ -52,12 +56,26 @@ enum VoiceCasting {
             case (.male?, _): who = "A man"
             default: who = "Someone"
             }
-            if let age = facts.age { who += " of about \(age)" }
+            // The designer knows human ages only: an elf of 130 isn't an old woman.
+            if let age = facts.age, age < 75 || !has(longLived, look), age <= 100 { who += " of about \(age)" }
             if let build = first(#"\b[a-z]+(?:\s+and\s+[a-z]+)?\s+build\b"#, look) { who += ", " + build }
         }
         guard !voice.isEmpty else { return who + "." }
         let whose = sex == nil ? "The" : sex == .female ? "Her" : "His"
         return (who.isEmpty ? "" : who + ". ") + "\(whose) voice: \(voice)"
+    }
+
+    /// An age alone gave voices that were older but not elderly. Of six wordings tried (2026-12) only this one, with
+    /// "of ninety" before it, was heard as an old woman both times.
+    private static let frail = "weak, thin and creaky, trembling strongly on every long sound, short of breath, slow, with pauses"
+    private static let longLived = #"\b(?:elf|elven|elvish|half-elf|dwarf|dwarven|gnome|halfling|fairy|faerie|fae|vampire|immortal|dragon\w*|orc|giant|goblin|troll|demon|angel|spirit|ghost|robot|android)\b"#
+
+    /// Someone at the end of a human life, or called elderly, unless the story gives them a voice that is anything but.
+    private static func soundsFrail(voice: String, look: String, _ facts: AdultLooks.Facts) -> Bool {
+        guard facts.stage != .child,
+              !has(#"\b(?:strong|booming|powerful|firm|loud|commanding|deep|rich|youthful|young|lively|brisk|smooth|resonant|thunder\w*)\b"#, voice) else { return false }
+        if has(#"\belderly\b"#, voice + " " + look) { return true }
+        return (75...100).contains(facts.age ?? 0) && !has(longLived, look)
     }
 
     // MARK: Woman or man

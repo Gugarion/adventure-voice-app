@@ -56,6 +56,22 @@ final class VoicePitchTests: XCTestCase {
         XCTAssertEqual(VoiceCasting.designText(voice: "male, 50s, dry", look: "Lean build."), "A man, lean build. His voice: male, 50s, dry")
     }
 
+    func testTheElderlyAreAskedForAsTheySound() {
+        func asked(_ voice: String, _ look: String) -> String { VoiceCasting.designText(voice: voice, look: look) ?? "" }
+        let old = asked("kind and warm", "A woman of eighty-two in a shawl.")
+        XCTAssertTrue(old.hasPrefix("A very old, frail grandmother of ninety. Her voice: weak, thin and creaky"), old)
+        XCTAssertTrue(old.hasSuffix("with pauses. kind and warm"), old)
+        XCTAssertTrue(asked("", "An elderly man with a cane.").hasPrefix("A very old, frail grandfather"))
+        XCTAssertEqual(asked("booming, strong", "A man of eighty."), "A man of about 80. His voice: booming, strong")
+        XCTAssertEqual(asked("dry", "A woman of seventy."), "A woman of about 70. Her voice: dry")
+    }
+
+    func testAnAgeNoHumanReachesIsLeftOut() {
+        XCTAssertEqual(VoiceCasting.designText(voice: "clear", look: "An elf woman of 130."), "A woman. Her voice: clear")
+        XCTAssertEqual(VoiceCasting.designText(voice: "clear", look: "An elf woman of ninety."), "A woman. Her voice: clear")
+        XCTAssertEqual(VoiceCasting.designText(voice: "gruff", look: "A dwarf man of fifty."), "A man of about 50. His voice: gruff")
+    }
+
     func testWaitsUntilSomethingIsKnown() {
         XCTAssertNil(VoiceCasting.designText(voice: " ", look: "A grey coat."))
         XCTAssertNil(VoiceCasting.designText(voice: "", look: ""))
