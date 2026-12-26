@@ -187,4 +187,18 @@ final class ChoiceListTests: XCTestCase {
         XCTAssertFalse(alike.isRepeat("A) Ask Mara about the brass key"))
         XCTAssertFalse(alike.isRepeat("B) Ask Ivo about the brass key"), "two choices of one list")
     }
+
+    func testAListWordedAnewRightAfterItIsReadOnce() {
+        let first = ["A) Ask the ferryman for passage across", "B) Search the old boathouse", "C) Wait until the tide turns"]
+        let anew = ["A) Pay the ferryman", "B) Break into the boathouse at dusk", "C) Sit out the tide by the fire", "D) Swim"]
+        func read(_ lines: [String]) -> [Bool] {
+            var heard = HeardChoices()
+            return lines.map { heard.isRepeat($0) }
+        }
+        XCTAssertEqual(read(first + ["", ""] + anew).suffix(4), [true, true, true, false], "the note itself is already gone here")
+        XCTAssertEqual(read(first + ["[A word out of character,", "over two lines.]"] + anew).suffix(4), [true, true, true, false])
+        XCTAssertEqual(read(first + ["The ferry leaves without you."] + anew).suffix(4), [false, false, false, false], "the story went on")
+        XCTAssertEqual(read(first + ["", "A) Burn the bridge", "B) Hide", "C) Sing"]).suffix(3), [false, false, false], "other choices")
+        XCTAssertEqual(read(["A) Ask the ferryman for passage", "B) Ask the ferryman about the old boathouse", "C) Wait"]), [false, false, false])
+    }
 }
