@@ -44,6 +44,12 @@ final class BodyPageTests: XCTestCase {
         XCTAssertEqual(row("build", guide("A skinny woman in a coat"))?.source, .inLook)
     }
 
+    func testACorrectedPallorReplacesTheSavedSkin() {
+        let old = [LookTrait(key: "skin", text: "warm tan skin")]
+        XCTAssertEqual(BodyFacts.carried(from: old, into: [], look: "A pale, sallow woman"), [])
+        XCTAssertEqual(BodyFacts.carried(from: old, into: [], look: "A woman with pale grey eyes"), old)
+    }
+
     func testUsingThemLeavesTheAgeOut() {
         var g = guide("A woman with red hair, blue coat")
         let new = g.proposedBody(g.entries[0], now: now).filter { $0.key != "age" }
@@ -149,7 +155,8 @@ final class BodyPageTests: XCTestCase {
         XCTAssertNotNil(g.stateBody([LookTrait(key: "gender", text: "nonbinary")], for: "odile"))
         XCTAssertEqual(row("gender", g)?.value, "girl")
         // In the look: through words that say nothing of an age.
-        for look in ["A girl with red hair", "A schoolgirl with red hair", "A teenage sailor with red hair", "A fourteen-year-old apprentice with red hair"] {
+        for look in ["A girl with red hair", "A schoolgirl with red hair", "A teenage sailor with red hair", "A fourteen-year-old apprentice with red hair",
+                     "Freckled fourteen-year-old with red hair", "Red hair, a fourteen-year-old apprentice"] {
             g = guide(look)
             for words in ["Red hair, freckles", "A woman of 25 with red hair"] {
                 let old = g.entries[0]
@@ -164,7 +171,8 @@ final class BodyPageTests: XCTestCase {
 
     func testASmallAdultCanStillBeConfirmed() {
         for look in ["Red hair, small frame", "Red hair, kid gloves", "Red hair, a baby blue coat", "Red hair, a sea urchin brooch",
-                     "Red hair, wears a ten year old coat"] {
+                     "Red hair, wears a ten year old coat", "Red hair, a ten-year-old scar across the cheek", "Red hair, baby-blue eyes",
+                     "Red hair, a sea-urchin brooch"] {
             var g = guide(look)
             let old = g.entries[0]
             g.entries[0].setAnchor("A woman of 25 with red hair")

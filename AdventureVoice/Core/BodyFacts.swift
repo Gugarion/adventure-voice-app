@@ -136,7 +136,7 @@ enum BodyFacts {
             case "gender": return f.sex == nil
             case "height": return !saysHeight(look) && !f.hasSize
             case "build": return !has(buildWord, look)
-            case "skin": return !has(#"\b(?:skin(?:ned)?|complexion|fur(?:red)?|scales?|scaly)\b"#, look)
+            case "skin": return !has(#"\b(?:skin(?:ned)?|complexion|fur(?:red)?|scales?|scaly)\b|"# + pallor, look)
             case "fitness": return !has(#"\b(?:fitness|frail|weak|(?:very|physically)\s+fit)\b"#, look)
             default: return true
             }
@@ -224,8 +224,7 @@ enum BodyFacts {
         case "height": return saysHeight(look)
         case "build": return has(buildWord, look)
         case "fitness": return has(#"\b(?:fit|weak|frail|athletic|muscular|obese|overweight)\b"#, look)
-        // "Pale and sweat-soaked", "a pale smooth face"; not pale eyes.
-        case "skin": return has(#"\b(?:skin(?:ned)?|complexion|fur(?:red)?|scales?|scaly|feather(?:s|ed)|hide|bark|metal|stone|sallow|pallid|ashen|translucent|ghost(?:ly)?)\b|\bpale(?=\s*(?:[,.;]|$)|\s+(?:and|with|smooth|face|woman|man|girl|boy|child)\b)"#, look)
+        case "skin": return has(#"\b(?:skin(?:ned)?|complexion|fur(?:red)?|scales?|scaly|feather(?:s|ed)|hide|bark|metal|stone|translucent|ghost(?:ly)?)\b|"# + pallor, look)
         default: return false
         }
     }
@@ -240,6 +239,8 @@ enum BodyFacts {
         has(#"(?<![\w.,])\d+(?:[.,]\d+)?[\s-]*(?:cm|centimet\w+|met(?:er|re)s?|m|feet|foot|ft|inch(?:es)?|['’′])(?![a-z])"#, text)
     }
 
+    /// "Pale and sweat-soaked", "a pale smooth face"; not pale eyes.
+    private static let pallor = #"\b(?:sallow|pallid|ashen)\b|\bpale(?=\s*(?:[,.;]|$)|\s+(?:and|with|smooth|face|woman|man|girl|boy|child)\b)"#
     private static let buildWord = #"\b(?:build|built|frame|lean|slim|slender|slight|thin|wiry|petite|lanky|stocky|sturdy|burly|broad|heavy|heavyset|stout|plump|fat|obese|overweight|muscular|athletic|gaunt|bony|skinny|scrawny|thickset|full-figured)\b"#
 
     /// The same number for the same character every time, on every phone.

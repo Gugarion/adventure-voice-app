@@ -130,10 +130,11 @@ enum AdultLooks {
         let alone = #"(?:^|[.,;(]\s*|\b(?:appearance|looks?|build|body)\s*:\s*)"# + about + "(" + number + #")(?:\s+(?:years?(?:\s+old)?|summers|winters)|[\s-]years?[\s-]old)?\s*(?=[.,;)]|$)"#
         let named = #"\b(?:aged?:?|(?:man|woman|person|human|adult|boy|girl|child|lad|lass)\s+of)\s+"# + about + "(" + number + #")(?![\w-])(?:\s+years?\b)?"#
         let yearsOld = "\\b" + about + "(" + number + #")[\s-]years?[\s-]old(?=\s*(?:[.,;)]|$)|\s+(?:[\w'’-]+\s+){0,3}(?:"# + people + #")\b)"#
-        // "A fourteen-year-old apprentice": whatever they are, when a sentence starts with it. Only a child's age, since
-        // it could be a thing's.
-        let first = #"(?:^|[.;]\s*|\bis\s+)(?:(?:an?|the)\s+(?:[\w'’-]+,?\s+){0,2})?("# + number + #")[\s-]year[\s-]old\b"#
-        let young = all(first, text).compactMap { value($0.group) }.filter { $0 < 18 }
+        // "A freckled fourteen-year-old", "a fourteen-year-old apprentice": whatever they are, wherever it stands. Not a
+        // ten-year-old scar, "a ten-year-old's coat", nor the four-year-old on somebody's hip.
+        let other = #"\b(?:with|carr(?:y|ies|ying)|holds?|holding|beside|mother|father)\s+(?:of\s+)?(?:an?|the|her|his)\s+(?:[\w-]+\s+){0,2}"# + number + #"[\s-]year[\s-]old\b"#
+        let bare = #"(?<![\w.,-])(?<!hundred and )"# + "(" + number + #")[\s-]year[\s-]old\b(?!['’]s)(?!"# + gap + #"\s+(?:"# + things + #")\b)"#
+        let young = all(bare, swap(other, "", in: text)).compactMap { value($0.group) }.filter { $0 < 18 }
         return young + [alone, named, yearsOld].flatMap { p in
             all(p, text).compactMap { hit -> Int? in
                 guard let n = value(hit.group) else { return nil }
@@ -144,6 +145,10 @@ enum AdultLooks {
             }
         }
     }
+
+    /// What has an age of its own, and the few words that may stand before it: "a ten-year-old leather coat".
+    private static let things = "scars?|burns?|brands?|wounds?|injur(?:y|ies)|tattoos?|limp|coats?|cloaks?|capes?|jackets?|dress|gowns?|robes?|shirts?|tunics?|uniforms?|suits?|hats?|caps?|scar(?:f|ves)|boots?|shoes?|gloves?|belts?|bags?|satchels?|armou?r|swords?|blades?|knife|knives|dagger|axe|bow|staff|shield|rifle|pistol|gun|rings?|necklaces?|pendants?|locket|amulet|watch|glasses|books?|pipe|bottles?|wine|whisky|whiskey|ship|boat|car|truck|horse|mare|pony|mule|dog|cat|grudge|debt|war|feud|secret|beard|braids?|prosthetic"
+    private static let gap = #"(?:\s+(?!(?:with|in|and|who|whose|wearing|of|has|on|holding|carrying|is)\b)[\w'’-]+){0,2}"#
 
     /// "looks about ten", "seems like a child".
     private static func apparentAges(_ look: String) -> (ages: [Int], likeAChild: Bool) {
@@ -172,7 +177,7 @@ enum AdultLooks {
 
     private static let childNoun = "girl|boy|child|kid|lad|lass|toddler|infant|teenager|teen|youngster|urchin|waif"
     /// Not kid gloves, a baby blue coat or a sea urchin.
-    private static let childWord = #"\b(?!(?<=sea )urchin)(?:"# + childNoun + #"|baby|adolescent|preteen|teenaged?|school(?:girl|boy|child))\b(?!['’]s|\s+(?:gloves?|leather|boots|blue|pink)\b)"#
+    private static let childWord = #"\b(?!(?<=sea[ -])urchin)(?:"# + childNoun + #"|baby|adolescent|preteen|teenaged?|school(?:girl|boy|child))\b(?!['’]s|[\s-]+(?:gloves?|leather|boots|blue|pink)\b)"#
     /// Written out: "human" and "German" say nothing of an age.
     static let grownPerson = "(?:fisher|noble|boat|hunts|swords|crafts|trades|clans|watch|guards|horse|gentle|police|fire|spokes|states|business)?(?:woman|man)"
     private static let adultWord = #"\b(?:"# + grownPerson + #"|adult|lady|elderly|elder|middle-aged)\b"#

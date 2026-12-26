@@ -13,11 +13,15 @@ final class AdultLooksTests: XCTestCase {
 
     func testAgesAreReadFromTheLook() {
         for (look, age) in [("Nineteen. Slight build", 19), ("young man, 18, black hair", 18), ("a woman of sixty in a blue coat", 60),
-                            ("a nineteen-year-old sailor", 19), ("Twenty-five. Tall", 25), ("Aged about forty, bald", 40), ("Age: 9", 9), ("9 years old, red hair", 9)] {
+                            ("a nineteen-year-old sailor", 19), ("Twenty-five. Tall", 25), ("Aged about forty, bald", 40), ("Age: 9", 9), ("9 years old, red hair", 9),
+                            ("Freckled fourteen-year-old with red hair", 14), ("Red hair, a fourteen-year-old apprentice", 14),
+                            ("A short, wiry, freckled fourteen-year-old with braids", 14), ("A fourteen-year-old with a scar", 14),
+                            ("30 years old. Woman. A ten-year-old scar across her cheek.", 30)] {
             XCTAssertEqual(AdultLooks.facts(look: look).age, age, look)
         }
         // Other numbers aren't ages.
-        for look in ["a coat with six buttons, brown hair", "a man with two scars", "wears a ten year old coat"] {
+        for look in ["a coat with six buttons, brown hair", "a man with two scars", "wears a ten year old coat", "red hair, a ten-year-old leather coat",
+                     "red hair, with a four-year-old on her hip", "mother of a four-year-old", "a hundred and ten-year-old oak staff"] {
             XCTAssertNil(AdultLooks.facts(look: look).age, look)
         }
     }
