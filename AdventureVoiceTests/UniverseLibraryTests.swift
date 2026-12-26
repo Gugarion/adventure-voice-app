@@ -153,8 +153,8 @@ final class UniverseLibraryTests: XCTestCase {
             XCTAssertTrue(found.contains("Mira"), notes)
             XCTAssertFalse(found.contains("Grukk"), notes)
         }
-        let two = UniverseLibrary.playerSection("## Player characters\n### Player character: Mira\nA thief.\n### Wren\nA lamplighter.\n## Cast\nGrukk.\n")
-        XCTAssertTrue(two.contains("Mira") && two.contains("Wren") && !two.contains("Grukk"), two)
+        let two = UniverseLibrary.playerSection("## Player characters\n### Player character: Mira\nA thief.\n### Lark\nA lamplighter.\n## Cast\nGrukk.\n")
+        XCTAssertTrue(two.contains("Mira") && two.contains("Lark") && !two.contains("Grukk"), two)
         XCTAssertTrue(UniverseLibrary.playerSection("## Player character: Mira\nA thief.\n").contains("Mira"))
         XCTAssertTrue(UniverseLibrary.playerSection("## Player  character\nMira.\n").contains("Mira"))
         XCTAssertEqual(UniverseLibrary.playerSection("## Cast\n### Non-player characters\nGrukk.\n"), "")

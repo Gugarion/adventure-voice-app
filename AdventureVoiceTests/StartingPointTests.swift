@@ -43,7 +43,7 @@ final class StartingPointTests: XCTestCase {
     /// A story with a world: Mira is the player's, Fenn is drawn from a photo, Odo speaks in a recorded voice, and the
     /// Quiet Hand hasn't been found out.
     private func played(_ title: String = "The Lantern Road") -> StoryMeta {
-        let s = store.createStory(title: title, bible: "## Player character\nMira, a thief.\n\n## DM Vault\nThe twist is Wren.", universe: u)
+        let s = store.createStory(title: title, bible: "## Player character\nMira, a thief.\n\n## DM Vault\nThe twist is Lark.", universe: u)
         store.saveWorld(World(entries: [
             WorldEntry(id: "vale", kind: .land, name: "Ashen Vale", known: "A misty valley.", common: true),
             WorldEntry(id: "mill", kind: .place, name: "Old Mill", known: "A mill.", common: true),
@@ -262,14 +262,14 @@ final class StartingPointTests: XCTestCase {
 
         var world = store.world(for: s)
         world.entries.append(WorldEntry(id: "ford", kind: .place, name: "The Ford", known: "Cold.", common: true))
-        world.entries.append(WorldEntry(id: "wren", kind: .person, name: "Wren Dovey", known: "Sells maps.", secret: "The twist."))
+        world.entries.append(WorldEntry(id: "lark", kind: .person, name: "Lark Dovey", known: "Sells maps.", secret: "The twist."))
         world.entries.removeAll { $0.id == "mill" }
         store.saveWorld(world, for: s)
         let plan = try XCTUnwrap(try StartingPointPreview.read(s, store: store, options: options(s), voices: voices).changes)
         XCTAssertEqual(plan.added.compactMap(\.name), ["The Ford"])
         XCTAssertEqual(plan.removed.compactMap(\.name), ["Old Mill"])
         XCTAssertEqual(plan.hiddenCount, 1)
-        XCTAssertFalse(plan.all.contains { $0.name == "Wren Dovey" || $0.name == "The Quiet Hand" })
+        XCTAssertFalse(plan.all.contains { $0.name == "Lark Dovey" || $0.name == "The Quiet Hand" })
     }
 
     /// Someone the table thinks alive has died: the list of what's gone mustn't tell.
@@ -292,8 +292,8 @@ final class StartingPointTests: XCTestCase {
     /// Something the old one showed and the new one hides is only counted.
     func testANameThatIsASecretNowIsntShown() {
         func canon(_ common: Bool) -> CanonRules.Canon {
-            CanonRules.Canon(world: World(entries: [WorldEntry(id: "wren", kind: .person, name: "Wren Dovey", known: common ? "Sells maps." : "Gone.", common: common)]),
-                             looks: VisualGuide(style: "ink", entries: [VisualEntry(key: "wren", kind: "character", name: "Wren Dovey", look: common ? "red" : "grey")]))
+            CanonRules.Canon(world: World(entries: [WorldEntry(id: "lark", kind: .person, name: "Lark Dovey", known: common ? "Sells maps." : "Gone.", common: common)]),
+                             looks: VisualGuide(style: "ink", entries: [VisualEntry(key: "lark", kind: "character", name: "Lark Dovey", look: common ? "red" : "grey")]))
         }
         let plan = StartingPointPreview.changes(from: canon(true), to: canon(false))
         XCTAssertFalse(plan.all.isEmpty)

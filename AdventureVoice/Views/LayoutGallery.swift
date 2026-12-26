@@ -234,8 +234,8 @@ struct LayoutGallery: View {
                             Text("Wilhelmina Ashgrove-Thistlewaite of the Lantern Road")
                                 .rowActions("Wilhelmina", [RowAction(title: "Rename", systemImage: "pencil"),
                                                            .remove("Delete", ask: "Delete this?") {}])
-                            Text("Wren")
-                                .rowActions("Wren", [.remove(ask: "Remove this?") {}])
+                            Text("Lark")
+                                .rowActions("Lark", [.remove(ask: "Remove this?") {}])
                         }
                         Section("Rows that open a page") {
                             NavigationLink {} label: {
@@ -343,7 +343,7 @@ struct LayoutGallery: View {
                         LookRow(name: "Mira of the Fens", look: "Tall, sharp-eyed, a grey wool cloak.", painting: true,
                                 picture: Self.sample(.sheet))
                         LookRow(name: "The Old King", look: Self.crown, painting: true, picture: Self.sample(.missing))
-                        LookRow(name: "Wren", look: "A small girl in a patched red coat.")
+                        LookRow(name: "Lark", look: "A small girl in a patched red coat.")
                         LookRow(name: "Tomas Reed", look: "A stooped ferryman in a tarred coat.",
                                 failed: "Its sheet for Drowned by the tide didn't come out right",
                                 picture: Self.sample(.sheet))

@@ -20,17 +20,17 @@ final class WorldWireTests: XCTestCase {
         w.entries = [
             WorldEntry(id: "coast", kind: .land, name: "Stormcoast", known: "A windy coast.", common: true,
                        links: [WorldLink(rel: .wears, to: "coast-cloth")]),
-            WorldEntry(id: "house-wren", kind: .house, name: "House Wren", aliases: ["the Wrens"], known: "Boat builders.",
+            WorldEntry(id: "house-lark", kind: .house, name: "House Lark", aliases: ["the Larks"], known: "Boat builders.",
                        secret: Self.secret, revealed: true,
                        links: [WorldLink(rel: .partOf, to: "coast"), WorldLink(rel: .swornTo, to: "hidden-king"),
-                               WorldLink(rel: .flies, to: "wren-emblem")]),
+                               WorldLink(rel: .flies, to: "lark-emblem")]),
             WorldEntry(id: "old-queen", kind: .ruler, name: "Queen Ysolde", known: "Died of fever.",
                        knownBy: [WorldEntry.Knowing(character: "mira", version: "Poisoned, she believes."),
                                  WorldEntry.Knowing(character: "kit", version: Self.otherVersion)],
                        status: .dead, tier: .claim),
             WorldEntry(id: "hidden-king", kind: .ruler, name: Self.hiddenName, known: Self.hiddenText, secret: Self.secret,
                        links: [WorldLink(rel: .rules, to: "coast")]),
-            WorldEntry(id: "wren-emblem", kind: .design, name: "Wren emblem", look: Self.lookText, form: "emblem"),
+            WorldEntry(id: "lark-emblem", kind: .design, name: "Lark emblem", look: Self.lookText, form: "emblem"),
             WorldEntry(id: "coast-cloth", kind: .design, name: "Coast cloth", look: Self.lookText, form: "clothing"),
             WorldEntry(id: "burned-mill", kind: .place, name: "The burned mill", known: "Gone.", revealed: true,
                        status: .retired, retiredBecause: Self.secret),
@@ -57,13 +57,13 @@ final class WorldWireTests: XCTestCase {
 
     func testAPlayerGetsTheirOwnViewAndNothingElse() throws {
         let cards = WorldWire.cards(world(), for: .player(character: "mira"), openWorld: false)
-        XCTAssertEqual(Set(cards.map(\.id)), ["coast", "house-wren", "old-queen"])
+        XCTAssertEqual(Set(cards.map(\.id)), ["coast", "house-lark", "old-queen"])
         XCTAssertEqual(cards.first { $0.id == "old-queen" }?.text, "Poisoned, she believes.")
         XCTAssertEqual(cards.first { $0.id == "old-queen" }?.status, "dead")
         XCTAssertEqual(cards.first { $0.id == "old-queen" }?.claim, true)
-        XCTAssertEqual(cards.first { $0.id == "house-wren" }?.aliases, ["the Wrens"])
+        XCTAssertEqual(cards.first { $0.id == "house-lark" }?.aliases, ["the Larks"])
         // Links only to cards this player has: not to the hidden king, not to a design.
-        XCTAssertEqual(cards.first { $0.id == "house-wren" }?.links, [WorldCard.Link(rel: "part of", to: "coast")])
+        XCTAssertEqual(cards.first { $0.id == "house-lark" }?.links, [WorldCard.Link(rel: "part of", to: "coast")])
         XCTAssertNil(cards.first { $0.id == "coast" }?.links)
         try assertNothingPlanted(payload(cards))
     }
@@ -78,7 +78,7 @@ final class WorldWireTests: XCTestCase {
 
     func testOpenWorldShowsKnownTextButNoSecretsOrOtherVersions() throws {
         let cards = WorldWire.cards(world(), for: .player(character: "sam"), openWorld: true)
-        XCTAssertEqual(Set(cards.map(\.id)), ["coast", "house-wren", "old-queen", "hidden-king"])
+        XCTAssertEqual(Set(cards.map(\.id)), ["coast", "house-lark", "old-queen", "hidden-king"])
         XCTAssertEqual(cards.first { $0.id == "old-queen" }?.text, "Died of fever.")
         let text = try payload(cards)
         XCTAssertFalse(text.contains(Self.secret))
@@ -89,7 +89,7 @@ final class WorldWireTests: XCTestCase {
 
     func testTheTableAndADisplayGetOnlyWhatEveryoneKnows() throws {
         let cards = WorldWire.cards(world(), for: .table, openWorld: false)
-        XCTAssertEqual(Set(cards.map(\.id)), ["coast", "house-wren"])
+        XCTAssertEqual(Set(cards.map(\.id)), ["coast", "house-lark"])
         XCTAssertFalse(try payload(cards).contains("Poisoned"))
         try assertNothingPlanted(payload(cards))
     }
@@ -104,8 +104,8 @@ final class WorldWireTests: XCTestCase {
     func testPicturesComeFromTheEntryOrTheGuide() {
         var w = world()
         w.entries[1].picture = "lore-1.png"
-        let cards = WorldWire.cards(w, for: .table, openWorld: false, pictures: ["coast": "sheet-coast.png", "house-wren": "sheet.png"])
-        XCTAssertEqual(cards.first { $0.id == "house-wren" }?.picture, "lore-1.png")
+        let cards = WorldWire.cards(w, for: .table, openWorld: false, pictures: ["coast": "sheet-coast.png", "house-lark": "sheet.png"])
+        XCTAssertEqual(cards.first { $0.id == "house-lark" }?.picture, "lore-1.png")
         XCTAssertEqual(cards.first { $0.id == "coast" }?.picture, "sheet-coast.png")
     }
 

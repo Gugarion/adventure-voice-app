@@ -25,8 +25,8 @@ final class WorldStoreTests: XCTestCase {
         let visual = #"""
         {"style":"Painterly","entries":[
           {"key":"kit","kind":"character","name":"Kit","look":"short, red coat","referenceImage":"kit.png"},
-          {"key":"wren-crest","kind":"design","name":"Wren crest","look":"a blue wren","form":"emblem"},
-          {"key":"mill","kind":"place","name":"The Mill","look":"a stone mill","shares":[{"key":"wren-crest"}]}
+          {"key":"lark-crest","kind":"design","name":"Lark crest","look":"a blue lark","form":"emblem"},
+          {"key":"mill","kind":"place","name":"The Mill","look":"a stone mill","shares":[{"key":"lark-crest"}]}
         ]}
         """#
         let lore = #"""
@@ -51,7 +51,7 @@ final class WorldStoreTests: XCTestCase {
         XCTAssertEqual(world.entry("long-frost")?.picture, "lore-frost.png")
         XCTAssertTrue(world.entry("long-frost")?.revealed ?? false)          // the glossary was already shown to players
         XCTAssertNotNil(world.entry("old-ford"))
-        XCTAssertEqual(world.entry("mill")?.links, [WorldLink(rel: .flies, to: "wren-crest")])
+        XCTAssertEqual(world.entry("mill")?.links, [WorldLink(rel: .flies, to: "lark-crest")])
         // Read again (the app opened later): the same world, nothing moved twice.
         XCTAssertEqual(StoryStore(root: folder).world(for: story), world)
         // Players see what they saw before, through the world now.

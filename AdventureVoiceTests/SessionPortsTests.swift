@@ -1714,8 +1714,8 @@ final class SessionPortsTests: XCTestCase {
         XCTAssertEqual(session.chapterHighlights, ["Took the spotlight: Mira claimed the call once"])
         session.logEvent(.claim, player: host.id, "my call")
         XCTAssertEqual(session.chapterHighlights, ["Took the spotlight: Mira claimed the call 2 times"])
-        session.updateParty { $0.players[0].name = "Wren" }
-        XCTAssertEqual(session.chapterHighlights, ["Took the spotlight: Wren claimed the call 2 times"])
+        session.updateParty { $0.players[0].name = "Lark" }
+        XCTAssertEqual(session.chapterHighlights, ["Took the spotlight: Lark claimed the call 2 times"])
         session.updateParty { $0.players.removeLast() }
         XCTAssertEqual(session.chapterHighlights, [], "there's no one to compare with")
     }

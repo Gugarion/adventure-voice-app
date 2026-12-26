@@ -279,7 +279,7 @@ final class DossierRulesTests: XCTestCase {
     // MARK: Older stories
 
     func testOlderChapterLooksBecomeTheAnchorAndRestatedChanges() {
-        var e = VisualEntry(key: "wren", kind: "character", name: "Wren", look: "one arm, grey streak", referenceImage: "sheet-c.png")
+        var e = VisualEntry(key: "lark", kind: "character", name: "Lark", look: "one arm, grey streak", referenceImage: "sheet-c.png")
         e.sheet = true
         e.since = 7
         e.shares = [SharedUse(key: "domes", on: "coat buttons")]

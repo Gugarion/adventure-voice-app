@@ -147,7 +147,7 @@ final class PictureCheckRulesTests: XCTestCase {
     }
 
     func testAnotherTryIsTheSamePictureAsANewJob() {
-        var job = PendingArt(key: "wren", look: "a small girl")
+        var job = PendingArt(key: "lark", look: "a small girl")
         job.layer = "fever"
         job.plate = .turnaround
         job.viewLabel = "gate"
@@ -160,7 +160,7 @@ final class PictureCheckRulesTests: XCTestCase {
         XCTAssertNotEqual(again.tag, job.tag, "its file on the PC gets its own name")
         XCTAssertNil(again.promptID)
         XCTAssertNil(again.sent)
-        XCTAssertEqual(again.key, "wren")
+        XCTAssertEqual(again.key, "lark")
         XCTAssertEqual(again.look, "a small girl")
         XCTAssertEqual(again.layer, "fever")
         XCTAssertEqual(again.plate, .turnaround)
@@ -173,7 +173,7 @@ final class PictureCheckRulesTests: XCTestCase {
 
     /// A list saved by an earlier build still loads, with the count it kept under another name left out.
     func testAPictureSavedByAnEarlierBuildStillLoads() throws {
-        var job = PendingArt(key: "wren", look: "a small girl")
+        var job = PendingArt(key: "lark", look: "a small girl")
         job.repaints = 1
         job.paintedFrom = "mark"
         var saved = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(job)) as? [String: Any])
@@ -182,7 +182,7 @@ final class PictureCheckRulesTests: XCTestCase {
         saved["textRepaints"] = 1
         let old = try JSONDecoder().decode(PendingArt.self, from: JSONSerialization.data(withJSONObject: saved))
         XCTAssertEqual(old.id, job.id)
-        XCTAssertEqual(old.key, "wren")
+        XCTAssertEqual(old.key, "lark")
         XCTAssertNil(old.repaints)
         XCTAssertNil(old.paintedFrom)
     }
@@ -190,7 +190,7 @@ final class PictureCheckRulesTests: XCTestCase {
     // MARK: Remembering a sheet that was given up
 
     func testAFailureCountsUntilSomethingItWasPaintedFromChanges() {
-        let failed = FailedSheet(key: "wren", look: "a small girl", style: "ink", picture: "old.png")
+        let failed = FailedSheet(key: "lark", look: "a small girl", style: "ink", picture: "old.png")
         XCTAssertTrue(failed.holds(look: "a small girl", style: "ink", picture: "old.png"))
         XCTAssertFalse(failed.holds(look: "a tall girl", style: "ink", picture: "old.png"))
         XCTAssertFalse(failed.holds(look: "a small girl", style: "oils", picture: "old.png"))
@@ -204,8 +204,8 @@ final class PictureCheckRulesTests: XCTestCase {
         let store = StoryStore(root: folder.appendingPathComponent("Stories"))
         let story = store.createStory(title: "The Lantern Road", bible: "# Bible")
         XCTAssertEqual(store.failedSheets(for: story), [])
-        let list = [FailedSheet(key: "wren", look: "a small girl", style: "ink", picture: nil),
-                    FailedSheet(key: "wren", layer: "fever", look: "pale", style: "ink", picture: "old.png")]
+        let list = [FailedSheet(key: "lark", look: "a small girl", style: "ink", picture: nil),
+                    FailedSheet(key: "lark", layer: "fever", look: "pale", style: "ink", picture: "old.png")]
         store.saveFailedSheets(list, for: story)
         XCTAssertEqual(store.failedSheets(for: story), list)
         store.saveFailedSheets([], for: story)

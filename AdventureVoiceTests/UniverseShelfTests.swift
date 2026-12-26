@@ -26,7 +26,7 @@ final class UniverseShelfTests: XCTestCase {
             WorldEntry(id: "cult", kind: .faction, name: "The Quiet Hand", known: "Whispered of.", secret: "Runs the vale from below.",
                        picture: "cult-card.png"),
             WorldEntry(id: "cult-sign", kind: .design, name: "Quiet Hand sigil", known: "A closed fist.", common: true),
-            WorldEntry(id: "wren", kind: .person, name: "Wren Dovey", known: "Sells maps.", revealed: true,
+            WorldEntry(id: "lark", kind: .person, name: "Lark Dovey", known: "Sells maps.", revealed: true,
                        knownBy: [WorldEntry.Knowing(character: "mira")]),
             WorldEntry(id: "grukk", kind: .person, name: "Grukk", known: "The gatekeeper.", revealed: true),
             WorldEntry(id: "old-lord", kind: .ruler, name: "Lord Bram", known: "The old lord.", common: true, status: .dead),
@@ -45,7 +45,7 @@ final class UniverseShelfTests: XCTestCase {
     }
 
     private func played(in u: UniverseMeta, _ title: String = "Vale run") -> StoryMeta {
-        let s = store.createStory(title: title, bible: "## Player character\nMira, a thief.\n\n## DM Vault\nThe twist is Wren.", universe: u)
+        let s = store.createStory(title: title, bible: "## Player character\nMira, a thief.\n\n## DM Vault\nThe twist is Lark.", universe: u)
         store.saveWorld(world(), for: s)
         store.saveVisualGuide(guide(), for: s)
         for f in ["grukk.png", "mira.png", "cult-sign.png", "cult-den.png", "cult-card.png"] {
@@ -188,7 +188,7 @@ final class UniverseShelfTests: XCTestCase {
         _ = played(in: here)
         for u in [here, try made()] {
             let said = String(describing: read(u)).lowercased()
-            for secret in ["quiet hand", "cult", "bankrupt", "from below", "closed fist", "wren", "maps", "twist", "mira", "lord bram"] {
+            for secret in ["quiet hand", "cult", "bankrupt", "from below", "closed fist", "lark", "maps", "twist", "mira", "lord bram"] {
                 XCTAssertFalse(said.contains(secret), "\(secret) is on the page of \(u.name)")
             }
         }

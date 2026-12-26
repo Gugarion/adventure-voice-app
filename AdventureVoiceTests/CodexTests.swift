@@ -24,7 +24,7 @@ final class CodexTests: XCTestCase {
             WorldEntry(id: "vow", kind: .event, name: "The vow", known: "Sworn at the ford.", secret: Self.planted,
                        revealed: true, knownBy: [WorldEntry.Knowing(character: "kit", version: Self.planted)]),
             WorldEntry(id: "kit", kind: .person, name: "Kit", known: "A ferryman.", common: true),
-            WorldEntry(id: "wren-arms", kind: .design, name: "Wren arms", known: Self.planted, common: true,
+            WorldEntry(id: "lark-arms", kind: .design, name: "Lark arms", known: Self.planted, common: true,
                        look: Self.planted),
         ]
         return w
@@ -94,7 +94,7 @@ final class CodexTests: XCTestCase {
         for (i, list) in lists.enumerated() {
             XCTAssertFalse(text(list).contains(Self.planted), "list \(i) showed a secret: \(text(list))")
             XCTAssertFalse(text(list).contains(PLANTED_LOOK), "list \(i) showed a look")
-            XCTAssertFalse(text(list).contains("Wren arms"), "list \(i) listed a design")
+            XCTAssertFalse(text(list).contains("Lark arms"), "list \(i) listed a design")
         }
         // The hidden cave isn't named, not even by its look in the guide.
         XCTAssertFalse(text(host()).contains("PLANTED-CODEX-NAME"))
