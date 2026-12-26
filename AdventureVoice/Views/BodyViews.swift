@@ -86,7 +86,7 @@ struct BodyFactSheet: View {
                 }
                 if typed {
                     Section {
-                        TextField(row.label, text: $text, axis: .vertical).lineLimit(1...3)
+                        TextField(row.label, text: $text, axis: .vertical).lineLimit(1...8)
                     } header: {
                         if !choices.isEmpty { Text("Or in your own words") }
                     } footer: {
