@@ -573,6 +573,7 @@ struct MyPCSettings: View {
     @EnvironmentObject var s: AppSettings
     @State private var pcCheck: String?
     @State private var checkingPC = false
+    @State private var checker: String?         // what the PC helper says of the check for mistakes
     @AppStorage(YourPC.hostKey) private var pcHost = ""
 
     var body: some View {
@@ -594,6 +595,10 @@ struct MyPCSettings: View {
                 } else {
                     Toggle("Paint character reference sheets automatically", isOn: $s.autoSheets)
                     Toggle("Check sheet backgrounds", isOn: $s.checkSheets)
+                    Toggle("Check sheets for mistakes", isOn: $s.checkFaults)
+                    if s.checkFaults, let note = SheetCheckRules.missing(checker) {
+                        Text(note).font(.caption).foregroundStyle(.secondary)
+                    }
                 }
                 Toggle("Use the free web generator when the PC is off", isOn: $s.comfyFallbackWeb)
                 Button {
@@ -608,11 +613,16 @@ struct MyPCSettings: View {
                 if let pcCheck { Text(pcCheck).font(.caption).foregroundStyle(.secondary) }
             } footer: {
                 if s.comfyPreset != .custom {
-                    Text("A character sheet from your PC that doesn't have a plain background is painted again, twice at most. Pictures painted on this phone aren't checked.")
+                    Text("A character sheet from your PC that doesn't have a plain background is painted again, twice at most. Checking for mistakes, such as an extra figure or the wrong tusks, has a vision model on your PC look at each new character sheet. It misses some, and it adds about a minute to each. Pictures painted on this phone aren't checked.")
                 }
             }
         }
         .navigationTitle("Pictures on my PC")
+        .task(id: s.checkFaults) {
+            guard s.checkFaults else { return }
+            let status = await PCHelper.status()
+            checker = status == nil ? nil : status?["checker"]?.stringValue ?? "old"
+        }
     }
 
     /// Asks the PC what it is and, for the built-in pictures, whether the model files are there.

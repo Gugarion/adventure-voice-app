@@ -123,6 +123,39 @@ enum PCHelper {
         return await picture(match.name, near: service)
     }
 
+    /// Has the helper look at a finished sheet, found by its tag, and waits for the answer: the faults, or nil when it
+    /// couldn't be looked at. It first waits until the PC has painted what was queued. Counted in questions, not in
+    /// time, so a phone that slept meanwhile still gets the answer. `wanted`: false ends the wait.
+    static func checkSheet(tag: String, wants: [String: String], near service: URL?, wanted: @MainActor () -> Bool) async -> [String]? {
+        guard let helper = base(near: service),
+              var c = URLComponents(url: helper.appendingPathComponent("check"), resolvingAgainstBaseURL: false) else { return nil }
+        c.queryItems = [URLQueryItem(name: "tag", value: tag)]
+            + wants.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) }
+        guard let url = c.url else { return nil }
+        var missed = 0
+        for turn in 0..<SheetCheckRules.questions {
+            if turn > 0 { try? await Task.sleep(nanoseconds: 3_000_000_000) }
+            guard !Task.isCancelled, await wanted() else { return nil }
+            var req = request(url)
+            // Asked the same way every time: a helper that was restarted meanwhile starts over.
+            req.httpMethod = "POST"
+            req.timeoutInterval = 10
+            guard let reply = try? await URLSession.shared.data(for: req) else {
+                missed += 1
+                if missed > 5 { return nil }
+                continue
+            }
+            missed = 0
+            guard (reply.1 as? HTTPURLResponse)?.statusCode == 200 else { return nil }      // a helper from before this, or no such sheet
+            switch SheetCheckRules.answer(JSON.parse(reply.0)) {
+            case .notYet: continue
+            case .unchecked: return nil
+            case .faults(let found): return found
+            }
+        }
+        return nil
+    }
+
     /// Sends a JSON body to the helper (with the token). True when it answered 200. For the debug mirror
     /// (DebugMirrorRules): a failure is only reported, never thrown.
     @discardableResult

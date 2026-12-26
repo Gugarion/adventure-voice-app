@@ -286,6 +286,8 @@ extension GameSession {
         let sheetKeys = Set(artJobs.filter { $0.draft != true && ($0.plate == nil || $0.plate == .turnaround) }.compactMap(\.key))
         for job in artJobs where artTasks[job.id] == nil && !stalled.contains(job.id) {
             guard artTasks.count < limit else { return }
+            // The painter and the check don't fit on the PC's graphics card together.
+            if !sheetsBeingChecked.isEmpty, job.promptID == nil, onPC { continue }
             // A scene that hasn't gone yet waits for the sheets it will use: its focus people's (a third one's on
             // the PC) and its place's.
             let third = phoneSettings.backend is QwenEditBackend ? SceneShotRules.third(job.sceneLine) : nil
@@ -625,9 +627,13 @@ extension GameSession {
         let uneven = checksBackground(job, by: painter)
             ? await Task.detached(priority: .utility) { PictureCheckRules.hasUnevenBackground(image) }.value
             : false
-        guard let i = artJobs.firstIndex(where: { $0.id == job.id }) else { return true }
+        guard let now = artJobs.first(where: { $0.id == job.id }) else { return true }
         let first = rejectedSheets[job.id]
-        switch sheetFate(artJobs[i], writing: writing, uneven: uneven, mended: first != nil) {
+        // Only a sheet that would be kept is looked at for faults: the check takes the PC's graphics card for a while.
+        let faulty = sheetFate(now, writing: writing, uneven: uneven, mended: first != nil) == .keep
+            ? await hasFaults(job, by: painter) : false
+        guard let i = artJobs.firstIndex(where: { $0.id == job.id }) else { return true }
+        switch sheetFate(artJobs[i], writing: writing, uneven: uneven, faulty: faulty, mended: first != nil) {
         case .keep:
             return false
         case .again(let next):
@@ -657,7 +663,35 @@ extension GameSession {
     /// The background is checked on what the PC paints on a plain one: characters' sheets and creatures' turnarounds.
     /// A change edited from a scene the host picked as the look's picture keeps that scene's background.
     private func checksBackground(_ job: PendingArt, by painter: String) -> Bool {
-        guard phoneSettings.checkSheets, painter == "PC", let e = job.key.flatMap({ visualGuide.entry($0) }) else { return false }
+        phoneSettings.checkSheets && isFigureSheet(job, by: painter)
+    }
+
+    /// Has the PC's vision model look at the sheet, when that's switched on. A sheet it couldn't look at passes.
+    private func hasFaults(_ job: PendingArt, by painter: String) async -> Bool {
+        guard phoneSettings.checkFaults, isFigureSheet(job, by: painter), let e = job.key.flatMap({ visualGuide.entry($0) }) else { return false }
+        let layer = e.layers?.first { $0.id == job.layer }
+        // Someone turned into something else isn't held to the words for who they were.
+        let look = visualGuide.resolved(e, at: layer?.start).look
+        let wants = layer?.paint == .replace ? [:]
+            : SheetCheckRules.wants(look: visualGuide.pictureLook(e, at: layer?.start, world: world),
+                                    facts: person(e, look: look, at: layer?.start ?? e.firstMet).facts)
+        sheetsBeingChecked.insert(job.id)
+        defer {
+            sheetsBeingChecked.remove(job.id)
+            if sheetsBeingChecked.isEmpty { pumpArt() }
+        }
+        // Switched off or cancelled meanwhile, nobody waits for the answer and nothing is done with it.
+        let id = job.id
+        let wanted: @MainActor () -> Bool = { [weak self] in
+            guard let self else { return false }
+            return self.phoneSettings.checkFaults && self.artJobs.contains { $0.id == id }
+        }
+        let found = await PCHelper.checkSheet(tag: job.tag, wants: wants, near: phoneSettings.comfyBaseURL, wanted: wanted)
+        return wanted() && found?.isEmpty == false
+    }
+
+    private func isFigureSheet(_ job: PendingArt, by painter: String) -> Bool {
+        guard painter == "PC", let e = job.key.flatMap({ visualGuide.entry($0) }) else { return false }
         let kind = e.kind
         if e.sheet != true, e.layers?.first(where: { $0.id == job.layer })?.paint == .swap { return false }
         return (kind == "character" || kind == KindRules.kind) && (job.plate == nil || job.plate == .turnaround)
@@ -665,7 +699,7 @@ extension GameSession {
 
     /// A sheet that failed the check, as long as the check applies: the PC paints, and it's switched on.
     func sheetFailed(_ key: String, layer: String? = nil) -> Bool {
-        canMakeSheets && onPC && phoneSettings.checkSheets && failedSheet(key, layer: layer) != nil
+        canMakeSheets && onPC && (phoneSettings.checkSheets || phoneSettings.checkFaults) && failedSheet(key, layer: layer) != nil
     }
 
     /// What a look's row says when its own sheet failed the check, or the sheet of one of its changes.

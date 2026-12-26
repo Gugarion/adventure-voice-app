@@ -327,6 +327,7 @@ final class GameSession: ObservableObject {
     #endif
     var reimagining: Set<String> = []          // looks a player asked to fix: the DM's next change brings the redraw card
     @Published var wakingPC = false           // the PC helper is starting ComfyUI
+    @Published var sheetsBeingChecked: Set<UUID> = []       // jobs whose sheet the PC looks at: no new painting goes there meanwhile
     @Published var pcUnreachable = false      // the last try couldn't reach the PC: pictures wait for it (PCReachRules)
     /// Pictures already turned into JPEGs for other phones at the table, by picture id.
     var jpegCache: [String: Data] = [:] { didSet { if jpegCache.count > 40 { jpegCache = [:] } } }

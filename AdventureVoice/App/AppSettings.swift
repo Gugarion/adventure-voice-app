@@ -63,6 +63,9 @@ final class AppSettings: ObservableObject {
     @Published var autoSheets: Bool { didSet { d.set(autoSheets, forKey: "autoSheets") } }
     /// Paint a character sheet from the PC again when its background isn't plain (PictureCheckRules).
     @Published var checkSheets: Bool { didSet { d.set(checkSheets, forKey: "checkSheets") } }
+    /// Have a vision model on the PC look at each new character sheet for faults (SheetCheckRules). Off until the player
+    /// turns it on: it takes about a minute a sheet, and a model they have to install.
+    @Published var checkFaults: Bool { didSet { d.set(checkFaults, forKey: "checkFaults") } }
     /// When the PC can't be reached, draw with the free web generator instead of skipping the picture.
     @Published var comfyFallbackWeb: Bool { didSet { d.set(comfyFallbackWeb, forKey: "comfyFallbackWeb") } }
     /// Where anonymous stats are sent once the player chose to share them (Settings > Privacy). Empty, the default:
@@ -112,6 +115,7 @@ final class AppSettings: ObservableObject {
         comfyPreset = ComfyPreset(rawValue: d.string(forKey: "comfyPreset") ?? "") ?? .qwenEdit
         autoSheets = d.object(forKey: "autoSheets") as? Bool ?? true
         checkSheets = d.object(forKey: "checkSheets") as? Bool ?? true
+        checkFaults = d.bool(forKey: "checkFaults")
         comfyFallbackWeb = d.bool(forKey: "comfyFallbackWeb")
         statsAddress = d.string(forKey: Self.statsAddressKey) ?? ""
         // A joined phone's "go quiet" voice command turns hands-free off; keep this switch the same.
