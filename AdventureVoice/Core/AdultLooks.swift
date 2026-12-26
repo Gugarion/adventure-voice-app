@@ -40,9 +40,10 @@ enum AdultLooks {
     static let proportions = "realistic adult proportions, about eight heads tall, long legs, hands in proportion"
     private static let ofTheirAge = "Natural proportions for their age, hands in proportion."
 
-    /// The sentence about the body on a character sheet. A child's sheet used to ask for an adult's too.
-    static func sheetProportions(look: String) -> String {
-        if facts(look: look).stage == .child { return ofTheirAge }
+    /// The sentence about the body on a character sheet. A child's sheet used to ask for an adult's too. `known`:
+    /// what the story knows of them, where a look alone may not name the age.
+    static func sheetProportions(look: String, facts known: Facts? = nil) -> String {
+        if (known ?? facts(look: look)).stage == .child { return ofTheirAge }
         return proportions.prefix(1).uppercased() + proportions.dropFirst() + "."
     }
 
@@ -50,23 +51,25 @@ enum AdultLooks {
 
     static func facts(look: String, voice: String? = nil, age: Int? = nil) -> Facts {
         var f = Facts()
-        f.hasSize = has(size, look)
+        f.hasSize = hasOwnSize(look)
         f.hasWings = has(#"\bwing(?:s|ed)\b"#, look)
         f.sex = sex(look) ?? voice.flatMap(sex)
         guard SheetSubject.firstSign(look) != .animal, !SheetSubject.hasAnimalBody(look) else { return f }
         let own = swap(someoneElsesChild, "", in: look)
-        // How old they look is what's painted, whatever their years.
-        let seems = first(#"\b(?:looks?|appears?|seems?)\s+(?:(?:to\s+be|like|about|around|no\s+(?:more|older)\s+than|an?|as)\s+)*("# + number + #"|child|toddler|kid)\b"#, own)
-        f.age = seems.flatMap(value) ?? age ?? statedAge(own)
-        if let seems, value(seems) == nil {
+        let seems = apparentAges(own), stated = statedAges(own)
+        // Any age under 18, in years or in looks, makes a child. Otherwise how old they look is what's painted.
+        f.age = (seems.ages + stated + [age].compactMap { $0 }).filter { $0 < 18 }.min() ?? seems.ages.first ?? age ?? stated.first
+        if seems.likeAChild {
             f.stage = .child
         } else if let years = f.age {
             f.stage = years >= 18 ? .adult : .child
-        } else if let word = first("(" + childWord + "|" + adultWord + ")", own) {
-            f.stage = has("^" + childWord + "$", word) ? .child : .adult
+        } else if has(childWord, own) {
+            f.stage = .child
+        } else if has(adultWord, own) || has(decade, own) {
+            f.stage = .adult
         } else if let voice, has(#"\b(?:child|boy|girl|kid)\b"#, voice) {
             f.stage = .child
-        } else if let voice, has("(?:" + adultWord + #"|\b[2-9]0s\b)"#, voice) {
+        } else if let voice, has(adultWord, voice) || has(anyDecade, voice) {
             f.stage = .adult
         }
         f.isYoung = f.age.map { $0 < 30 } ?? (f.stage == .adult && has(#"\b(?:young|twenties|youthful)\b"#, own))
@@ -75,37 +78,62 @@ enum AdultLooks {
 
     /// A number, or at least the decade ("early thirties", "middle-aged"), in the look, the voice or the story's record.
     static func ageIsKnown(_ p: Person) -> Bool {
-        p.facts.age != nil || has(#"\b(?:(?:twen|thir|for|fif|six|seven|eigh|nine)ties|[2-9]0s|middle-aged|elderly)\b"#, p.look + " " + (p.voice ?? ""))
+        p.facts.age != nil || has(decade + #"|\b(?:middle-aged|elderly)\b"#, p.look) || p.voice.map { has(anyDecade + #"|\b(?:middle-aged|elderly)\b"#, $0) } == true
     }
+
+    private static let decadeName = #"(?:(?:twen|thir|for|fif|six|seven|eigh|nine)ties|[2-9]0s)\b"#
+    private static let anyDecade = #"\b"# + decadeName
+    /// Said of a person: "early thirties", "in her forties", "50s" on its own. Not "a twenties flapper dress".
+    private static let decade = #"(?:\b(?:early|mid|middle|late)[\s-]+(?:(?:to|or)[\s-]+(?:mid|late)[\s-]+)?|\bin\s+(?:his|her|their)\s+)"# + decadeName
+        + #"|(?:^|[.,;:(]\s*)"# + decadeName + #"(?=\s*(?:[.,;)]|$))"#
 
     private static func sex(_ text: String) -> Sex? {
         guard let word = first(#"\b(female|woman|girl|lady|lass|she|her|male|man|boy|gentleman|lad|he|his)\b"#, text)?.lowercased() else { return nil }
         return ["female", "woman", "girl", "lady", "lass", "she", "her"].contains(word) ? .female : .male
     }
 
+    private static let about = #"(?:(?:aged?|about|around|roughly|nearly|almost|not\s+(?:yet|quite)|(?:just\s+)?(?:under|short\s+of)|younger\s+than|barely|just|only|some|over|maybe|perhaps)\s*:?\s+)*"#
+    /// "Almost eighteen" is seventeen.
+    private static let notYet = #"\b(?:nearly|almost|not\s+(?:yet|quite)|under|short\s+of|younger\s+than)\b"#
+    /// "Blind since the age of nine" is how old they were then.
+    private static let backThen = #"\b(?:since|from|at|until|before|after|when)\s+(?:(?:the|he|she|they|was|were|an?|of|age|aged|only|just|about|child|boy|girl)\s+)+"# + number + #"(?![\w-])"#
+
     /// "Nineteen. Slight build.", "young man, 19", "a woman of sixty", "a nineteen-year-old sailor", "Early twenties".
-    private static func statedAge(_ look: String) -> Int? {
-        let about = #"(?:(?:aged?|about|around|roughly|nearly|almost|barely|just|only|some|over)\s*:?\s+)*"#
-        let patterns = [
-            #"(?:^|[.,;:(]\s*)"# + about + "(" + number + #")(?:\s+(?:years?(?:\s+old)?|summers|winters)|[\s-]years?[\s-]old)?\s*(?=[.,;)]|$)"#,
-            #"\b(?:aged?:?|(?:man|woman|person|human|adult|boy|girl|child)\s+of)\s+"# + about + "(" + number + #")(?![\w-])"#,
-            "\\b(" + number + #")[\s-]years?[\s-]old(?=\s*(?:[.,;)]|$)|\s+(?:[\w'’-]+\s+){0,3}(?:"# + people + #")\b)"#,
-        ]
-        for p in patterns { if let n = first(p, look).flatMap(value) { return n } }
-        return nil
+    private static func statedAges(_ look: String) -> [Int] {
+        let text = swap(backThen, "", in: look)
+        let years = #"\b(?:years?|summers|winters|old|century|centuries)\b"#
+        let alone = #"(?:^|[.,;(]\s*|\b(?:appearance|looks?|build|body)\s*:\s*)"# + about + "(" + number + #")(?:\s+(?:years?(?:\s+old)?|summers|winters)|[\s-]years?[\s-]old)?\s*(?=[.,;)]|$)"#
+        let named = #"\b(?:aged?:?|(?:man|woman|person|human|adult|boy|girl|child|lad|lass)\s+of)\s+"# + about + "(" + number + #")(?![\w-])(?:\s+years?\b)?"#
+        let yearsOld = "\\b" + about + "(" + number + #")[\s-]years?[\s-]old(?=\s*(?:[.,;)]|$)|\s+(?:[\w'’-]+\s+){0,3}(?:"# + people + #")\b)"#
+        return [alone, named, yearsOld].flatMap { p in
+            all(p, text).compactMap { hit -> Int? in
+                guard let n = value(hit.group) else { return nil }
+                // A year ("1912") or a count ("hundreds") isn't an age unless it says so.
+                let digits = hit.group.contains(where: \.isNumber)
+                guard has(years, hit.whole) || (digits ? n <= 120 : n < 100 || p == named) else { return nil }
+                return has(notYet, hit.whole) ? n - 1 : n
+            }
+        }
+    }
+
+    /// "looks about ten", "seems like a child".
+    private static func apparentAges(_ look: String) -> (ages: [Int], likeAChild: Bool) {
+        let p = #"\b(?:looks?|appears?|seems?)\s+(?:(?:to\s+be|like|no\s+(?:more|older)\s+than|an?|as)\s+|"# + about.dropFirst(3).dropLast(2) + ")*(" + number + #"|child|toddler|kid)\b"#
+        let hits = all(p, look)
+        return (hits.compactMap { h in value(h.group).map { has(notYet, h.whole) ? $0 - 1 : $0 } }, hits.contains { value($0.group) == nil })
     }
 
     private static let units = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen",
                                 "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"]
     private static let tens = ["twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"]
     /// Longest first, or "six" would be read in "sixteen".
-    private static let number = #"(?:\d{1,4}|(?:"# + tens.joined(separator: "|") + #")(?:[\s-](?:"# + units.prefix(9).joined(separator: "|")
-        + "))?|" + units.reversed().joined(separator: "|") + #"|(?:an?\s+|several\s+)?(?:hundreds?|thousands?|centuries))"#
+    private static let number = #"(?:(?:(?:an?|several|many|\d+|"# + (units.reversed() + tens).joined(separator: "|") + #")\s+)?(?:hundreds?|thousands?|century|centuries)|\d{1,4}|(?:"# + tens.joined(separator: "|") + #")(?:[\s-](?:"# + units.prefix(9).joined(separator: "|")
+        + "))?|" + units.reversed().joined(separator: "|") + ")"
 
     private static func value(_ text: String) -> Int? {
         let words = text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        if words.contains(where: { $0.hasPrefix("hundred") || $0.hasPrefix("thousand") || $0.hasPrefix("centur") }) { return 100 }
         if let n = words.first.flatMap(Int.init) { return n }
-        if words.contains(where: { $0.hasPrefix("hundred") || $0.hasPrefix("thousand") || $0 == "centuries" }) { return 100 }
         var n = 0
         for w in words {
             if let i = tens.firstIndex(of: w) { n += (i + 2) * 10 } else if let i = units.firstIndex(of: w) { n += i + 1 } else { return nil }
@@ -115,19 +143,44 @@ enum AdultLooks {
 
     private static let childNoun = "girl|boy|child|kid|lad|lass|toddler|infant|teenager|teen|youngster|urchin|waif"
     private static let childWord = #"\b(?:"# + childNoun + #"|baby|adolescent|preteen)\b(?!['’]s)"#
-    private static let adultWord = #"\b(?:(?:[a-z]+)?(?:woman|man)|adult|lady|elderly|elder|middle-aged|(?:twen|thir|for|fif|six|seven|eigh|nine)ties)\b"#
-    private static let people = childNoun + "|(?:[a-z]+)?(?:woman|man)|lady|person|captain|courier|sailor|deckhand|warrior|knight|soldier|guard|mage|wizard|witch|priest|priestess|merchant|healer|pilot|hunter|archer|thief|scholar|servant"
+    /// Written out: "human" and "German" say nothing of an age.
+    private static let grownPerson = "(?:fisher|noble|boat|hunts|swords|crafts|trades|clans|watch|guards|horse|gentle|police|fire|spokes|states|business)?(?:woman|man)"
+    private static let adultWord = #"\b(?:"# + grownPerson + #"|adult|lady|elderly|elder|middle-aged)\b"#
+    private static let people = childNoun + "|" + grownPerson + "|lady|person|captain|courier|sailor|deckhand|warrior|knight|soldier|guard|mage|wizard|witch|priest|priestess|merchant|healer|pilot|hunter|archer|thief|scholar|servant"
     /// "with a child on her hip", "the boy's mother" is somebody else.
-    private static let someoneElsesChild = #"\b(?:with|carr(?:y|ies|ying)|holds?|holding|beside|mother|father)\s+(?:of\s+)?(?:an?|the|her|his|two|three)\s+(?:[\w-]+\s+){0,2}(?:"# + childNoun + #"|children|baby)\b"#
+    private static let someoneElsesChild = #"\b(?:with|carr(?:y|ies|ying)|holds?|holding|beside|mother|father)\s+(?:of\s+)?(?:an?|the|her|his|two|three)\s+(?:[\w-]+\s+){0,2}(?:"# + childNoun + #"|children|baby)\b(?:(?:\s*,|\s+aged?|\s+of)\s+(?:"# + number + #")(?![\w-]))?"#
 
-    /// A height, a comparison or a kind that isn't as tall as people are.
+    /// A comparison or a kind that isn't as tall as people are; about the body, not "a pendant the size of a coin".
     private static let size = [
-        #"\b(?:\d+(?:[.,]\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|twelve|an?|half\s+an?)[\s-]*(?:cm|centimet\w+|inch(?:es)?|feet|foot|ft|met(?:er|re)s?|hands?)(?:[\s-]+\w+)?[\s-]+(?:tall|high)"#,
-        #"\b\d+(?:[.,]\d+)?\s*(?:cm|ft|feet|inches)\b"#,
-        #"\b(?:thumb|palm|hand|finger|doll|cat|bird|child|pocket|fist|knee|waist)[\s-]*(?:sized?|high|tall)\b(?!\s+(?:[\w-]+\s+){0,2}(?:boots?|socks?|stockings?|gaiters))"#,
-        #"\b(?:the\s+)?(?:size|height)\s+of\b|\b(?:half|twice)\s+(?:as\s+tall|the\s+(?:size|height)|(?:human|a\s+(?:man|human)['’]s)\s+(?:size|height))|\btiny\s+(?:people|folk|fey|fairy|creature|being|person|body|as|winged)"#,
-        #"\b(?:dwar(?:f|ves|ven|fish)|halflings?|gnom(?:e|es|ish)|goblins?|kobolds?|pixies?|fair(?:y|ies)|faer(?:y|ies)|sprites?|imps?|leprechauns?|brownies|giants?|giantess|ogres?|trolls?|gigantic)\b"#,
+        #"\b(?:thumb|palm|hand|finger|doll|cat|bird|child|pocket|fist|knee|waist)[\s-]*(?:sized?|high|tall)\b(?=\s*(?:[.,;)]|$)|\s+(?:to|with|and|who)\b|\s+(?:[\w-]+\s+){0,3}(?:"# + people + #"|people|folk|fey|creature|being|fairy|pixie|sprite)\b)"#,
+        #"(?:^|[.;]\s*|\b(?:"# + people + #"|creature|being|is|stands|standing)\s+)(?:(?:about|only|barely|roughly|just|no\s+(?:more|bigger|larger|taller)\s+than)\s+)*(?:the\s+)?(?:size|height)\s+of\b"#,
+        #"\b(?:half|twice)\s+(?:as\s+tall|the\s+(?:size|height)|(?:human|a\s+(?:man|human)['’]s)\s+(?:size|height))|\btiny\s+(?:people|folk|fey|fairy|creature|being|person|body|as|winged)"#,
+        #"\b(?:dwar(?:f|ves|ven|fish)|halflings?|gnom(?:e|es|ish)|goblins?|kobolds?|pix(?:ie|ies)(?!['’]?s?[\s-]+(?:cut|crop|hair\w*))|fair(?:y|ies)(?![\s-]+tale)|faer(?:y|ies)|sprites?|imps?|leprechauns?|brownies|giants?|giantess|ogres?|trolls?|gigantic)\b"#,
     ].joined(separator: "|")
+
+    private static let count = #"\d+(?:[.,]\d+)?|"# + units.prefix(12).reversed().joined(separator: "|")
+    private static let height = "(" + count + #"|half\s+an?|an?)[\s-]*(cm|centimet\w+|inch(?:es)?|feet|foot|ft|met(?:er|re)s?|m|hands?|['’′])(?![a-z])(?:[\s-]*("# + count + #")(?:[\s-]*(?:inch(?:es)?|in|["”″]))?(?![\w]))?"#
+    /// "one foot tall", "30 cm tall", or a length on its own: "Slight build, 40 cm."
+    private static let heights = [#"(?<![\w.,])"# + height + #"[\s-]*(?:tall|high)\b"#,
+                                  #"(?:^|[.,;:(]\s*|\b(?:of|stands?|standing|height|is)\s+)(?:(?:about|only|barely|roughly|just|around|height)\s*:?\s+)*"# + height + #"\s*(?=[.,;)]|$)"#]
+
+    /// A kind, a comparison, or a height people don't have. Anything from 135 to 215 cm is a grown human's.
+    private static func hasOwnSize(_ look: String) -> Bool {
+        has(size, look) || heights.contains { p in
+            groups(p, look).contains { g in
+                func number(_ t: String) -> Double? {
+                    let t = t.lowercased()
+                    if t.hasPrefix("half") { return 0.5 }
+                    return t == "a" || t == "an" ? 1 : Double(t.replacingOccurrences(of: ",", with: ".")) ?? value(t).map(Double.init)
+                }
+                guard g.count > 2, let n = g[1].flatMap(number), let unit = g[2]?.lowercased() else { return false }
+                let rest = g.count > 3 ? g[3].flatMap(number) ?? 0 : 0
+                let cm = if unit.hasPrefix("c") { n } else if unit.hasPrefix("i") { n * 2.54 } else if unit.hasPrefix("m") { n < 4 && rest >= 10 ? n * 100 + rest : n * 100 }
+                    else if unit.hasPrefix("h") { n * 10 } else { n * 30.48 + rest * 2.54 }
+                return !(135...215).contains(cm)
+            }
+        }
+    }
 
     // MARK: How they're described
 
@@ -187,37 +240,57 @@ enum AdultLooks {
         let whole = NSRange(text.startIndex..., in: text)
         guard !known.isEmpty, let re = try? NSRegularExpression(pattern: phrase, options: .caseInsensitive) else { return out }
         let marked = Set(known.map(\.person.key).filter { has("@" + NSRegularExpression.escapedPattern(for: $0) + #"(?![\w-])"#, text) })
-        struct Found { var range: Range<String.Index>; var article, adjectives, noun: String; var key: String?; var isChild: Bool }
+        struct Found {
+            var range: Range<String.Index>
+            var article, adjectives, noun, after: String
+            var key: String?
+            var isChild: Bool { AdultLooks.has("^(?:" + AdultLooks.childNoun + ")$", noun) }
+            /// A storyteller may call a young adult a girl or a boy, but these are children unless marked.
+            var isSurelyChild: Bool { isChild && !AdultLooks.has("^(?:girl|boy|lad|lass)$", noun) }
+            var isSurelyGrown: Bool { AdultLooks.has("^(?:" + AdultLooks.grownPerson + "|lady)$", noun) }
+        }
         var found: [Found] = re.matches(in: text, range: whole).compactMap { m in
             guard let r = Range(m.range, in: text), let a = Range(m.range(at: 1), in: text), let n = Range(m.range(at: 3), in: text) else { return nil }
-            let adjectives = Range(m.range(at: 2), in: text).map { String(text[$0]) } ?? ""
-            let noun = String(text[n])
             let after = String(text[r.upperBound...])
-            var key = markAfter(after, keys: marked)
-            if key == nil {
-                // Nobody marked: the one in view whom the words fit best, and never one marked elsewhere.
-                let window = adjectives + " " + noun, more = tail(after)
-                let fits = known.filter { !marked.contains($0.person.key) && $0.facts.stage != nil }.compactMap { k -> (key: String, score: Int, facts: Facts)? in
-                    if let s = sex(noun), let own = k.facts.sex, s != own { return nil }
-                    guard let score = likeness(window + " " + more, k.person.look), score > 0 else { return nil }
-                    return (k.person.key, score, k.facts)
-                }
-                let best = fits.map(\.score).max() ?? 0
-                let top = fits.filter { $0.score == best }
-                // Called a child, it's rather the younger one; and with a real child as likely, it's the child.
-                key = (top.first { $0.facts.stage == .child } ?? top.min { ($0.facts.age ?? 40) < ($1.facts.age ?? 40) })?.key
+            return Found(range: r, article: String(text[a]), adjectives: Range(m.range(at: 2), in: text).map { String(text[$0]) } ?? "",
+                         noun: String(text[n]), after: after, key: markAfter(after, keys: marked))
+        }
+        // Nobody marked: the one in view whom the words fit best, never one marked elsewhere, and each of them once.
+        // The words for a grown-up choose first: beside "a winged woman", "a winged girl" is somebody else.
+        var taken = marked
+        for i in found.indices.filter({ !found[$0].isChild }) + found.indices.filter({ found[$0].isChild }) where found[i].key == nil {
+            let f = found[i], words = f.adjectives + " " + f.noun + " " + tail(f.after)
+            let fits = known.compactMap { k -> (key: String, score: Int, facts: Facts)? in
+                guard !taken.contains(k.person.key), let stage = k.facts.stage else { return nil }
+                if stage == .adult ? f.isSurelyChild : f.isSurelyGrown { return nil }
+                if let s = sex(f.noun), let own = k.facts.sex, s != own { return nil }
+                guard let score = likeness(words, k.person.look), score > 0 else { return nil }
+                return (k.person.key, score, k.facts)
             }
-            return Found(range: r, article: String(text[a]), adjectives: adjectives, noun: noun, key: key, isChild: has("^(?:" + childNoun + ")$", noun))
+            // Called a child, it's rather the younger one; and with a real child it could be, it's the child.
+            let children = fits.filter { $0.facts.stage == .child }
+            let best = f.isChild && !children.isEmpty ? children : fits
+            let top = best.filter { $0.score == best.map(\.score).max() }
+            guard let key = top.min(by: { ($0.facts.age ?? 40) < ($1.facts.age ?? 40) })?.key else { continue }
+            found[i].key = key
+            taken.insert(key)
         }
         // "the boy's hands" after "a tired young archer @corin": him, unless there's a child it could be.
-        for i in found.indices where found[i].isChild && found[i].key == nil && found[i].article.lowercased() == "the" {
+        let marks = groups(#"@([\w-]+)"#, text).compactMap { $0[1]?.lowercased() }
+        let everyMarkKnown = marks.allSatisfy { m in marked.contains { $0.lowercased() == m } }
+        for i in found.indices where everyMarkKnown && !has(relatedChild, text) && found[i].isChild && !found[i].isSurelyChild && found[i].key == nil
+            && found[i].article.lowercased() == "the" && has("^['’]s\\b", found[i].after) {
             let s = sex(found[i].noun)
             func agrees(_ other: Sex?) -> Bool { s == nil || other == nil || s == other }
             let aChild = known.contains { $0.facts.stage != .adult && agrees($0.facts.sex) }
                 || found.contains { $0.isChild && $0.key == nil && $0.article.lowercased() != "the" && agrees(sex($0.noun)) }
             guard !aChild else { continue }
-            let them = known.filter { marked.contains($0.person.key) && agrees($0.facts.sex) }
-            found[i].key = (them.filter(\.facts.isYoung).first ?? (them.count == 1 ? them[0] : nil))?.person.key
+            // The young adult marked last before these words.
+            let before = String(text[..<found[i].range.lowerBound])
+            let last = groups(#"@([\w-]+)"#, before).compactMap { $0[1]?.lowercased() }.last { m in
+                known.contains { $0.person.key.lowercased() == m && $0.facts.stage == .adult && $0.facts.isYoung && agrees($0.facts.sex) }
+            }
+            found[i].key = known.first { $0.person.key.lowercased() == last }?.person.key
         }
         out.hasStrangers = found.contains { $0.key == nil }
         for f in found.reversed() {
@@ -278,10 +351,17 @@ enum AdultLooks {
         return f.isYoung || f.age == nil ? "young " + noun : noun
     }
 
-    /// The key marked right after a phrase, with at most a few words of its own in between ("the boy in the red
-    /// cap @pip") and nobody else.
+    /// Somebody's child, named without an article of its own.
+    private static let relatedChild = #"\b(?:sons?|daughters?|children|baby|nephews?|nieces?|grand(?:son|daughter|child)\w*|(?:his|her|their|little|younger)\s+(?:brother|sister|child|kid|boy|girl))\b"#
+
+    private static let worn = #"(?:[\w]+-)*(?:(?:over|rain|sur|trench|great|waist)?coat|cloak|cape|cowl|veil|turban|crown|tiara|cap|hat|hood|scarf|shirt|tunic|smock|dress|gown|robes?|armou?r|(?:chain)?mail|breastplate|plate|cuirass|hauberk|gauntlets|tabard|doublet|jerkin|jacket|parka|poncho|vest|boots?|shoes|sandals|jeans|leggings|hoodie|bandana|bandages?|goggles|visor|apron|uniform|trousers|breeches|skirt|shawl|gloves?|helmet|helm|mask|glasses|spectacles|sash|belt|blouse|sweater|overalls|rags|furs?|leathers?|silks?|suit|hair|curls|braids?|wings?|feathers?|horns?|tail|eyes?|beard|moustache|stubble|ponytail|tattoos?|freckles|scars?|crest|satchel|backpack|sword|knife|dagger|axe|hammer|shield|bow|staff|spear|rifle|pistol|lute|basket|lantern|red|black|white|brown|gr[ea]y|green|blue|gold|silver|purple|yellow)"#
+
+    /// The key marked right after a phrase, with at most what they wear or where they're from in between ("the boy in
+    /// the red cap @pip"). Never across somebody else: "a boy with his mother @ida".
     private static func markAfter(_ after: String, keys: Set<String>) -> String? {
-        guard let hit = first(#"^((?:\s+(?:with|in|of|from)(?:\s+(?!(?:"# + people + #")\b)[\w'’-]+){1,6}?)?\s*@[\w-]+)"#, after),
+        let word = #"(?!(?:an?|the|and|his|her|their|its|"# + people + #")\b)[\w'’-]+"#
+        let thing = #"(?:\s+(?:an?|the|two))?(?:\s+"# + word + #"){0,3}?\s+"# + worn
+        guard let hit = first(#"^((?:\s+(?:with|in)"# + thing + "(?:\\s+and" + thing + #")?|\s+from\s+the\s+"# + word + #")?\s*@[\w-]+)"#, after),
               let at = hit.lastIndex(of: "@") else { return nil }
         let key = hit[hit.index(after: at)...].lowercased()
         return keys.first { $0.lowercased() == key }
@@ -332,10 +412,17 @@ enum AdultLooks {
     }
 
     /// The first group of the first match.
-    private static func first(_ pattern: String, _ text: String) -> String? {
-        guard let re = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive),
-              let m = re.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
-              let r = Range(m.range(at: 1), in: text) else { return nil }
-        return String(text[r])
+    private static func first(_ pattern: String, _ text: String) -> String? { groups(pattern, text).first?[1] }
+
+    private static func all(_ pattern: String, _ text: String) -> [(group: String, whole: String)] {
+        groups(pattern, text).compactMap { g in g[1].map { ($0, g[0] ?? "") } }
+    }
+
+    /// Every match, each as its groups, the whole match first.
+    private static func groups(_ pattern: String, _ text: String) -> [[String?]] {
+        guard let re = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive) else { return [] }
+        return re.matches(in: text, range: NSRange(text.startIndex..., in: text)).map { m in
+            (0..<m.numberOfRanges).map { Range(m.range(at: $0), in: text).map { String(text[$0]) } }
+        }
     }
 }

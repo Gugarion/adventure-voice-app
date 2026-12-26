@@ -306,7 +306,7 @@ struct QwenEditBackend: ImageBackend {
             case .swap(let changes) where !p.references.isEmpty:
                 return LayerSheetRules.swapPrompt(changes, character: p.kind == .characterSheet)
             case .restated where !p.references.isEmpty:
-                return LookRules.changedSheetPrompt(look: grown(l.look), style: style, character: p.kind == .characterSheet)
+                return LookRules.changedSheetPrompt(look: grown(l.look), style: style, character: p.kind == .characterSheet, facts: p.facts)
             default: break       // no anchor sheet to start from: painted from the words below
             }
         }
@@ -316,14 +316,14 @@ struct QwenEditBackend: ImageBackend {
             // Without `leadingStyle` the style is left out here and `prompt(for:)` puts it last.
             let lead = leadingStyle ? style : ""
             if !p.references.isEmpty, let l = p.looks.first {
-                return CharacterPhotoRules.sheetPrompt(name: l.name, look: grown(l.look), style: lead)
+                return CharacterPhotoRules.sheetPrompt(name: l.name, look: grown(l.look), style: lead, facts: p.facts)
             }
             if let kind = p.kindName, let l = p.looks.first {
                 let own = KindRules.ownLook(l.look, kindName: kind, kindLook: p.kindLook)
-                return KindRules.memberSheetPrompt(look: AdultLooks.sheetLook(own, facts: p.facts ?? AdultLooks.facts(look: l.look)), kindName: kind, kindLook: p.kindLook, style: lead, mustShow: p.mustShow)
+                return KindRules.memberSheetPrompt(look: AdultLooks.sheetLook(own, facts: p.facts ?? AdultLooks.facts(look: l.look)), kindName: kind, kindLook: p.kindLook, style: lead, mustShow: p.mustShow, facts: p.facts)
             }
             let who = p.looks.first.map { $0.look.isEmpty ? "a character" : grown($0.look) } ?? p.scene   // names get painted as labels
-            return CharacterPhotoRules.styled(lead, "Full-figure reference painting of \(who). \(CharacterPhotoRules.sheetLayout(look: who))")
+            return CharacterPhotoRules.styled(lead, "Full-figure reference painting of \(who). \(CharacterPhotoRules.sheetLayout(look: who, facts: p.facts))")
         case .placeSheet:
             let what = p.looks.first.map { $0.look.isEmpty ? $0.name : $0.look } ?? p.scene      // a place's name becomes a sign
             return "\(style). Reference painting of \(what). \(LookRules.placeSheetLayout)"

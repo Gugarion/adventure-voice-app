@@ -50,13 +50,13 @@ enum CharacterPhotoRules {
     /// and the back of the outfit the same in scenes. FLUX.2 klein often dropped a layer (a vest) or changed a
     /// colour in the back view; "the back of the same outfit, every layer and colour still there from behind"
     /// kept the vest where it had vanished and changed nothing elsewhere (5 sheets, PC test, 2026-12-11).
-    static func sheetLayout(look: String) -> String {
+    static func sheetLayout(look: String, facts: AdultLooks.Facts? = nil) -> String {
         let (same, rule, below): (String, String, String) = switch feet(look) {
         case .worn: (", outfit and footwear", "Footwear exactly as described and drawn the same way in all three views.", "soles")
         case .bare: (" and outfit", "\(bareFeet(look)) exactly as described, with no footwear of any kind, the same in all three views.", "feet")
         case .unnamed: (", outfit and footwear", "Plain closed boots, drawn the same way in all three views.", "soles")
         }
-        return "The same character shown three times side by side, identical face, hair\(same) in every view, in this order from left to right: a front view facing the viewer; a full side profile facing the right edge of the picture; a back view showing the back of the head and the back of the same outfit, every layer and colour still there from behind. \(AdultLooks.sheetProportions(look: look)) \(rule) Each full figure fits inside the frame with empty space above the head and below the \(below). Plain flat even grey background, the same grey everywhere, with no floor, horizon, vignette or shading."
+        return "The same character shown three times side by side, identical face, hair\(same) in every view, in this order from left to right: a front view facing the viewer; a full side profile facing the right edge of the picture; a back view showing the back of the head and the back of the same outfit, every layer and colour still there from behind. \(AdultLooks.sheetProportions(look: look, facts: facts)) \(rule) Each full figure fits inside the frame with empty space above the head and below the \(below). Plain flat even grey background, the same grey everywhere, with no floor, horizon, vignette or shading."
     }
 
     enum Feet { case worn, bare, unnamed }
@@ -98,9 +98,9 @@ enum CharacterPhotoRules {
     static let smallerSheetSize = (width: 1152, height: 768)
 
     /// The reference sheet prompt when the character has a photo: the person in picture 1 becomes the character.
-    static func sheetPrompt(name: String, look: String, style: String) -> String {
+    static func sheetPrompt(name: String, look: String, style: String, facts: AdultLooks.Facts? = nil) -> String {
         let who = look.isEmpty ? "the character" : look       // no name: a name in the prompt gets painted as a label
-        return styled(style, "Full-figure reference painting: turn the person in picture 1 into \(who). Keep their face shape, hair, skin tone and build, so they're clearly recognisable. \(sheetLayout(look: look))")
+        return styled(style, "Full-figure reference painting: turn the person in picture 1 into \(who). Keep their face shape, hair, skin tone and build, so they're clearly recognisable. \(sheetLayout(look: look, facts: facts))")
     }
 
     /// The style as the first sentence of a sheet prompt; nothing when it's empty (the PC adds it at the end).

@@ -116,7 +116,8 @@ extension GameSession {
     private func allowsPicture(_ scene: SceneLine, turn: Int, chapter: Int) -> Bool {
         let moment = StoryMoment(chapter: chapter, turn: turn)
         let people = sceneEntries(scene).filter { $0.kind == "character" }.map { person($0, look: inViewLook($0, at: moment).look, at: moment) }
-        if IntimateSceneRules.allowsPicture(scene.scene, people: people) { return true }
+        let named = (SceneShotRules.focus(scene) + scene.focus + scene.cast).map { visualGuide.entry($0)?.key ?? $0 }
+        if IntimateSceneRules.allowsPicture(scene.scene, people: people, named: named, place: scene.place) { return true }
         notice = "This scene gets no picture."
         return false
     }
@@ -306,6 +307,11 @@ extension GameSession {
         if job.repaints == nil || !(backend is QwenEditBackend) { rejectedSheets[job.id] = nil }
         // Asked for before the phone stopped painting: let go quietly, like a picture the PC lost.
         if backend is PhonePainter, phoneHoldsPictures { finishArt(job.id); return }
+        // Checked again: a repaint, one from before the rule, or one the PC already has.
+        if job.key == nil, job.world == nil, !allowsPicture(job.sceneLine, turn: job.turn ?? 0, chapter: job.chapter ?? story.chapter) {
+            cancelArt(job)
+            return
+        }
         do {
             if let promptID = job.promptID {
                 // Sent to the PC earlier: collect it.
@@ -375,12 +381,10 @@ extension GameSession {
                                                                style: ArtStyleRules.forPainting(paintingStyle))
                 }
             } else {
-                // Checked again: the job may be a repaint, or from before the rule.
-                guard allowsPicture(job.sceneLine, turn: job.turn ?? 0, chapter: job.chapter ?? story.chapter) else { finishArt(job.id); return }
                 prompt = scenePrompt(job.sceneLine, turn: job.turn ?? 0, chapter: job.chapter)
             }
             if prompt.kind == .characterSheet, let key = job.key, let e = visualGuide.entry(key), e.kind == "character", let l = prompt.looks.first {
-                let start = e.layers?.first { $0.id == job.layer }?.start
+                let start = e.layers?.first { $0.id == job.layer }?.start ?? e.firstMet ?? StoryMoment(chapter: 1)
                 prompt.facts = person(e, look: l.look, at: start).facts
             }
             prompt.jobTag = job.tag

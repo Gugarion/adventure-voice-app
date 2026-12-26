@@ -35,11 +35,46 @@ final class AdultLooksTests: XCTestCase {
         XCTAssertNil(AdultLooks.facts(look: "a grey wolf, four years old").stage)
     }
 
+    func testAnyAgeUnderEighteenMakesAChild() {
+        for (look, age) in [("Sixteen, looks about twenty. Tall.", 16), ("Almost eighteen. Lean.", 17), ("nearly eighteen, red hair", 17),
+                            ("Not yet eighteen. Tall.", 17), ("Looks almost eighteen. Tall.", 17), ("A girl of twelve. Freckles: hundreds.", 12)] {
+            let f = AdultLooks.facts(look: look)
+            XCTAssertEqual(f.age, age, look)
+            XCTAssertEqual(f.stage, .child, look)
+        }
+        XCTAssertEqual(AdultLooks.facts(look: "Nineteen. Tall.", age: 17).stage, .child)
+        // A year is no age.
+        let docks = AdultLooks.facts(look: "A boy from the docks, 1912, flat cap")
+        XCTAssertNil(docks.age)
+        XCTAssertEqual(docks.stage, .child)
+        // Ages that aren't theirs, or were theirs once.
+        for (look, age) in [("A man of sixty, blind since the age of nine", 60), ("A woman of forty, mother of a girl, nine.", 40),
+                            ("Nineteen. Earrings: six.", 19), ("A woman of three hundred years, silver hair", 100)] {
+            XCTAssertEqual(AdultLooks.facts(look: look).age, age, look)
+            XCTAssertEqual(AdultLooks.facts(look: look).stage, .adult, look)
+        }
+    }
+
+    func testOnlyWordsForGrownUpsMakeAnAdult() {
+        XCTAssertNil(AdultLooks.facts(look: "human, green eyes").stage)
+        XCTAssertNil(AdultLooks.facts(look: "German, blond hair").stage)
+        XCTAssertNil(AdultLooks.facts(look: "a twenties flapper dress").stage)
+        XCTAssertEqual(AdultLooks.facts(look: "a human boy, a man's coat too big for him").stage, .child)
+        XCTAssertEqual(AdultLooks.facts(look: "a noblewoman in green").stage, .adult)
+    }
+
+    func testAChildsSheetAsksForAChildWhereTheStoryKnowsTheAge() {
+        let known = AdultLooks.facts(look: "Slight build, green eyes", age: 9)
+        XCTAssertFalse(CharacterPhotoRules.sheetLayout(look: "Slight build, green eyes", facts: known).contains("eight heads"))
+        XCTAssertFalse(KindRules.memberSheetPrompt(look: "green eyes", kindName: "Vell", kindLook: "grey skin", style: "", facts: known).contains("eight heads"))
+    }
+
     func testAStatedSizeIsKept() {
-        for look in ["a pixie woman, palm-sized", "a woman one foot tall", "a dwarf man with a red beard", "a giant woman", "30 cm tall man"] {
+        for look in ["a pixie woman, palm-sized", "a woman one foot tall", "a dwarf man with a red beard", "a giant woman", "30 cm tall man", "Twenty. 40 cm.", "a woman eight feet tall"] {
             XCTAssertTrue(AdultLooks.facts(look: look).hasSize, look)
         }
-        for look in [odile.look, "a woman in knee-high boots", "a woman with waist-length hair", "a small, thin man"] {
+        for look in [odile.look, "a woman in knee-high boots", "a woman with waist-length hair", "a small, thin man", "a woman, five foot eight", "a man six feet tall", "170 cm tall, lean", "1.75 m tall",
+                     "a woman with a pixie cut", "a pendant the size of a coin", "a palm-sized brooch", "a 30 cm scar on one arm"] {
             XCTAssertFalse(AdultLooks.facts(look: look).hasSize, look)
         }
     }
@@ -89,6 +124,9 @@ final class AdultLooksTests: XCTestCase {
 
     func testTheWordsBetweenPersonAndMarkMayFollow() {
         XCTAssertEqual(AdultLooks.scene("The boy in the grey coat @corin runs.", people: [corin]).text, "The young man in the grey coat @corin runs.")
+        XCTAssertEqual(AdultLooks.scene("A boy in a dented breastplate @corin runs from a girl in a black half-mask @odile.", people: [corin, odile]).text,
+                       "A young man in a dented breastplate @corin runs from a young woman in a black half-mask @odile.")
+        XCTAssertEqual(AdultLooks.scene("A boy in a red cap hugs @corin.", people: [corin]).text, "A boy in a red cap hugs @corin.")
         XCTAssertEqual(AdultLooks.scene("An angry little girl @odile shouts", people: [odile]).text, "An angry young woman @odile shouts")
         XCTAssertEqual(AdultLooks.scene("A small angry girl @odile shouts", people: [odile]).text, "An angry young woman @odile shouts")
     }
@@ -100,6 +138,19 @@ final class AdultLooksTests: XCTestCase {
         XCTAssertTrue(s.calledChildren.isEmpty)
         // Next to an adult who is called a boy too.
         XCTAssertEqual(AdultLooks.scene("The boy @corin lifts the boy @pip.", people: [corin, pip]).text, "The young man @corin lifts the boy @pip.")
+    }
+
+    func testARealChildBesideAnAdultIsNotTheAdult() {
+        let ida = AdultLooks.Person(key: "ida", look: "Late thirties. Tall woman. Black hair.")
+        for line in ["The old captain @marl lifts the boy onto his shoulders", "A winged woman shields a small winged child",
+                     "A winged woman shields a small winged girl", "A boy with his mother @ida waits", "A small boy in the arms of his father @marl",
+                     "A girl with her teacher @marl reads", "A boy with old Marl @marl waits", "A small winged toddler sleeps",
+                     "The young archer @corin holds his son, the boy's hands in his", "The young archer @corin kneels by @tib, the boy's hands shaking",
+                     "The boy's hands shake as the young archer @corin kneels"] {
+            let s = AdultLooks.scene(line, people: [marl, odile, ida, corin])
+            XCTAssertEqual(s.text, line)
+            XCTAssertTrue(s.calledChildren.isEmpty, line)
+        }
     }
 
     func testAnUnmarkedAdultIsKnownByTheirWings() {
@@ -151,14 +202,37 @@ final class AdultLooksTests: XCTestCase {
         XCTAssertFalse(IntimateSceneRules.allowsPicture("A boy naps while a tall woman @ida undresses", people: [ida]))
     }
 
+    func testAnIntimateSceneNeedsEveryoneKnown() {
+        let ida = AdultLooks.Person(key: "ida", look: "Late thirties. Tall woman. Black hair.")
+        for line in ["A tall woman @ida kisses a stranger", "A tall woman @ida kisses her companion", "A tall woman @ida kisses someone in the dark",
+                     "Two figures kiss, a tall woman @ida nearest", "A tall woman @ida kisses him", "A tall woman @ida kisses @tib",
+                     "A tall woman @ida undresses in front of him"] {
+            XCTAssertFalse(IntimateSceneRules.allowsPicture(line, people: [ida]), line)
+        }
+        let kiss = "A tall woman @ida kisses an old man @marl on a balcony"
+        XCTAssertFalse(IntimateSceneRules.allowsPicture(kiss, people: [ida, marl], named: ["ida", "marl", "tib"]))
+        XCTAssertTrue(IntimateSceneRules.allowsPicture(kiss, people: [ida, marl], named: ["Ida", "marl"], place: "balcony"))
+        // A decade that is about the clothes isn't their age.
+        for look in ["A woman in a twenties flapper dress", "A woman in a 70s suit"] {
+            XCTAssertFalse(IntimateSceneRules.allowsPicture(kiss, people: [.init(key: "ida", look: look), marl]), look)
+        }
+        for p in [AdultLooks.Person(key: "ida", look: "Woman. In her thirties."), .init(key: "ida", look: "A tall woman", voice: "female, 40s, low")] {
+            XCTAssertTrue(IntimateSceneRules.allowsPicture(kiss, people: [p, marl]), p.look)
+        }
+    }
+
     func testOrdinaryScenesArePaintedWithAnyone() {
         for line in ["The captain @marl grabs the small boy @pip by the collar", "A small boy @pip sleeps in a bed under a blanket",
                      "Two girls run over a bridge, laughing", "A healer binds the wounded leg of a boy @pip",
-                     "A small blushing boy @pip hovers in the cabin door"] {
+                     "A small blushing boy @pip hovers in the cabin door", "He runs his fingers over a carved door", "Lustrous silk on a table",
+                     "A healer ties a bandage round the thigh of a boy @pip", "The noise arouses suspicion", "A boy @pip unlaces his boots",
+                     "The wounded captain @marl moans", "Two children huddle together under blankets"] {
             XCTAssertFalse(IntimateSceneRules.isIntimate(line), line)
             XCTAssertTrue(IntimateSceneRules.allowsPicture(line, people: [marl, pip]), line)
         }
-        for line in ["They lie entwined under the blankets", "He embraces her, both of them blushing", "She sits undressed by the fire"] {
+        for line in ["They lie entwined under the blankets", "He embraces her, both of them blushing", "She sits undressed by the fire", "They made love", "She strips off her shirt",
+                     "Their lips meet", "They lie side by side in bed", "She is slipping a dress off her shoulders", "They lie entwined",
+                     "He runs his fingers down her back"] {
             XCTAssertTrue(IntimateSceneRules.isIntimate(line), line)
         }
     }

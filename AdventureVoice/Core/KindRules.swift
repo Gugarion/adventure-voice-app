@@ -90,7 +90,7 @@ enum KindRules {
     /// (0 of 3 right on Qwen Image Edit). From these words the members came out as themselves with their kind's
     /// marks on Qwen Image Edit and on FLUX.2 klein (PC regression run, 2026-12-13).
     /// `look` is the member's own (`ownLook`) and leads, so the sheet shows them and not a typical member.
-    static func memberSheetPrompt(look: String, kindName: String, kindLook: String?, style: String, mustShow: String? = nil) -> String {
+    static func memberSheetPrompt(look: String, kindName: String, kindLook: String?, style: String, mustShow: String? = nil, facts: AdultLooks.Facts? = nil) -> String {
         let trimmed = look.trimmingCharacters(in: .whitespacesAndNewlines)
         let kind = sharedWords(kindLook, kindName: kindName)
         // With nothing of their own, `ownLook` gives the kind's look: say it once, in the kind's sentence.
@@ -100,7 +100,7 @@ enum KindRules {
         let shown = mustShow.map { " " + $0 } ?? ""
         // Feet are judged on everything the sheet says, so a hooved kind isn't given "plain closed boots".
         let all = [trimmed, kind, mustShow ?? ""].joined(separator: " ")
-        return CharacterPhotoRules.styled(style, "Full-figure reference painting of \(who). \(sentence)\(shown) \(CharacterPhotoRules.sheetLayout(look: all))")
+        return CharacterPhotoRules.styled(style, "Full-figure reference painting of \(who). \(sentence)\(shown) \(CharacterPhotoRules.sheetLayout(look: all, facts: facts))")
     }
 
     /// A kind's look as one clause after "one of the <kind>:": `paintable`, without the kind's name in front
