@@ -30,7 +30,7 @@ extension GameSession {
         guard visualGuide.entries[i].look != look else { return }
         let old = visualGuide.entries[i]
         visualGuide.entries[i].setAnchor(look)
-        _ = visualGuide.entries[i].settleBody(after: old)
+        _ = visualGuide.entries[i].settleBody(after: old, clock: visualGuide.clock)
         store.saveVisualGuide(visualGuide, for: story)
     }
 }

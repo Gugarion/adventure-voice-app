@@ -21,7 +21,7 @@ final class BodyFactsTests: XCTestCase {
     /// As save_looks does it for a new character.
     private func saved(_ e: VisualEntry) -> VisualEntry {
         var e = e
-        _ = e.settleBody(after: nil)
+        _ = e.settleBody(after: nil, clock: nil)
         return e
     }
 
@@ -49,7 +49,7 @@ final class BodyFactsTests: XCTestCase {
 
     func testARefusedValueIsNamedAndTheRestSaved() {
         var e = entry("odile", traits: ["age": "30 years old", "height": "imposing", "hair": "red hair"])
-        XCTAssertEqual(e.settleBody(after: nil), ["height"])
+        XCTAssertEqual(e.settleBody(after: nil, clock: nil), ["height"])
         XCTAssertEqual(value("hair", e), "red hair")
         XCTAssertNotNil(BodyFacts.refusedNote([("Odile", ["height"])]))
         XCTAssertNil(BodyFacts.refusedNote([("Odile", [])]))
@@ -95,10 +95,10 @@ final class BodyFactsTests: XCTestCase {
     func testAnOldCharacterIsNeverFilledIn() {
         let old = entry("marl", "A man of sixty, white beard, blue coat")
         var e = old
-        XCTAssertEqual(e.settleBody(after: old), [])
+        XCTAssertEqual(e.settleBody(after: old, clock: nil), [])
         XCTAssertEqual(e, old)
         e.setAnchor("A man of sixty, grey beard, blue coat")
-        _ = e.settleBody(after: old)
+        _ = e.settleBody(after: old, clock: nil)
         XCTAssertEqual(e.look, "A man of sixty, grey beard, blue coat")
         XCTAssertNil(e.guessed)
     }
@@ -107,7 +107,7 @@ final class BodyFactsTests: XCTestCase {
         let old = saved(entry("odile", traits: ["age": "30 years old", "height": "160 cm tall", "hair": "red hair"]))
         var e = old
         e.setAnchor(traits: [LookTrait(key: "hair", text: "black hair")])
-        _ = e.settleBody(after: old)
+        _ = e.settleBody(after: old, clock: nil)
         XCTAssertEqual(value("hair", e), "black hair")
         for key in ["age", "height", "build", "skin"] { XCTAssertEqual(value(key, e), value(key, old), key) }
         XCTAssertEqual(e.guessed, old.guessed)
@@ -118,12 +118,12 @@ final class BodyFactsTests: XCTestCase {
         let old = entry("shade", "a hooded figure in grey")
         var e = old
         e.setAnchor("A 25 years old woman in grey")
-        _ = e.settleBody(after: old)
+        _ = e.settleBody(after: old, clock: nil)
         XCTAssertEqual(e.guessed, ["age"])
         XCTAssertFalse(isAdult(e))
         let before = e
         e.setAnchor("A 40 years old woman in grey")
-        _ = e.settleBody(after: before)
+        _ = e.settleBody(after: before, clock: nil)
         XCTAssertFalse(isAdult(e), "saying it twice doesn't make it so")
     }
 
@@ -136,7 +136,7 @@ final class BodyFactsTests: XCTestCase {
     private func corrected(_ old: VisualEntry, _ traits: [String: String]) -> (entry: VisualEntry, refused: [String]) {
         var e = old
         e.setAnchor(traits: traits.sorted { $0.key < $1.key }.map { LookTrait(key: $0.key, text: $0.value) })
-        let refused = e.settleBody(after: old)
+        let refused = e.settleBody(after: old, clock: nil)
         return (e, refused)
     }
 
@@ -176,7 +176,7 @@ final class BodyFactsTests: XCTestCase {
         let old = saved(entry("odile", traits: ["age": "30 years old", "gender": "woman", "fitness": "fit"]))
         var e = old
         e.setAnchor(old.look.replacingOccurrences(of: "Fitness: fit", with: "Fitness: weak") + " Red hair.")
-        _ = e.settleBody(after: old)
+        _ = e.settleBody(after: old, clock: nil)
         XCTAssertEqual(e.look.components(separatedBy: "itness:").count, 2, e.look)
         XCTAssertTrue(e.look.contains("weak"))
     }
@@ -187,12 +187,44 @@ final class BodyFactsTests: XCTestCase {
         XCTAssertNil(value("age", saved(e)))
     }
 
+    func testAYearOfBirthCountsBeforeAnyMoment() {
+        var e = entry("odile", traits: ["gender": "woman", "chest": "full", "hair": "red hair, a large bust"])
+        e.born = 1000
+        let clock = StoryClock(years: ["1": 1015])
+        XCTAssertEqual(e.settleBody(after: nil, clock: clock), ["chest"])
+        XCTAssertNil(value("fitness", e))
+        var guide = VisualGuide(entries: [e])
+        guide.clock = clock
+        XCTAssertFalse(guide.pictureLook(e, ownSheet: true).contains("bust"), guide.pictureLook(e, ownSheet: true))
+        XCTAssertFalse(AdultLooks.isKnownAdult(guide.person(e, look: e.look, at: nil)))
+        // Born a child's years ago, "woman" and a sent thirty prove nothing.
+        var later = e
+        later.born = nil
+        later.setAnchor("A woman of 30, red hair.")
+        _ = later.settleBody(after: e, clock: clock)
+        XCTAssertEqual(later.guessed?.contains("age"), true)
+        guide.clock = StoryClock(years: ["1": 1030])
+        XCTAssertTrue(AdultLooks.isKnownAdult(guide.person(e, look: "A woman, red hair.", at: nil)))
+    }
+
+    func testTheOldArentGuessedYoung() {
+        for look in ["An old woman with a stoop", "A tall, ancient man in grey", "The old fisherwoman", "Old man, white beard"] {
+            let age = value("age", saved(entry("marl", look))).flatMap { Int($0.prefix(2)) } ?? 0
+            XCTAssertGreaterThan(age, 65, look)
+        }
+        for look in ["A woman in an old coat", "A man with his old father's sword", "A woman beside an old oak", "19 years old. Woman."] {
+            XCTAssertFalse(AdultLooks.readsOld(look), look)
+        }
+        let guessed = saved(entry("marl", "A woman with red hair"))
+        XCTAssertNil(value("age", corrected(guessed, ["look": "An old woman with a stoop"]).entry), "a guessed thirty doesn't stay beside it")
+    }
+
     func testTheSameWordsAsTraitsKeepTheWording() {
         let old = entry("odile", "Lean. A woman of thirty. Skin like old parchment under a hard white sun at noon.")
         var e = old
         e.traits = [LookTrait(key: "build", text: "lean"), LookTrait(key: "look", text: "A woman of thirty."),
                     LookTrait(key: "skin", text: "Skin like old parchment under a hard white sun at noon.")]
-        XCTAssertEqual(e.settleBody(after: old), [])
+        XCTAssertEqual(e.settleBody(after: old, clock: nil), [])
         XCTAssertEqual(e.look, old.look)
         XCTAssertEqual(value("build", e), "lean")
     }
@@ -258,7 +290,19 @@ final class BodyFactsTests: XCTestCase {
         XCTAssertEqual(BodyFacts.plain("A mermaid of twelve with a large bust, green tail."), "A mermaid of twelve, green tail.")
         XCTAssertEqual(BodyFacts.plain("A hooded woman, her chest is large, grey cloak"), "A hooded woman, grey cloak")
         XCTAssertEqual(BodyFacts.plain("A boy of ten. Fitness: fit. Red hair."), "A boy of ten. Red hair.")
-        for same in ["a boy carrying a small chest of coins", "a girl with a small chest of coins", "a boy beside a marble bust", "a girl with an hourglass pendant",
+        for (look, plain) in [
+            ("A girl of 16. Slim build, a large bust, red hair.", "A girl of 16. Slim build, red hair."),
+            ("A girl of 14 with a full bust under a tight bodice, red hair.", "A girl of 14, red hair."),
+            ("A boy of 14, bare chest painted with runes, red hair.", "A boy of 14, red hair."),
+            ("A girl of 15 with a large, firm bust and red hair.", "A girl of 15 with red hair."),
+            ("A girl of 15 has small breasts.", "A girl of 15."),
+            ("A girl of 15. Her chest is flat and her hair is red.", "A girl of 15. and her hair is red."),
+            ("A flat-chested girl of 15.", "girl of 15."),
+        ] {
+            XCTAssertEqual(BodyFacts.plain(look), plain)
+        }
+        for same in ["a boy carrying a small chest, red hair", "a girl sitting on a large wooden chest", "a boy in a double-breasted coat",
+                     "a girl with a small chest pocket on her shirt", "a boy carrying a small chest of coins", "a girl with a small chest of coins", "a boy beside a marble bust", "a girl with an hourglass pendant",
                      "A guard in a steel breastplate, a leather chest strap", "a robin with a red breast", "a curved sword at the belt", "an old oak chest"] {
             XCTAssertEqual(BodyFacts.plain(same), same)
         }

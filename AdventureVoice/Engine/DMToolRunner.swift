@@ -200,7 +200,7 @@ extension GameSession {
                 entry.setAnchor(look)
             }
             if e["age_hidden"]?.boolValue == true { entry.ageHidden = true }
-            refused.append((entry.name, entry.settleBody(after: old)))
+            refused.append((entry.name, entry.settleBody(after: old, clock: visualGuide.clock)))
             if entry.kind == KindRules.kind {
                 let c = LookTools.card(e, old: old?.card)
                 entry.card = c.card

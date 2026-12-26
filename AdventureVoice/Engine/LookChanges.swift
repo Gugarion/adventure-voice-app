@@ -17,7 +17,8 @@ extension VisualEntry {
     /// A new or corrected character's body traits: what a correction didn't mention stays as saved, and what nobody
     /// ever said of a new character is filled in and marked as guessed (BodyFacts). `old`: the entry before this
     /// correction; one from before the app filled them only keeps what it has. Returns the sent traits not saved.
-    mutating func settleBody(after old: VisualEntry?) -> [String] {
+    /// `clock`: the story's, which turns a year of birth into an age.
+    mutating func settleBody(after old: VisualEntry?, clock: StoryClock?) -> [String] {
         guard kind == "character" else { return [] }
         let saved = old?.anchorTraits ?? []
         var refused: [String] = []
@@ -38,8 +39,8 @@ extension VisualEntry {
         if !sameWords { open.formIntersection(kept.map(\.key)) }
         // An adult's age that turns up later, on someone who had none or was a child, is nobody's statement until the
         // player confirms it, and one the app guessed stays so whatever is sent for it.
-        if let old, old.guessed?.contains("age") == true || (!old.statesAdult && saysAdult(words)) { open.insert("age") }
-        let adult = AdultLooks.isKnownAdult(.init(key: key, look: words, voice: voice, ageGuessed: open.contains("age") || ageHidden == true))
+        if let old, old.guessed?.contains("age") == true || (!old.saysAdult(old.look, clock) && saysAdult(words, clock)) { open.insert("age") }
+        let adult = AdultLooks.isKnownAdult(.init(key: key, look: words, voice: voice, age: age(by: clock), ageGuessed: open.contains("age") || ageHidden == true))
         if !adult {
             list.removeAll { t in
                 guard BodyFacts.adultOnly.contains(t.key), !sameWords || t.key == "chest" else { return false }
@@ -49,7 +50,7 @@ extension VisualEntry {
         }
         if old == nil {
             let new = BodyFacts.missing(traits: list, look: words, voice: voice, key: key, isMember: species != nil,
-                                        hasBorn: born != nil, knownAdult: adult)
+                                        hasBorn: born != nil, bornAge: age(by: clock), knownAdult: adult)
             list += new
             open.formUnion(new.map(\.key))
         }
@@ -62,12 +63,16 @@ extension VisualEntry {
         return refused
     }
 
-    /// Someone gave an age, a decade or a year of birth, and it is an adult's.
-    private var statesAdult: Bool { saysAdult(look) }
-    private func saysAdult(_ words: String) -> Bool {
-        (born != nil || AdultLooks.ageIsKnown(.init(key: key, look: words, voice: voice)))
-            && AdultLooks.facts(look: words, voice: voice).stage == .adult
+    /// Someone gave an age, a decade or a year of birth, and it is an adult's: "woman" says nothing of one born fifteen
+    /// years ago.
+    private func saysAdult(_ words: String, _ clock: StoryClock?) -> Bool {
+        let p = AdultLooks.Person(key: key, look: words, voice: voice, age: age(by: clock))
+        return AdultLooks.ageIsKnown(p) && p.facts.stage == .adult
     }
+    private func age(by clock: StoryClock?) -> Int? {
+        DossierRules.age(born: born, clock: clock, chapter: firstMet?.chapter ?? 1)
+    }
+    private var statesAdult: Bool { saysAge && AdultLooks.facts(look: look, voice: voice).stage == .adult }
     private var saysAge: Bool { born != nil || AdultLooks.ageIsKnown(.init(key: key, look: look, voice: voice)) }
 
     /// Without what the app guessed, for comparing what was really said. The age stays: a shared file's is marked too,

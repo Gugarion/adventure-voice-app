@@ -70,12 +70,15 @@ enum VoiceCasting {
     private static let frail = "weak, thin and creaky, trembling strongly on every long sound, short of breath, slow, with pauses"
     private static let longLived = #"\b(?:elf|elven|elvish|half-elf|dwarf|dwarven|gnome|halfling|fairy|faerie|fae|vampire|immortal|dragon\w*|orc|giant|goblin|troll|demon|angel|spirit|ghost|robot|android)\b"#
 
-    /// Someone at the end of a human life, or called elderly, unless the story gives them a voice that is anything but.
+    /// Someone at the end of a human life, or called old in words, unless the story says they are hale or the story gives them a voice that is anything but.
     private static func soundsFrail(voice: String, look: String, _ facts: AdultLooks.Facts) -> Bool {
         guard facts.stage != .child,
               !has(#"\b(?:strong|booming|powerful|firm|loud|commanding|deep|rich|youthful|young|lively|brisk|smooth|resonant|thunder\w*)\b"#, voice) else { return false }
-        if has(#"\belderly\b"#, voice + " " + look) { return true }
-        return (75...100).contains(facts.age ?? 0) && !has(longLived, look)
+        let human = !has(longLived, look)
+        guard let age = facts.age else { return has(#"\belderly\b"#, voice + " " + look) || (human && AdultLooks.readsOld(look)) }
+        // With an age given, "elderly" may be said of somebody else: "a man of 30 in his elderly father's coat".
+        if age >= 65, has(#"\belderly\b"#, voice + " " + look) { return true }
+        return human && (80...100).contains(age) && !has(#"\b(?:muscular|athletic|burly|strapping|powerful|very fit)\b"#, look)
     }
 
     // MARK: Woman or man

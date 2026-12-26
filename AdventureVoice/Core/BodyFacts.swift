@@ -63,10 +63,11 @@ enum BodyFacts {
     /// The body traits nobody stated, each with a plain value. What can't be told stays out: the gender, the age of
     /// someone who may be a child or whose year of birth is known, and the size and skin of someone who isn't human.
     /// Never the chest. `knownAdult`: only then a fitness.
-    static func missing(traits: [LookTrait], look: String, voice: String?, key: String, isMember: Bool, hasBorn: Bool, knownAdult: Bool) -> [LookTrait] {
+    static func missing(traits: [LookTrait], look: String, voice: String?, key: String, isMember: Bool, hasBorn: Bool, bornAge: Int? = nil,
+                        knownAdult: Bool) -> [LookTrait] {
         let whole = look.isEmpty ? DossierRules.text(traits) : look
         let known = Set(traits.map(\.key))
-        let f = AdultLooks.facts(look: whole, voice: voice)
+        let f = AdultLooks.facts(look: whole, voice: voice, age: bornAge)
         let animal = SheetSubject.firstSign(whole) == .animal || SheetSubject.hasAnimalBody(whole)
         var out: [LookTrait] = []
         func add(_ k: String, _ text: String?) {
@@ -74,7 +75,7 @@ enum BodyFacts {
         }
         var age = f.age
         if !animal, !hasBorn, age == nil, let stage = f.stage, !saysAge(whole), !(voice.map(saysAge) ?? false) {
-            let n = stage == .adult ? 28 + pick(key, "age", 15) : 8 + pick(key, "age", 5)
+            let n = stage == .child ? 8 + pick(key, "age", 5) : AdultLooks.readsOld(whole) ? 66 + pick(key, "age", 9) : 28 + pick(key, "age", 15)
             age = n
             add("age", isMember ? "looks about \(n)" : "\(n) years old")
         }
@@ -109,7 +110,7 @@ enum BodyFacts {
             guard keys.contains(t.key), !sent.contains(t.key) else { return false }
             switch t.key {
             // "A woman with short hair" doesn't take back "19 years old", nor a stated fifteen; "a girl" does take back thirty.
-            case "age": return f.age == nil && !saysAge(look) && !(f.stage == .child && was == .adult) && SheetSubject.firstSign(look) != .animal
+            case "age": return f.age == nil && !saysAge(look) && !(AdultLooks.readsOld(look) && (AdultLooks.facts(look: t.text + ".").age ?? 99) < 60) && !(f.stage == .child && was == .adult) && SheetSubject.firstSign(look) != .animal
             case "gender": return f.sex == nil
             case "height": return !saysHeight(look) && !f.hasSize
             case "build": return !has(buildWord, look)
@@ -144,19 +145,26 @@ enum BodyFacts {
         func swap(_ pattern: String, _ with: String, _ s: String) -> String {
             s.replacingOccurrences(of: pattern, with: with, options: [.regularExpression, .caseInsensitive])
         }
-        let size = #"(?:very|full|fuller|large|big|huge|heavy|ample|small|flat|average|round|generous|bare|exposed|deep|soft|feminine|womanly)"#
-        let sizes = "(?:" + size + #"[\s-]+)+"#
-        let part = "(?:chest|bust|breast)"
-        let ends = #"(?=\s*(?:[,.;]|$))"#
-        var out = swap(#"\bfitness:\s*[\w ]+\.?"#, "", look)
-        // "Chest size: full", "her chest is large"
-        out = swap(#"\b(?:(?:her|his|their|an?)\s+)?(?:chest|bust|breasts?)(?:[\s_-]*size)?\s*(?::|\bis\b|\bare\b)\s*"# + size + #"(?:[\s-]+"# + size + ")*" + ends, "", out)
-        // "with a small chest", but not one of coins; on its own only without an article.
-        out = swap(#"\s*\bwith\s+(?:(?:an?|her|his|their)\s+)?"# + sizes + part + #"(?=\s*(?:[,.;]|$)|\s+and\b)"#, "", out)
-        out = swap(#"\s+and\s+"# + sizes + part + ends, "", out)
-        out = swap(#"(^|[,.;:]\s*)"# + sizes + part + ends, "$1", out)
+        let sizes = "(?:" + size + #"[\s,-]+)+"#
+        // Not a chest of coins, a chest strap or a marble bust.
+        let part = #"(?:chest|bust|breast)s?(?![\w-])(?!\s+(?:of\s+\w|straps?\b|plates?\b|pockets?\b|pieces?\b|harness|guards?\b|armou?r\b))"#
+        let whose = #"(?:(?:an?|the|her|his|their)\s+)?"#
+        // "Under a tight bodice", "painted with runes" go with it.
+        let how = #"(?:\s+(?:(?:is|are)\s+)?(?:under|beneath|in|inside|behind|above|straining|pushed|pushing|pressed|pressing|filling|spilling|painted|covered|marked|visible|showing)\b[^,.;]*)?"#
+        // A chest that someone carries or stands by is a box: its name is hidden from the rules below.
+        let box = "\u{E000}"
+        var out = swap(#"\b((?:carr(?:y|ies|ying)|hold(?:s|ing)?|hugg?(?:s|ing)|lift(?:s|ing)?|drag(?:s|ging)?|open(?:s|ing)?|guard(?:s|ing)?|haul(?:s|ing)?|beside|near|behind|on|atop)\s+(?:an?|the|one|two)\s+(?:(?:very|small|large|big|huge|heavy|flat|tiny|broad|wide|round|old|locked|iron|wooden|oak)\s+){0,3})chest\b"#,
+                       "$1" + box, look)
+        out = swap(#"\bfitness:\s*[\w ]+\.?"#, "", out)
+        // "Chest size: full", "her chest is large", "his chest bare"
+        out = swap("\\b" + whose + #"(?:chest|bust|breasts?)(?:[\s_-]*size)?\s*(?::|\bis\b|\bare\b)\s*"# + size + #"(?:(?:[\s,-]+|\s+and\s+)"# + size + #")*\b"#, "", out)
+        out = swap(#"\b(?:her|his|their)\s+(?:chest|bust)\s+(?:left\s+)?(?:bare|exposed|uncovered)\b"#, "", out)
+        // "With a small chest and red hair" keeps the hair.
+        out = swap(#"\b(with|has|having)\s+"# + whose + sizes + part + how + #"\s+and\s+"#, "$1 ", out)
+        out = swap(#"(?:\s*\b(?:with|and|has|having|over|showing(?:\s+off)?|revealing|baring))?(?:\s*\b(?:an?|the|her|his|their))?\s*\b"# + sizes + part + how, "", out)
         out = swap(#"(?:\s*\b(?:with|and|showing(?:\s+off)?|revealing|baring))?(?:\s*\b(?:an?|some|much|lots\s+of|her|his|their))?(?:\s*\b"# + size + #")*\s*"# + figure
                    + #"(?:\s+(?:figure|body|build|hips|shape))?"#, "", out)
+        out = out.replacingOccurrences(of: box, with: "chest")
         guard out != look else { return look }
         out = swap(#"\s+([,.;])"#, "$1", out)
         out = swap(#"(?:[,;]\s*)+([,.;])"#, "$1", out)
@@ -165,8 +173,10 @@ enum BodyFacts {
         return swap(#"[ \t]{2,}"#, " ", out).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    private static let size = #"(?:very|full|fuller|large|larger|big|huge|heavy|ample|small|tiny|modest|flat|average|round|rounded|generous|bare|exposed|uncovered|deep|soft|firm|perky|shapely|swelling|budding|developing|(?:well[\s-])?developed|broad|wide|narrow|smooth|muscular|feminine|womanly)"#
+
     /// Words that are only said of a body.
-    private static let figure = #"\b(?:breasts|bosom(?:y|ed)?|busty|cleavage|buxom|curvaceous|voluptuous|hourglass\s+(?:figure|shape|body|build|waist|curves)|curvy(?!\s+(?:swords?|blades?|daggers?|kni(?:fe|ves)|horns?|staff|lines?))|(?:feminine|womanly|full|ample|soft|generous|her)\s+curves|bare\s+(?:skin|midriff|thighs?)|(?:full|large|big|huge|heavy|ample|small|flat|average|round|generous|bare)[\s-]+(?:chest|bust|breast)ed)\b"#
+    private static let figure = #"\b(?:breasts|bosom(?:y|ed)?|busty|cleavage|buxom|curvaceous|voluptuous|hourglass\s+(?:figure|shape|body|build|waist|curves)|curvy(?!\s+(?:swords?|blades?|daggers?|kni(?:fe|ves)|horns?|staff|lines?))|(?:feminine|womanly|full|ample|soft|generous|her)\s+curves|bare\s+(?:skin|midriff|thighs?)|(?:[a-z]+[\s-])?(?:chest|bust|breast)ed(?![\s-]+(?:coat|jacket|suit|doublet|waistcoat|vest|uniform|tunic|blazer)))\b"#
 
     // MARK: What a text already says
 

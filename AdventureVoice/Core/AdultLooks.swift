@@ -87,6 +87,13 @@ enum AdultLooks {
         p.facts.age != nil || has(decade + #"|\b(?:middle-aged|elderly)\b"#, p.look) || p.voice.map { has(anyDecade + #"|\b(?:middle-aged|elderly)\b"#, $0) } == true
     }
 
+    /// "An old woman", "an ancient sailor", "a grandmother": no number, but nobody of thirty. Not "a man of 30 with his
+    /// old father", "an old coat" or "19 years old. Woman."
+    static func readsOld(_ look: String) -> Bool {
+        has(#"(?:^|[.,;:(]\s*|\b(?:an?|the|this|that|is|very)\s+)(?:(?!(?:with|and|of|in|on|who|her|his|their|by|to|from|beside|years?)\b)[\w'’-]+\s+){0,3}?(?:(?:old|aged(?!\s*:?\s*\d)|ageing|aging|ancient|wizened)\s+(?:(?!(?:with|and|of|in|on|who|her|his|their|by|to|from|beside)\b)[\w-]+\s+){0,2}(?:"#
+            + people + #")|crone|hag|granny|grandma|grandpa|grandmother|grandfather)\b(?!['’]s)"#, look)
+    }
+
     /// Surely an adult: someone stated an age of 18 or more, and nothing in the look is childlike.
     static func isKnownAdult(_ p: Person) -> Bool {
         p.facts.stage == .adult && ageIsKnown(p) && !p.ageGuessed && !IntimateSceneRules.isChildlike(p.look)

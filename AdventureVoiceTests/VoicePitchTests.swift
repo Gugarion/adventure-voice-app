@@ -63,6 +63,10 @@ final class VoicePitchTests: XCTestCase {
         XCTAssertTrue(old.hasSuffix("with pauses. kind and warm"), old)
         XCTAssertTrue(asked("", "An elderly man with a cane.").hasPrefix("A very old, frail grandfather"))
         XCTAssertEqual(asked("booming, strong", "A man of eighty."), "A man of about 80. His voice: booming, strong")
+        XCTAssertTrue(asked("dry", "An old woman with a stoop.").hasPrefix("A very old, frail grandmother"))
+        XCTAssertEqual(asked("dry", "A man of 30 wearing his elderly father's coat."), "A man of about 30. His voice: dry")
+        XCTAssertEqual(asked("dry", "A muscular man of eighty."), "A man of about 80. His voice: dry")
+        XCTAssertEqual(asked("dry", "An old elf woman."), "A woman. Her voice: dry")
         XCTAssertEqual(asked("dry", "A woman of seventy."), "A woman of about 70. Her voice: dry")
     }
 

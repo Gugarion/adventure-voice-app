@@ -255,7 +255,8 @@ struct VisualGuide: Codable, Hashable {
     func person(_ e: VisualEntry, look: String, at m: StoryMoment?) -> AdultLooks.Person {
         let first = resolved(e, at: nil).look
         let known = e.born != nil || AdultLooks.ageIsKnown(.init(key: e.key, look: first, voice: e.voice))
-        return .init(key: e.key, look: look, voice: e.voice, age: resolved(e, at: m).age,
+        // As first met, someone has the age of that moment: a year of birth counts for their own sheet too.
+        return .init(key: e.key, look: look, voice: e.voice, age: resolved(e, at: m ?? e.firstMet ?? StoryMoment(chapter: 1)).age,
                      ageGuessed: e.ageHidden == true || e.guessed?.contains("age") == true || !known)
     }
 
