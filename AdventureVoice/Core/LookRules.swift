@@ -6,9 +6,9 @@ enum LookRules {
     /// The sheet prompt for a look an older story restated in full after a change (a restated layer), drawn
     /// from the anchor's sheet so it's clearly the same one. Never used for a whole new body: that painted a
     /// raven-headed knight (LayerSheetRules).
-    static func changedSheetPrompt(look: String, style: String, character: Bool) -> String {
+    static func changedSheetPrompt(look: String, style: String, character: Bool, facts: AdultLooks.Facts? = nil) -> String {
         if character {
-            return "\(style). Full-figure reference painting of the same person as in picture 1, now: \(look). Keep their face and identity; change only what the description says. \(CharacterPhotoRules.sheetLayout(look: look))"
+            return "\(style). Full-figure reference painting of the same person as in picture 1, now: \(look). Keep their face and identity; change only what the description says. \(CharacterPhotoRules.sheetLayout(look: look, facts: facts))"
         }
         return "\(style). Reference painting of the same one as in picture 1, now: \(look). Keep its design; change only what the description says. \(placeSheetLayout)"
     }
