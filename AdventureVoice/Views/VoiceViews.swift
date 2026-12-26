@@ -263,7 +263,7 @@ struct CharacterVoiceEditor: View {
                         profile = VoiceProfile(engine: .custom, voice: v.id.uuidString)
                     }
                 } label: { Label("Design a voice for \(speaker.name)", systemImage: "waveform.badge.plus") }
-                Menu("Pick a new voice automatically", systemImage: "wand.and.stars") {
+                Menu {
                     ForEach(TTSEngine.speaking) { e in
                         Button(e.label) {
                             guard e == .custom else { return recast(e) }
@@ -276,8 +276,7 @@ struct CharacterVoiceEditor: View {
                             }
                         }
                     }
-                }
-                .multilineTextAlignment(.leading)
+                } label: { Label("Pick a new voice automatically", systemImage: "wand.and.stars") }
             } footer: {
                 Text("Changes are saved for this story right away and used from the next line.")
             }

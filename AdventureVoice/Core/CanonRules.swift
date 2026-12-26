@@ -135,6 +135,7 @@ enum CanonRules {
         e.firstMet = nil
         e.face = nil
         e.ageHidden = nil
+        e.wasChild = nil
         e.dropChest()
         e.dropGuessed()
         e.layers = canonLayers(e.layers)

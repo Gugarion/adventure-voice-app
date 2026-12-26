@@ -18,6 +18,16 @@ enum BodyFacts {
     private static let fitnesses = ["very fit", "fit", "average", "weak"]
     private static let chests = ["small", "average", "full"]
 
+    /// The values a player picks from. A build may also be in their own words.
+    static func choices(_ key: String) -> [String] {
+        switch key {
+        case "build": return builds.reversed()
+        case "fitness": return fitnesses.reversed()
+        case "chest": return chests
+        default: return []
+        }
+    }
+
     // MARK: Checking what was sent
 
     /// A sent value in the words it's saved with, or nil when it isn't one. Other traits pass as they are.
@@ -52,6 +62,18 @@ enum BodyFacts {
         }
     }
 
+    /// What a value should look like: under its field, and when one is refused.
+    static func hint(_ key: String) -> String {
+        switch key {
+        case "age": return "A number of years, such as 34. Someone under 18 stays a child here: only a change over time makes them older."
+        case "gender": return "One to three words, such as woman, man or nonbinary."
+        case "height": return "A height in centimetres, such as 172."
+        case "build": return "Such as wiry build with long arms."
+        case "skin": return "A few words, such as warm tan skin or grey fur. Nothing about clothes."
+        default: return "Pick one from the list."
+        }
+    }
+
     static func refusedNote(_ refused: [(name: String, keys: [String])]) -> String? {
         let list = refused.filter { !$0.keys.isEmpty }.map { "\($0.name): \($0.keys.joined(separator: ", "))" }
         guard !list.isEmpty else { return nil }
@@ -79,7 +101,7 @@ enum BodyFacts {
             age = n
             add("age", isMember ? "looks about \(n)" : "\(n) years old")
         }
-        if !animal, let sex = f.sex, f.stage != nil, !has(#"\b(?:female|male|(?:\w+)?(?:woman|man)|girl|boy)\b"#, whole) {
+        if !animal, let sex = f.sex, f.stage != nil, !says("gender", whole) {
             add("gender", f.stage == .adult ? (sex == .female ? "woman" : "man") : (sex == .female ? "girl" : "boy"))
         }
         if !animal, !isMember, !f.hasSize, !f.hasWings, let stage = f.stage, !saysHeight(whole) {
@@ -89,13 +111,13 @@ enum BodyFacts {
             }
             add("height", cm.map { "\($0) cm tall" })
         }
-        if f.stage != nil || animal, !has(buildWord, whole) {
+        if f.stage != nil || animal, !says("build", whole) {
             add("build", f.stage == .adult && !animal ? ["lean build", "average build", "athletic build"][pick(key, "build", 3)] : "average build")
         }
-        if knownAdult, !has(#"\b(?:fit|weak|frail|athletic|muscular|obese|overweight)\b"#, whole) {
+        if knownAdult, !says("fitness", whole) {
             add("fitness", ["average", "fit"][pick(key, "fitness", 2)])
         }
-        if !animal, !isMember, f.stage != nil, !has(#"\b(?:skin(?:ned)?|complexion|fur(?:red)?|scales?|scaly|feather(?:s|ed)|hide|bark|metal|stone)\b"#, whole) {
+        if !animal, !isMember, f.stage != nil, !says("skin", whole) {
             add("skin", ["fair skin", "light olive skin", "warm tan skin", "brown skin", "dark brown skin"][pick(key, "skin", 5)])
         }
         return out
@@ -193,6 +215,19 @@ enum BodyFacts {
     private static let figure = #"\b(?:breasts|topless|shirtless|naked|nude|(?:wide|broad|narrow|full|round|rounded|shapely|curvy|thick|soft|swaying|womanly|feminine)\s+(?:hips|thighs|buttocks|bottom)|(?:(?:[b-h]|aa|dd|ee|ff|gg)[\s-]|a-)cups?(?!-?bearer)|well[\s-]endowed|bosom(?:y|ed)?|busty|cleavage|buxom|curvaceous|voluptuous|hourglass\s+(?:figure|shape|body|build|waist|curves)|curvy(?!\s+(?:swords?|blades?|daggers?|kni(?:fe|ves)|horns?|staff|lines?))|(?:feminine|womanly|full|ample|soft|generous|her)\s+curves|bare\s+(?:skin|midriff|thighs?)|(?:[a-z]+[\s-])?(?:chest|bust|breast)ed(?![\s-]+(?:coat|jacket|suit|doublet|waistcoat|vest|uniform|tunic|blazer)))\b"#
 
     // MARK: What a text already says
+
+    /// Whether a look's words already give a body trait. The chest never counts: it isn't among them.
+    static func says(_ key: String, _ look: String) -> Bool {
+        switch key {
+        case "age": return saysAge(look)
+        case "gender": return has(#"\b(?:female|male|(?:\w+)?(?:woman|man)|girl|boy)\b"#, look)
+        case "height": return saysHeight(look)
+        case "build": return has(buildWord, look)
+        case "fitness": return has(#"\b(?:fit|weak|frail|athletic|muscular|obese|overweight)\b"#, look)
+        case "skin": return has(#"\b(?:skin(?:ned)?|complexion|fur(?:red)?|scales?|scaly|feather(?:s|ed)|hide|bark|metal|stone)\b"#, look)
+        default: return false
+        }
+    }
 
     static func saysAge(_ text: String) -> Bool {
         AdultLooks.ageIsKnown(.init(key: "", look: text, voice: text))

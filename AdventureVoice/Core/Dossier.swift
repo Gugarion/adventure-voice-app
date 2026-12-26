@@ -266,6 +266,14 @@ enum DossierRules {
         return card.stages.filter { $0.fromAge <= age }.max { $0.fromAge < $1.fromAge }
     }
 
+    /// A look an older story rewrote whole: its words, with the anchor's body traits they say nothing of. A child's age
+    /// isn't one of them, since the later look may be of someone grown.
+    static func restated(_ text: String, over anchor: [LookTrait]) -> [LookTrait] {
+        let child = AdultLooks.facts(look: Self.text(anchor)).stage == .child
+        return [LookTrait(key: "look", text: text)]
+            + BodyFacts.carried(from: child ? anchor.filter { $0.key != "age" } : anchor, into: [], look: text)
+    }
+
     /// How someone looks at a moment. `anchor` is the look as first met (traits, or one plain trait for a look
     /// still written as prose); `viewer` is a character key when the look is for what one character sees (an
     /// illusion they see through is left out), nil for the table and its pictures.
@@ -280,7 +288,7 @@ enum DossierRules {
         // A restated look (from an older story) stands in for the anchor from its start; later layers apply to it.
         var sheet: String? = nil
         if let r = active.last(where: { $0.paint == .restated }), let t = r.text {
-            traits = [LookTrait(key: "look", text: t)]
+            traits = restated(t, over: anchor)
             active = active.filter { $0.start >= r.start && $0.id != r.id }
             sheet = r.id
         }

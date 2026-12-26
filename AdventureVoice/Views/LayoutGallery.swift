@@ -33,6 +33,7 @@ struct LayoutGallery: View {
         case chapterEnd, chapterEndSolo   // the card at a chapter's end, a joined phone's under the host's; and in solo play
         case rowActions                   // rows with their "…" button
         case namePage, namePageGuest      // a name's page on the host's phone and on a joined phone
+        case bodyFacts, bodyFactEdit      // "Body" on a character's page with every kind of line, and changing one
         case groupPage                    // a house's page: no look, but the designs its people share
         case placeViews                   // a place's views on its page
         case lookWindows, rowWindows      // the window tests (WindowStaysOpenUITests), not the layout pictures
@@ -195,6 +196,12 @@ struct LayoutGallery: View {
                 // the player's sections. The window tests open a design's window and the look editor (its New
                 // design... and Where on...) from here.
                 NamePageWindow(session: Self.session, target: .name("guide:aldous"))
+            } else if screen == .bodyFacts {
+                Form {
+                    BodySection(rows: Self.bodyRows, edit: { _ in }, use: {}, confirmAge: {}, paintAgain: {})
+                }
+            } else if screen == .bodyFactEdit {
+                BodyFactSheet(row: Self.bodyRows[3]) { _ in nil }
             } else if screen == .groupPage {
                 NamePageWindow(session: Self.session, target: .name("house-corrin"))
             } else if screen == .placeViews {
@@ -445,6 +452,15 @@ struct LayoutGallery: View {
             EmptyView()
         }
     }
+
+    private static let bodyRows: [BodyPage.Row] = [
+        .init(key: "age", value: "34 years old", source: .guessed, canEdit: true, canConfirm: true),
+        .init(key: "gender", source: .inLook, canEdit: false),
+        .init(key: "height", value: "183 cm tall", source: .stated, canEdit: true),
+        .init(key: "build", value: "wiry build with long arms and stooped shoulders", source: .stated, canEdit: true),
+        .init(key: "skin", value: "warm tan skin", source: .proposed, canEdit: true),
+        .init(key: "fitness", source: .unknown, canEdit: true),
+    ]
 
     /// Home with a picture of every shape, a story without one, a table with friends and an unfinished chapter.
     private static let shelf: HomeShelf = {

@@ -186,7 +186,7 @@ struct DossierTimelineSection: View {
                 Text(shown == now.chapter ? "Now (chapter \(shown))" : "End of chapter \(shown)").oneLine()
             }
             Text(DossierRules.pictureText(r, designs: [])).font(.caption)
-            if let age = r.age { Text("Age \(age)").font(.caption2).foregroundStyle(.secondary) }
+            if let age = r.age, current.ageHidden != true { Text("Age \(age)").font(.caption2).foregroundStyle(.secondary) }
             if !r.layers.isEmpty {
                 Text("In effect: " + r.layers.joined(separator: ", ")).font(.caption2).foregroundStyle(.secondary)
             }

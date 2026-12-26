@@ -41,7 +41,9 @@ extension VisualEntry {
         // player confirms it, and one the app guessed stays so whatever is sent for it. A new year of birth counts even
         // while the story has no clock to make an age of it.
         if let old, old.guessed?.contains("age") == true || (!old.saysAdult(old.look, clock) && (saysAdult(words, clock) || (born != nil && born != old.born))) { open.insert("age") }
-        let adult = AdultLooks.isKnownAdult(.init(key: key, look: words, voice: voice, age: age(by: clock), ageGuessed: open.contains("age") || ageHidden == true))
+        if let old, old.stage(old.look, clock) == .child, stage(words, clock) == .adult { wasChild = true }
+        let adult = AdultLooks.isKnownAdult(.init(key: key, look: words, voice: voice, age: age(by: clock),
+                                                  ageGuessed: open.contains("age") || ageHidden == true || wasChild == true))
         if !adult {
             list.removeAll { t in
                 guard BodyFacts.adultOnly.contains(t.key), !sameWords || t.key == "chest" else { return false }
@@ -71,7 +73,10 @@ extension VisualEntry {
         let p = AdultLooks.Person(key: key, look: words, voice: voice, age: age(by: clock))
         return AdultLooks.ageIsKnown(p) && p.facts.stage == .adult
     }
-    private func age(by clock: StoryClock?) -> Int? {
+    func stage(_ words: String, _ clock: StoryClock?) -> AdultLooks.Stage? {
+        AdultLooks.facts(look: words, voice: voice, age: age(by: clock)).stage
+    }
+    func age(by clock: StoryClock?) -> Int? {
         DossierRules.age(born: born, clock: clock, chapter: firstMet?.chapter ?? 1)
     }
     private var saysAge: Bool { born != nil || AdultLooks.ageIsKnown(.init(key: key, look: look, voice: voice)) }
@@ -101,6 +106,7 @@ extension VisualEntry {
     mutating func keepBody(of mine: VisualEntry, clock: StoryClock?) {
         ageHidden = mine.ageHidden
         guard kind == "character" else { return }
+        if mine.wasChild == true || (mine.stage(mine.look, clock) == .child && stage(look, clock) == .adult) { wasChild = true }
         let g = guessed ?? []
         let own = mine.anchorTraits.filter { g.contains($0.key) }
         let keys = Set(own.map(\.key))

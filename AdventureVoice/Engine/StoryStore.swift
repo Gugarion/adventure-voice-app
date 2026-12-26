@@ -71,6 +71,8 @@ struct VisualEntry: Codable, Identifiable, Hashable {
     var guessed: [String]? = nil
     /// The storyteller keeps their true age hidden: the look shows only how old they seem.
     var ageHidden: Bool? = nil
+    /// The story once had them as a child and a correction made them an adult: no confirmation makes that age count.
+    var wasChild: Bool? = nil
     var id: String { key }
 
     /// How this looks at a moment (Core/Dossier.swift): its anchor with the layers in effect then, and the
@@ -257,7 +259,7 @@ struct VisualGuide: Codable, Hashable {
         let known = e.born != nil || AdultLooks.ageIsKnown(.init(key: e.key, look: first, voice: e.voice))
         // As first met, someone has the age of that moment: a year of birth counts for their own sheet too.
         return .init(key: e.key, look: look, voice: e.voice, age: resolved(e, at: m ?? e.firstMet ?? StoryMoment(chapter: 1)).age,
-                     ageGuessed: e.ageHidden == true || e.guessed?.contains("age") == true || !known)
+                     ageGuessed: e.ageHidden == true || e.wasChild == true || e.guessed?.contains("age") == true || !known)
     }
 
     /// An entry's dossier resolved at a moment, aged by its kind's life stages on the story clock. Nil moment:
