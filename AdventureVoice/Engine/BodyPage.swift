@@ -52,9 +52,11 @@ extension VisualGuide {
     private static func isAdultAge(_ text: String) -> Bool { AdultLooks.facts(look: text).stage == .adult }
 
     /// What the app would fill in for what nobody said: the same values every time. A hidden year of birth has no say.
+    /// No skin for someone already pictured: the suggestion can't see it, and could contradict it.
     func proposedBody(_ e: VisualEntry, now: StoryMoment) -> [LookTrait] {
         BodyFacts.missing(traits: e.anchorTraits, look: e.look, voice: e.voice, key: e.key, isMember: e.species != nil,
                           hasBorn: e.born != nil, bornAge: e.ageHidden == true ? nil : e.age(by: clock), knownAdult: isKnownAdult(e, now: now))
+            .filter { $0.key != "skin" || (e.sheet != true && e.photo == nil && e.referenceImage == nil) }
     }
 
     /// The lines on a character's page. None for anything else, nor for someone whose look an older story rewrote

@@ -30,6 +30,12 @@ final class BodyPageTests: XCTestCase {
         XCTAssertFalse(isAdult(g))
     }
 
+    func testSomeoneAlreadyPicturedGetsNoSkinSuggested() {
+        let g = guide("A woman with red hair, blue coat") { $0.sheet = true }
+        XCTAssertEqual(row("skin", g)?.source, .unknown)
+        XCTAssertEqual(row("height", g)?.source, .proposed)
+    }
+
     func testUsingThemLeavesTheAgeOut() {
         var g = guide("A woman with red hair, blue coat")
         let new = g.proposedBody(g.entries[0], now: now).filter { $0.key != "age" }
