@@ -226,7 +226,8 @@ struct VisualGuide: Codable, Hashable {
                      viewer: String? = nil, ownSheet: Bool = false, fromPhoto: Bool = false) -> String {
         let k = kind(of: e)
         let r = resolved(e, at: m, viewer: viewer, without: fromPhoto ? Set(e.guessed ?? []) : [])
-        let own = e.kind == KindRules.kind ? KindRules.ownSheetLook(r.look, kindName: e.name) : r.look   // the kind's own sheet
+        let own = e.kind == KindRules.kind ? KindRules.ownSheetLook(r.look, kindName: e.name)   // the kind's own sheet
+            : e.kind == "character" ? BodyFacts.spoken(r.look) : r.look
         let withKind = r.replacedBy == nil ? (k.map { KindRules.look(own, kindName: $0.name, kindLook: $0.look) } ?? own) : own
         var lines: [String] = []
         if designs, r.showsDesigns {

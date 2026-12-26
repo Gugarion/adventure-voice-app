@@ -120,6 +120,18 @@ enum BodyFacts {
         }
     }
 
+    /// A look made of traits, opened the way people are spoken of: "44 years old. Man." is "A man of 44."
+    static func spoken(_ look: String) -> String {
+        let lead = #"^(\d+) years old(?:, looks (?:about )?(\d+))?\.\s+((?:[\w-]+ ){0,2}(?:woman|man|girl|boy|person))\.\s*"#
+        guard let re = try? NSRegularExpression(pattern: lead, options: .caseInsensitive),
+              let m = re.firstMatch(in: look, range: NSRange(look.startIndex..., in: look)),
+              let all = Range(m.range, in: look), let age = Range(m.range(at: 1), in: look), let who = Range(m.range(at: 3), in: look) else { return look }
+        let noun = look[who].prefix(1).lowercased() + look[who].dropFirst()
+        let seems = Range(m.range(at: 2), in: look).map { " who looks about \(look[$0])" } ?? ""
+        let rest = look[all.upperBound...]
+        return "A\("aeiou".contains(noun.first ?? "x") ? "n" : "") \(noun) of \(look[age])\(seems)." + (rest.isEmpty ? "" : " " + rest)
+    }
+
     /// "Average chest" for a character's own sheet; everywhere else the chest is never spoken of.
     static func chestWords(_ traits: [LookTrait]) -> String? {
         traits.first { $0.key == "chest" }.flatMap { checked("chest", $0.text) }.map { $0.prefix(1).uppercased() + $0.dropFirst() + " chest, fully clothed as described." }
@@ -161,6 +173,8 @@ enum BodyFacts {
     static func saysAge(_ text: String) -> Bool {
         AdultLooks.ageIsKnown(.init(key: "", look: text, voice: text))
     }
+
+    static func saysBuild(_ text: String) -> Bool { has(buildWord, text) }
 
     static func saysHeight(_ text: String) -> Bool {
         has(#"(?<![\w.,])\d+(?:[.,]\d+)?[\s-]*(?:cm|centimet\w+|met(?:er|re)s?|m|feet|foot|ft|inch(?:es)?|['’′])(?![a-z])"#, text)

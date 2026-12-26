@@ -277,6 +277,36 @@ final class BodyFactsTests: XCTestCase {
         XCTAssertFalse(isAdult(e))
     }
 
+    func testAPictureSpeaksOfThemAsPeopleDo() {
+        XCTAssertEqual(BodyFacts.spoken("44 years old. Man. 190 cm tall."), "A man of 44. 190 cm tall.")
+        XCTAssertEqual(BodyFacts.spoken("312 years old, looks about 30. Elf man. Grey eyes."), "An elf man of 312 who looks about 30. Grey eyes.")
+        XCTAssertEqual(BodyFacts.spoken("A tall man. 44 years old."), "A tall man. 44 years old.")
+        let elf = AdultLooks.facts(look: "An elf man of 312 who looks about 30. Grey eyes.")
+        XCTAssertEqual(elf.stage, .adult)
+        XCTAssertEqual(elf.age, 30)
+        XCTAssertEqual(AdultLooks.facts(look: "A boy of 10. 138 cm tall.").stage, .child)
+        let e = saved(entry("odile", traits: ["age": "19 years old", "gender": "woman", "height": "158 cm tall", "hair": "red hair"]))
+        let look = VisualGuide(entries: [e]).pictureLook(e)
+        XCTAssertTrue(look.hasPrefix("A woman of 19. 158 cm tall."), look)
+        XCTAssertFalse(AdultLooks.sheetLook(look).contains("A woman of 19."), "said once")
+    }
+
+    func testAnyoneMarkedWithoutAPictureKeepsTheirBody() {
+        let people = [AdultLooks.Person(key: "bertok", look: "A man of 44. 190 cm tall. Overweight, broad. Dark brown skin. Brown eyes. Shaved head, black beard."),
+                      AdultLooks.Person(key: "pim", look: "A boy of 10. 138 cm tall. Lean build. Curly black hair.")]
+        let s = AdultLooks.scene("The baker @bertok hands bread to the errand runner @pim.", people: people)
+        XCTAssertEqual(s.words["bertok"], "baker")
+        XCTAssertEqual(AdultLooks.bystander(people[0], words: s.words["bertok"], calledChild: false),
+                       "The baker is a man of 44. 190 cm tall. Overweight, broad. Dark brown skin. Shaved head, black beard.")
+        XCTAssertEqual(AdultLooks.bystander(people[1], words: s.words["pim"], calledChild: false),
+                       "The errand runner is a child. A boy of 10. 138 cm tall. Lean build. Curly black hair.")
+    }
+
+    func testSomeoneShortIsntEightHeadsTall() {
+        XCTAssertFalse(AdultLooks.sheetProportions(look: "A dwarf woman of 90 who looks about 45. 128 cm tall. Muscular, stocky.").contains("eight heads"))
+        XCTAssertTrue(AdultLooks.sheetProportions(look: "A man of 44. 190 cm tall.").contains("eight heads"))
+    }
+
     func testAFilesAgeStaysAClaimInAStoryThatHadNone() {
         for mine in [entry("odile", traits: ["age": "young woman", "hair": "red hair"]), entry("odile", "a hooded figure"),
                      entry("odile", traits: ["age": "15 years old"])] {
