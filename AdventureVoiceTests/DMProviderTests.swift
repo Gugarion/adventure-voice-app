@@ -396,7 +396,8 @@ final class DMProviderTests: XCTestCase {
     func playListenTone() {}
     func refreshTableActivity() {}
     func resumeCloud() {}
-    func prepareLockedVoices() {}
+    func makeVoices() {}
+    func stopMakingVoices() {}
 }
 
 @MainActor private final class QuietPictures: PicturesPort {

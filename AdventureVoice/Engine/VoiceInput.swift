@@ -8,7 +8,7 @@ extension GameSession {
     func narrationFinished() {
         guard phase == .speaking else { return }
         phase = .idle
-        platform.prepareLockedVoices()
+        platform.makeVoices()
         if skipAfterTurn { skipNow(); return }
         if offerPrivateScreen() { return }
         if handsFreeActive && !story.chapterComplete { listenAutomatically() }
@@ -42,6 +42,7 @@ extension GameSession {
             listenAutomatically(retry: true)
         } else {
             relistened = false
+            if phase == .idle { platform.makeVoices() }      // nobody is talking: time for it
         }
     }
 
@@ -58,6 +59,7 @@ extension GameSession {
         keepWaitingWords()
         cancelPendingSend()
         narrator.stop()
+        platform.stopMakingVoices()
         Task {
             guard await listener.requestPermissions() else {
                 error = "Allow the microphone and speech recognition in Settings to talk to the story."
@@ -181,7 +183,10 @@ extension GameSession {
     func stopReading() {
         cancelAutoListen()
         narrator.stop()
-        if phase == .speaking { phase = .idle }
+        if phase == .speaking {
+            phase = .idle
+            platform.makeVoices()
+        }
         sendWaitingSkip()
     }
 

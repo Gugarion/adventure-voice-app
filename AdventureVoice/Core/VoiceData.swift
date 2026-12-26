@@ -39,6 +39,8 @@ struct VoiceProfile: Codable, Hashable {
     /// Their own voice is still to be designed under the id in `voice`; their lines are skipped until it is.
     /// Only this asks for a new voice: a clip that's merely missing was deleted or lost, and stays gone.
     var design: Bool? = nil
+    /// How many designed voices came out wrong so far (see `GameSession.designTries`).
+    var tries: Int? = nil
     var isWaiting: Bool { design == true }
 }
 

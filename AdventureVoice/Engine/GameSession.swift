@@ -474,6 +474,7 @@ final class GameSession: ObservableObject {
         cancelPendingSend()
         cancelAutoListen()
         turnTask?.cancel()
+        platform.stopMakingVoices()
         narrator.stop()
         listener.stop()
         phase = .idle
@@ -747,6 +748,7 @@ final class GameSession: ObservableObject {
         defer { endBackground() }
         phase = .thinking
         liveText = ""
+        platform.stopMakingVoices()
         narrator.beginTurn()
         let engine = TurnEngine(provider: settings.dm)
         let started = Date()
@@ -927,6 +929,7 @@ final class GameSession: ObservableObject {
         keepWaitingWords()
         cancelPendingSend()
         listener.stop()
+        platform.stopMakingVoices()
         if phase == .speaking { phase = .idle }    // a preview shouldn't start hands-free listening afterwards
         narrator.repos = settings.ttsRepos
         narrator.preview("This is how \(name) sounds. Are you ready to go?", profile: profile)

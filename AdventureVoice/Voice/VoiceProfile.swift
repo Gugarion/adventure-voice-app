@@ -84,10 +84,10 @@ enum VoiceCatalog {
 
     /// Picks a voice for a new character from the DM's description ("female, 40s, gravelly, Scottish") and their
     /// look (see `VoiceCasting`). With no voice that fits, the profile names none and their lines are skipped.
+    /// With "Voice library" they get a voice of their own, designed between turns; a saved voice is only picked by hand.
     static func cast(key: String, look: String, description: String, engine requested: TTSEngine, avoid: Set<String>) -> VoiceProfile {
-        // With no saved voices yet, "My voices" casts like Qwen3 (same family, styled from the description).
-        var engine = requested == .design ? .qwen3 : requested
-        if engine == .custom && CustomVoices.all().isEmpty { engine = .qwen3 }
+        if requested == .custom { return VoiceProfile(engine: .custom, voice: UUID().uuidString, design: true) }
+        let engine = requested == .design ? .qwen3 : requested
         let pick = VoiceCasting.pick(key: key, voice: description, look: look, from: options(for: engine), avoid: avoid)
         return VoiceProfile(engine: engine, voice: pick?.id ?? "", speed: 1.0, pitch: VoiceCasting.pitch(voice: description, look: look),
                             style: engine == .qwen3 ? description : "")

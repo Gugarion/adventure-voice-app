@@ -35,9 +35,16 @@ enum VoicePitch {
         return found.sorted()[found.count / 2]
     }
 
-    /// Only a clear miss counts: low women and high men are voices too. Children and unknown genders always pass.
+    /// Whether a designed clip can be kept: it reads `text` at a believable length, and isn't clearly the wrong gender.
+    static func clipFits(_ samples: [Float], sampleRate: Int, text: String, facts: AdultLooks.Facts) -> Bool {
+        NarrationRules.clipLooksRight(NarrationRules.stats(samples: samples, sampleRate: sampleRate), characters: text.count)
+            && fits(median(samples, sampleRate: sampleRate), facts)
+    }
+
+    /// Only a clear miss counts: low women and high men are voices too. Children, unknown genders, and those of
+    /// another size than people (a giant, a fairy) always pass.
     static func fits(_ pitch: Double?, _ facts: AdultLooks.Facts) -> Bool {
-        guard let pitch, let sex = facts.sex, facts.stage != .child else { return true }
+        guard let pitch, let sex = facts.sex, facts.stage != .child, !facts.hasSize, !facts.hasWings else { return true }
         return sex == .female ? pitch >= 130 : pitch <= 190
     }
 }
