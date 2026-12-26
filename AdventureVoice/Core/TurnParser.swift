@@ -5,7 +5,7 @@ struct SceneLine: Hashable {
     var cast: [String]
     var place: String?
     var shot: String? = nil         // close-up, medium or wide (SceneShotRules)
-    var focus: [String] = []        // the one or two in the cast the moment is about; only they get reference pictures
+    var focus: [String] = []        // those in the cast the moment is about; only they get reference pictures
     var view: String? = nil         // wide shots: one of the place's views (PlateRules.viewID), painted from that spot
 }
 

@@ -12,12 +12,14 @@ struct ImagePrompt {
     var references: [CGImage]               // reference pictures the player picked for those entries
     var seed: Int
     var kind: Kind = .scene
-    /// Who or what each reference picture shows, in the same order as `references`.
+    /// Who or what the reference pictures show, in the same order as `references`, and from left to right within one.
     var referenceLooks: [(name: String, look: String)] = []
+    /// How many of `referenceLooks` each reference picture shows (SceneShotRules.shares); empty: one each.
+    var referenceShares: [Int] = []
     /// A scene's framing on the PC (SceneShotRules): the camera (nil for a lore picture, which isn't a moment),
     /// the people in `looks` left to the DM's own words in the scene, and which entry is the place.
     var shot: SceneShotRules.Shot? = nil
-    var referenceKeys: [String] = []        // the visual guide key of each reference picture, for "from picture N"
+    var referenceKeys: [String] = []        // the visual guide keys of `referenceLooks`, for "from picture N"
     var background: [String] = []
     /// A scene's people without a picture, in a few words of their own (AdultLooks.bystander).
     var bystanders: [String] = []
@@ -41,9 +43,6 @@ struct ImagePrompt {
     var kindLook: String? = nil
     /// A fix to the sheet in picture 1 (SheetFixRules): the edit to make, everything else kept.
     var fixEdit: String? = nil
-    /// A third focus person on the PC (SceneShotRules.third): `scene` is then the first two people's part, and
-    /// this person is added onto that picture in a second pass, in the same job.
-    var secondPass: SecondPass? = nil
     /// Finished words (without the no-writing line), used as they are: a plate, or a place sheet painted from its
     /// building style's plate (Core/PlateRules.swift).
     var words: String? = nil
@@ -62,14 +61,6 @@ struct ImagePrompt {
         }
     }
 
-    struct SecondPass {
-        var reference: CGImage      // their front view
-        var name: String
-        var look: String
-        var key: String
-        var then: String            // the scene's sentences about them, with their @ mark
-        var whole: String           // the DM's whole scene line, for painters that take one pass
-    }
     /// Called with ComfyUI's job id once the PC has taken the job, so the app can collect it later
     /// even if it stops waiting (closed, or in the background).
     var onQueued: ((String) -> Void)? = nil
@@ -87,7 +78,7 @@ struct ImagePrompt {
 
     /// One prompt in a fixed order, so the same character is always described the same way.
     var fullText: String {
-        var parts = [style, SceneShotRules.plain(secondPass?.whole ?? scene)]
+        var parts = [style, SceneShotRules.plain(scene)]
         parts += looks.map { "\($0.name): \($0.look)" }
         parts += crowds
         return parts.filter { !$0.isEmpty }.joined(separator: ". ")
@@ -247,19 +238,7 @@ struct QwenEditBackend: ImageBackend {
             ])
             return node("VAEDecode", ["samples": out(sampler), "vae": out(vae)])
         }
-        var decoded = paint(Self.prompt(for: p))
-        if let second = p.secondPass, p.kind == .scene {
-            // The first picture is picture 1 and the third person's front view picture 2, both at the references'
-            // size. Only the finished picture is saved, so the job still has one picture under its tag.
-            let third = try await comfy.upload(second.reference)
-            let scene = node("ImageScaleToTotalPixels", ["image": out(decoded), "upscale_method": "lanczos",
-                                                         "megapixels": .number(0.5), "resolution_steps": 8])
-            let load = node("LoadImage", ["image": .string(third)])
-            let person = node("ImageScaleToTotalPixels", ["image": out(load), "upscale_method": "lanczos",
-                                                          "megapixels": .number(0.5), "resolution_steps": 8])
-            images = ["image1": out(scene), "image2": out(person)]
-            decoded = paint(Self.addPrompt(for: p, second))
-        }
+        let decoded = paint(Self.prompt(for: p))
         _ = node("SaveImage", ["images": out(decoded), "filename_prefix": .string("adventure_\(p.jobTag)")])
         return try await comfy.run(.object(graph), onQueued: p.onQueued)
     }
@@ -284,11 +263,6 @@ struct QwenEditBackend: ImageBackend {
         }
         guard let fits, p.kind == .scene else { return ready(.full) }
         return SceneShotRules.fitted(fits) { ready($0) }
-    }
-
-    /// The second pass of a PC scene with a third focus person (SceneShotRules.addPrompt).
-    static func addPrompt(for p: ImagePrompt, _ second: ImagePrompt.SecondPass) -> String {
-        PictureWords.ready(SceneShotRules.addPrompt(style: paintingStyle(p), then: second.then, thirdKey: second.key, look: second.look))
     }
 
     /// The style as this kind of picture gets it (ArtStyleRules).
@@ -341,11 +315,11 @@ struct QwenEditBackend: ImageBackend {
             let what = p.looks.first.map { $0.look.isEmpty ? $0.name : $0.look } ?? p.scene      // a place's name becomes a sign
             return "\(style). Reference painting of \(what). \(LookRules.placeSheetLayout)"
         case .scene:
-            let pictured = Array(p.referenceLooks.prefix(p.references.count).prefix(3))
-            let unpictured = p.looks.filter { l in !pictured.contains { $0.name == l.name } && !p.background.contains(l.name)
-                && l.name != p.secondPass?.name }      // added in the second pass
+            let shares = Array((p.referenceShares.isEmpty ? p.references.map { _ in 1 } : p.referenceShares).prefix(3))
+            let pictured = Array(p.referenceLooks.prefix(shares.reduce(0, +)))
+            let unpictured = p.looks.filter { l in !pictured.contains { $0.name == l.name } && !p.background.contains(l.name) }
             return SceneShotRules.prompt(style: style, shot: p.shot, scene: p.scene, pictured: pictured,
-                                         pictureKeys: Array(p.referenceKeys.prefix(pictured.count)),
+                                         pictureKeys: Array(p.referenceKeys.prefix(pictured.count)), shares: shares,
                                          unpictured: unpictured, placeName: p.placeName, crowds: p.crowds, bystanders: p.bystanders, fromView: p.fromView, trim: trim)
         }
     }
@@ -610,6 +584,23 @@ enum ImageFiles {
               let box = SheetCropRules.frontView(rgba: pixels, width: sheet.width, height: sheet.height),
               let front = sheet.cropping(to: CGRect(x: box.x, y: box.y, width: box.width, height: box.height)) else { return sheet }
         return front
+    }
+
+    /// People's front views next to each other in one picture (SheetCropRules.sideBySide), on the first one's grey.
+    static func sideBySide(_ images: [CGImage]) -> CGImage? {
+        guard images.count > 1, let first = images.first else { return images.first }
+        let row = SheetCropRules.sideBySide(images.map { ($0.width, $0.height) })
+        guard let ctx = CGContext(data: nil, width: row.width, height: row.height, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        if let p = first.cropping(to: CGRect(x: 2, y: 2, width: 1, height: 1)).flatMap(rgba), p.count >= 3 {
+            ctx.setFillColor(red: CGFloat(p[0]) / 255, green: CGFloat(p[1]) / 255, blue: CGFloat(p[2]) / 255, alpha: 1)
+        }
+        ctx.fill(CGRect(x: 0, y: 0, width: row.width, height: row.height))
+        ctx.interpolationQuality = .high
+        for (image, box) in zip(images, row.boxes) {        // the context counts from the bottom, where they all stand
+            ctx.draw(image, in: CGRect(x: box.x, y: 0, width: box.width, height: box.height))
+        }
+        return ctx.makeImage()
     }
 
     /// The picture's pixels: 4 bytes each, rows top to bottom.

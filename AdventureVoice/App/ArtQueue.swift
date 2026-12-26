@@ -37,7 +37,7 @@ extension GameSession {
     /// The visual guide entries in view: the focus people, the rest of the cast in the DM's order (most important
     /// first), then the place.
     func sceneEntries(_ scene: SceneLine) -> [VisualEntry] {
-        let focus = SceneShotRules.focus(scene)
+        let focus = SceneShotRules.focus(scene, onPC: true)
         return (focus + scene.cast.filter { !focus.contains($0) } + [scene.place].compactMap { $0 })
             .compactMap { visualGuide.entry($0) }
             .filter { $0.kind != SharedDesignRules.kind }     // a design shows on the entries that use it
@@ -65,7 +65,8 @@ extension GameSession {
         var prompt = ImagePrompt(scene: told.text, style: visualGuide.style,
                                  looks: inView.map { ($0.look.name, $0.look.look) },
                                  references: [], seed: repaint ? Int.random(in: 1..<900_000_000) : storySeed + 1)
-        let focus = SceneShotRules.focus(scene)
+        let qwen = phoneSettings.backend is QwenEditBackend
+        let focus = SceneShotRules.focus(scene, onPC: qwen)
         prompt.shot = SceneShotRules.shot(scene.shot)
         let others = inView.filter { $0.key != scene.place && !focus.contains($0.key) }
         prompt.background = SceneShotRules.describesEveryone(scene) ? [] : others.map { $0.look.name }
@@ -73,38 +74,36 @@ extension GameSession {
         prompt.crowds = crowdLines(scene)
         // The PC's edit model gets each person's front view, not the whole sheet, which it painted two or three
         // times (SheetCropRules); the phone keeps whole sheets. A place's picture is never cut.
-        let qwen = phoneSettings.backend is QwenEditBackend
         func picture(_ e: (key: String, look: InViewLook)) -> CGImage? {
             guard let file = e.look.era.referenceImage, let image = ImageFiles.cgImage(at: store.imageURL(file, story: story)) else { return nil }
             return qwen && e.look.era.figureSheet ? ImageFiles.frontView(image) : image
         }
         // A wide shot that names one of the place's views is painted from that spot: the view is picture 1, the
         // focus people after it (record §9, step 3c P1). Without one the place sheet goes last, as before.
-        var viewed: String? = nil
+        func show(_ image: CGImage, _ shown: [(key: String, look: InViewLook)]) {
+            prompt.references.append(image)
+            prompt.referenceShares.append(shown.count)
+            prompt.referenceLooks += shown.map { ($0.look.name, $0.look.look) }
+            prompt.referenceKeys += shown.map(\.key)
+        }
         if prompt.shot == .wide, let key = scene.place, let place = visualGuide.entry(key),
            let v = PlateRules.view(scene.view, of: place), let image = ImageFiles.cgImage(at: store.imageURL(v.file, story: story)),
            let look = inView.first(where: { $0.key == key }) {
-            prompt.references.append(image)
-            prompt.referenceLooks.append((look.look.name, look.look.look))
-            prompt.referenceKeys.append(key)
+            show(image, [look])
             prompt.fromView = true
-            viewed = key
         }
-        for e in inView where prompt.references.count < 3 && e.key != viewed && (focus.contains(e.key) || e.key == scene.place) {
-            guard let image = picture(e) else { continue }
-            prompt.references.append(image)
-            prompt.referenceLooks.append((e.look.name, e.look.look))
-            prompt.referenceKeys.append(e.key)
+        // The focus people, several to a picture when there are more than two (SceneShotRules.shares).
+        var fronts: [(entry: (key: String, look: InViewLook), image: CGImage)] = []
+        for e in inView where e.key != scene.place && focus.contains(e.key) {
+            if let image = picture(e) { fronts.append((entry: e, image: image)) }
         }
-        // A third person in focus is added on the PC in a second pass, when the scene gives them their own
-        // sentence; otherwise they are left to the scene's words as before.
-        if qwen, let key = SceneShotRules.third(scene), let e = inView.first(where: { $0.key == key }),
-           let parts = SceneShotRules.split(told.text, third: key), let image = picture(e) {
-            prompt.scene = parts.first + " " + SceneShotRules.roomForOneMore
-            prompt.background.removeAll { $0 == e.look.name }
-            prompt.secondPass = .init(reference: image, name: e.look.name, look: e.look.look, key: key, then: parts.then,
-                                       whole: told.text)
+        for n in SceneShotRules.shares(people: fronts.count) {
+            let these = fronts.prefix(n)
+            fronts.removeFirst(n)
+            guard let image = ImageFiles.sideBySide(these.map { $0.image }) else { continue }
+            show(image, these.map { $0.entry })
         }
+        if !prompt.fromView, let e = inView.first(where: { $0.key == scene.place }), let image = picture(e) { show(image, [e]) }
         let left = inView.filter { prompt.background.contains($0.look.name) }.map(\.key)
         prompt.bystanders = prompt.shot == .closeUp ? [] : people.filter { left.contains($0.key) }.compactMap {
             AdultLooks.bystander($0, words: told.words[$0.key], calledChild: told.calledChildren.contains($0.key))
@@ -116,7 +115,7 @@ extension GameSession {
     private func allowsPicture(_ scene: SceneLine, turn: Int, chapter: Int) -> Bool {
         let moment = StoryMoment(chapter: chapter, turn: turn)
         let people = sceneEntries(scene).filter { $0.kind == "character" }.map { person($0, look: inViewLook($0, at: moment).look, at: moment) }
-        let named = (SceneShotRules.focus(scene) + scene.focus + scene.cast).map { visualGuide.entry($0)?.key ?? $0 }
+        let named = (scene.focus + scene.cast).map { visualGuide.entry($0)?.key ?? $0 }
         if IntimateSceneRules.allowsPicture(scene.scene, people: people, named: named, place: scene.place) { return true }
         notice = "This scene gets no picture."
         return false
@@ -288,11 +287,10 @@ extension GameSession {
             guard artTasks.count < limit else { return }
             // The painter and the check don't fit on the PC's graphics card together.
             if !sheetsBeingChecked.isEmpty, job.promptID == nil, onPC { continue }
-            // A scene that hasn't gone yet waits for the sheets it will use: its focus people's (a third one's on
-            // the PC) and its place's.
-            let third = phoneSettings.backend is QwenEditBackend ? SceneShotRules.third(job.sceneLine) : nil
+            // A scene that hasn't gone yet waits for the sheets it will use: its focus people's and its place's.
+            let focus = SceneShotRules.focus(job.sceneLine, onPC: phoneSettings.backend is QwenEditBackend)
             if job.key == nil, job.world == nil, job.promptID == nil,
-               !sheetKeys.isDisjoint(with: SceneShotRules.focus(job.sceneLine) + [third, job.place].compactMap { $0 }) { continue }
+               !sheetKeys.isDisjoint(with: focus + [job.place].compactMap { $0 }) { continue }
             let id = job.id
             artTasks[id] = Task { [weak self] in
                 await self?.runArt(job)
