@@ -34,7 +34,7 @@ private final class FakeNarrator: NarratorPort {
     func preview(_ text: String, profile: VoiceProfile) {}
     func prepareInBackground(_ engine: TTSEngine, repo: String) {}
     func stop() { stops += 1 }
-    func cast(key: String, description: String, engine: TTSEngine, avoid: Set<String>) -> VoiceProfile {
+    func cast(key: String, look: String, description: String, engine: TTSEngine, avoid: Set<String>) -> VoiceProfile {
         VoiceProfile(engine: engine, voice: "voice-" + key)
     }
 }
@@ -93,7 +93,7 @@ private final class FakeSettings: SettingsPort {
 
 @MainActor
 private final class FakePlatform: PlatformPort {
-    var attached = false, backgroundEnded = 0, lockedVoices = 0
+    var attached = false, backgroundEnded = 0, voicesMade = 0, voicesStopped = 0
     var alerts: [String] = []
     func attach(_ session: GameSession) { attached = true }
     func configureAudio() {}
@@ -103,7 +103,8 @@ private final class FakePlatform: PlatformPort {
     func playListenTone() {}
     func refreshTableActivity() {}
     func resumeCloud() {}
-    func prepareLockedVoices() { lockedVoices += 1 }
+    func makeVoices() { voicesMade += 1 }
+    func stopMakingVoices() { voicesStopped += 1 }
 }
 
 @MainActor
@@ -713,10 +714,168 @@ final class SessionPortsTests: XCTestCase {
         XCTAssertEqual(deviceRecords().usage, deviceBefore.usage, "the device's usage file is untouched")
 
         // When the narration ends, the session readies the voices and waits for the player.
+        let made = platform.voicesMade
         narrator.onFinished?()
         XCTAssertEqual(session.phase, .idle)
-        XCTAssertEqual(platform.lockedVoices, 1)
+        XCTAssertEqual(platform.voicesMade, made + 1)
         XCTAssertFalse(listener.isListening)
+
+        // Leaving the story stops that work.
+        let stopped = platform.voicesStopped
+        session.stopAll()
+        XCTAssertEqual(platform.voicesStopped, stopped + 1)
+    }
+
+    /// "Voice library": a new character waits for a voice of their own, which is made once and then stays.
+    func testADesignedVoiceIsMadeOnceAndKept() throws {
+        let session = makeSession(), id = UUID()
+        saveLooks(session, [["key": "mira", "kind": "character", "name": "Mira", "look": "a woman of forty in a grey coat", "voice": "low and dry"]])
+        session.setVoice(VoiceProfile(engine: .custom, voice: id.uuidString, design: true), for: "mira")
+        session.setVoice(VoiceProfile(engine: .custom, voice: UUID().uuidString, design: true), for: "a-stranger")
+        session.setVoice(VoiceProfile(engine: .custom, voice: UUID().uuidString), for: "bo")
+
+        // The stranger waits until something is known; a voice that was deleted (Bo's) isn't made again.
+        let job = try XCTUnwrap(session.nextVoiceToDesign())
+        XCTAssertEqual(job.key, "mira")
+        XCTAssertEqual(job.id, id)
+        XCTAssertEqual(job.description, "A woman of about 40. Her voice: low and dry")
+
+        session.voiceMade(job)
+        XCTAssertEqual(session.voices["mira"], VoiceProfile(engine: .custom, voice: id.uuidString))
+        XCTAssertNil(session.nextVoiceToDesign())
+        let reopened = GameSession(story: session.story, settings: settings, narrator: narrator, listener: listener, table: table,
+                                   cloud: cloud, platform: platform, pictures: pictures,
+                                   records: SessionRecords(usage: usage, telemetry: stats, once: flags), store: store)
+        XCTAssertEqual(reopened.voiceFor("mira").voice, id.uuidString)
+        XCTAssertNil(reopened.nextVoiceToDesign())
+    }
+
+    func testADesignedVoiceIsTriedThreeTimes() throws {
+        let session = makeSession()
+        saveLooks(session, [["key": "mira", "kind": "character", "name": "Mira", "look": "a woman of forty in a grey coat"]])
+        session.setVoice(VoiceProfile(engine: .custom, voice: UUID().uuidString, design: true), for: "mira")
+        for i in 0..<3 {
+            session.notice = nil
+            let job = try XCTUnwrap(session.nextVoiceToDesign())
+            XCTAssertEqual(job.attempt, i)
+            session.voiceCameOutWrong(job)
+        }
+        XCTAssertNil(session.nextVoiceToDesign())
+        XCTAssertNotNil(session.notice)
+        XCTAssertEqual(session.voices["mira"]?.isWaiting, true, "still nobody else's voice")
+    }
+
+    /// Asked for by hand: the character keeps the voice they have until the new one is there.
+    func testAnAskedForVoiceReplacesTheOldOneWhenItsReady() throws {
+        let session = makeSession(), old = VoiceProfile(engine: .kokoro, voice: "af_heart")
+        saveLooks(session, [["key": "mira", "kind": "character", "name": "Mira", "look": "a woman of forty in a grey coat"],
+                            ["key": "bo", "kind": "character", "name": "Bo", "look": "a man of sixty in an apron"]])
+        session.setVoice(old, for: "mira")
+        session.setVoice(old, for: "bo")
+        let before = platform.voicesMade
+        session.designVoices(["mira", "bo", "a-stranger"])
+        XCTAssertEqual(session.voiceRequests.map(\.key), ["mira", "bo"], "nothing is known of the stranger")
+        XCTAssertEqual(platform.voicesMade, before + 1)
+        XCTAssertEqual(session.voices["mira"], old)
+
+        let mira = try XCTUnwrap(session.nextVoiceToDesign())
+        XCTAssertEqual(mira.key, "mira")
+        session.voiceMade(mira)
+        XCTAssertEqual(session.voices["mira"], VoiceProfile(engine: .custom, voice: mira.id.uuidString))
+
+        // Three wrong ones: Bo simply keeps his voice.
+        for _ in 0..<3 { session.voiceCameOutWrong(try XCTUnwrap(session.nextVoiceToDesign())) }
+        XCTAssertNil(session.nextVoiceToDesign())
+        XCTAssertEqual(session.voices["bo"], old)
+
+        // The player picks another meanwhile: the request ends.
+        session.designVoices(["bo"])
+        let bo = try XCTUnwrap(session.nextVoiceToDesign())
+        session.setVoice(VoiceProfile(engine: .kokoro, voice: "bm_george"), for: "bo")
+        XCTAssertFalse(session.stillNeeds(bo))
+        XCTAssertNil(session.nextVoiceToDesign())
+    }
+
+    func testMakeItNowStartsAFailedVoiceAgain() throws {
+        let session = makeSession(), id = UUID()
+        saveLooks(session, [["key": "mira", "kind": "character", "name": "Mira", "look": "a woman of forty in a grey coat"]])
+        session.setVoice(VoiceProfile(engine: .custom, voice: id.uuidString, design: true, tries: 3), for: "mira")
+        XCTAssertNil(session.nextVoiceToDesign())
+        XCTAssertEqual(session.waitingVoice("mira", ready: true), "The voice didn't come out right")
+        session.designVoices(["mira"])
+        let job = try XCTUnwrap(session.nextVoiceToDesign())
+        XCTAssertNotEqual(job.id, id, "the same id would sound the same again")
+        XCTAssertEqual(session.voices["mira"]?.voice, job.id.uuidString)
+        XCTAssertEqual(session.waitingVoice("mira", ready: false), "Waiting for the voice designer")
+        session.voiceCameOutWrong(job)
+        XCTAssertEqual(session.nextVoiceToDesign()?.attempt, 1)
+        XCTAssertEqual(session.voices["mira"]?.tries, 1)
+        session.voiceMade(job)
+        XCTAssertNil(session.waitingVoice("mira", ready: true))
+        XCTAssertTrue(session.voiceRequests.isEmpty)
+    }
+
+    /// Voices are only made while nobody reads, listens or is about to; and that goes on by itself afterwards.
+    func testVoicesAreOnlyMadeWhileItsQuiet() {
+        let session = makeSession()
+        session.phase = .idle
+        XCTAssertTrue(session.isQuiet)
+        session.listenSoon = true
+        XCTAssertFalse(session.isQuiet)
+        session.listenSoon = false
+        for phase in [GameSession.Phase.speaking, .thinking, .listening] {
+            session.phase = phase
+            XCTAssertFalse(session.isQuiet)
+        }
+        session.phase = .idle
+        let made = platform.voicesMade, stopped = platform.voicesStopped
+        session.previewVoice(VoiceProfile(engine: .kokoro, voice: "af_heart"), name: "Mira")
+        XCTAssertEqual(platform.voicesStopped, stopped + 1)
+        XCTAssertEqual(platform.voicesMade, made + 1, "it goes on by itself")
+    }
+
+    /// The designer took a while to download: a voice picked by hand meanwhile stays, and so does a closed story.
+    func testAVoicePickedDuringTheDownloadStays() throws {
+        let session = makeSession(), old = VoiceProfile(engine: .kokoro, voice: "af_heart")
+        saveLooks(session, [["key": "mira", "kind": "character", "name": "Mira", "look": "a woman of forty"],
+                            ["key": "bo", "kind": "character", "name": "Bo", "look": "a man of sixty"]])
+        session.setVoice(old, for: "mira")
+        session.setVoice(old, for: "bo")
+        let asked = session.voices
+        session.setVoice(VoiceProfile(engine: .kokoro, voice: "bf_emma"), for: "mira")
+        session.designVoices(["mira", "bo"], asked: asked)
+        XCTAssertEqual(session.voiceRequests.map(\.key), ["bo"])
+        session.voiceRequests = []
+        session.closed = true
+        session.designVoices(["bo"])
+        XCTAssertTrue(session.voiceRequests.isEmpty)
+    }
+
+    /// The text, the check of the clip and the voice agree on who it is; speed and pitch set while waiting stay.
+    func testTheDesignAgreesOnWhoItIs() throws {
+        let session = makeSession()
+        saveLooks(session, [["key": "mira", "kind": "character", "name": "Mira", "look": "a wizard of forty in grey, she carries a staff"]])
+        session.setVoice(VoiceProfile(engine: .custom, voice: UUID().uuidString, speed: 1.2, pitch: 0.9, design: true), for: "mira")
+        let job = try XCTUnwrap(session.nextVoiceToDesign())
+        XCTAssertEqual(job.facts.sex, .female)
+        XCTAssertTrue(job.description.hasPrefix("A woman"))
+        session.voiceMade(job)
+        XCTAssertEqual(session.voices["mira"], VoiceProfile(engine: .custom, voice: job.id.uuidString, speed: 1.2, pitch: 0.9))
+    }
+
+    func testAVoiceNobodyWaitsForAnymoreIsDropped() throws {
+        let session = makeSession(), chosen = VoiceProfile(engine: .kokoro, voice: "af_heart")
+        saveLooks(session, [["key": "mira", "kind": "character", "name": "Mira", "look": "a woman of forty in a grey coat"]])
+        session.setVoice(VoiceProfile(engine: .custom, voice: UUID().uuidString, design: true), for: "mira")
+        let job = try XCTUnwrap(session.nextVoiceToDesign())
+        session.setVoice(chosen, for: "mira")
+        XCTAssertFalse(session.stillNeeds(job))
+        session.voiceMade(job)
+        session.voiceCameOutWrong(job)
+        XCTAssertEqual(session.voices["mira"], chosen)
+        session.setVoice(VoiceProfile(engine: .custom, voice: UUID().uuidString, design: true), for: "mira")
+        session.closed = true
+        XCTAssertNil(session.nextVoiceToDesign())
     }
 
     func testOpeningAStoryWritesOnlyInTheTestsFolder() async throws {

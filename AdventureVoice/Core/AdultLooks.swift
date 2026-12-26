@@ -144,7 +144,7 @@ enum AdultLooks {
     private static let childNoun = "girl|boy|child|kid|lad|lass|toddler|infant|teenager|teen|youngster|urchin|waif"
     private static let childWord = #"\b(?:"# + childNoun + #"|baby|adolescent|preteen)\b(?!['’]s)"#
     /// Written out: "human" and "German" say nothing of an age.
-    private static let grownPerson = "(?:fisher|noble|boat|hunts|swords|crafts|trades|clans|watch|guards|horse|gentle|police|fire|spokes|states|business)?(?:woman|man)"
+    static let grownPerson = "(?:fisher|noble|boat|hunts|swords|crafts|trades|clans|watch|guards|horse|gentle|police|fire|spokes|states|business)?(?:woman|man)"
     private static let adultWord = #"\b(?:"# + grownPerson + #"|adult|lady|elderly|elder|middle-aged)\b"#
     private static let people = childNoun + "|" + grownPerson + "|lady|person|captain|courier|sailor|deckhand|warrior|knight|soldier|guard|mage|wizard|witch|priest|priestess|merchant|healer|pilot|hunter|archer|thief|scholar|servant"
     /// "with a child on her hip", "the boy's mother" is somebody else.

@@ -6,7 +6,7 @@ extension VoiceProfile {
         let name: String
         switch engine {
         case .apple: name = AVSpeechSynthesisVoice(identifier: voice)?.name ?? "Apple voice"
-        case .custom: name = CustomVoices.voice(voice)?.name ?? "Missing voice"
+        case .custom: name = isWaiting ? "Voice is being made" : voice.isEmpty ? "No voice yet" : CustomVoices.voice(voice)?.name ?? "Missing voice"
         default: name = voice
         }
         return "\(name) · \(engine == .custom ? "Voice library" : engine.displayName)"
@@ -15,7 +15,7 @@ extension VoiceProfile {
 
 /// Voice lists for each engine, and automatic voice casting for new characters.
 enum VoiceCatalog {
-    struct Option: Hashable { var id: String; var label: String; var female: Bool; var british: Bool }
+    typealias Option = VoiceCasting.Option
 
     private static let kokoroRaw: [(String, String, Bool, Bool)] = [
         ("af_heart", "Heart", true, false), ("af_bella", "Bella", true, false), ("af_nicole", "Nicole", true, false),
@@ -53,12 +53,12 @@ enum VoiceCatalog {
         case .design: return []
         case .custom:
             return CustomVoices.all().map {
-                Option(id: $0.id.uuidString, label: $0.name, female: $0.female ?? false, british: false)
+                Option(id: $0.id.uuidString, label: $0.name, female: $0.female, british: false)
             }
         case .apple:
             return appleVoices().map {
                 Option(id: $0.identifier, label: "\($0.name) (\(qualityLabel($0.quality)), \($0.language))",
-                       female: $0.gender == .female, british: $0.language == "en-GB")
+                       female: $0.gender == .unspecified ? nil : $0.gender == .female, british: $0.language == "en-GB")
             }
         }
     }
@@ -82,28 +82,14 @@ enum VoiceCatalog {
         }
     }
 
-    /// Picks a voice for a new character from the DM's description ("female, 40s, gravelly, Scottish"),
-    /// avoiding voices already in use where possible. Deterministic, so the same character gets the same voice.
-    static func cast(key: String, description: String, engine requested: TTSEngine, avoid: Set<String>) -> VoiceProfile {
-        // With no saved voices yet, "My voices" casts like Qwen3 (same family, styled from the description).
-        var engine = requested == .design ? .qwen3 : requested
-        if engine == .custom && CustomVoices.all().isEmpty { engine = .qwen3 }
-        let d = " " + description.lowercased() + " "
-        let female = [" female", "woman", " girl", " she ", " her ", "lady", "feminine"].contains { d.contains($0) }
-        let male = !female && [" male", " man", " boy", " he ", " his ", "masculine"].contains { d.contains($0) }
-        let british = ["british", "english accent", "scottish", "irish", "welsh", "london", "posh"].contains { d.contains($0) }
-        var pool = options(for: engine)
-        if female { pool = pool.filter(\.female) } else if male { pool = pool.filter { !$0.female } }
-        if engine == .kokoro, british, pool.contains(where: \.british) { pool = pool.filter(\.british) }
-        let fresh = pool.filter { !avoid.contains($0.id) }
-        let candidates = fresh.isEmpty ? (pool.isEmpty ? options(for: engine) : pool) : fresh
-        let hash = key.unicodeScalars.reduce(5381) { ($0 &* 33 &+ Int($1.value)) & 0x7fffffff }
-        let pick = candidates.isEmpty ? defaultVoice(for: engine) : candidates[hash % candidates.count].id
-        // Older or younger voices sit a little lower or higher.
-        var pitch = 1.0
-        if ["old", "elderly", "aged", "deep", "gravel", "60s", "70s"].contains(where: { d.contains($0) }) { pitch = 0.92 }
-        if ["child", "young", "teen", "high-pitched", "squeak"].contains(where: { d.contains($0) }) { pitch = 1.08 }
-        return VoiceProfile(engine: engine, voice: pick, speed: 1.0, pitch: pitch,
+    /// Picks a voice for a new character from the DM's description ("female, 40s, gravelly, Scottish") and their
+    /// look (see `VoiceCasting`). With no voice that fits, the profile names none and their lines are skipped.
+    /// With "Voice library" they get a voice of their own, designed between turns; a saved voice is only picked by hand.
+    static func cast(key: String, look: String, description: String, engine requested: TTSEngine, avoid: Set<String>) -> VoiceProfile {
+        if requested == .custom { return VoiceProfile(engine: .custom, voice: UUID().uuidString, design: true) }
+        let engine = requested == .design ? .qwen3 : requested
+        let pick = VoiceCasting.pick(key: key, voice: description, look: look, from: options(for: engine), avoid: avoid)
+        return VoiceProfile(engine: engine, voice: pick?.id ?? "", speed: 1.0, pitch: VoiceCasting.pitch(voice: description, look: look),
                             style: engine == .qwen3 ? description : "")
     }
 }

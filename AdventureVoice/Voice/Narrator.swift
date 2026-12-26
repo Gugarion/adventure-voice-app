@@ -513,7 +513,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
 
     private func add(_ raw: String, profile: VoiceProfile, mood: String?, narrator: Bool, pause: Double, option: Bool = false) {
         let text = NarrationRules.clean(Self.speakable(raw))
-        guard text.contains(where: { $0.isLetter || $0.isNumber }) else { return }
+        guard text.contains(where: { $0.isLetter || $0.isNumber }), Self.hasVoice(profile, narrator: narrator) else { return }
         var p = profile, m = mood
         if narrator {
             // The narrator keeps one voice: a mood only nudges the pace a little, never the timbre.
@@ -525,6 +525,13 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         lastAddedID = seg.id
         queue.append(seg)
         pump()
+    }
+
+    /// Whether there is a voice to read this in at all. One still being made, deleted, or never found (nobody of
+    /// their gender) skips only its own lines: trying them would count as the whole engine failing for the turn.
+    private static func hasVoice(_ p: VoiceProfile, narrator: Bool) -> Bool {
+        if p.engine == .custom { return !p.isWaiting && CustomVoices.voice(p.voice) != nil }
+        return narrator || !p.voice.isEmpty
     }
 
     /// A gentle pace change for the narrator's mood, within about 6 percent.
@@ -812,6 +819,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     /// Loads a character's (or the narrator's) neural voice ahead of their first line, without pushing other
     /// voices out of memory. If it can't fit, that voice's lines are skipped for the turn.
     private func warm(_ profile: VoiceProfile) {
+        guard Self.hasVoice(profile, narrator: false) else { return }
         let p = locked(Segment(text: "", profile: profile, mood: nil, pause: 0)).profile
         let engine = p.engine
         guard engine.isNeural, !TTSHost.isDisabled(engine), ThisPhone.mayRun(.neuralVoices), let repo = repos[engine], TTSHost.wasDownloaded(repo),

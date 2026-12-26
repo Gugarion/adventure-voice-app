@@ -48,6 +48,15 @@ enum CustomVoices {
         changed()
     }
 
+    /// Deletes the voices the app made for characters that nothing uses any more: at launch, and after a story or a
+    /// universe is deleted or a story is closed. Not earlier, so a player trying another voice can still go back.
+    @MainActor static func sweep() {
+        let made = all().filter { $0.madeFor != nil }
+        guard !made.isEmpty, let named = StoryStore.shared.voicesNamed(among: Set(made.map(\.id.uuidString))) else { return }
+        let narrator = AppSettings.savedNarrator?.voice, picked = TableVoices.pickedVoices()
+        for v in made where !named.contains(v.id.uuidString) && !picked.contains(v.id.uuidString) && v.id.uuidString != narrator { delete(v.id) }
+    }
+
     /// Tells open voice pickers the list changed, so a voice just designed shows up without leaving the screen.
     static let changedNotification = Notification.Name("adventureVoice.customVoicesChanged")
     private static func changed() { NotificationCenter.default.post(name: changedNotification, object: nil) }

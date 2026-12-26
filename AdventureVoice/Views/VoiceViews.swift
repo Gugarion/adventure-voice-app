@@ -3,22 +3,23 @@ import SwiftUI
 /// Engine, voice, speed, pitch and (for Qwen3) style for one speaker.
 struct VoiceEditor: View {
     @Binding var profile: VoiceProfile
+    /// A character's own voice: "Voice library" then picks nobody else's saved voice by itself.
+    var forCharacter = false
     /// Bumped when the saved voices change, so the voice list is read again (it's read from disk, which
     /// SwiftUI can't watch).
     @State private var voicesChanged = 0
 
     var body: some View {
         let _ = voicesChanged
-        Picker(selection: $profile.engine) {
+        let options = VoiceCatalog.options(for: profile.engine)
+        Picker(selection: Binding(get: { profile.engine }, set: { pick(engine: $0) })) {
             ForEach(TTSEngine.speaking) { Text($0.label).tag($0) }
         } label: { Text("Engine") } currentValueLabel: { Text(profile.engine.displayName) }
-        .onChange(of: profile.engine) { _, engine in
-            if !VoiceCatalog.options(for: engine).contains(where: { $0.id == profile.voice }) {
-                profile.voice = VoiceCatalog.defaultVoice(for: engine)
+        Picker("Voice", selection: Binding(get: { profile.voice }, set: { pick(voice: $0) })) {
+            if !options.contains(where: { $0.id == profile.voice }) {
+                Text(profile.isWaiting ? "Being made" : profile.voice.isEmpty ? "None yet" : "Missing voice").tag(profile.voice)
             }
-        }
-        Picker("Voice", selection: $profile.voice) {
-            ForEach(VoiceCatalog.options(for: profile.engine), id: \.id) { Text($0.label).tag($0.id) }
+            ForEach(options, id: \.id) { Text($0.label).tag($0.id) }
         }
         .pickerStyle(.navigationLink)
         .onReceive(NotificationCenter.default.publisher(for: CustomVoices.changedNotification).receive(on: RunLoop.main)) { _ in
@@ -64,6 +65,25 @@ struct VoiceEditor: View {
         }
     }
 
+    private func pick(engine: TTSEngine) {
+        guard engine != profile.engine else { return }
+        var p = profile
+        p.engine = engine
+        p.voice = engine == .custom && forCharacter ? "" : VoiceCatalog.defaultVoice(for: engine)
+        p.design = nil
+        p.tries = nil
+        profile = p
+    }
+
+    private func pick(voice: String) {
+        guard voice != profile.voice else { return }
+        var p = profile
+        p.voice = voice
+        p.design = nil
+        p.tries = nil
+        profile = p
+    }
+
     private var pitchLabel: String {
         abs(profile.pitch - 1) < 0.01 ? "natural" : profile.pitch < 1 ? "lower (\(Int(profile.pitch * 100))%)" : "higher (\(Int(profile.pitch * 100))%)"
     }
@@ -73,8 +93,9 @@ struct VoiceEditor: View {
 struct CastVoicesView: View {
     @ObservedObject var session: GameSession
     @Environment(\.dismiss) private var dismiss
-    @State private var designing: String?          // progress text while designing everyone
-    @State private var designTask: Task<Void, Never>?
+    @Environment(\.windows) private var windows
+    @ObservedObject private var maker = VoiceMakerDownload.shared
+    @ObservedObject private var downloads = VoiceDownloads.shared
 
     var body: some View {
         NavigationStack {
@@ -111,7 +132,7 @@ struct CastVoicesView: View {
                     } label: {
                         VStack(alignment: .leading) {
                             Text(sp.name).font(.headline)
-                            Text(session.voices[sp.key]?.summary ?? "No voice yet")
+                            Text(session.waitingVoice(sp.key, ready: maker.isReady) ?? session.voices[sp.key]?.summary ?? "No voice yet")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                     }
@@ -119,16 +140,30 @@ struct CastVoicesView: View {
             }
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: 6) {
-                    if let designing {
+                    if let key = session.voiceBeingMade {
                         ProgressView()
-                        Text(designing).font(.caption).foregroundStyle(.secondary)
-                        Button("Stop") { designTask?.cancel() }
+                        Text("Making the voice of \(session.speakers.first { $0.key == key }?.name ?? "a character")...")
+                            .font(.caption).foregroundStyle(.secondary)
+                        Button("Stop") { session.stopDesigningVoices() }.pill()
+                    } else if !maker.isReady, session.voices.values.contains(where: \.isWaiting) {
+                        if downloads.progress.isEmpty {
+                            Text("New characters are silent until the voice designer is on this iPhone.")
+                                .font(.caption).foregroundStyle(.secondary)
+                            Button("Download it (\(VoiceMakerDownload.sizeLabel))", systemImage: "arrow.down.circle") {
+                                windows.withVoiceMaker { [weak session] in session?.platform.makeVoices() }
+                            }
+                            .pill(prominent: true)
+                        }
+                    } else if !session.voiceRequests.isEmpty {
+                        Text("New voices are made when the story isn't being read.").font(.caption).foregroundStyle(.secondary)
+                        Button("Stop") { session.stopDesigningVoices() }.pill()
                     } else if session.speakers.contains(where: needsDesign) {
                         Button("Design a voice for every character", systemImage: "wand.and.stars") { designAll() }
                             .pill(prominent: true)
-                        Text("Uses the DM's description of each character. You can re-roll any of them after.")
+                        Text("Made from what the story says of each character. They keep their voice until the new one is ready.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
+                    if let problem = maker.problem { Text(problem).font(.caption).foregroundStyle(.theme(.alert)) }
                     VoiceDownloadBars()
                 }
                 .padding().frame(maxWidth: .infinity).background(.bar)
@@ -136,11 +171,6 @@ struct CastVoicesView: View {
             .navigationTitle("Voices")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
-            .onDisappear {
-                designTask?.cancel()
-                let repo = AppSettings.savedRepos[.design] ?? AppSettings.defaultDesignRepo
-                Task { await TTSHost.shared.finishDesigning(repo: repo) }
-            }
         }
     }
 }
@@ -185,17 +215,18 @@ private struct StoryNarratorEditor: View {
     }
 }
 
-private struct CharacterVoiceEditor: View {
+struct CharacterVoiceEditor: View {
     @ObservedObject var session: GameSession
     let speaker: GameSession.Speaker
     @Environment(\.windows) private var windows
+    @ObservedObject private var maker = VoiceMakerDownload.shared
     @State private var profile: VoiceProfile
 
     init(session: GameSession, speaker: GameSession.Speaker) {
         self.session = session
         self.speaker = speaker
         _profile = State(initialValue: session.voices[speaker.key]
-            ?? VoiceCatalog.cast(key: speaker.key, description: speaker.description ?? "", engine: .kokoro, avoid: []))
+            ?? VoiceCatalog.cast(key: speaker.key, look: session.visualGuide.entry(speaker.key)?.look ?? "", description: speaker.description ?? "", engine: .kokoro, avoid: []))
     }
 
     var body: some View {
@@ -203,22 +234,46 @@ private struct CharacterVoiceEditor: View {
             if let d = speaker.description, !d.isEmpty {
                 Section("How the DM describes their voice") { Text(d) }
             }
-            Section { VoiceEditor(profile: $profile) }
+            if let status = session.waitingVoice(speaker.key, ready: maker.isReady) {
+                Section {
+                    Text(status)
+                    if session.voiceBeingMade == speaker.key {
+                        ProgressView()
+                    } else if session.canDesignVoice(speaker.key) {
+                        Button("Make it now", systemImage: "wand.and.stars") {
+                            let asked = session.voices, key = speaker.key
+                            windows.withVoiceMaker { [weak session] in session?.designVoices([key], asked: asked) }
+                        }
+                    }
+                    if let problem = maker.problem { Text(problem).font(.caption).foregroundStyle(.theme(.alert)) }
+                    VoiceDownloadBars()
+                } footer: {
+                    Text("Their lines are shown but not read until the voice is there. It's made once and stays theirs.")
+                }
+            }
+            Section { VoiceEditor(profile: $profile, forCharacter: true) }
             Section {
                 Button("Hear it", systemImage: "play.circle") {
                     if ThisPhone.holds(voice: profile) { return windows.explainHeld(.neuralVoices) }
                     session.previewVoice(profile, name: speaker.name)
                 }
+                .disabled(profile.isWaiting || profile.voice.isEmpty)
                 NavigationLink {
-                    VoiceDesignerView(name: speaker.name, description: speaker.description ?? "") { v in
+                    VoiceDesignerView(name: speaker.name, description: designText) { v in
                         profile = VoiceProfile(engine: .custom, voice: v.id.uuidString)
                     }
                 } label: { Label("Design a voice for \(speaker.name)", systemImage: "waveform.badge.plus") }
                 Menu("Pick a new voice automatically", systemImage: "wand.and.stars") {
                     ForEach(TTSEngine.speaking) { e in
                         Button(e.label) {
-                            session.recast(speaker.key, engine: e)
-                            if let p = session.voices[speaker.key] { profile = p }
+                            guard e == .custom else { return recast(e) }
+                            // They may pick another voice, or close the story, while the designer downloads.
+                            let key = speaker.key, had = session.voices[key]
+                            windows.withVoiceMaker { [weak session] in
+                                guard let session, !session.closed, session.voices[key] == had else { return }
+                                session.recast(key, engine: e)
+                                session.platform.makeVoices()
+                            }
                         }
                     }
                 }
@@ -228,39 +283,31 @@ private struct CharacterVoiceEditor: View {
         }
         .navigationTitle(speaker.name)
         .navigationBarTitleDisplayMode(.inline)
-        .onChange(of: profile) { _, p in session.setVoice(p, for: speaker.key) }
+        .onChange(of: profile) { _, p in if p != session.voices[speaker.key] { session.setVoice(p, for: speaker.key) } }
+        // Their voice was made while this is open: an old copy here would send them back to waiting.
+        .onChange(of: session.voices[speaker.key]) { _, p in if let p, p != profile { profile = p } }
+    }
+
+    /// What the designer would be told, unless the story still hides who this is.
+    private var designText: String {
+        guard let said = speaker.description else { return "" }
+        return session.designText(speaker.key) ?? said
+    }
+
+    private func recast(_ e: TTSEngine) {
+        session.recast(speaker.key, engine: e)
+        if let p = session.voices[speaker.key] { profile = p }
     }
 }
 
 extension CastVoicesView {
     private func needsDesign(_ sp: GameSession.Speaker) -> Bool {
-        session.voices[sp.key]?.engine != .custom && !(sp.description ?? "").isEmpty
+        session.voices[sp.key]?.engine != .custom && session.canDesignVoice(sp.key)
     }
 
-    /// Designs a voice for each character with a voice description that doesn't have a designed one yet.
     private func designAll() {
-        let todo = session.speakers.filter(needsDesign)
-        let repo = AppSettings.savedRepos[.design] ?? AppSettings.defaultDesignRepo
-        designTask = Task {
-            var failed: [String] = []
-            for (i, sp) in todo.enumerated() {
-                if Task.isCancelled { break }
-                designing = "Designing \(sp.name)'s voice (\(i + 1) of \(todo.count))..."
-                let line = "Listen closely, because I won't say this twice. What happens next is up to you."
-                do {
-                    let audio = try await TTSHost.shared.design(description: sp.description ?? "", line: line, repo: repo)
-                    let v = CustomVoice(name: sp.name, kind: .designed, description: sp.description ?? "", transcript: line,
-                                        female: VoiceDesignerView.guessFemale(sp.description ?? ""))
-                    try CustomVoices.save(v, samples: audio.samples, sampleRate: audio.sampleRate)
-                    session.setVoice(VoiceProfile(engine: .custom, voice: v.id.uuidString), for: sp.key)
-                } catch {
-                    failed.append(sp.name)
-                }
-            }
-            await TTSHost.shared.finishDesigning(repo: repo)
-            designing = nil
-            if !failed.isEmpty { session.notice = "Couldn't design a voice for \(failed.joined(separator: ", "))." }
-        }
+        let keys = session.speakers.filter(needsDesign).map(\.key), asked = session.voices
+        windows.withVoiceMaker { [weak session] in session?.designVoices(keys, asked: asked) }
     }
 }
 

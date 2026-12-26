@@ -90,7 +90,7 @@ final class AppSettings: ObservableObject {
         askModel = d.string(forKey: "askModel") ?? "claude-haiku-5-5"
         voiceID = d.string(forKey: "voiceID") ?? (Narrator.bestDefaultVoice()?.identifier ?? "")
         speechRate = d.object(forKey: "speechRate") as? Double ?? Double(AVSpeechUtteranceDefaultSpeechRate)
-        narratorProfile = d.data(forKey: "narratorProfile").flatMap { try? JSONDecoder().decode(VoiceProfile.self, from: $0) }
+        narratorProfile = Self.savedNarrator
             ?? (fresh ? VoiceProfile(engine: .apple, voice: d.string(forKey: "voiceID") ?? (Narrator.bestDefaultVoice()?.identifier ?? ""))
                       : VoiceProfile(engine: .kokoro, voice: VoiceCatalog.defaultVoice(for: .kokoro)))
         characterEngine = TTSEngine(rawValue: d.string(forKey: "characterEngine") ?? "") ?? (fresh ? .apple : .kokoro)
@@ -130,6 +130,11 @@ final class AppSettings: ObservableObject {
 
     var askClient: ClaudeClient {
         ClaudeClient(apiKey: apiKey, model: askModel, effort: "low", fastMode: false)
+    }
+
+    /// The default narrator, readable from anywhere.
+    nonisolated static var savedNarrator: VoiceProfile? {
+        UserDefaults.standard.data(forKey: "narratorProfile").flatMap { try? JSONDecoder().decode(VoiceProfile.self, from: $0) }
     }
 
     /// The saved model names, readable from anywhere (screens opened from a story don't carry the settings).

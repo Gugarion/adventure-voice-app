@@ -299,6 +299,7 @@ struct HomeView: View {
                     Task { await CloudTables.shared.endTable(s.id, phones: phones) }
                 }
                 StoryStore.shared.delete(s)
+                CustomVoices.sweep()
                 Themes.shared.forget(story: s.id)        // the player's own theme pick for it goes too
                 pendingDelete = nil
                 refresh()
@@ -315,6 +316,7 @@ struct HomeView: View {
         ) { u in
             Button("Delete universe", role: .destructive) {
                 StoryStore.shared.delete(u)
+                CustomVoices.sweep()
                 pendingUniverseDelete = nil
                 if universeOnScreen == u.id, !path.isEmpty { path.removeLast() }
                 refresh()

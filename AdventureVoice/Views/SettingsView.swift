@@ -156,6 +156,8 @@ struct SettingsView: View {
             Picker(selection: $s.characterEngine) {
                 ForEach(TTSEngine.speaking) { Text($0.label).tag($0) }
             } label: { Text("New characters use") } currentValueLabel: { Text(s.characterEngine.displayName) }
+            .onChange(of: s.characterEngine) { _, e in if e == .custom { windows.withVoiceMaker {} } }
+            if s.characterEngine == .custom { VoiceMakerStatus() }
             NavigationLink("Voice library: design or clone") { MyVoicesView() }
             NavigationLink("More voice options") { VoicesAdvanced() }
         } header: { Text("Narrator voice") } footer: {
