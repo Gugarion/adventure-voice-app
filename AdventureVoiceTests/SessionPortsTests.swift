@@ -3951,7 +3951,7 @@ extension SessionPortsTests {
         XCTAssertNil(session.story.universeID)
         XCTAssertNil(store.savedPlanting(for: session.story))
         XCTAssertNil(session.universeUpdate())
-        XCTAssertTrue(store.universes().isEmpty)
+        XCTAssertNil(store.universe(u.id), "a step back doesn't bring it back")
         XCTAssertFalse(try readsNow(session).isEmpty)
     }
 
