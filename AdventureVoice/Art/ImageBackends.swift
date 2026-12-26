@@ -593,7 +593,7 @@ enum ImageFiles {
         guard let ctx = CGContext(data: nil, width: row.width, height: row.height, bitsPerComponent: 8, bytesPerRow: 0,
                                   space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
         if let p = first.cropping(to: CGRect(x: 2, y: 2, width: 1, height: 1)).flatMap(rgba), p.count >= 3 {
-            ctx.setFillColor(red: CGFloat(p[0]) / 255, green: CGFloat(p[1]) / 255, blue: CGFloat(p[2]) / 255, alpha: 1)
+            ctx.setFillColor(red: CGFloat(p[0]) / 255, green: CGFloat(p[1]) / 255, blue: CGFloat(p[2]) / 255, alpha: 1)   // any theme: the sheet's grey
         }
         ctx.fill(CGRect(x: 0, y: 0, width: row.width, height: row.height))
         ctx.interpolationQuality = .high
