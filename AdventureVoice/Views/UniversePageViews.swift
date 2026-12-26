@@ -320,7 +320,7 @@ struct UniversePageView: View {
                 words(StartingPointRules.none)
             }
             if new.canSave {
-                Button(new.start == nil ? "Save a starting point" : "Save a new one", systemImage: "flag") { actions.startingPoint(universe) }
+                Button(new.start == nil ? "Starting point" : "Save a new one", systemImage: "flag") { actions.startingPoint(universe) }
                     .pill()
                     .padding(.horizontal)
             }

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// "Save a starting point", from the page of a universe made on this phone: which story new stories take their world
+/// "Starting point", from the page of a universe made on this phone: which story new stories take their world
 /// from, and what goes in (Engine/StartingPoint.swift does the work).
 struct StartingPointView: View {
     let universe: UniverseMeta
@@ -215,7 +215,7 @@ struct StartingPointForm: View {
 
     private var saveSection: some View {
         Section {
-            Button(saving ? "Saving" : model.replaces ? "Replace starting point" : "Save starting point", systemImage: "flag", action: save)
+            Button(saving ? "Saving" : model.replaces ? "Replace" : "Save", systemImage: "flag", action: save)
                 .pill(prominent: true)
                 .disabled(saving || model.preview == nil)
             if let problem = model.problem { Text(problem).font(.footnote).foregroundStyle(.theme(.quietText)) }
