@@ -864,7 +864,7 @@ final class GameSession: ObservableObject {
         let description = entry?.voice ?? ""
         var used = Set(voices.values.map(\.voice))
         used.insert(narratorProfile.voice)
-        let profile = narrator.cast(key: key, description: description,
+        let profile = narrator.cast(key: key, look: entry?.look ?? "", description: description,
                                         engine: settings.characterEngine, avoid: used)
         voices[key] = profile
         store.saveVoices(voices, for: story)
@@ -893,7 +893,7 @@ final class GameSession: ObservableObject {
         voices[key] = nil
         let entry = visualGuide.entry(key)
         let used = Set(voices.values.map(\.voice)).union([narratorProfile.voice])
-        setVoice(narrator.cast(key: key, description: entry?.voice ?? "", engine: engine, avoid: used), for: key)
+        setVoice(narrator.cast(key: key, look: entry?.look ?? "", description: entry?.voice ?? "", engine: engine, avoid: used), for: key)
     }
 
     var toldCache: (raw: [String], told: [String])?      // toldTexts()

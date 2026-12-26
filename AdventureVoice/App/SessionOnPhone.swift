@@ -118,8 +118,8 @@ final class PhoneHook {
 // MARK: The phone's objects behind the ports
 
 extension Narrator: NarratorPort {
-    func cast(key: String, description: String, engine: TTSEngine, avoid: Set<String>) -> VoiceProfile {
-        VoiceCatalog.cast(key: key, description: description, engine: engine, avoid: avoid)
+    func cast(key: String, look: String, description: String, engine: TTSEngine, avoid: Set<String>) -> VoiceProfile {
+        VoiceCatalog.cast(key: key, look: look, description: description, engine: engine, avoid: avoid)
     }
 }
 

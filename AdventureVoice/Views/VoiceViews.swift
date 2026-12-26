@@ -195,7 +195,7 @@ private struct CharacterVoiceEditor: View {
         self.session = session
         self.speaker = speaker
         _profile = State(initialValue: session.voices[speaker.key]
-            ?? VoiceCatalog.cast(key: speaker.key, description: speaker.description ?? "", engine: .kokoro, avoid: []))
+            ?? VoiceCatalog.cast(key: speaker.key, look: session.visualGuide.entry(speaker.key)?.look ?? "", description: speaker.description ?? "", engine: .kokoro, avoid: []))
     }
 
     var body: some View {
@@ -250,7 +250,7 @@ extension CastVoicesView {
                 do {
                     let audio = try await TTSHost.shared.design(description: sp.description ?? "", line: line, repo: repo)
                     let v = CustomVoice(name: sp.name, kind: .designed, description: sp.description ?? "", transcript: line,
-                                        female: VoiceDesignerView.guessFemale(sp.description ?? ""))
+                                        female: VoiceCasting.sex(voice: sp.description ?? "", look: session.visualGuide.entry(sp.key)?.look ?? "").map { $0 == .female })
                     try CustomVoices.save(v, samples: audio.samples, sampleRate: audio.sampleRate)
                     session.setVoice(VoiceProfile(engine: .custom, voice: v.id.uuidString), for: sp.key)
                 } catch {

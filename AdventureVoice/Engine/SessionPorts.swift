@@ -42,7 +42,7 @@ protocol NarratorPort: AnyObject {
     func prepareInBackground(_ engine: TTSEngine, repo: String)
     func stop()
     /// Picks a voice for a new character from the DM's description of how they sound.
-    func cast(key: String, description: String, engine: TTSEngine, avoid: Set<String>) -> VoiceProfile
+    func cast(key: String, look: String, description: String, engine: TTSEngine, avoid: Set<String>) -> VoiceProfile
 }
 
 /// Hears the player's spoken replies.

@@ -216,7 +216,7 @@ struct VoiceDesignerView: View {
         v.name = name.trimmingCharacters(in: .whitespaces)
         v.description = description
         v.transcript = line
-        v.female = VoiceDesignerView.guessFemale(description)
+        v.female = VoiceCasting.sex(voice: description, look: "").map { $0 == .female }
         do {
             try CustomVoices.save(v, samples: audio.samples, sampleRate: audio.sampleRate)
             onKeep(v)
@@ -224,13 +224,6 @@ struct VoiceDesignerView: View {
         } catch {
             self.error = "Couldn't save the voice: \(error.localizedDescription)"
         }
-    }
-
-    static func guessFemale(_ d: String) -> Bool? {
-        let t = " " + d.lowercased() + " "
-        if [" female", "woman", " girl", " she ", "lady"].contains(where: { t.contains($0) }) { return true }
-        if [" male", " man ", " boy", " he ", "gentleman"].contains(where: { t.contains($0) }) { return false }
-        return nil
     }
 }
 

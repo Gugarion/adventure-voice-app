@@ -340,7 +340,7 @@ final class DMProviderTests: XCTestCase {
     func preview(_ text: String, profile: VoiceProfile) {}
     func prepareInBackground(_ engine: TTSEngine, repo: String) {}
     func stop() {}
-    func cast(key: String, description: String, engine: TTSEngine, avoid: Set<String>) -> VoiceProfile { VoiceProfile(engine: engine, voice: key) }
+    func cast(key: String, look: String, description: String, engine: TTSEngine, avoid: Set<String>) -> VoiceProfile { VoiceProfile(engine: engine, voice: key) }
 }
 
 @MainActor private final class QuietListener: ListenerPort {
