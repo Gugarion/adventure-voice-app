@@ -36,6 +36,14 @@ final class BodyPageTests: XCTestCase {
         XCTAssertEqual(row("height", g)?.source, .proposed)
     }
 
+    func testWhatTheWordsShowIsntSuggestedOtherwise() {
+        for look in ["Young woman, pale and sweat-soaked", "A slim woman, thin smile, pale smooth face", "A thin, sallow woman"] {
+            XCTAssertEqual(row("skin", guide(look))?.source, .inLook, look)
+        }
+        XCTAssertEqual(row("skin", guide("A woman with pale grey eyes"))?.source, .proposed)
+        XCTAssertEqual(row("build", guide("A skinny woman in a coat"))?.source, .inLook)
+    }
+
     func testUsingThemLeavesTheAgeOut() {
         var g = guide("A woman with red hair, blue coat")
         let new = g.proposedBody(g.entries[0], now: now).filter { $0.key != "age" }
