@@ -147,9 +147,9 @@ struct CastVoicesView: View {
                         Button("Stop") { session.stopDesigningVoices() }.pill()
                     } else if !maker.isReady, session.voices.values.contains(where: \.isWaiting) {
                         if downloads.progress.isEmpty {
-                            Text("New characters are silent until the voice designer is on this iPhone.")
+                            Text("New characters are silent until the voice designer (\(VoiceMakerDownload.sizeLabel)) is on this iPhone.")
                                 .font(.caption).foregroundStyle(.secondary)
-                            Button("Download it (\(VoiceMakerDownload.sizeLabel))", systemImage: "arrow.down.circle") {
+                            Button("Download it", systemImage: "arrow.down.circle") {
                                 windows.withVoiceMaker { [weak session] in session?.platform.makeVoices() }
                             }
                             .pill(prominent: true)
@@ -158,7 +158,7 @@ struct CastVoicesView: View {
                         Text("New voices are made when the story isn't being read.").font(.caption).foregroundStyle(.secondary)
                         Button("Stop") { session.stopDesigningVoices() }.pill()
                     } else if session.speakers.contains(where: needsDesign) {
-                        Button("Design a voice for every character", systemImage: "wand.and.stars") { designAll() }
+                        Button("Design all voices", systemImage: "wand.and.stars") { designAll() }
                             .pill(prominent: true)
                         Text("Made from what the story says of each character. They keep their voice until the new one is ready.")
                             .font(.caption).foregroundStyle(.secondary)
@@ -277,6 +277,7 @@ struct CharacterVoiceEditor: View {
                         }
                     }
                 }
+                .multilineTextAlignment(.leading)
             } footer: {
                 Text("Changes are saved for this story right away and used from the next line.")
             }
