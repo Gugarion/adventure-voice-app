@@ -478,6 +478,7 @@ final class GameSession: ObservableObject {
         if handsFreeActive != settings.handsFree { handsFreeActive = settings.handsFree }
         voiceSetCache = nil
         recordTableSettings()
+        pictures.collectFinished()
     }
 
     func stopAll() {

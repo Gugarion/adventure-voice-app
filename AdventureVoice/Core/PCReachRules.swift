@@ -24,6 +24,19 @@ enum PCReachRules {
         onPC && isUnreachable(error)
     }
 
+    /// An address as it's kept with a picture: only good for telling whether it's the same one, so a story's files
+    /// never hold the address itself.
+    static func mark(_ address: URL?) -> String? {
+        address.map { String(RewindRules.digest($0.absoluteString).prefix(12)) }
+    }
+
+    /// The PC says it doesn't have a picture it was sent. At the address that took it, the picture is lost. At
+    /// another one it may be another PC, so the picture is painted there from the start.
+    static func startsOver(sentTo: String?, now: URL?) -> Bool {
+        guard let sentTo, let now = mark(now) else { return false }
+        return sentTo != now
+    }
+
     /// The status strip's line for the painting queue.
     static func statusLine(count: Int, unreachable: Bool) -> String {
         let pictures = count == 1 ? "1 picture" : "\(count) pictures"

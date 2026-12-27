@@ -17,6 +17,17 @@ final class PCReachRulesTests: XCTestCase {
         XCTAssertFalse(PCReachRules.keepsWaiting(onPC: false, error: URLError(.timedOut)), "only the PC's pictures wait for it")
     }
 
+    func testAPictureAnotherPCNeverHadStartsOver() {
+        let old = URL(string: "https://my-pc.example.ts.net:8443")!, new = URL(string: "http://192.168.1.20:8443")!
+        let sentTo = PCReachRules.mark(old)
+        XCTAssertTrue(PCReachRules.startsOver(sentTo: sentTo, now: new))
+        XCTAssertFalse(PCReachRules.startsOver(sentTo: sentTo, now: old), "the PC that took it has lost it")
+        XCTAssertFalse(PCReachRules.startsOver(sentTo: sentTo, now: nil), "nowhere to paint it")
+        XCTAssertFalse(PCReachRules.startsOver(sentTo: nil, now: new), "sent before the address was kept")
+        XCTAssertNil(PCReachRules.mark(nil))
+        XCTAssertEqual(sentTo?.contains("my-pc"), false, "a story's files never hold the address")
+    }
+
     func testItSaysWhyItsWaiting() {
         XCTAssertTrue(PCReachRules.short.contains("Tailscale"))
         XCTAssertTrue(PCReachRules.long.contains("this iPhone"))
