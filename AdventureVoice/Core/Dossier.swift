@@ -216,7 +216,7 @@ struct ResolvedLook: Hashable {
 
 enum DossierRules {
     /// The trait keys every being's look is split into, in the order they're written.
-    static let beingKeys = ["age", "gender", "height", "build", "fitness", "skin", "face", "eyes", "hair", "marks", "clothing", "footwear", "carried"]
+    static let beingKeys = ["age", "gender", "height", "weight", "build", "fitness", "skin", "face", "eyes", "hair", "marks", "clothing", "footwear", "carried"]
 
     /// Traits in a fixed order (known keys first, then any others as written), joined into one look. The chest is
     /// left out: only a known adult's own sheet says it (VisualGuide.pictureLook).

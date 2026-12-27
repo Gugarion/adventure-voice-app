@@ -223,11 +223,12 @@ struct VisualGuide: Codable, Hashable {
     /// inherits through the world record's links: a knight of a house wears the house livery), and changes that
     /// sit on top last. Reaction faces leave the designs out (`designs: false`): a sigil there lands on the face.
     /// `ownSheet`: for their own reference sheet from words, the only picture whose words name a known adult's chest.
-    /// `fromPhoto`: a photo shows the body, so what the app guessed about it stays out.
+    /// `fromPhoto`: a photo shows the body, so what the app guessed about it stays out. A character's weight always
+    /// does: the build says what a picture needs.
     func pictureLook(_ e: VisualEntry, at m: StoryMoment? = nil, world: World? = nil, designs: Bool = true,
                      viewer: String? = nil, ownSheet: Bool = false, fromPhoto: Bool = false) -> String {
         let k = kind(of: e)
-        let r = resolved(e, at: m, viewer: viewer, without: fromPhoto ? Set(e.guessed ?? []) : [])
+        let r = resolved(e, at: m, viewer: viewer, without: Set(fromPhoto ? e.guessed ?? [] : []).union(e.kind == "character" ? ["weight"] : []))
         let own = e.kind == KindRules.kind ? KindRules.ownSheetLook(r.look, kindName: e.name)   // the kind's own sheet
             : e.kind == "character" ? BodyFacts.spoken(r.look) : r.look
         let withKind = r.replacedBy == nil ? (k.map { KindRules.look(own, kindName: $0.name, kindLook: $0.look) } ?? own) : own

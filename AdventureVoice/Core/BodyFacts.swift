@@ -3,9 +3,10 @@ import Foundation
 /// The facts about a body every character's look has: age, gender, height, build, fitness, skin and chest size, so
 /// their pictures agree with each other with or without a reference picture. They are named traits of the look
 /// (LookTrait), so a change in the story swaps them like any other. What the storyteller leaves out is filled in once,
-/// with a plain value that depends only on the character's key, and marked as guessed.
+/// with a plain value that depends only on the character's key, and marked as guessed. A weight is only what the story or
+/// the player says: nothing fills it in, and pictures go by the build.
 enum BodyFacts {
-    static let keys = ["age", "gender", "height", "build", "fitness", "skin", "chest"]
+    static let keys = ["age", "gender", "height", "weight", "build", "fitness", "skin", "chest"]
     /// Only ever said of a known adult.
     static let adultOnly: Set<String> = ["fitness", "chest"]
 
@@ -47,6 +48,8 @@ enum BodyFacts {
             if let n = Int(low) { return (2...2000).contains(n) ? "\(n) cm tall" : nil }
             guard saysHeight(text) else { return nil }
             return has(#"\b(?:tall|high)\b"#, text) ? text : text + " tall"
+        case "weight":
+            return BodyUnits.checkedWeight(text)
         case "build":
             // A word on its own says nothing to a painter: "average" is "average build".
             guard let b = builds.first(where: { low == $0 }) else { return text }
@@ -67,7 +70,8 @@ enum BodyFacts {
         switch key {
         case "age": return "A number of years, such as 34. Someone under 18 stays a child here: only a change over time makes them older."
         case "gender": return "One to three words, such as woman, man or nonbinary."
-        case "height": return "A height in centimetres, such as 172."
+        case "height": return "A height, such as 172 cm or 5 ft 8 in."
+        case "weight": return "A weight, such as 70 kg or 155 lb."
         case "build": return "Such as wiry build with long arms."
         case "skin": return "A few words, such as warm tan skin or grey fur. Nothing about clothes."
         default: return "Pick one from the list."
@@ -97,7 +101,8 @@ enum BodyFacts {
         }
         var age = f.age
         if !animal, !hasBorn, age == nil, let stage = f.stage, !saysAge(whole), !(voice.map(saysAge) ?? false) {
-            let n = stage == .child ? 8 + pick(key, "age", 5) : AdultLooks.readsOld(whole) ? 66 + pick(key, "age", 9) : 28 + pick(key, "age", 15)
+            let n = stage == .child ? 8 + pick(key, "age", 5) : AdultLooks.readsOld(whole) ? 66 + pick(key, "age", 9)
+                : f.isYoung || (voice.map { has(#"\b(?:young|youthful)\b"#, $0) } ?? false) ? 20 + pick(key, "age", 8) : 28 + pick(key, "age", 15)
             age = n
             add("age", isMember ? "looks about \(n)" : "\(n) years old")
         }
@@ -106,6 +111,8 @@ enum BodyFacts {
         }
         if !animal, !isMember, !f.hasSize, !f.hasWings, let stage = f.stage, !saysHeight(whole) {
             let cm: Int? = switch stage {
+            case .adult where isOf(hugeWord, whole): (f.sex == .female ? 185 : 192) + pick(key, "height", 8)
+            case .adult where isOf("tall", whole): (f.sex == .female ? 177 : f.sex == .male ? 184 : 180) + pick(key, "height", 8)
             case .adult: (f.sex == .female ? 158 : f.sex == .male ? 170 : 164) + pick(key, "height", 15)
             case .child: age.map { min(168, 78 + 6 * $0) }
             }
@@ -115,7 +122,8 @@ enum BodyFacts {
             add("build", f.stage == .adult && !animal ? ["lean build", "average build", "athletic build"][pick(key, "build", 3)] : "average build")
         }
         if knownAdult, !says("fitness", whole) {
-            add("fitness", ["average", "fit"][pick(key, "fitness", 2)])
+            add("fitness", has(#"\b(?:gaunt|emaciated|wasted|skeletal)\b"#, whole) ? "weak"
+                : isOf("powerful|" + hugeWord, whole) ? "fit" : ["average", "fit"][pick(key, "fitness", 2)])
         }
         if !animal, !isMember, f.stage != nil, !says("skin", whole) {
             add("skin", ["fair skin", "light olive skin", "warm tan skin", "brown skin", "dark brown skin"][pick(key, "skin", 5)])
@@ -242,6 +250,22 @@ enum BodyFacts {
     /// "Pale and sweat-soaked", "a pale smooth face"; not pale eyes.
     private static let pallor = #"\b(?:sallow|pallid|ashen)\b|\bpale(?=\s*(?:[,.;]|$)|\s+(?:and|with|smooth|face|woman|man|girl|boy|child)\b)"#
     private static let buildWord = #"\b(?:build|built|frame|lean|slim|slender|slight|thin|wiry|petite|lanky|stocky|sturdy|burly|broad|heavy|heavyset|stout|plump|fat|obese|overweight|muscular|athletic|gaunt|bony|skinny|scrawny|thickset|full-figured)\b"#
+
+    private static let hugeWord = "huge|hulking|towering"
+
+    /// Whether the word is said of the person: "a huge scarred man", "Huge, bald", "huge slab-shouldered"; not of "a huge
+    /// sword", "a tall hat" or a man beside a tall woman.
+    private static func isOf(_ word: String, _ look: String) -> Bool {
+        // Only as far as the first person named: whoever comes after is somebody else.
+        let person = #"\b(?:\w*(?:woman|man)|lady|person|male|female|elf|orc|warrior|knight|soldier|guard|captain|fighter|figure)\b"#
+        let own = look.range(of: person, options: [.regularExpression, .caseInsensitive]).map { String(look[..<$0.upperBound]) } ?? look
+        let clause = #"(?:^|[.,;:]\s*)(?:(?:an?|the|very|and)\s+)*"#
+        let other = #"(?:(?!(?:on|of|with|in|under|by|beside|near|behind|to|who|whose)\b)[\w-]+)"#
+        let thing = #"(?:\w*(?:hat|helm|boots?|horns?|hands?|eyes?|ears?|wings?|sword|blade|axe|hammer|staff|hair|beard|scars?|arms?|shoulders?|coat|cloak|collar|crown))\b"#
+        return has(clause + "(?:" + other + #"[ ,]\s*){0,3}?\b(?:"# + word + #")\b(?:[ ,]\s*"# + other + #"){0,3}?\s+(?:"# + person + ")", own)
+            || has(clause + "(?:" + word + #")\b(?=\s*(?:[.,;]|$)|\s+(?:and\b|[\w-]+-(?:shouldered|chested|bodied|built)\b))"#, look)
+            || has(#"^(?:an?\s+)?(?:"# + word + #")\s+(?!(?:[\w-]+\s+)?"# + thing + #")\w"#, look)
+    }
 
     /// The same number for the same character every time, on every phone.
     private static func pick(_ key: String, _ salt: String, _ n: Int) -> Int {
