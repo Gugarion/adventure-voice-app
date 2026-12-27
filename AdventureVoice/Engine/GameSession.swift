@@ -794,8 +794,17 @@ final class GameSession: ObservableObject {
                     split = true
                     saveToolRound(of: t)
                 },
-                // Session zero and a chapter's end have no choices to offer; private beats needn't have any.
-                lacksChoices: { requireNarration && !sessionZero.isRunning && !story.chapterComplete && MissingChoices.due($0) })
+                // Session zero, a chapter's end, a question to the table and a round where everyone writes their own
+                // move have no choices to offer; private beats needn't have any.
+                lacksChoices: { turn, told in
+                    requireNarration && !story.chapterComplete && party.reaction == nil && !party.mode.collectsMoves
+                        && !SessionZero.state(chapter: story.chapter, messages: turn, bibleWasEmpty: bibleWasEmpty).isRunning
+                        && MissingChoices.due(told)
+                },
+                onAskingAgain: {
+                    saveToolRound(of: t)                  // the turn is safe, whatever happens to the app now
+                    narrator.awaitChoices()
+                })
             guard isStillWaiting(for: t) else { cameTooLate(); return }
             checkContextSize()
             records.usage.count(.turn)
@@ -804,6 +813,8 @@ final class GameSession: ObservableObject {
             retryOnReturn = false
             store.saveMessages(messages, for: story, chapter: story.chapter)
             turnRunning = false                       // the reply is whole: the table may answer it
+            // The story was left while only the choices were to come: the turn lands when it's opened again.
+            if closed { return }
             settle { land(onItsWay ?? t) }
             awaited = []                              // before the round opens: it doesn't go to someone still away
             startPartyChoice()

@@ -15,8 +15,8 @@ enum MissingChoices {
     /// Whether this turn, whole, should have ended with choices and has none. A reply out of character (in [brackets])
     /// needs none, and a check-in, a clash, a question to one player or the start of the interviews brings its own.
     static func due(_ turn: String) -> Bool {
-        let t = turn.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty, !t.hasPrefix("[") || t.hasPrefix("[["), !t.contains("[[options:") else { return false }
+        let t = withoutOpeningAside(turn)
+        guard !t.isEmpty, !t.contains("[[options:") else { return false }
         let read = TurnParser.parse(t)
         return !read.body.isEmpty && read.options.isEmpty && read.playerOptions.isEmpty && read.yourCall == nil
             && read.reconcile == nil && read.questions.isEmpty && !read.startsInterviews
@@ -32,7 +32,43 @@ enum MissingChoices {
             lines += answer.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
                 .filter { TurnParser.parseScene($0) != nil }.prefix(1)
         }
-        let added = "\n\n" + lines.joined(separator: "\n")
-        return TurnParser.parse(turn + added).options.count == read.options.count ? added : nil
+        let added = lines.joined(separator: "\n")
+        return TurnParser.parse(completed(turn, with: added)).options.count == read.options.count ? added : nil
+    }
+
+    /// The turn's last message with its choices where the storyteller should have written them.
+    static func completed(_ message: DMMessage, with added: String) -> DMMessage {
+        var out = message
+        for i in out.parts.indices.reversed() {
+            if case .text(let t) = out.parts[i] {
+                out.parts[i] = .text(completed(t, with: added))
+                return out
+            }
+        }
+        out.parts.append(.text(added))
+        return out
+    }
+
+    /// Before the scene line: the voices read nothing after it.
+    private static func completed(_ text: String, with added: String) -> String {
+        var lines = text.components(separatedBy: "\n")
+        let scene = lines.firstIndex { TurnParser.parseScene($0.trimmingCharacters(in: .whitespaces)) != nil } ?? lines.count
+        let told = lines[..<scene].joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        lines.removeFirst(scene)
+        return ([told + (told.isEmpty ? "" : "\n\n") + added] + lines).joined(separator: "\n")
+    }
+
+    /// The turn after any reply [in brackets] it opens with; empty when it's nothing but that.
+    private static func withoutOpeningAside(_ turn: String) -> String {
+        var t = Substring(turn.trimmingCharacters(in: .whitespacesAndNewlines))
+        while t.hasPrefix("["), !t.hasPrefix("[[") {
+            var depth = 0
+            guard let end = t.firstIndex(where: { c in
+                if c == "[" { depth += 1 } else if c == "]" { depth -= 1 }
+                return depth == 0
+            }) else { return "" }
+            t = t[t.index(after: end)...].drop { $0.isWhitespace }
+        }
+        return String(t)
     }
 }

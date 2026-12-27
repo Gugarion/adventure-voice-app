@@ -335,6 +335,7 @@ final class DMProviderTests: XCTestCase {
     func beginTurn() {}
     func feed(_ delta: String) {}
     func finishTurn() {}
+    func awaitChoices() {}
     func speakAll(_ text: String) {}
     func sayBrief(_ text: String) {}
     func preview(_ text: String, profile: VoiceProfile) {}

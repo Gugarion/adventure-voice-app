@@ -179,6 +179,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     }()
     private var generation = 0
     private var turnClosed = true
+    private var choicesToCome = false  // all but the choices is in (awaitChoices)
     private var muted = false          // set once the hidden [[scene: ...]] line starts
     private var appleWaiters: [ObjectIdentifier: OnceContinuation] = [:]
     private var preparingEngines: Set<TTSEngine> = []
@@ -229,6 +230,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         lastAddedID = nil
         lastPlayed = nil
         turnStart = Date()
+        choicesToCome = false
         // With VoiceOver on and "Let VoiceOver read the story" chosen, the narrator stays quiet.
         muted = Self.voiceOverReads || quiet
         if !muted { warm(narratorProfile) }
@@ -296,6 +298,18 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
             buffer += told
             readBuffer()
         }
+        choicesToCome = false
+        closeText()
+    }
+
+    func awaitChoices() {
+        choicesToCome = true
+        closeText()
+        muted = Self.voiceOverReads || quiet
+        (speaker, mood, quoteMode, inQuote, atLineStart) = (nil, nil, nil, false, true)
+    }
+
+    private func closeText() {
         if let r = buffer.range(of: "[[") { buffer = String(buffer[..<r.lowerBound]) }   // an unfinished marker
         flush(all: true)
         turnClosed = true
@@ -313,12 +327,14 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         let (question, hidden) = (asides, muted)
         let line = (speaker, mood, quoteMode, inQuote, atLineStart)
         let (skipping, owner, said) = (skippingOptions, optionOwner, heard)
+        let waits = choicesToCome
         beginTurn()
         feed(text)
         finishTurn()
         (buffer, asides, muted) = (unread, question, hidden)
         (speaker, mood, quoteMode, inQuote, atLineStart) = line
         (skippingOptions, optionOwner, heard) = (skipping, owner, said)
+        choicesToCome = waits
     }
 
     /// Plays one line in a given voice, downloading its model first if needed (used by voice settings).
@@ -816,7 +832,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     }
 
     private func checkFinished() {
-        guard turnClosed, !announced, queue.isEmpty, ready.isEmpty, !producing, !playing else { return }
+        guard turnClosed, !choicesToCome, !announced, queue.isEmpty, ready.isEmpty, !producing, !playing else { return }
         announced = true
         finished()
     }

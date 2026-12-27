@@ -61,7 +61,7 @@ final class TurnEngineTests: XCTestCase {
                                        .reply(text("The door is shut.\n\n" + Self.choices + "\n[[scene: a shut door | shot: wide]]"))])
         var shown = ""
         let out = try await TurnEngine(provider: client).run(instructions: .none, messages: start, tools: [], onText: { shown += $0 },
-                                                             runTool: ok, lacksChoices: MissingChoices.due)
+                                                             runTool: ok, lacksChoices: { MissingChoices.due($1) })
         XCTAssertEqual(client.toolsAllowed, [true, true, false])
         XCTAssertEqual(client.requests.last?.messages.last?.text, MissingChoices.ask)
         XCTAssertEqual(out.count, 4, "the opening, the tool call, its result and the turn")
@@ -77,7 +77,7 @@ final class TurnEngineTests: XCTestCase {
                      .reply(DMReply(message: DMMessage(.dm, []), stop: .refused))] {
             let client = ScriptedProvider([.reply(text("The door is shut.")), step])
             let out = try await TurnEngine(provider: client).run(instructions: .none, messages: start, tools: [], onText: { _ in },
-                                                                 runTool: ok, lacksChoices: MissingChoices.due)
+                                                                 runTool: ok, lacksChoices: { MissingChoices.due($1) })
             XCTAssertEqual(client.requests.count, 2, "asked once, never again")
             XCTAssertEqual(out.map(\.text), ["Begin Chapter 1.", "The door is shut."])
         }
@@ -86,14 +86,15 @@ final class TurnEngineTests: XCTestCase {
     func testATurnDoesntWaitLongForItsChoices() async throws {
         let client = SlowSecondReply()
         let out = try await TurnEngine(provider: client, choicesWait: 0.05).run(instructions: .none, messages: start, tools: [], onText: { _ in },
-                                                                                runTool: ok, lacksChoices: MissingChoices.due)
+                                                                                runTool: ok, lacksChoices: { MissingChoices.due($1) })
         XCTAssertEqual(out.last?.text, "The door is shut.")
     }
 
     func testWhichTurnsLackChoices() {
         XCTAssertTrue(MissingChoices.due("The door is shut."))
         XCTAssertTrue(MissingChoices.due("The door is shut.\n[[scene: a shut door | shot: wide]]"))
-        for fine in ["", "The door is shut.\n\n" + Self.choices, "[You carry a lamp and two coins.]",
+        XCTAssertTrue(MissingChoices.due("[Noted: fewer fights.]\n\nThe door is shut."))
+        for fine in ["", "[You carry [two] coins.] [Anything else?]\n[[scene: a road | shot: wide]]", "The door is shut.\n\n" + Self.choices, "[You carry a lamp and two coins.]",
                      "The wall shakes.\n[[your call: kit]] Kit is about to jump.\nA) Duck\nB) Stand",
                      "The hall fills.\n[[options: kit]]\nA) Sing\nB) Hide", "[[scene: a shut door | shot: wide]]"] {
             XCTAssertFalse(MissingChoices.due(fine), fine)

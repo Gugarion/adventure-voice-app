@@ -29,6 +29,9 @@ private final class FakeNarrator: NarratorPort {
     func beginTurn() { turns += 1; fed = "" }
     func feed(_ delta: String) { fed += delta }
     func finishTurn() { finished += 1 }
+    /// What was fed when the turn was told but for its choices.
+    var toldBeforeChoices: String?
+    func awaitChoices() { toldBeforeChoices = fed }
     func speakAll(_ text: String) {}
     func sayBrief(_ text: String) { brief.append(text) }
     func preview(_ text: String, profile: VoiceProfile) {}
@@ -150,6 +153,8 @@ final class CannedClient: DMProvider {
     /// Those requests are counted here and not among the others.
     var choices: String?
     private(set) var choicesAsked = 0
+    /// Something that happens while it's asked for them.
+    var whileAskedForChoices: (@MainActor () -> Void)?
     /// What goes wrong when there's no reply left.
     var failure: Error = DMError(message: "No reply.")
     init(_ replies: [String]) { self.replies = replies.map(Canned.text) }
@@ -160,6 +165,7 @@ final class CannedClient: DMProvider {
     func stream(_ request: DMRequest, onText: @escaping @MainActor (String) -> Void) async throws -> DMReply {
         if request.messages.last?.text.hasPrefix(MissingChoices.tag) == true {
             choicesAsked += 1
+            await whileAskedForChoices?()
             guard let choices else { throw failure }
             return DMReply(message: DMMessage(.dm, [.text(choices)]), stop: .finished)
         }
@@ -3870,6 +3876,10 @@ extension SessionPortsTests {
         XCTAssertEqual(turn.options.map(\.text), ["Walk on", "Rest", "Turn back"])
         XCTAssertEqual(turn.body, "The road bends.", "the story isn't told twice")
         XCTAssertEqual(turn.scene?.scene, "a road at dusk")
+        let stored = try XCTUnwrap(session.latestDMTurn?.text)
+        XCTAssertTrue(stored.hasSuffix("C) Turn back\n[[scene: a road at dusk | cast: kit | place: road]]"), "read again, the choices are heard")
+        let before = try XCTUnwrap(narrator.toldBeforeChoices)
+        XCTAssertEqual(narrator.fed, before + "\n\nA) Walk on\nB) Rest\nC) Turn back")
         XCTAssertFalse("\(store.messages(for: session.story, chapter: 1))".contains(MissingChoices.tag), "the question isn't kept")
         session.send("I rest.")
         await session.turnTask?.value
@@ -3884,6 +3894,56 @@ extension SessionPortsTests {
         XCTAssertNil(session.error)
         XCTAssertEqual(client.choicesAsked, 1)
         XCTAssertEqual(session.latestDMTurn?.parsed?.body, "The road bends.")
+    }
+
+    /// The turn is told: closing the app, leaving the story or stopping can't lose it any more.
+    func testStoppingWhileTheChoicesAreAskedForKeepsTheTurn() async {
+        let client = playing([.text("The road bends.")])
+        client.choices = Self.turnReply
+        let session = makeSession(world: World())
+        client.whileAskedForChoices = {
+            XCTAssertTrue("\(self.store.messages(for: session.story, chapter: 1))".contains("The road bends."), "saved before asking")
+            session.turnTask?.cancel()
+        }
+        session.send("I walk.")
+        await session.turnTask?.value
+        XCTAssertNil(session.error)
+        XCTAssertFalse(session.turnRunning)
+        XCTAssertEqual(session.latestDMTurn?.parsed?.body, "The road bends.")
+        XCTAssertEqual(session.latestDMTurn?.parsed?.options, [])
+    }
+
+    /// Left meanwhile, the story stays quiet, and the turn is there when it's opened again.
+    func testLeavingWhileTheChoicesAreAskedForLandsTheTurnOnReturn() async {
+        let client = playing([.text("The road bends.")])
+        client.choices = Self.turnReply
+        let session = makeSession(world: World())
+        client.whileAskedForChoices = {
+            session.closed = true
+            session.stopAll()
+        }
+        session.send("I walk.")
+        await session.turnTask?.value
+        XCTAssertEqual(session.phase, .idle)
+        XCTAssertEqual(narrator.finished, 0, "nothing is read for a story that was left")
+        let again = reopened(session)
+        XCTAssertEqual(again.latestDMTurn?.parsed?.body, "The road bends.")
+        XCTAssertNil(again.onItsWay)
+        XCTAssertEqual(again.draft, "", "the words went")
+    }
+
+    /// Everyone writes their own move in these rounds.
+    func testNoChoicesAreAskedForWhenTheTableAnswersFreely() async {
+        for mode in [Party.Mode.montage, .plan, .encounter] {
+            let client = playing([.text("The road is long.")])
+            client.choices = Self.turnReply
+            let session = makeSession(world: World())
+            session.updateParty { $0.mode = mode }
+            session.send("We ride.")
+            await session.turnTask?.value
+            XCTAssertEqual(client.requests.count, 1)
+            XCTAssertEqual(client.choicesAsked, 0)
+        }
     }
 
     /// Chapter 1 can end before the DM saved a bible: the last scene is then all the next chapter has.

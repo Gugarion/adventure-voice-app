@@ -26,7 +26,9 @@ struct TurnEngine {
     /// - `runTool`: runs one tool call (call, ids with invalid input, reply cut off) and gives its result.
     /// - `onMessages`: the conversation each time it grows, so it can be saved after a tool round.
     /// - `onToolRound`: called after each round of tool results is added.
-    /// - `lacksChoices`: whether the turn, as told, should have ended with choices and didn't.
+    /// - `lacksChoices`: whether the turn (the conversation, what it told) should have ended with choices and didn't.
+    /// - `onAskingAgain`: the turn is told and only its choices are still to come. Nothing undoes it from here on, a
+    ///   cancellation neither.
     func run(instructions: DMInstructions, messages start: [DMMessage], tools: [DMToolSpec], requireNarration: Bool = false,
              standing: [DMPart] = [],
              onText: @escaping @MainActor (String) -> Void,
@@ -34,7 +36,8 @@ struct TurnEngine {
              runTool: (DMToolCall, Set<String>, Bool) -> DMToolResult,
              onMessages: ([DMMessage]) -> Void = { _ in },
              onToolRound: () -> Void = {},
-             lacksChoices: (String) -> Bool = { _ in false }) async throws -> [DMMessage] {
+             lacksChoices: ([DMMessage], String) -> Bool = { _, _ in false },
+             onAskingAgain: () -> Void = {}) async throws -> [DMMessage] {
         var messages = start
         var rounds = 0
         let turnStart = start.isEmpty ? nil : start.count - 1
@@ -65,14 +68,14 @@ struct TurnEngine {
         let told = messages.dropFirst(start.count).filter { $0.role == .dm }.flatMap(\.texts).reduce("") {
             $0.isEmpty ? $1 : ChoiceList.joined($0, $1)
         }
-        if let end = messages.last, end.role == .dm, lacksChoices(told) {
+        if let end = messages.last, end.role == .dm, lacksChoices(messages, told) {
+            onAskingAgain()
             let request = DMRequest(instructions: instructions, messages: ContextBuilder.history(messages + [.table(MissingChoices.ask)]),
                                     tools: tools, toolsAllowed: false, standing: standing, turnStart: turnStart)
-            let answer = await choices(request)
-            try Task.checkCancellation()
-            if let answer, let added = MissingChoices.addition(from: answer, to: told) {
-                messages[messages.count - 1].parts.append(.text(added))
-                onText(added)
+            if let answer = await choices(request), !Task.isCancelled,
+               let added = MissingChoices.addition(from: answer, to: told) {
+                messages[messages.count - 1] = MissingChoices.completed(end, with: added)
+                onText("\n\n" + added)
                 onMessages(messages)
             }
         }

@@ -59,7 +59,7 @@ Describing for the painter (it paints every word literally, and the players see 
 - Emblems and signs are pictures, never writing: one to three bold shapes in named colours, no letters, mottos or numbers.
 - Name an ornament by its shape and material, never by a body part it resembles: "a crown of branching gold spikes", since "an antlered crown" grows antlers from the head.
 - One being per entry. A companion, mount or familiar has its own and is never written into its owner's look. When two figures of different kinds share a scene, describe each as its own body, with its size and where it is: the small gnome @tib crouches beside the fox @ember, a full-sized red fox on four legs.
-- In a scene line, name a member of a made-up people as a person first, then their role: "a small winged woman, a courier", not "a small winged courier", which gets painted as a bird.
+- In a scene line, name a member of a made-up people as a person first, then their role: "a winged woman, a courier", not "a winged courier", which gets painted as a bird.
 - A place's or vehicle's look has no people in it; the scene line adds the ones the moment needs.
 - When a player describes their character, a people or a style, save it by these rules and keep what they meant. If it will likely paint badly, say so in one friendly sentence with a better wording (in [brackets] during play), then go on. It's advice: never refuse or argue, and use their wording if they keep it.
 
