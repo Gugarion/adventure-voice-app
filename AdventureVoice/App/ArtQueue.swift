@@ -79,14 +79,15 @@ extension GameSession {
             return qwen && e.look.era.figureSheet ? ImageFiles.frontView(image) : image
         }
         // A wide shot that names one of the place's views is painted from that spot: the view is picture 1, the
-        // focus people after it (record §9, step 3c P1). Without one the place sheet goes last, as before.
+        // focus people after it (record §9, step 3c P1). Without one, or with too many people for
+        // it (SceneShotRules.mostInView), the place sheet goes last.
         func show(_ image: CGImage, _ shown: [(key: String, look: InViewLook)]) {
             prompt.references.append(image)
             prompt.referenceShares.append(shown.count)
             prompt.referenceLooks += shown.map { ($0.look.name, $0.look.look) }
             prompt.referenceKeys += shown.map(\.key)
         }
-        if prompt.shot == .wide, let key = scene.place, let place = visualGuide.entry(key),
+        if SceneShotRules.usesView(prompt.shot, people: focus.count), let key = scene.place, let place = visualGuide.entry(key),
            let v = PlateRules.view(scene.view, of: place), let image = ImageFiles.cgImage(at: store.imageURL(v.file, story: story)),
            let look = inView.first(where: { $0.key == key }) {
             show(image, [look])

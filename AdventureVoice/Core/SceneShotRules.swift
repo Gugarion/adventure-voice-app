@@ -15,6 +15,13 @@ enum SceneShotRules {
     static let mostOnPC = 5
     /// The other painters get one picture for each person.
     static let mostElsewhere = 2
+    /// With more people than this, a wide shot is painted from the place's own sheet and not from one of its views:
+    /// from a view, someone of four or five people went missing, came twice or was mixed with another in 9 of 16;
+    /// from the sheet in 1 of 16 (2026-12-26).
+    static let mostInView = 3
+
+    /// Whether this shot may be painted from one of the place's views.
+    static func usesView(_ shot: Shot, people: Int) -> Bool { shot == .wide && people <= mostInView }
 
     /// The DM's shot word, read leniently ("close up", "Closeup", "medium shot"). Medium when missing.
     static func shot(_ word: String?) -> Shot {

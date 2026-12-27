@@ -62,6 +62,13 @@ final class SceneShotRulesTests: XCTestCase {
         XCTAssertTrue(view.contains("Picture 2: red hair. The left of picture 3: white bun."), view)
     }
 
+    func testAViewIsOnlyForAWideShotOfUpToThree() {
+        XCTAssertTrue(SceneShotRules.usesView(.wide, people: 0))
+        XCTAssertTrue(SceneShotRules.usesView(.wide, people: 3))
+        XCTAssertFalse(SceneShotRules.usesView(.wide, people: 4))
+        XCTAssertFalse(SceneShotRules.usesView(.medium, people: 1))
+    }
+
     func testPeopleStandSideBySideOnOneLine() {
         let row = SheetCropRules.sideBySide([(300, 800), (200, 600), (1664, 1664)])
         XCTAssertEqual([row.width, row.height], [300 + 40 + 200 + 40 + 832, 832])
