@@ -15,6 +15,8 @@ struct UniverseCatalog: Equatable {
     /// Universes taken out after a complaint, each with the reason.
     var blocked: [UUID: String]
     var universes: [Entry]
+    /// Universes in the list that this version can't read. They are still there, for a newer app.
+    var unread: Set<UUID> = []
 
     // MARK: One universe
 
@@ -52,6 +54,8 @@ struct UniverseCatalog: Equatable {
     struct File: Equatable, Decodable {
         static let maxBytes = 50_000_000
         static let maxPieces = 100
+        /// Each piece is held in memory while it's fetched.
+        static let maxPieceBytes = 8_000_000
         /// The package format (UniverseManifest.formatVersion).
         var format: Int
         /// The lowest app version it works in, such as "2.1".
@@ -65,7 +69,7 @@ struct UniverseCatalog: Equatable {
         var isSound: Bool {
             format >= 1 && (1...Self.maxBytes).contains(bytes) && UniverseCatalog.isHash(sha256) && UniverseCatalog.isHash(manifest)
                 && (1...Self.maxPieces).contains(pieces.count)
-                && pieces.allSatisfy { UniverseCatalog.isHash($0.sha256) && (1...Self.maxBytes).contains($0.bytes) }
+                && pieces.allSatisfy { UniverseCatalog.isHash($0.sha256) && (1...Self.maxPieceBytes).contains($0.bytes) }
                 && pieces.reduce(0) { $0 + $1.bytes } == bytes
         }
     }
@@ -92,9 +96,11 @@ struct UniverseCatalog: Equatable {
     }
 
     /// The last list this phone took.
-    struct Taken: Equatable {
+    struct Taken: Codable, Equatable {
         var number: Int
         var sha256: String
+        /// The public key that signed it, as base64. Once that key no longer counts, neither does the number.
+        var key: String
     }
 
     struct Accepted: Equatable {
@@ -130,27 +136,55 @@ struct UniverseCatalog: Equatable {
         guard let head = try? JSONDecoder().decode(Head.self, from: text), head.format == formatName else { throw Refusal.unsafe }
         guard head.formatVersion <= currentFormat else { throw Refusal.newerApp }
 
-        // Whoever stole the main key could have signed a list with a huge number. The spare's list that takes that key
-        // back counts all the same.
+        // Whoever stole the main key could have signed a list with a huge number. It keeps out nothing once the spare has
+        // taken that key back, or the app has another one.
         let goes = bySpare ? Set((head.retired ?? []).prefix(20)) : []
-        let takesMainBack = keys.mainText.map { goes.contains($0) && !retired.contains($0) } ?? false
-        let taken = Taken(number: head.number, sha256: UniversePackage.sha256(text))
-        if let last, !takesMainBack, head.number < last.number || (head.number == last.number && taken.sha256 != last.sha256) { throw Refusal.older }
+        let taken = Taken(number: head.number, sha256: UniversePackage.sha256(text), key: (bySpare ? keys.spareText : keys.mainText) ?? "")
+        let counting = [keys.spareText, keys.without(retired.union(goes)).mainText]
+        if let last, counting.contains(last.key), head.number < last.number || (head.number == last.number && taken.sha256 != last.sha256) {
+            throw Refusal.older
+        }
 
         let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
+        decoder.dateDecodingStrategy = .custom(date)
         guard let body = try? decoder.decode(Body.self, from: text) else { throw Refusal.unsafe }
         var seen = Set<UUID>()
         let blocked = Dictionary((body.blocked ?? []).compactMap(\.value).map { ($0.id, UniversePackage.capped($0.reason ?? "", 300)) },
                                  uniquingKeysWith: { a, _ in a })
-        let universes = body.universes.prefix(maxUniverses).compactMap(\.value).filter { blocked[$0.id] == nil && seen.insert($0.id).inserted }
-        return Accepted(catalog: UniverseCatalog(number: head.number, retired: head.retired ?? [], blocked: blocked, universes: universes),
+        let listed = body.universes.prefix(maxUniverses)
+        let universes = listed.compactMap(\.entry).filter { blocked[$0.id] == nil && seen.insert($0.id).inserted }
+        let unread = Set(listed.compactMap(\.id)).subtracting(seen).subtracting(blocked.keys)
+        return Accepted(catalog: UniverseCatalog(number: head.number, retired: head.retired ?? [], blocked: blocked, universes: universes,
+                                                 unread: unread),
                         taken: taken, retired: retired.union(goes))
     }
 
     private struct Body: Decodable {
         var blocked: [IfReadable<Block>]?
-        var universes: [IfReadable<Entry>]
+        var universes: [Listed]
+    }
+
+    /// One place in the list: its universe if this version can read it, and else whose place it is.
+    private struct Listed: Decodable {
+        var entry: Entry?
+        var id: UUID?
+
+        private struct Name: Decodable { var id: UUID }
+
+        init(from decoder: Decoder) throws {
+            entry = try? Entry(from: decoder)
+            id = entry?.id ?? (try? Name(from: decoder))?.id
+        }
+    }
+
+    /// A time with or without parts of a second.
+    private static func date(_ decoder: Decoder) throws -> Date {
+        let c = try decoder.singleValueContainer(), text = try c.decode(String.self)
+        let f = ISO8601DateFormatter()
+        if let d = f.date(from: text) { return d }
+        f.formatOptions.insert(.withFractionalSeconds)
+        guard let d = f.date(from: text) else { throw DecodingError.dataCorruptedError(in: c, debugDescription: "not a time") }
+        return d
     }
 
     private struct Block: Decodable {
@@ -239,9 +273,10 @@ struct LibraryAddress: Hashable {
     private func url(_ path: String) -> URL { base.appendingPathComponent("v1/" + path) }
 }
 
-/// What the library's lists told this phone for good: keys that no longer count, and universes that are blocked.
+/// What the library's lists told this phone for good: keys that no longer count, universes that are blocked, and the number
+/// of the newest list.
 enum LibraryVerdicts {
-    private static let retiredKey = "library.retiredKeys", blockedKey = "library.blocked"
+    private static let retiredKey = "library.retiredKeys", blockedKey = "library.blocked", takenKey = "library.taken"
 
     static var retired: Set<String> {
         get { Set(UserDefaults.standard.stringArray(forKey: retiredKey) ?? []) }
@@ -251,6 +286,17 @@ enum LibraryVerdicts {
     static var blocked: Set<UUID> {
         get { Set((UserDefaults.standard.stringArray(forKey: blockedKey) ?? []).compactMap(UUID.init(uuidString:))) }
         set { UserDefaults.standard.set(newValue.map(\.uuidString).sorted(), forKey: blockedKey) }
+    }
+
+    /// Kept apart from the list itself, so that an older list put back on the phone is still an older one.
+    static var taken: UniverseCatalog.Taken? {
+        get { UserDefaults.standard.data(forKey: takenKey).flatMap { try? JSONDecoder().decode(UniverseCatalog.Taken.self, from: $0) } }
+        set { UserDefaults.standard.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: takenKey) }
+    }
+
+    /// True when one of these files is blocked, or is one kept apart from a blocked one because it has its id.
+    static func block(_ files: Set<UUID>) -> Bool {
+        blocked.contains { files.contains($0) || files.contains(OfficialSeal.besideID($0)) }
     }
 
     static let blockedNotice = "We took this universe out of the library after a complaint."

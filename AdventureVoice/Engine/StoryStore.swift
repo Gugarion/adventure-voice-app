@@ -518,6 +518,7 @@ final class StoryStore {
     /// down to take its updates goes.
     func delete(_ u: UniverseMeta) {
         for var s in stories() {
+            if s.universeID == u.id || savedPlanting(for: s)?.universe == u.id { keepOrigins(of: s) }
             // A story moved away since still has what this universe gave it, and one moved here has another's.
             if (savedPlanting(for: s)?.universe ?? s.universeID) == u.id { forgetPlanting(for: s) }
             guard s.universeID == u.id else { continue }

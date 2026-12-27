@@ -114,6 +114,12 @@ final class UniverseCatalogTests: XCTestCase {
         XCTAssertEqual(refusal(try SampleLibrary.envelope(SampleLibrary.list(4), by: [lib.main]), last: last), .older)
         let other = SampleLibrary.list(5, blocked: [["id": UUID().uuidString]])
         XCTAssertEqual(refusal(try SampleLibrary.envelope(other, by: [lib.main]), last: last), .older, "the same number with other content")
+
+        // An app with a new main key: what the old one signed last keeps nothing out.
+        let new = SampleLibrary.Key(), keys = OfficialKeys(main: SampleLibrary.text(new), spare: SampleLibrary.text(lib.spare))
+        XCTAssertNoThrow(try UniverseCatalog.accept(SampleLibrary.envelope(SampleLibrary.list(2), by: [new]), last: last, keys: keys, retired: []))
+        let spare = try accept(SampleLibrary.envelope(SampleLibrary.list(5), by: [lib.spare])).taken
+        XCTAssertThrowsError(try UniverseCatalog.accept(SampleLibrary.envelope(SampleLibrary.list(2), by: [new]), last: spare, keys: keys, retired: []))
     }
 
     func testOnlyTheSpareTakesTheMainKeyBack() throws {
@@ -148,18 +154,20 @@ final class UniverseCatalogTests: XCTestCase {
             SampleLibrary.entry(UUID(), files: [SampleLibrary.sized(5, [4])]),
             SampleLibrary.entry(UUID(), files: [SampleLibrary.sized(60_000_000, [30_000_000, 30_000_000])]),
             SampleLibrary.entry(UUID(), files: [SampleLibrary.sized(4, [-4, 8])]),
-            SampleLibrary.entry(good, files: [file], ["tone": "loud", "cover": ["sha256": "../../x", "bytes": 3], "date": "2026-12-20T00:00:00Z",
+            SampleLibrary.entry(good, files: [file], ["tone": "loud", "cover": ["sha256": "../../x", "bytes": 3], "date": "2026-12-20T00:00:00.500Z",
                                                      "whatsNew": "A lamp.", "ceiling": "kidsOnly", "somethingNew": [1, 2]]),
             SampleLibrary.entry(good, title: "Twice", files: [file]),
             SampleLibrary.entry(two, title: String(repeating: "x", count: 500), files: [file]),
         ]
         let c = try accept(SampleLibrary.envelope(SampleLibrary.list(1, list), by: [lib.main])).catalog
         XCTAssertEqual(c.universes.map(\.id), [good, two])
+        XCTAssertEqual(c.unread.count, 10, "each one with an id, and none that could be read")
+        XCTAssertTrue(c.unread.isDisjoint(with: [good, two]))
         let e = try XCTUnwrap(c.universes.first)
         XCTAssertEqual(e.title, "Hollow Fen")
         XCTAssertNil(e.tone)
         XCTAssertNil(e.cover)
-        XCTAssertNotNil(e.date)
+        XCTAssertNotNil(e.date, "with parts of a second too")
         XCTAssertEqual(e.whatsNew, "A lamp.")
         XCTAssertEqual(e.ceiling, .kidsOnly)
         XCTAssertEqual(c.universes.last?.title.count, 80)

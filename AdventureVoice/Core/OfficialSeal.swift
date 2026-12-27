@@ -95,6 +95,7 @@ struct OfficialKeys {
 
     var all: [Curve25519.Signing.PublicKey] { [main, spare].compactMap { $0 } }
     var mainText: String? { main?.rawRepresentation.base64EncodedString() }
+    var spareText: String? { spare?.rawRepresentation.base64EncodedString() }
 
     /// Without a main key that was taken back. Only the spare can do that, so the spare itself stays.
     func without(_ retired: Set<String>) -> OfficialKeys {

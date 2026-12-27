@@ -33,7 +33,10 @@ final class CatalogDownload: ObservableObject {
         case unreachable
         /// It isn't what the list promised. What was fetched is gone.
         case didntMatch
+        /// It can't be added to this phone, for this reason. What was fetched is gone.
         case notAdded(String)
+        /// The phone couldn't write it. What was fetched stays, so another try is quick.
+        case notSaved
     }
 
     @Published private(set) var phase: Phase = .idle
@@ -83,28 +86,32 @@ final class CatalogDownload: ObservableObject {
         let needed = f.bytes * Self.spaceNeeded
         if let free = phone.freeBytes(), free < needed { phase = .failed(.noSpace(needed: needed)); return true }
         phase = .fetching(done: 0, of: f.bytes)
+        let wasHere = store.universe(ofFile: e.id) != nil
         task = Task(priority: .utility) {
             do {
-                let u = try await run(e, f)
+                let u = try await run(e, f, wasHere: wasHere)
                 phase = .added(u.universe.id, updated: u.updated)
             } catch let p as Problem {
                 phase = .failed(p)
-            } catch {
-                phase = .idle                       // stopped
+            } catch {                               // stopped
+                try? FileManager.default.removeItem(at: folder(f))
+                phase = .idle
             }
             task = nil
         }
         return true
     }
 
-    /// Stops and deletes what was fetched. Once it's being added there's nothing left to stop.
+    /// Stops and deletes what was fetched, also after a failure. Once it's being added there's nothing left to stop.
     func stop() async {
-        guard let task, phase != .adding, let e = entry, let f = e.file(appVersion: phone.appVersion) else { return }
-        task.cancel()
-        await task.value
-        if case .added = phase { return }
-        try? FileManager.default.removeItem(at: folder(f))
-        phase = .idle
+        if let task {
+            guard phase != .adding else { return }
+            task.cancel()
+            await task.value                        // it clears up by itself: another one may start right after
+        } else if case .failed = phase {
+            if let f = entry?.file(appVersion: phone.appVersion) { try? FileManager.default.removeItem(at: folder(f)) }
+            phase = .idle
+        }
     }
 
     /// Waits until the download under way has ended.
@@ -115,10 +122,10 @@ final class CatalogDownload: ObservableObject {
     private func folder(_ f: UniverseCatalog.File) -> URL { work.appendingPathComponent(f.sha256, isDirectory: true) }
     nonisolated private static func name(_ i: Int) -> String { "piece-\(i)" }
 
-    private func run(_ e: UniverseCatalog.Entry, _ f: UniverseCatalog.File) async throws -> UniverseLibrary.Installed {
+    private func run(_ e: UniverseCatalog.Entry, _ f: UniverseCatalog.File, wasHere: Bool) async throws -> UniverseLibrary.Installed {
         let folder = folder(f)
         do { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
-        catch { throw Problem.notAdded(error.localizedDescription) }
+        catch { throw Problem.notSaved }
         var done = 0
         for (i, p) in f.pieces.enumerated() {
             let url = folder.appendingPathComponent(Self.name(i))
@@ -130,12 +137,19 @@ final class CatalogDownload: ObservableObject {
             phase = .fetching(done: done, of: f.bytes)
         }
         phase = .adding
-        let store = store, keys = keys()
-        let result = await Task.detached(priority: .utility) { () -> Result<UniverseLibrary.Installed, Problem> in
-            Self.add(e, f, from: folder, store: store, keys: keys)
-        }.value
-        try? FileManager.default.removeItem(at: folder)
-        return try result.get()
+        do {
+            let u = try await add(e, f, from: folder, wasHere: wasHere)
+            try? FileManager.default.removeItem(at: folder)
+            return u
+        } catch let p as Problem {
+            try? FileManager.default.removeItem(at: folder)
+            throw p
+        } catch let error as DMError {
+            try? FileManager.default.removeItem(at: folder)
+            throw Problem.notAdded(error.message)
+        } catch {
+            throw Problem.notSaved                  // such as a full phone
+        }
     }
 
     private func fetch(_ p: UniverseCatalog.Piece, to url: URL, done: Int, of total: Int, _ folder: URL) async throws {
@@ -146,11 +160,8 @@ final class CatalogDownload: ObservableObject {
             try Task.checkCancellation()
             switch answer {
             case .found(let d, _):
-                if d.count == p.bytes, UniversePackage.sha256(d) == p.sha256 {
-                    do { try d.write(to: url, options: .atomic) }
-                    catch { throw Problem.notAdded(error.localizedDescription) }
-                    return
-                }
+                do { if try await Self.keep(d, p, at: url) { return } }
+                catch { throw Problem.notSaved }
                 wrong += 1
                 if wrong == Self.tries {
                     try? FileManager.default.removeItem(at: folder)
@@ -177,13 +188,43 @@ final class CatalogDownload: ObservableObject {
 
     nonisolated private static func isWhole(_ url: URL, _ p: UniverseCatalog.Piece) async -> Bool {
         guard let d = try? Data(contentsOf: url) else { return false }
-        return d.count == p.bytes && UniversePackage.sha256(d) == p.sha256
+        return fits(d, p)
+    }
+
+    nonisolated private static func fits(_ d: Data, _ p: UniverseCatalog.Piece) -> Bool {
+        d.count == p.bytes && UniversePackage.sha256(d) == p.sha256
+    }
+
+    /// Away from the main thread, like everything else that takes a piece whole. False when it isn't the right one.
+    nonisolated private static func keep(_ d: Data, _ p: UniverseCatalog.Piece, at url: URL) async throws -> Bool {
+        guard fits(d, p) else { return false }
+        try d.write(to: url, options: .atomic)
+        return true
     }
 
     // MARK: Adding
 
-    nonisolated private static func add(_ e: UniverseCatalog.Entry, _ f: UniverseCatalog.File, from folder: URL, store: StoryStore,
-                                        keys: OfficialKeys) -> Result<UniverseLibrary.Installed, Problem> {
+    /// Everything slow is done away from the main thread and changes nothing. The change itself is made on it, where nothing
+    /// else can start a story, delete the universe or add another file in between.
+    private func add(_ e: UniverseCatalog.Entry, _ f: UniverseCatalog.File, from folder: URL, wasHere: Bool) async throws -> UniverseLibrary.Installed {
+        let store = store, keys = keys()
+        let opened = try await Task.detached(priority: .utility) { try Self.open(e, f, from: folder, keys: keys) }.value
+        var tries = 0
+        while true {
+            if wasHere, store.universe(ofFile: e.id) == nil {
+                throw DMError(message: "This universe was deleted while its update was on the way.")
+            }
+            let ready = try await Task.detached(priority: .utility) { try UniverseLibrary.prepare(opened, store: store, keys: keys) }.value
+            do { return try UniverseLibrary.add(ready, store: store, keys: keys) }
+            catch is UniverseLibrary.PlanChanged {
+                tries += 1
+                if tries == Self.tries { throw Problem.notAdded("This universe changed while its download was being added. Try again.") }
+            }
+        }
+    }
+
+    nonisolated private static func open(_ e: UniverseCatalog.Entry, _ f: UniverseCatalog.File, from folder: URL,
+                                         keys: OfficialKeys) throws -> UniverseLibrary.Opened {
         var data = Data(capacity: f.bytes)
         for i in f.pieces.indices {
             // A piece that iOS cleared meanwhile shows in the hash of the whole.
@@ -192,9 +233,8 @@ final class CatalogDownload: ObservableObject {
         guard data.count == f.bytes, UniversePackage.sha256(data) == f.sha256,
               let o = try? UniverseLibrary.open(data, keys: keys), o.mark == .official,
               o.manifest.id == e.id, o.manifest.version == e.update,
-              UniversePackage.sha256(o.files[UniversePackage.manifestPath] ?? Data()) == f.manifest else { return .failure(.didntMatch) }
-        do { return .success(try UniverseLibrary.install(o, store: store, keys: keys)) }
-        catch { return .failure(.notAdded(error.localizedDescription)) }
+              UniversePackage.sha256(o.files[UniversePackage.manifestPath] ?? Data()) == f.manifest else { throw Problem.didntMatch }
+        return o
     }
 
     // MARK: Leftovers
@@ -204,7 +244,9 @@ final class CatalogDownload: ObservableObject {
         for name in (try? fm.contentsOfDirectory(atPath: work.path)) ?? [] {
             let url = work.appendingPathComponent(name)
             let changed = (try? fm.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
-            if changed.map({ now.timeIntervalSince($0) > Self.keptFor }) ?? true { try? fm.removeItem(at: url) }
+            // One from the future was made before the phone's clock was set back: nobody knows how old it is.
+            let fresh = changed.map { (-86_400...Self.keptFor).contains(now.timeIntervalSince($0)) } ?? false
+            if !fresh { try? fm.removeItem(at: url) }
         }
     }
 }

@@ -304,7 +304,7 @@ enum UniverseLibrary {
     /// share yet.
     static func export(story s: StoryMeta, store: StoryStore, options o: ExportOptions, voices access: VoiceAccess = .none) throws -> Export {
         guard !OfficialSeal.isOurName(o.penName) else { throw DMError(message: ourNameNotice) }
-        if let from = store.universe(s.universeID).flatMap({ store.origin(of: $0) }), LibraryVerdicts.blocked.contains(from.id) {
+        guard !LibraryVerdicts.block(store.origins(of: s)) else {
             throw DMError(message: LibraryVerdicts.blockedNotice + " It stays on this iPhone, but can't be shared.")
         }
         let c = try contents(of: s, store: store, options: o, voices: access)
@@ -629,50 +629,90 @@ enum UniverseLibrary {
     @discardableResult
     static func install(_ o: Opened, store: StoryStore, curated: Bool = false, keys: OfficialKeys = .current,
                         step: () -> Void = {}) throws -> Installed {
-        guard !LibraryVerdicts.blocked.contains(o.manifest.id) else {
-            throw DMError(message: LibraryVerdicts.blockedNotice + " It can't be added.")
-        }
-        let taken = try Self.taken(from: o)            // with the file's own id, which its sealed part is made with
+        try add(prepare(o, store: store, curated: curated, keys: keys, step: step), store: store, keys: keys, step: step)
+    }
+
+    /// A file's universe written out and ready, with nothing changed yet. It has to be added or discarded.
+    struct Prepared {
+        fileprivate var plan: Plan
+        fileprivate var manifest: UniverseManifest
+        fileprivate var ours: Bool
+        /// The new seed, or for a universe that isn't here yet its whole folder.
+        fileprivate var folder: URL
+
+        func discard() { try? FileManager.default.removeItem(at: folder) }
+    }
+
+    /// What was prepared no longer fits what's on the phone. It's gone, and has to be prepared again.
+    struct PlanChanged: Error {}
+
+    /// The slow half of an install. It only reads what's here, so it needn't be on the main thread.
+    static func prepare(_ o: Opened, store: StoryStore, curated: Bool = false, keys: OfficialKeys = .current,
+                        step: () -> Void = {}) throws -> Prepared {
         let plan = Self.plan(for: o, store: store, curated: curated, keys: keys)
+        try check(plan, file: o.manifest.id, store: store)
+        let taken = try Self.taken(from: o)            // with the file's own id, which its sealed part is made with
         var m = o.manifest
         m.id = plan.id
         var info = LibraryInfo(manifest: m, curated: curated, own: false, installed: Date())
-        func build(_ seed: URL) throws {
-            try writeSeed(o, taken: taken, info: info, into: seed, store: store, step: step)
-        }
-
+        let folder: URL
         if let u = plan.universe {
-            if plan.kind == .yours {
-                throw DMError(message: "This is the universe you shared from here. It's already on this phone.")
-            }
-            if plan.kind == .older {
-                throw DMError(message: "You already have a newer update of \(store.libraryInfo(for: u)?.manifest.title ?? u.name) (update \(plan.have ?? 0)).")
-            }
             // A limit once given stays.
             info.manifest.ceiling = m.ceiling ?? store.ceiling(of: u)
-            let before = store.received(u)?.manifest.title
-            try store.replaceSeed(of: u, step: step, build: build)
-            // A person's title doesn't stay on ours, unless the player chose the name.
-            if plan.kind == .makeOfficial, let before, u.name == LibraryRules.cleanName(before),
-               let title = LibraryRules.cleanName(m.title), title != u.name {
-                var renamed = u
-                renamed.name = title
-                store.save(renamed)
+            folder = try store.prepare { try writeSeed(o, taken: taken, info: info, into: $0, store: store, step: step) }
+        } else {
+            folder = try store.prepare { folder in
+                try writeSeed(o, taken: taken, info: info, into: folder.appendingPathComponent("seed", isDirectory: true), store: store, step: step)
+                try store.keep(info, folder.appendingPathComponent("library.json"))
                 step()
-                return Installed(universe: renamed, updated: true)
+                for name in ["universe-bible.md", "notes-began.md"] {
+                    try Data(taken.notes.utf8).write(to: folder.appendingPathComponent(name), options: .atomic)
+                    step()
+                }
             }
-            return Installed(universe: u, updated: true)
         }
-        let u = try store.createUniverse(name: LibraryRules.cleanName(m.title) ?? "Shared universe", step: step) { folder in
-            try build(folder.appendingPathComponent("seed", isDirectory: true))
-            try store.keep(info, folder.appendingPathComponent("library.json"))
+        return Prepared(plan: plan, manifest: o.manifest, ours: curated || o.mark == .official, folder: folder)
+    }
+
+    /// The quick half, on the thread that everything else changes stories and universes on. It looks again first: since
+    /// it was prepared the universe may have been deleted, updated or blocked.
+    @discardableResult
+    static func add(_ p: Prepared, store: StoryStore, keys: OfficialKeys = .current, step: () -> Void = {}) throws -> Installed {
+        let file = p.manifest
+        let plan = Self.plan(id: file.id, version: file.version, ours: p.ours, store: store, keys: keys)
+        do {
+            try check(plan, file: file.id, store: store)
+            guard plan.kind == p.plan.kind, plan.id == p.plan.id, plan.have == p.plan.have, plan.universe?.id == p.plan.universe?.id
+            else { throw PlanChanged() }
+        } catch {
+            p.discard()
+            throw error
+        }
+        guard let u = plan.universe else {
+            let u = UniverseMeta(name: LibraryRules.cleanName(file.title) ?? "Shared universe")
+            try store.createUniverse(u, from: p.folder, step: step)
+            return Installed(universe: u, updated: false)
+        }
+        let before = store.received(u)?.manifest.title
+        try store.replaceSeed(of: u, with: p.folder, step: step)
+        // A person's title doesn't stay on ours, unless the player chose the name.
+        if plan.kind == .makeOfficial, let before, u.name == LibraryRules.cleanName(before),
+           let title = LibraryRules.cleanName(file.title), title != u.name {
+            var renamed = u
+            renamed.name = title
+            store.save(renamed)
             step()
-            for name in ["universe-bible.md", "notes-began.md"] {
-                try Data(taken.notes.utf8).write(to: folder.appendingPathComponent(name), options: .atomic)
-                step()
-            }
+            return Installed(universe: renamed, updated: true)
         }
-        return Installed(universe: u, updated: false)
+        return Installed(universe: u, updated: true)
+    }
+
+    private static func check(_ plan: Plan, file: UUID, store: StoryStore) throws {
+        if LibraryVerdicts.block([file]) { throw DMError(message: LibraryVerdicts.blockedNotice + " It can't be added.") }
+        if plan.kind == .yours { throw DMError(message: "This is the universe you shared from here. It's already on this phone.") }
+        if plan.kind == .older, let u = plan.universe {
+            throw DMError(message: "You already have a newer update of \(store.libraryInfo(for: u)?.manifest.title ?? u.name) (update \(plan.have ?? 0)).")
+        }
     }
 
     /// Sorts out a ready-made universe that an older build put here (StoryStore.takeOver).

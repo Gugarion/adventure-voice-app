@@ -101,21 +101,35 @@ extension StoryStore {
 
     // MARK: Replacing it
 
-    private var newSeed: String { ".seed-new" }
     private var oldSeed: String { ".seed-old" }
-    /// A universe being installed, before it gets its real name.
-    private var newUniverse: String { ".new-" }
+    /// Something being built, before it goes to its place. `finishInstalls` clears what a stop left behind.
+    private var newFolder: String { ".new-" }
+
+    /// Lets `build` fill a folder of its own, out of sight. It changes nothing else, so it needn't be on the main thread.
+    func prepare(_ build: (URL) throws -> Void) throws -> URL {
+        let new = universeRoot.appendingPathComponent(newFolder + UUID().uuidString, isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: new, withIntermediateDirectories: true)
+            try build(new)
+        } catch {
+            try? FileManager.default.removeItem(at: new)
+            throw error
+        }
+        return new
+    }
 
     /// Replaces the seed in one go. `build` writes the new one into the folder it's given; until that is complete the
-    /// old one stays, and a stop at any point leaves one or the other. `step` is called after every change on disk.
+    /// old one stays. `step` is called after every change on disk.
     func replaceSeed(of u: UniverseMeta, step: () -> Void = {}, build: (URL) throws -> Void) throws {
+        try replaceSeed(of: u, with: prepare(build), step: step)
+    }
+
+    /// Puts a prepared seed in place. A stop at any point leaves the old one or the new one.
+    func replaceSeed(of u: UniverseMeta, with new: URL, step: () -> Void = {}) throws {
         let fm = FileManager.default
         finishSeedSwap(u)
-        let new = dir(u).appendingPathComponent(newSeed, isDirectory: true)
         let old = dir(u).appendingPathComponent(oldSeed, isDirectory: true)
         do {
-            try fm.createDirectory(at: new, withIntermediateDirectories: true)
-            try build(new)
             if fm.fileExists(atPath: seedDir(u).path) {
                 try fm.moveItem(at: seedDir(u), to: old)
                 step()
@@ -124,6 +138,7 @@ extension StoryStore {
             step()
         } catch {
             finishSeedSwap(u)
+            try? fm.removeItem(at: new)
             throw error
         }
         // A stop before this does no harm: the seed's own details count (received, libraryInfo).
@@ -141,40 +156,77 @@ extension StoryStore {
     /// Clears up after a replacement that was stopped: the old seed comes back unless the new one is in place.
     func finishSeedSwap(_ u: UniverseMeta) {
         let fm = FileManager.default
-        let new = dir(u).appendingPathComponent(newSeed, isDirectory: true)
         let old = dir(u).appendingPathComponent(oldSeed, isDirectory: true)
         if fm.fileExists(atPath: old.path) {
             if !fm.fileExists(atPath: seedDir(u).path) { try? fm.moveItem(at: old, to: seedDir(u)) }
             if fm.fileExists(atPath: seedDir(u).path) { try? fm.removeItem(at: old) }
         }
-        if fm.fileExists(atPath: new.path) { try? fm.removeItem(at: new) }
     }
 
     /// The same for every universe, when the stories are opened.
     func finishInstalls() {
         let fm = FileManager.default
-        for name in (try? fm.contentsOfDirectory(atPath: universeRoot.path)) ?? [] where name.hasPrefix(newUniverse) {
+        for name in (try? fm.contentsOfDirectory(atPath: universeRoot.path)) ?? [] where name.hasPrefix(newFolder) {
             try? fm.removeItem(at: universeRoot.appendingPathComponent(name, isDirectory: true))
         }
         for u in universes() { finishSeedSwap(u) }
     }
 
-    /// Makes a universe that comes with files. It's built out of sight and appears complete, or not at all.
-    func createUniverse(name: String, step: () -> Void = {}, build: (URL) throws -> Void) throws -> UniverseMeta {
-        let fm = FileManager.default
-        let u = UniverseMeta(name: name)
-        let new = universeRoot.appendingPathComponent(newUniverse + u.id.uuidString, isDirectory: true)
+    /// Makes a universe of a prepared folder. It appears complete, or not at all.
+    func createUniverse(_ u: UniverseMeta, from new: URL, step: () -> Void = {}) throws {
         do {
-            try fm.createDirectory(at: new, withIntermediateDirectories: true)
-            try build(new)
             try keep(u, new.appendingPathComponent("universe.json"))
             step()
-            try fm.moveItem(at: new, to: dir(u))
+            try FileManager.default.moveItem(at: new, to: dir(u))
             step()
         } catch {
-            try? fm.removeItem(at: new)
+            try? FileManager.default.removeItem(at: new)
             throw error
         }
-        return u
+    }
+}
+
+// MARK: Which files a story came from
+
+/// A story keeps the ids of the universe files its world came from, also when it's moved or its universe is deleted: one
+/// of them may be blocked later, and then the story can't be shared either.
+extension StoryStore {
+    private var cameFrom: String { "came-from.json" }
+
+    /// Every file that is in this universe: its own, those that one was based on, and those of a story whose world became
+    /// its starting point.
+    func origins(of u: UniverseMeta) -> Set<UUID> {
+        var ids = Set(loadList(UUID.self, dir(u).appendingPathComponent(cameFrom)) ?? [])
+        for m in [received(u)?.manifest, libraryInfo(for: u)?.manifest].compactMap({ $0 }) {
+            ids.insert(m.id)
+            ids.formUnion(m.basedOn.map(\.id))
+        }
+        return ids
+    }
+
+    func origins(of s: StoryMeta) -> Set<UUID> {
+        let kept = Set(loadList(UUID.self, dir(s).appendingPathComponent(cameFrom)) ?? [])
+        return Set([s.universeID, savedPlanting(for: s)?.universe]).compactMap { universe($0) }.reduce(kept) { $0.union(origins(of: $1)) }
+    }
+
+    func keepOrigins(of s: StoryMeta) { note(origins(of: s), in: dir(s)) }
+
+    /// The universe's stories will begin with the world of `s`.
+    func keepOrigins(of s: StoryMeta, in u: UniverseMeta) {
+        let ids = origins(of: s)
+        if !ids.isSubset(of: origins(of: u)) { note(ids, in: dir(u)) }
+    }
+
+    private func note(_ ids: Set<UUID>, in folder: URL) {
+        let url = folder.appendingPathComponent(cameFrom), there = Set(loadList(UUID.self, url) ?? [])
+        guard !ids.isSubset(of: there) else { return }
+        store(ids.union(there).sorted { $0.uuidString < $1.uuidString }, url)
+    }
+
+    func move(_ story: StoryMeta, to u: UniverseMeta?) {
+        keepOrigins(of: story)
+        var s = story
+        s.universeID = u?.id
+        save(s, played: false)
     }
 }

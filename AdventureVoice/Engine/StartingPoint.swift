@@ -64,6 +64,7 @@ extension StoryStore {
         taken.pronunciations = []
         let info = LibraryInfo(manifest: opened.manifest, own: true, installed: libraryInfo(for: u)?.installed ?? Date(),
                                start: StartingPoint(story: s, leftOut: contents.leftOut))
+        keepOrigins(of: s, in: u)
         try replaceSeed(of: u, step: step) { seed in
             try UniverseLibrary.writeSeed(opened, taken: taken, info: info, into: seed, store: self, step: step)
         }

@@ -55,11 +55,13 @@ final class CatalogDownloadTests: XCTestCase {
         site = FakeSite()
         LibraryVerdicts.retired = []
         LibraryVerdicts.blocked = []
+        LibraryVerdicts.taken = nil
     }
 
     override func tearDown() async throws {
         LibraryVerdicts.retired = []
         LibraryVerdicts.blocked = []
+        LibraryVerdicts.taken = nil
         try? FileManager.default.removeItem(at: folder)
     }
 
@@ -138,6 +140,79 @@ final class CatalogDownloadTests: XCTestCase {
         await catalogStore().refresh()
         XCTAssertNotNil(catalogStore().catalog)
         XCTAssertNil(catalogStore(keys: SampleLibrary().keys).catalog)
+
+        let file = folder.appendingPathComponent("Library/list.json")
+        let good = try Data(contentsOf: file)
+        var saved = try XCTUnwrap(JSONSerialization.jsonObject(with: good) as? [String: Any])
+        let envelope = try XCTUnwrap((saved["envelope"] as? String).flatMap { Data(base64Encoded: $0) })
+        let changed = String(decoding: envelope, as: UTF8.self).replacingOccurrences(of: ":5,", with: ":6,")
+        XCTAssertNotEqual(Data(changed.utf8), envelope)
+        saved["envelope"] = Data(changed.utf8).base64EncodedString()
+        try JSONSerialization.data(withJSONObject: saved).write(to: file)
+        let again = catalogStore()
+        XCTAssertNil(again.catalog)
+        await again.refresh()
+        XCTAssertEqual(again.catalog?.number, 5, "it's asked for anew")
+
+        // An older list put back on the phone, with our signature and all.
+        try publish(SampleLibrary.list(6))
+        await catalogStore().refresh()
+        try good.write(to: file)
+        XCTAssertNil(catalogStore().catalog)
+        try publish(SampleLibrary.list(5))
+        let late = catalogStore()
+        await late.refresh()
+        XCTAssertNil(late.catalog)
+        XCTAssertEqual(late.trouble, .unsafe)
+    }
+
+    private func assertBlocked(_ what: String, _ body: () throws -> Void) {
+        XCTAssertThrowsError(try body(), what) { XCTAssertTrue("\($0.localizedDescription)".contains(LibraryVerdicts.blockedNotice), what) }
+    }
+
+    func testABlockFollowsAStoryAwayFromItsUniverse() throws {
+        func ours() throws -> UniverseMeta {
+            try UniverseLibrary.install(UniverseLibrary.open(lib.universe(id, version: 1), keys: lib.keys), store: store, keys: lib.keys).universe
+        }
+        func share(_ s: StoryMeta) throws { _ = try UniverseLibrary.export(story: XCTUnwrap(store.stories().first { $0.id == s.id }), store: store, options: .init(title: "Mine")) }
+        let first = try ours(), own = store.createUniverse(name: "Made here")
+        let moved = store.createStory(title: "Moved", bible: "", universe: first)
+        store.move(moved, to: own)
+        let alone = store.createStory(title: "Alone", bible: "", universe: first)
+        store.move(alone, to: nil)
+        // As an older build left it: moved, with nothing written down about where it came from.
+        var older = store.createStory(title: "Older", bible: "", universe: first)
+        try FileManager.default.removeItem(at: store.dir(older).appendingPathComponent("came-from.json"))
+        older.universeID = own.id
+        store.save(older)
+        let kept = store.createStory(title: "Kept", bible: "", universe: first)
+        store.delete(first)
+
+        let other = try StoryPlantingTests.universeFile(id: id, version: 1, mill: "A mill.", orla: "red coat", picture: "orla.png")
+        let again = try ours()
+        let beside = try UniverseLibrary.install(UniverseLibrary.open(other, keys: lib.keys), store: store, keys: lib.keys).universe
+        XCTAssertNotEqual(beside.id, again.id)
+        let apart = store.createStory(title: "Apart", bible: "", universe: beside)
+        let free = store.createStory(title: "Free", bible: "", universe: own)
+
+        for s in [moved, alone, older, kept, apart] { XCTAssertNoThrow(try share(s), s.title) }
+        LibraryVerdicts.blocked = [id]
+        for s in [moved, alone, older, kept, apart] { assertBlocked(s.title) { try share(s) } }
+        do { try share(free) } catch { XCTAssertFalse(error.localizedDescription.contains(LibraryVerdicts.blockedNotice)) }
+        assertBlocked("adding it") { _ = try ours() }
+    }
+
+    func testABlockFollowsAWorldThatBecameAStartingPoint() throws {
+        let ours = try UniverseLibrary.install(UniverseLibrary.open(lib.universe(id, version: 1), keys: lib.keys), store: store, keys: lib.keys).universe
+        let own = store.createUniverse(name: "Made here")
+        let s = store.createStory(title: "Moved", bible: "", universe: ours)
+        store.move(s, to: own)
+        let there = try XCTUnwrap(store.stories().first { $0.id == s.id })
+        try store.saveStartingPoint(from: there, options: .init(title: "Mine"))
+        let next = store.createStory(title: "Next", bible: "", universe: own)
+        XCTAssertNoThrow(try UniverseLibrary.export(story: next, store: store, options: .init(title: "Mine")))
+        LibraryVerdicts.blocked = [id]
+        assertBlocked("a story that began from it") { _ = try UniverseLibrary.export(story: next, store: store, options: .init(title: "Mine")) }
     }
 
     func testARetiredKeyAndABlockReachThePhone() async throws {
@@ -149,8 +224,10 @@ final class CatalogDownloadTests: XCTestCase {
         XCTAssertEqual(LibraryVerdicts.retired, [main])
         XCTAssertFalse(store.isOfficial(ours, keys: lib.keys.without(LibraryVerdicts.retired)))
         XCTAssertEqual(LibraryVerdicts.blocked, [id])
-        XCTAssertThrowsError(try UniverseLibrary.install(try UniverseLibrary.open(lib.universe(id, version: 2), keys: lib.keys), store: store, keys: lib.keys))
-        XCTAssertThrowsError(try UniverseLibrary.export(story: s, store: store, options: .init(title: "Mine")))
+        assertBlocked("its update") {
+            _ = try UniverseLibrary.install(UniverseLibrary.open(lib.universe(id, version: 2), keys: lib.keys), store: store, keys: lib.keys)
+        }
+        assertBlocked("sharing it") { _ = try UniverseLibrary.export(story: s, store: store, options: .init(title: "Mine")) }
         XCTAssertNotNil(catalogStore().catalog, "a list by the spare still counts")
 
         try publish(SampleLibrary.list(6), by: lib.spare)
@@ -320,6 +397,112 @@ final class CatalogDownloadTests: XCTestCase {
         XCTAssertNotNil(store.universe(ofFile: id))
     }
 
+    func testStartingRightAfterAStopKeepsTheNewDownload() async throws {
+        let e = try put(lib.universe(id, version: 1), update: 1)
+        let third = pieces(e)[2], arrived = expectation(description: "third piece")
+        site.onAsk { url in
+            guard url == third else { return }
+            arrived.fulfill()
+            while !Task.isCancelled { await Task.yield() }
+        }
+        let d = download()
+        d.start(e)
+        await fulfillment(of: [arrived], timeout: 20)
+        site.onAsk { _ in }
+        // The new one begins the moment the old one is over, perhaps before `stop` hears of it.
+        let next = Task { while !d.start(e) { await Task.yield() } }
+        await d.stop()
+        await next.value
+        await d.finish()
+        let u = try XCTUnwrap(store.universe(ofFile: id))
+        XCTAssertEqual(d.phase, .added(u.id, updated: false))
+    }
+
+    func testStopAfterAFailureFreesTheSpace() async throws {
+        let e = try put(lib.universe(id, version: 1), update: 1)
+        site.first(pieces(e)[3], [.refused, .refused, .refused])
+        let d = download()
+        d.start(e)
+        await d.finish()
+        XCTAssertEqual(d.phase, .failed(.unreachable))
+        XCTAssertEqual(leftovers(), [e.files[0].sha256])
+        await d.stop()
+        XCTAssertEqual(d.phase, .idle)
+        XCTAssertEqual(leftovers(), [])
+    }
+
+    // MARK: What changes while it's added
+
+    private func opened(_ version: Int, mill: String = "A mill.") throws -> UniverseLibrary.Opened {
+        try UniverseLibrary.open(lib.universe(id, version: version, mill: mill), keys: lib.keys)
+    }
+
+    private func hidden() -> [String] {
+        ((try? FileManager.default.subpathsOfDirectory(atPath: folder.path)) ?? []).filter { $0.contains("/.new-") || $0.contains("/.seed-") }
+    }
+
+    func testAStoryStartedWhileAnUpdateIsPreparedHasOneOfThem() throws {
+        let u = try UniverseLibrary.install(opened(1), store: store, keys: lib.keys).universe
+        let ready = try UniverseLibrary.prepare(opened(2, mill: "Burnt down."), store: store, keys: lib.keys)
+        let s = store.createStory(title: "Between", bible: "", universe: u)
+        XCTAssertEqual(store.world(for: s).entries.first { $0.id == "mill" }?.known, "A mill.")
+        XCTAssertEqual(store.savedPlanting(for: s)?.universeVersion, 1)
+        XCTAssertTrue(try UniverseLibrary.add(ready, store: store, keys: lib.keys).updated)
+        XCTAssertEqual(store.version(ofFile: id), 2)
+        XCTAssertTrue(store.universeUpdateWaiting(for: s))
+        XCTAssertEqual(hidden(), [])
+    }
+
+    func testWhatWasPreparedIsLookedAtAgain() throws {
+        let u = try UniverseLibrary.install(opened(1), store: store, keys: lib.keys).universe
+        func ready() throws -> UniverseLibrary.Prepared { try UniverseLibrary.prepare(opened(2), store: store, keys: lib.keys) }
+        let one = try ready(), two = try ready(), three = try ready()
+        LibraryVerdicts.blocked = [id]
+        assertBlocked("blocked meanwhile") { _ = try UniverseLibrary.add(one, store: store, keys: lib.keys) }
+        LibraryVerdicts.blocked = []
+        try UniverseLibrary.install(opened(3), store: store, keys: lib.keys)
+        XCTAssertThrowsError(try UniverseLibrary.add(two, store: store, keys: lib.keys), "a newer one came meanwhile")
+        XCTAssertEqual(store.version(ofFile: id), 3)
+        store.delete(u)
+        XCTAssertThrowsError(try UniverseLibrary.add(three, store: store, keys: lib.keys)) { XCTAssertTrue($0 is UniverseLibrary.PlanChanged) }
+        XCTAssertEqual(store.universes().count, 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: store.dir(u).path))
+        XCTAssertEqual(hidden(), [])
+    }
+
+    func testAUniverseDeletedDuringItsUpdateStaysAway() async throws {
+        let u = try UniverseLibrary.install(opened(1), store: store, keys: lib.keys).universe
+        let e = try put(lib.universe(id, version: 2), update: 2)
+        let last = pieces(e)[4], stories = self.store!
+        site.onAsk { url in if url == last { await MainActor.run { stories.delete(u) } } }
+        let d = download()
+        d.start(e)
+        await d.finish()
+        guard case .failed(.notAdded) = d.phase else { return XCTFail("\(d.phase)") }
+        XCTAssertEqual(store.universes().count, 0)
+        XCTAssertEqual(leftovers(), [])
+        XCTAssertEqual(hidden(), [])
+    }
+
+    func testAPhoneThatCantWriteKeepsWhatWasFetched() async throws {
+        let e = try put(lib.universe(id, version: 1), update: 1)
+        // A file where the universes' folder should be: nothing can be written there.
+        let universes = folder.appendingPathComponent("Universes")
+        try? FileManager.default.removeItem(at: universes)
+        try Data("x".utf8).write(to: universes)
+        let d = download()
+        d.start(e)
+        await d.finish()
+        XCTAssertEqual(d.phase, .failed(.notSaved))
+        XCTAssertEqual(leftovers(), [e.files[0].sha256])
+        try FileManager.default.removeItem(at: universes)
+        site.forget()
+        d.start(e)
+        await d.finish()
+        XCTAssertNotNil(store.universe(ofFile: id))
+        XCTAssertEqual(site.asked, [])
+    }
+
     func testNoSpaceAndNoFit() async throws {
         let e = try put(lib.universe(id, version: 1), update: 1)
         let needed = e.files[0].bytes * 3
@@ -363,6 +546,14 @@ final class CatalogDownloadTests: XCTestCase {
         XCTAssertEqual(leftovers(), [e.files[0].sha256])
         _ = download(now: Date().addingTimeInterval(8 * 86_400))
         XCTAssertEqual(leftovers(), [])
+
+        site.first(pieces(e)[3], [.refused, .refused, .refused])
+        let again = download()
+        again.start(e)
+        await again.finish()
+        XCTAssertEqual(leftovers(), [e.files[0].sha256])
+        _ = download(now: Date().addingTimeInterval(-90 * 86_400))
+        XCTAssertEqual(leftovers(), [], "the clock was set back")
     }
 
     func testHiddenThingsStayHidden() async throws {
@@ -384,5 +575,70 @@ final class CatalogDownloadTests: XCTestCase {
         bad.start(broken)
         await bad.finish()
         XCTAssertEqual(bad.phase, .failed(.didntMatch))
+
+        LibraryVerdicts.blocked = [id]
+        let refused = download()
+        refused.start(try put(lib.universe(id, version: 2, sealed: [secret]), update: 2))
+        await refused.finish()
+        guard case .failed(.notAdded(let why)) = refused.phase else { return XCTFail("\(refused.phase)") }
+        XCTAssertFalse(why.contains("HIDDEN"))
+        XCTAssertEqual(leftovers(), [])
     }
 }
+
+#if canImport(Darwin)
+/// The real fetcher against a site made of canned answers.
+final class WebCatalogSiteTests: XCTestCase {
+    private final class Canned: URLProtocol {
+        static let page = Data(repeating: 7, count: 1_000)
+
+        override class func canInit(with request: URLRequest) -> Bool { true }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+        override func stopLoading() {}
+
+        override func startLoading() {
+            guard let url = request.url, let client else { return }
+            let known = request.value(forHTTPHeaderField: "If-None-Match") == "one"
+            let status = known ? 304 : Int(url.lastPathComponent) ?? 200
+            if url.lastPathComponent == "silent" { return }
+            guard let r = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: ["ETag": "one"]) else { return }
+            client.urlProtocol(self, didReceive: r, cacheStoragePolicy: .notAllowed)
+            if status == 200 { client.urlProtocol(self, didLoad: Self.page) }
+            client.urlProtocolDidFinishLoading(self)
+        }
+    }
+
+    private func site() -> WebCatalogSite {
+        let c = URLSessionConfiguration.ephemeral
+        c.protocolClasses = [Canned.self]
+        return WebCatalogSite(configuration: c)
+    }
+
+    private func url(_ path: String) throws -> URL { try XCTUnwrap(URL(string: "https://play.vale-maker.com/library/" + path)) }
+
+    func testAnswers() async throws {
+        let web = site()
+        let whole = await web.get(try url("200"), etag: nil, limit: 1_000)
+        XCTAssertEqual(whole, .found(Canned.page, etag: "one"))
+        let tooBig = await web.get(try url("200"), etag: nil, limit: 999)
+        XCTAssertEqual(tooBig, .refused)
+        let same = await web.get(try url("200"), etag: "one", limit: 1_000)
+        XCTAssertEqual(same, .unchanged)
+        for (status, answer) in [(404, SiteAnswer.refused), (301, .refused), (503, .unreachable)] {
+            let a = await web.get(try url("\(status)"), etag: nil, limit: 1_000)
+            XCTAssertEqual(a, answer, "\(status)")
+        }
+        let plain = await web.get(try XCTUnwrap(URL(string: "http://play.vale-maker.com/200")), etag: nil, limit: 1_000)
+        XCTAssertEqual(plain, .refused, "never without encryption")
+    }
+
+    func testACancelledRequestEnds() async throws {
+        let web = site(), silent = try url("silent")
+        let t = Task { await web.get(silent, etag: nil, limit: 10) }
+        try await Task.sleep(nanoseconds: 50_000_000)
+        t.cancel()
+        let answer = await t.value
+        XCTAssertEqual(answer, .unreachable)
+    }
+}
+#endif

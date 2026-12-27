@@ -129,6 +129,7 @@ extension StoryStore {
         saveBaseNotes(seedNotes(u), for: s)
         savePlanting(Planting(universe: u.id, universeVersion: seedNumber(u), tookSeed: true, era: era?.id, eraLabel: era?.label, planted: Date(),
                               plantedArt: copied), for: s)
+        keepOrigins(of: s)
         return true
     }
 

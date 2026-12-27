@@ -20,7 +20,6 @@ final class CatalogStore: ObservableObject {
     private let folder: URL
     private let now: () -> Date
     private var saved = Saved()
-    private var taken: UniverseCatalog.Taken?
     private var asked: Task<Void, Never>?
 
     private struct Saved: Codable {
@@ -40,9 +39,8 @@ final class CatalogStore: ObservableObject {
         self.now = now
         guard self.address != nil else { return }
         if let d = try? Data(contentsOf: file), let s = try? JSONDecoder().decode(Saved.self, from: d) { saved = s }
-        if let e = saved.envelope, let a = try? UniverseCatalog.accept(e, last: nil, keys: keys, retired: LibraryVerdicts.retired) {
+        if let e = saved.envelope, let a = try? UniverseCatalog.accept(e, last: LibraryVerdicts.taken, keys: keys, retired: LibraryVerdicts.retired) {
             catalog = a.catalog
-            taken = a.taken
             checked = saved.checked
         } else {
             saved.envelope = nil
@@ -76,12 +74,12 @@ final class CatalogStore: ObservableObject {
             trouble = nil
         case .found(let data, let etag):
             do {
-                let a = try UniverseCatalog.accept(data, last: taken, keys: keys, retired: LibraryVerdicts.retired)
+                let a = try await Self.accept(data, last: LibraryVerdicts.taken, keys: keys, retired: LibraryVerdicts.retired)
                 saved.envelope = data
                 saved.etag = etag
                 saved.checked = now()
                 catalog = a.catalog
-                taken = a.taken
+                LibraryVerdicts.taken = a.taken
                 LibraryVerdicts.retired = a.retired
                 LibraryVerdicts.blocked = Set(a.catalog.blocked.keys)
                 trouble = nil
@@ -96,6 +94,12 @@ final class CatalogStore: ObservableObject {
         }
         checked = catalog == nil ? nil : saved.checked
         save()
+    }
+
+    /// Away from the main thread: a full list takes a while to check and read.
+    nonisolated private static func accept(_ d: Data, last: UniverseCatalog.Taken?, keys: OfficialKeys,
+                                           retired: Set<String>) async throws -> UniverseCatalog.Accepted {
+        try UniverseCatalog.accept(d, last: last, keys: keys, retired: retired)
     }
 
     private func save() {
@@ -127,16 +131,28 @@ final class CatalogStore: ObservableObject {
     func cover(of e: UniverseCatalog.Entry) async -> Data? {
         guard let address, let c = e.cover else { return nil }
         let url = covers.appendingPathComponent(c.sha256 + ".jpg")
-        func fits(_ d: Data) -> Bool { d.count == c.bytes && UniversePackage.sha256(d) == c.sha256 }
-        if let d = try? Data(contentsOf: url), fits(d) { return d }
-        guard case .found(let d, _) = await site.get(address.cover(c.sha256), etag: nil, limit: c.bytes), fits(d) else { return nil }
+        if let d = await Self.kept(c, url) { return d }
+        guard case .found(let d, _) = await site.get(address.cover(c.sha256), etag: nil, limit: c.bytes), await Self.fits(d, c) else { return nil }
+        // A newer list may have come meanwhile, and it cleared the covers it doesn't have.
+        guard wantedCovers.contains(url.lastPathComponent) else { return d }
         try? FileManager.default.createDirectory(at: covers, withIntermediateDirectories: true)
         try? d.write(to: url, options: .atomic)
         return d
     }
 
+    nonisolated private static func fits(_ d: Data, _ c: UniverseCatalog.Cover) async -> Bool {
+        d.count == c.bytes && UniversePackage.sha256(d) == c.sha256
+    }
+
+    nonisolated private static func kept(_ c: UniverseCatalog.Cover, _ url: URL) async -> Data? {
+        guard let d = try? Data(contentsOf: url), await fits(d, c) else { return nil }
+        return d
+    }
+
+    private var wantedCovers: Set<String> { Set((catalog?.universes ?? []).compactMap { $0.cover.map { $0.sha256 + ".jpg" } }) }
+
     private func clearCovers() {
-        let wanted = Set((catalog?.universes ?? []).compactMap { $0.cover.map { $0.sha256 + ".jpg" } })
+        let wanted = wantedCovers
         for name in (try? FileManager.default.contentsOfDirectory(atPath: covers.path)) ?? [] where !wanted.contains(name) {
             try? FileManager.default.removeItem(at: covers.appendingPathComponent(name))
         }

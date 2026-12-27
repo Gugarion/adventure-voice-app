@@ -370,7 +370,7 @@ final class UniverseSeedTests: XCTestCase {
 
     func testAUniverseBeingReplacedStaysOffICloud() {
         XCTAssertTrue(CloudRules.syncs("Universes/x/seed/world.json"))
-        XCTAssertFalse(CloudRules.syncs("Universes/x/.seed-new/world.json"))
+        XCTAssertFalse(CloudRules.syncs("Universes/x/.seed-old/world.json"))
         XCTAssertFalse(CloudRules.syncs("Universes/.new-x/universe.json"))
     }
 }

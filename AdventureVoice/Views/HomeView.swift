@@ -343,9 +343,7 @@ struct HomeView: View {
     }
 
     private func move(_ story: StoryMeta, to universe: UniverseMeta?) {
-        var s = story
-        s.universeID = universe?.id
-        StoryStore.shared.save(s, played: false)
+        StoryStore.shared.move(story, to: universe)
         refresh()
     }
 
