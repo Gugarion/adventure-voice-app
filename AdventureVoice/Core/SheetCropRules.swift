@@ -35,6 +35,22 @@ enum SheetCropRules {
         return Box(x: x0, y: y0, width: x1 - x0, height: y1 - y0)
     }
 
+    /// People side by side in one picture, 40 pixels apart, all standing on its bottom edge. A taller picture than a
+    /// sheet's figure (a photo) is made smaller first, so nobody towers over the rest.
+    static func sideBySide(_ sizes: [(width: Int, height: Int)]) -> (width: Int, height: Int, boxes: [Box]) {
+        let gap = 40, tallest = 832
+        var x = 0, boxes: [Box] = []
+        for s in sizes {
+            let scale = min(1, Double(tallest) / Double(max(s.height, 1)))
+            let w = max(1, Int((Double(s.width) * scale).rounded())), h = max(1, Int((Double(s.height) * scale).rounded()))
+            boxes.append(Box(x: x, y: 0, width: w, height: h))
+            x += w + gap
+        }
+        let height = boxes.map(\.height).max() ?? 1
+        boxes = boxes.map { Box(x: $0.x, y: height - $0.height, width: $0.width, height: $0.height) }
+        return (max(1, x - gap), height, boxes)
+    }
+
     /// Finds the front view; nil as for `frontView`.
     static func figure(rgba: [UInt8], width: Int, height: Int) -> Figure? {
         guard width >= 30, height >= 30, rgba.count >= width * height * 4 else { return nil }

@@ -34,6 +34,8 @@ struct LayoutGallery: View {
         case rowActions                   // rows with their "…" button
         case namePage, namePageGuest      // a name's page on the host's phone and on a joined phone
         case bodyFacts, bodyFactEdit      // "Body" on a character's page with every kind of line, and changing one
+        case bodyHeight, bodyWeight       // a height and a weight in either unit
+        case bodySuggestions              // everyone's suggestions at once
         case groupPage                    // a house's page: no look, but the designs its people share
         case placeViews                   // a place's views on its page
         case lookWindows, rowWindows      // the window tests (WindowStaysOpenUITests), not the layout pictures
@@ -201,7 +203,16 @@ struct LayoutGallery: View {
                     BodySection(rows: Self.bodyRows, edit: { _ in }, use: {}, confirmAge: {}, paintAgain: {})
                 }
             } else if screen == .bodyFactEdit {
+                BodyFactSheet(row: Self.bodyRows[4]) { _ in nil }
+            } else if screen == .bodyHeight {
+                BodyFactSheet(row: Self.bodyRows[2]) { _ in nil }
+            } else if screen == .bodyWeight {
                 BodyFactSheet(row: Self.bodyRows[3]) { _ in nil }
+            } else if screen == .bodySuggestions {
+                BodySuggestionsSheet(people: [
+                    .init(key: "aldous", name: "Aldous", rows: [Self.bodyRows[2], Self.bodyRows[5]]),
+                    .init(key: "corrin", name: "Marshal Corrin of the Salt Gate", rows: [Self.bodyRows[2], Self.bodyRows[4], Self.bodyRows[5]]),
+                ]) { _ in }
             } else if screen == .groupPage {
                 NamePageWindow(session: Self.session, target: .name("house-corrin"))
             } else if screen == .placeViews {
@@ -447,7 +458,7 @@ struct LayoutGallery: View {
             // A guided tour's card: a first step (no Back), a step waiting for the player and the
             // longest step, with an outlined spot under them.
             ForEach(Self.tourCards, id: \.self) { run in TourCard(run: run) }
-        case .play, .playNoPicture, .playGroup, .playSpeakers, .playJoined, .longChapter, .voices, .voiceWaiting, .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .namePage, .namePageGuest, .bodyFacts, .bodyFactEdit, .groupPage, .placeViews, .lookWindows, .rowWindows, .tableRules, .tableRulesGuest, .tableRulesWizard, .codex, .codexGuest, .storySoFar,
+        case .play, .playNoPicture, .playGroup, .playSpeakers, .playJoined, .longChapter, .voices, .voiceWaiting, .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .namePage, .namePageGuest, .bodyFacts, .bodyFactEdit, .bodyHeight, .bodyWeight, .bodySuggestions, .groupPage, .placeViews, .lookWindows, .rowWindows, .tableRules, .tableRulesGuest, .tableRulesWizard, .codex, .codexGuest, .storySoFar,
              .privacy, .statsQuestion, .sharedScreen, .themes, .themeEditor, .storyTheme, .home, .homeFirst, .homeAll, .universePage, .universePagePlain, .universePageNew, .universeSeed, .universes, .universesNone, .welcome, .chapterPage, .chapterPageThin, .chapterPageNoPictures, .chapterPageGuest, .chapterNotHere, .codexGuestOlderHost, .chapterPicture, .chapterEnd, .chapterEndSolo, .universe, .universeUpdate, .universeEraGone, .eraPicker, .rowActions:
             EmptyView()
         }
@@ -457,6 +468,7 @@ struct LayoutGallery: View {
         .init(key: "age", value: "34 years old", source: .guessed, canEdit: true, canConfirm: true),
         .init(key: "gender", source: .inLook, canEdit: false),
         .init(key: "height", value: "183 cm tall", source: .stated, canEdit: true),
+        .init(key: "weight", value: "82.5 kg", source: .stated, canEdit: true),
         .init(key: "build", value: "wiry build with long arms and stooped shoulders", source: .stated, canEdit: true),
         .init(key: "skin", value: "warm tan skin", source: .proposed, canEdit: true),
         .init(key: "fitness", source: .unknown, canEdit: true),

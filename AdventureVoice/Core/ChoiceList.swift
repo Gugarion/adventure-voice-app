@@ -124,6 +124,21 @@ enum ChoiceList {
         return alike >= 0.8 || (min(x.count, y.count) >= 3 && alike >= 0.5)
     }
 
+    /// Whether two choices share a word that says something: the same choice worded anew, when the list is given again.
+    static func isReworded(_ a: String, _ b: String) -> Bool {
+        words(a).intersection(words(b)).contains { $0.count > 3 && !joiningWords.contains($0) }
+    }
+
+    /// Longer words that say nothing of what a choice is about.
+    private static let joiningWords: Set<String> = [
+        "about", "above", "across", "after", "again", "against", "ahead", "along", "another", "around", "away", "back", "before",
+        "behind", "below", "beside", "between", "both", "closer", "down", "each", "everyone", "first", "from", "have", "head", "here", "hers",
+        "inside", "into", "just", "keep", "leave", "let's", "like", "look", "make", "more", "near", "next", "once", "only", "onto", "other",
+        "others", "outside", "over", "past", "quickly", "quietly", "right", "round", "some", "something", "still", "straight", "take", "that",
+        "their", "them", "then", "there", "these", "they", "this", "those", "through", "together", "toward", "towards", "under", "until",
+        "what", "when", "where", "while", "whoever", "without", "yours", "yourself",
+    ]
+
     // MARK: Parts
 
     private static let smallWords: Set<String> = ["a", "an", "the", "to", "and", "of", "your", "you", "with", "for", "in", "on", "at"]
@@ -275,19 +290,42 @@ enum ChoiceList {
 struct HeardChoices {
     private var texts: [Int: String] = [:]
     private var bullets = 0         // a bullet doesn't say its place, so they are counted
+    private var inARow = 0          // A, B, C with no story in between
+    private var again = false       // a whole A, B, C was read, and the list started over right after it (or after a note)
+    private var inBrackets = false
 
     /// Whether the line only says a choice again. Otherwise it counts as heard from here on.
     mutating func isRepeat(_ line: String) -> Bool {
         guard let m = ChoiceList.mark(line) else {
-            if !line.trimmingCharacters(in: .whitespaces).isEmpty { bullets = 0 }
+            let words = Self.words(of: line)
+            if words.isEmpty { inBrackets = false; return false }
+            bullets = 0
+            if words.hasPrefix("[") { inBrackets = true }
+            if !inBrackets { (inARow, again) = (0, false) }
+            if words.hasSuffix("]") { inBrackets = false }
             return false
         }
         if m.style == .bullet { bullets += 1 } else { bullets = 0 }
         let place = m.style == .bullet ? bullets : m.place
-        if let before = texts[place], ChoiceList.isSameChoice(before, m.text) { return true }
+        if m.style == .capital, place == 1 {
+            (again, inARow) = (inARow >= 3, 1)
+        } else if m.style == .capital, place == inARow + 1 {
+            inARow = place
+        } else {
+            (inARow, again) = (0, false)
+        }
+        if let before = texts[place], ChoiceList.isSameChoice(before, m.text) || (again && ChoiceList.isReworded(before, m.text)) {
+            return true
+        }
         texts[place] = m.text
         return false
     }
+
+    /// Whether a line still being written belongs to a note in [square brackets], so it has to be whole for `isRepeat`
+    /// to see where the note ends.
+    func isInNote(_ partial: String) -> Bool { inBrackets || Self.words(of: partial).hasPrefix("[") }
+
+    private static func words(of line: String) -> String { StoryText.stripTags(line).trimmingCharacters(in: .whitespaces) }
 
     /// Whether the line is a choice after C: "D) Wait for dawn".
     func goesOn(_ line: String) -> Bool {

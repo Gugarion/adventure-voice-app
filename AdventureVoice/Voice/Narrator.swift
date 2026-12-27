@@ -390,7 +390,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
                 // or a speaker tag inside it, so no part of it goes to another voice, or is skipped with one.
                 let end = buffer.firstIndex(of: "\n")
                 let line = String(buffer[..<(end ?? buffer.endIndex)])
-                if end == nil && !all && line.count < 600 && (OptionLine.mayBeOption(line) || ChoiceList.mayBeMark(line)) { return }   // wait for the rest
+                if end == nil && !all && line.count < 600 && (OptionLine.mayBeOption(line) || ChoiceList.mayBeMark(line) || heard.isInNote(line)) { return }   // wait for the rest
                 let isOption = OptionLine.match(line) != nil || heard.goesOn(line), isRepeat = heard.isRepeat(line)
                 if isOption || isRepeat {
                     if !isRepeat { enqueueOption(line) }

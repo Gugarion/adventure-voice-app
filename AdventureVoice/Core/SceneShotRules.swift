@@ -2,14 +2,26 @@ import Foundation
 
 /// How a scene picture is framed. Painted with every character in view and their reference sheets, the PC drew
 /// the same posed lineup every turn: the action was the last 25 words of a 400-word prompt, five or six people
-/// had to fit, and the edit model copied the sheets' standing poses. Now the DM names a shot and the one or two
-/// people the moment is about ("focus"), only they get reference pictures, the action comes first, and anyone
-/// else is left to the DM's own few words in the scene. Tested on the PC with the app's model, 2026-12-06.
+/// had to fit, and the edit model copied the sheets' standing poses. Now the DM names a shot and the people the
+/// moment is about ("focus"), only they get reference pictures, the action comes first, and anyone else is left
+/// to the DM's own few words in the scene. Tested on the PC with the app's model, 2026-12-06 and 2026-12-26.
 enum SceneShotRules {
     enum Shot: String { case closeUp = "close-up", medium, wide }
 
-    /// At most this many people get reference pictures: more, and the model lines them up again.
-    static let maxFocus = 2
+    /// At most this many people get reference pictures on the PC. The model reads three pictures, so from three
+    /// people on they stand side by side in two of them, and the third is the place (`shares`). Tested 2026-12-26 in
+    /// two scenes each: three and four people 8 of 8 there once and recognisable, five 7 of 8; with six, one person
+    /// went missing in 9 of 12.
+    static let mostOnPC = 5
+    /// The other painters get one picture for each person.
+    static let mostElsewhere = 2
+    /// With more people than this, a wide shot is painted from the place's own sheet and not from one of its views:
+    /// from a view, someone of four or five people went missing, came twice or was mixed with another in 9 of 16;
+    /// from the sheet in 1 of 16 (2026-12-26).
+    static let mostInView = 3
+
+    /// Whether this shot may be painted from one of the place's views.
+    static func usesView(_ shot: Shot, people: Int) -> Bool { shot == .wide && people <= mostInView }
 
     /// The DM's shot word, read leniently ("close up", "Closeup", "medium shot"). Medium when missing.
     static func shot(_ word: String?) -> Shot {
@@ -30,36 +42,37 @@ enum SceneShotRules {
 
     /// Who gets a reference picture: the DM's focus keys, or, when it named none (a wide view, or a scene line
     /// from before shots), the first of the cast, which the DM lists most important first. Without references
-    /// a wide view painted the party as strangers. One for a close-up.
-    static func focus(_ scene: SceneLine) -> [String] {
+    /// a wide view painted the party as strangers. One for a close-up; two of the cast for a medium shot without a
+    /// focus, since the scene's words then don't say who does what.
+    static func focus(_ scene: SceneLine, onPC: Bool) -> [String] {
         let named = scene.focus.isEmpty ? scene.cast : scene.focus
-        return Array(named.prefix(shot(scene.shot) == .closeUp ? 1 : maxFocus))
+        let framing = Self.shot(scene.shot)
+        let several = onPC && (framing == .wide || !scene.focus.isEmpty)
+        let most = framing == .closeUp ? 1 : several ? mostOnPC : mostElsewhere
+        var seen = Set<String>()
+        return Array(named.filter { $0 != scene.place && seen.insert($0.lowercased()).inserted }.prefix(most))
     }
 
-    /// A third person the DM put in focus, painted on the PC in a second pass. Three reference people in one pass
-    /// got 8 of 12 clean and the wrong one did the action; the first two painted, then the third added with that
-    /// picture as picture 1, got 10 of 12 with the right roles (picture-foundation step 3d, 2026-12-14). Only a
-    /// focus the DM named, never in a close-up; the phone paints one pass with two (its model wasn't tested).
-    static func third(_ scene: SceneLine) -> String? {
-        guard scene.focus.count > maxFocus, shot(scene.shot) != .closeUp else { return nil }
-        let key = scene.focus[maxFocus]
-        return scene.focus.prefix(maxFocus).contains { $0.caseInsensitiveCompare(key) == .orderedSame } ? nil : key
-    }
-
-    /// The scene in two parts for the two passes: the sentences without the third person's mark, then the ones
-    /// with it. Nil when either part would be empty (one sentence for all three): then the third is left to the
-    /// scene's words, as before.
-    static func split(_ scene: String, third key: String) -> (first: String, then: String)? {
-        let mark = try? NSRegularExpression(pattern: "@" + NSRegularExpression.escapedPattern(for: key) + #"(?![\w-])"#,
-                                            options: .caseInsensitive)
-        var first: [String] = [], then: [String] = []
-        for s in sentences(scene) {
-            let found = mark?.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) != nil
-            if found { then.append(s) } else { first.append(s) }
+    /// How many people each reference picture shows: one each for one or two people; more stand side by side in two
+    /// pictures. Of three, the first (the most important) has their own.
+    static func shares(people n: Int) -> [Int] {
+        switch n {
+        case ...0: []
+        case 1, 2: Array(repeating: 1, count: n)
+        case 3: [1, 2]
+        default: [(n + 1) / 2, n / 2]
         }
-        guard !first.isEmpty, !then.isEmpty else { return nil }
-        let head = first.joined(separator: " ")
-        return (".!?".contains(head.last ?? ".") ? head : head + ".", then.joined(separator: " "))
+    }
+
+    /// Where each person or place is in the reference pictures: "picture 1", or "the left of picture 2" when a
+    /// picture shows more than one. Without `shares`, each has their own picture.
+    static func spots(_ count: Int, shares: [Int]) -> [(picture: Int, words: String)] {
+        let sides = [1: [""], 2: ["the left of ", "the right of "], 3: ["the left of ", "the middle of ", "the right of "]]
+        var all: [(picture: Int, words: String)] = []
+        for (i, n) in (shares.isEmpty ? Array(repeating: 1, count: count) : shares).enumerated() {
+            for side in sides[n] ?? [] { all.append((picture: i + 1, words: side + "picture \(i + 1)")) }
+        }
+        return Array(all.prefix(count))
     }
 
     static func sentences(_ text: String) -> [String] {
@@ -78,23 +91,6 @@ enum SceneShotRules {
         }
         flush()
         return out
-    }
-
-    /// Ends the first pass's scene, so the third person has somewhere to go.
-    static let roomForOneMore = "Leave open space in the picture where one more person will stand later."
-
-    /// The second pass: the first pass's picture as picture 1, the third person's front view as picture 2, and
-    /// the sentences about them. In the tested wording; the rest is kept exactly.
-    static func addPrompt(style: String, then: String, thirdKey: String, look: String) -> String {
-        func sentence(_ t: String) -> String { t.hasSuffix(".") ? t : t + "." }
-        let added = plain(then.replacingOccurrences(of: #"\s*@"# + NSRegularExpression.escapedPattern(for: thirdKey) + #"(?![\w-])"#,
-                                                    with: " from picture 2", options: [.regularExpression, .caseInsensitive]))
-        return [sentence(style),
-                "Picture 1 is the scene: keep everything in it exactly as it is, the same people, their faces, clothes and poses, the same place, light and framing.",
-                "Add one more person to it: the person from picture 2, \(sentence(withoutExpression(look)))",
-                sentence(added),
-                "Picture 2 only shows what this person looks like; draw them in a new pose that fits the moment, in the light of the scene.",
-                "They appear exactly once. Nobody else is added."].joined(separator: " ")
     }
 
     /// A wide shot the DM gave no focus describes every cast member in view ("Also in front: <look>"), since the
@@ -159,11 +155,11 @@ enum SceneShotRules {
     /// braces would be taken for a voice tag). For the picture model each mark becomes "from picture N",
     /// which is what ties a figure to its reference; marks without a picture just go. Keys never reach the
     /// prompt, since names get painted.
-    static func linked(_ scene: String, pictureKeys: [String]) -> String {
+    static func linked(_ scene: String, pictureKeys: [String], shares: [Int] = []) -> String {
         var t = scene
-        for (i, key) in pictureKeys.enumerated() {
+        for (key, spot) in zip(pictureKeys, spots(pictureKeys.count, shares: shares)) {
             t = t.replacingOccurrences(of: #"\s*@"# + NSRegularExpression.escapedPattern(for: key) + #"(?![\w-])"#,
-                                       with: " from picture \(i + 1)", options: [.regularExpression, .caseInsensitive])
+                                       with: " from \(spot.words)", options: [.regularExpression, .caseInsensitive])
         }
         return plain(t)
     }
@@ -214,9 +210,9 @@ enum SceneShotRules {
     /// front without a picture yet, then the setting, then the kinds' crowd lines. People in the background are
     /// only the DM's few words in the scene, and `bystanders` (AdultLooks.bystander). Looks are described, not named, since a name beside a figure gets
     /// painted on as a label. A lore picture (no shot) is just its description and pictures. PictureWords cleans
-    /// it afterwards. `trim` shortens it for the phone (`Trim`).
+    /// it afterwards. `trim` shortens it for the phone (`Trim`). `shares`: how many of `pictured` each picture shows.
     static func prompt(style: String, shot: Shot?, scene: String, pictured: [(name: String, look: String)],
-                       pictureKeys: [String] = [], unpictured: [(name: String, look: String)], placeName: String?,
+                       pictureKeys: [String] = [], shares: [Int] = [], unpictured: [(name: String, look: String)], placeName: String?,
                        crowds: [String] = [], bystanders: [String] = [], fromView: Bool = false, trim: Trim = .full) -> String {
         func sentence(_ t: String) -> String { t.hasSuffix(".") ? t : t + "." }
         func look(_ l: (name: String, look: String)) -> String { l.look.isEmpty ? l.name : withoutExpression(l.look) }
@@ -227,7 +223,7 @@ enum SceneShotRules {
         // A view is picture 1 and is introduced before the moment, as tested (step 3c P1); its words aren't repeated.
         let view = fromView && pictured.first?.name == placeName && placeName != nil
         if view { parts.append(PlateRules.viewClause) }
-        parts.append(sentence(linked(scene, pictureKeys: pictureKeys)))
+        parts.append(sentence(linked(scene, pictureKeys: pictureKeys, shares: shares)))
         if view {
             let nobody = people == 0 && !unpictured.contains { $0.name != placeName }
             parts.append(nobody ? viewEmptyMoment : viewMoment)
@@ -236,13 +232,13 @@ enum SceneShotRules {
             if let shot { parts.append(shot == .closeUp ? closeUpMoment : solo ? soloMoment : trim >= .shortMoment ? shortMoment : moment) }
             if let shot, let once = solo && shot != .closeUp ? soloOnce : Self.once(people: people, shot: shot) { parts.append(once) }
         }
-        for (i, l) in pictured.enumerated() {
+        for (i, (l, spot)) in zip(pictured, spots(pictured.count, shares: shares)).enumerated() {
             if view && i == 0 { continue }
             if l.name == placeName {
-                let intro = setting(picture: i + 1, shot: shot)
+                let intro = setting(picture: spot.picture, shot: shot)
                 parts.append(trim >= .settingWords ? String(intro.dropLast()) + "." : intro + " \(look(l)).")
             } else {
-                parts.append("Picture \(i + 1): \(look(l)).")
+                parts.append("\(spot.words.prefix(1).uppercased() + spot.words.dropFirst()): \(look(l)).")
             }
         }
         for l in unpictured {

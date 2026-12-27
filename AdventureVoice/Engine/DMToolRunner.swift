@@ -212,7 +212,7 @@ extension GameSession {
             // A member newly tied to a kind, new shared designs or a corrected look: the old sheet would pull
             // pictures back to what it showed, so it's painted again.
             if let old, old.sheet == true || old.referenceImage != nil,
-               old.species != entry.species || old.shares != entry.shares || old.look != entry.look || old.card?.mustShow != entry.card?.mustShow {
+               old.species != entry.species || old.shares != entry.shares || BodyFacts.unweighed(old.look) != BodyFacts.unweighed(entry.look) || old.card?.mustShow != entry.card?.mustShow {
                 changedSheets.append(key)
             }
         }

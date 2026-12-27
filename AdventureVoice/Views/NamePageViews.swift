@@ -150,7 +150,7 @@ struct NamePageView: View {
             BodyFactSheet(row: row) { value in
                 guard let key = page.look?.key else { return nil }
                 let problem = session.setBody(row.key, to: value, for: key)
-                if problem == nil { bodyChanged = true }
+                if problem == nil, row.key != "weight" { bodyChanged = true }      // no picture shows a weight
                 return problem
             }
         }
@@ -243,7 +243,7 @@ struct NamePageView: View {
             let sheet = bodyChanged && session.canMakeSheets && session.visualGuide.entry(key)?.sheet == true
                 && !session.paintingSheets.contains(key) && session.sheetDrafts[key] == nil
             BodySection(rows: rows, edit: { editingFact = $0 },
-                        use: { if session.useSuggestedBody(for: key) { bodyChanged = true } },
+                        use: { if session.useSuggestedBody(for: [key]) { bodyChanged = true } },
                         confirmAge: { if session.confirmAge(for: key) { bodyChanged = true } },
                         paintAgain: sheet ? {
                             if session.phoneHoldsPictures { return windows.explainHeld(.pictures) }

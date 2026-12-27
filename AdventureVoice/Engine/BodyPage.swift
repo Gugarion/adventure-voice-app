@@ -30,6 +30,21 @@ enum BodyPage {
             default: return value.map { $0.prefix(1).uppercased() + $0.dropFirst() } ?? ""
             }
         }
+        /// The same in the units the player reads.
+        func shown(feet: Bool, pounds: Bool) -> String {
+            guard let value, BodyUnits.keys.contains(key) else { return shown }
+            var r = self
+            r.value = BodyUnits.shown(key, value, imperial: key == "height" ? feet : pounds)
+            return r.shown
+        }
+    }
+
+    /// A character with suggestions nobody has taken yet.
+    struct Suggestions: Hashable, Identifiable {
+        var key: String
+        var name: String
+        var rows: [Row]
+        var id: String { key }
     }
 }
 
@@ -67,7 +82,7 @@ extension VisualGuide {
         let animal = SheetSubject.firstSign(e.look) == .animal || SheetSubject.hasAnimalBody(e.look)
         let proposed = proposedBody(e, now: now)
         let adult = !animal && isKnownAdult(e, now: now)
-        let keys = animal ? ["age", "height", "build", "skin"] : BodyFacts.keys.filter { adult || !BodyFacts.adultOnly.contains($0) }
+        let keys = animal ? ["age", "height", "weight", "build", "skin"] : BodyFacts.keys.filter { adult || !BodyFacts.adultOnly.contains($0) }
         // An adult's age is never confirmed for someone the story has had as a child, only a child's own. A hidden age
         // stays unproven whatever is confirmed.
         let child = wasEverChild(e)
@@ -91,6 +106,15 @@ extension VisualGuide {
                 return .init(key: k, value: t.text, source: .proposed, canEdit: true, canConfirm: confirms(k, t.text))
             }
             return .init(key: k, source: .unknown, canEdit: true)
+        }
+    }
+
+    /// The characters among these with something suggested that one tap may take: never an age.
+    func bodySuggestions(among keys: [String], now: StoryMoment) -> [BodyPage.Suggestions] {
+        keys.compactMap { key in
+            let rows = bodyRows(key, now: now).filter { $0.source == .proposed && $0.key != "age" }
+            guard !rows.isEmpty, let name = entry(key)?.name else { return nil }
+            return .init(key: key, name: name, rows: rows)
         }
     }
 
@@ -139,32 +163,43 @@ extension GameSession {
         guard trait == "chest" || BodyFacts.plain(text) == text else { return BodyFacts.hint(trait) }
         let said = [LookTrait(key: trait, text: text)]
         if let problem = visualGuide.stateBody(said, for: key) { return problem }
-        keepBody(said, of: key)
+        keepBody([(key, said)])
         return nil
     }
 
-    /// "Use these": what the app proposed becomes what the player says. The age is confirmed by itself. Returns whether
-    /// the look changed.
-    func useSuggestedBody(for key: String) -> Bool {
-        guard let e = visualGuide.entry(key) else { return false }
-        let new = visualGuide.proposedBody(e, now: storyNow).filter { $0.key != "age" }
-        guard !new.isEmpty, visualGuide.stateBody(new, for: key) == nil else { return false }
-        keepBody(new, of: key)
-        return true
+    /// "Use these", for one character or many: what the app proposed becomes what the player says. The age is confirmed
+    /// by itself, on their own page. Returns whether a look changed.
+    @discardableResult
+    func useSuggestedBody(for keys: [String]) -> Bool {
+        var used: [(key: String, said: [LookTrait])] = []
+        for s in visualGuide.bodySuggestions(among: keys, now: storyNow) {
+            let new = s.rows.compactMap { r in r.value.map { LookTrait(key: r.key, text: $0) } }
+            if visualGuide.stateBody(new, for: s.key) == nil { used.append((s.key, new)) }
+        }
+        keepBody(used)
+        return !used.isEmpty
     }
+
+    /// Everyone the host may see who has suggestions left.
+    var bodySuggestions: [BodyPage.Suggestions] { visualGuide.bodySuggestions(among: hostLooks.map(\.key), now: storyNow) }
 
     /// Returns whether the look changed: confirming an age it already had changes no words.
     func confirmAge(for key: String) -> Bool {
         guard let said = visualGuide.confirmAge(for: key, now: storyNow) else { return false }
-        keepBody(said, of: key)
+        keepBody([(key, said)])
         return !said.isEmpty
     }
 
-    /// Saves it and tells the DM. The chest is for their own sheet only, so the DM isn't told.
-    private func keepBody(_ said: [LookTrait], of key: String) {
+    /// Saves it and tells the DM, in one note. The chest is for their own sheet only, so the DM isn't told.
+    private func keepBody(_ changed: [(key: String, said: [LookTrait])]) {
+        guard !changed.isEmpty else { return }
         store.saveVisualGuide(visualGuide, for: story)
-        let told = said.filter { $0.key != "chest" }.map { "\($0.key): \($0.text)" }
-        guard !told.isEmpty, let name = visualGuide.entry(key)?.name else { return }
-        addHostNote("The host set these about \(name)'s body: \(told.joined(separator: "; ")). It's saved: don't send it again with save_looks.")
+        let told = changed.compactMap { c -> String? in
+            let facts = c.said.filter { $0.key != "chest" }.map { "\($0.key): \($0.text)" }
+            guard !facts.isEmpty, let name = visualGuide.entry(c.key)?.name else { return nil }
+            return "\(name)'s body: \(facts.joined(separator: "; "))."
+        }
+        guard !told.isEmpty else { return }
+        addHostNote("The host set these about \(told.joined(separator: " ")) It's saved: don't send it again with save_looks.")
     }
 }

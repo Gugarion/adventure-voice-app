@@ -25,7 +25,7 @@ extension VisualEntry {
         // The values that hold; what is saved already is left alone, so an old story's look never changes by itself.
         // The same words, at most split into traits anew, are saved as they are: only the chest isn't among the words.
         let sameWords = old.map { $0.look == look } ?? false
-        var list = anchorTraits.compactMap { t -> LookTrait? in
+        var list = BodyFacts.weightApart(anchorTraits).compactMap { t -> LookTrait? in
             guard BodyFacts.keys.contains(t.key), !saved.contains(t), !sameWords || t.key == "chest" else { return t }
             if let text = BodyFacts.checked(t.key, t.text) { return LookTrait(key: t.key, text: text) }
             refused.append(t.key)
