@@ -430,7 +430,7 @@ enum UniverseLibrary {
         m.counts = .init(entries: entries.count,
                          people: part.guide.entries.filter { $0.kind == "character" }.count,
                          kinds: part.guide.entries.filter { $0.kind == KindRules.kind }.count,
-                         places: part.guide.entries.filter { $0.kind == "place" }.count + entries.filter { [.place, .settlement].contains($0.kind) }.count,
+                         places: placeNames(world: openWorld, guide: part.guide).count,
                          designs: part.guide.entries.filter { $0.kind == SharedDesignRules.kind }.count,
                          pictures: pictureCount, voices: c.cast.count, sealed: part.sealed.count)
         m.highlights = highlights(world: openWorld, guide: part.guide)
@@ -468,7 +468,7 @@ enum UniverseLibrary {
         m.counts = .init(entries: world.entries.count,
                          people: guide.entries.filter { $0.kind == "character" }.count,
                          kinds: guide.entries.filter { $0.kind == KindRules.kind }.count,
-                         places: guide.entries.filter { $0.kind == "place" }.count,
+                         places: placeNames(world: world, guide: guide).count,
                          designs: guide.entries.filter { $0.kind == SharedDesignRules.kind }.count,
                          pictures: art.count, voices: 0,
                          sealed: sealed.count + sealedEras.reduce(0) { $0 + $1.world.count })
@@ -498,13 +498,20 @@ enum UniverseLibrary {
         }
     }
 
+    /// Every place once: one with a picture stands in the world and in the guide, under the same name.
+    static func placeNames(world: World, guide: VisualGuide) -> [String] {
+        var seen = Set<String>()
+        return (world.entries.filter { [.land, .settlement, .place].contains($0.kind) }.map(\.name)
+                + guide.entries.filter { $0.kind == "place" }.map(\.name))
+            .filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
+    }
+
     /// Names a preview shows, from the open part only.
     static func highlights(world: World, guide: VisualGuide) -> UniverseManifest.Highlights {
         func names(_ list: [String]) -> [String] { Array(list.filter { !$0.isEmpty }.prefix(12)) }
         return .init(kinds: names(guide.entries.filter { $0.kind == KindRules.kind }.map(\.name)),
                      houses: names(world.entries.filter { [.house, .faction, .realm].contains($0.kind) }.map(\.name)),
-                     places: names(world.entries.filter { [.land, .settlement, .place].contains($0.kind) }.map(\.name)
-                                   + guide.entries.filter { $0.kind == "place" }.map(\.name)),
+                     places: names(placeNames(world: world, guide: guide)),
                      people: names(guide.entries.filter { $0.kind == "character" }.map(\.name)),
                      designs: names(guide.entries.filter { $0.kind == SharedDesignRules.kind }.map(\.name)),
                      style: String(guide.style.prefix(200)))

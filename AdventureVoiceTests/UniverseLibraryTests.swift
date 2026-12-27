@@ -245,6 +245,16 @@ final class UniverseLibraryTests: XCTestCase {
         XCTAssertEqual(files[UniversePackage.coverPath], picture)
     }
 
+    func testAPlaceWithAPictureIsNamedAndCountedOnce() {
+        var world = World(), guide = VisualGuide()
+        world.entries = [WorldEntry(id: "vale", kind: .land, name: "Ashen Vale", known: "A misty valley.", common: true),
+                         WorldEntry(id: "mill", kind: .place, name: "The Old Mill", known: "It still turns.", common: true)]
+        guide.entries = [VisualEntry(key: "vale", kind: "place", name: "ashen vale", look: "mist between low hills"),
+                         VisualEntry(key: "ford", kind: "place", name: "Stone Ford", look: "flat stones in a brown river")]
+        XCTAssertEqual(UniverseLibrary.placeNames(world: world, guide: guide), ["Ashen Vale", "The Old Mill", "Stone Ford"])
+        XCTAssertEqual(UniverseLibrary.highlights(world: world, guide: guide).places, ["Ashen Vale", "The Old Mill", "Stone Ford"])
+    }
+
     func testRecordedVoicesNeverGo() throws {
         let s = playedStory()
         var o = UniverseLibrary.ExportOptions(title: "Ashen Vale")
