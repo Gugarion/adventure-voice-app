@@ -36,9 +36,13 @@ enum OfficialSeal {
     /// `file` is the signature.json that came with `text`. A build without keys can't tell, so it takes no notice.
     static func check(_ file: Data?, kind: Kind, text: Data, keys: OfficialKeys) -> Result {
         guard let file, !keys.all.isEmpty else { return .none }
+        guard file.count <= maxBytes, let s = try? JSONDecoder().decode(Signature.self, from: file) else { return .broken }
+        return check(s, kind: kind, text: text, keys: keys)
+    }
+
+    static func check(_ s: Signature, kind: Kind, text: Data, keys: OfficialKeys) -> Result {
         // Only plain letters in a mark, so where it ends and the text begins is never in doubt.
-        guard file.count <= maxBytes, let s = try? JSONDecoder().decode(Signature.self, from: file), s.kind == kind.rawValue,
-              !s.mark.isEmpty, s.mark.utf8.allSatisfy({ (97...122).contains($0) }) else { return .broken }
+        guard s.kind == kind.rawValue, !s.mark.isEmpty, s.mark.utf8.allSatisfy({ (97...122).contains($0) }) else { return .broken }
         let signed = message(kind, mark: s.mark, text: text)
         guard keys.all.contains(where: { $0.isValidSignature(s.signature, for: signed) }) else { return .broken }
         return .signed(Mark(rawValue: s.mark))
@@ -90,7 +94,18 @@ struct OfficialKeys {
     }
 
     var all: [Curve25519.Signing.PublicKey] { [main, spare].compactMap { $0 } }
+    var mainText: String? { main?.rawRepresentation.base64EncodedString() }
 
-    static let current = OfficialKeys(main: Bundle.main.object(forInfoDictionaryKey: "LibraryKey") as? String,
-                                      spare: Bundle.main.object(forInfoDictionaryKey: "LibraryKeySpare") as? String)
+    /// Without a main key that was taken back. Only the spare can do that, so the spare itself stays.
+    func without(_ retired: Set<String>) -> OfficialKeys {
+        var k = self
+        if let t = mainText, retired.contains(t) { k.main = nil }
+        return k
+    }
+
+    /// The keys that count on this phone now.
+    static var current: OfficialKeys { built.without(LibraryVerdicts.retired) }
+
+    static let built = OfficialKeys(main: Bundle.main.object(forInfoDictionaryKey: "LibraryKey") as? String,
+                                    spare: Bundle.main.object(forInfoDictionaryKey: "LibraryKeySpare") as? String)
 }

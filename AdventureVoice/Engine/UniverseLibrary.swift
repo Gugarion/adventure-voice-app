@@ -304,6 +304,9 @@ enum UniverseLibrary {
     /// share yet.
     static func export(story s: StoryMeta, store: StoryStore, options o: ExportOptions, voices access: VoiceAccess = .none) throws -> Export {
         guard !OfficialSeal.isOurName(o.penName) else { throw DMError(message: ourNameNotice) }
+        if let from = store.universe(s.universeID).flatMap({ store.origin(of: $0) }), LibraryVerdicts.blocked.contains(from.id) {
+            throw DMError(message: LibraryVerdicts.blockedNotice + " It stays on this iPhone, but can't be shared.")
+        }
         let c = try contents(of: s, store: store, options: o, voices: access)
         let (files, m) = try read(c, of: s, store: store, options: o, voices: access)
         return Export(data: ZipStore.write(files), manifest: m, leftOut: c.leftOut)
@@ -626,6 +629,9 @@ enum UniverseLibrary {
     @discardableResult
     static func install(_ o: Opened, store: StoryStore, curated: Bool = false, keys: OfficialKeys = .current,
                         step: () -> Void = {}) throws -> Installed {
+        guard !LibraryVerdicts.blocked.contains(o.manifest.id) else {
+            throw DMError(message: LibraryVerdicts.blockedNotice + " It can't be added.")
+        }
         let taken = try Self.taken(from: o)            // with the file's own id, which its sealed part is made with
         let plan = Self.plan(for: o, store: store, curated: curated, keys: keys)
         var m = o.manifest

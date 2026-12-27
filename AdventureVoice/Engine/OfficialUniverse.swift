@@ -18,7 +18,10 @@ extension UniverseLibrary {
 
     /// `curated`: it came inside the app, which makes it ours without a signature.
     static func plan(for o: Opened, store: StoryStore, curated: Bool = false, keys: OfficialKeys = .current) -> Plan {
-        let id = o.manifest.id, ours = curated || o.mark == .official
+        plan(id: o.manifest.id, version: o.manifest.version, ours: curated || o.mark == .official, store: store, keys: keys)
+    }
+
+    static func plan(id: UUID, version: Int, ours: Bool, store: StoryStore, keys: OfficialKeys) -> Plan {
         let found = store.universe(ofFile: id)
         if let u = found, store.origin(of: u).map({ $0.id != id }) ?? (store.libraryInfo(for: u)?.own == true) {
             return Plan(kind: .yours, universe: u, id: id)
@@ -27,10 +30,10 @@ extension UniverseLibrary {
             // Also when ours is gone since: the one kept apart gets its own updates.
             let apart = OfficialSeal.besideID(id), there = store.universe(ofFile: apart)
             if found.map({ store.isOfficial($0, keys: keys) }) ?? (there != nil) {
-                return Self.plan(updating: there, to: o.manifest.version, id: apart, beside: true, store: store)
+                return Self.plan(updating: there, to: version, id: apart, beside: true, store: store)
             }
         }
-        var plan = Self.plan(updating: found, to: o.manifest.version, id: id, beside: false, store: store)
+        var plan = Self.plan(updating: found, to: version, id: id, beside: false, store: store)
         // Whatever number the other one has: anybody can write a high one in a file, and that mustn't keep ours out.
         if ours, let u = found, !store.isOfficial(u, keys: keys) { plan.kind = .makeOfficial }
         return plan
@@ -39,6 +42,7 @@ extension UniverseLibrary {
     /// True for a universe inside the app that this phone can still get something from: it isn't here, it's newer, or
     /// the copy here lost our mark (a restored backup) or never had it.
     static func isOffered(_ o: Opened, store: StoryStore, keys: OfficialKeys = .current) -> Bool {
+        guard !LibraryVerdicts.blocked.contains(o.manifest.id) else { return false }
         switch plan(for: o, store: store, curated: true, keys: keys).kind {
         case .add, .update, .makeOfficial: return true
         case .same, .older, .yours: return false

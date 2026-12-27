@@ -50,6 +50,7 @@ jobs:
       PRIVACY_POLICY_URL: ${{ vars.PRIVACY_POLICY_URL }}
       SUPPORT_URL: ${{ vars.SUPPORT_URL }}
       SUPPORT_EMAIL: ${{ vars.SUPPORT_EMAIL }}
+      LIBRARY_ADDRESS: ${{ vars.LIBRARY_ADDRESS }}
       LIBRARY_KEY: ${{ vars.LIBRARY_KEY }}
       LIBRARY_KEY_SPARE: ${{ vars.LIBRARY_KEY_SPARE }}
       LIBRARY_ADDRESSES: ${{ vars.LIBRARY_ADDRESS }}${{ vars.LIBRARY_PREVIEW_ADDRESS }}
@@ -90,7 +91,7 @@ jobs:
             DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic \
             CURRENT_PROJECT_VERSION=${{ github.run_number }} \
             PRIVACY_POLICY_URL="$PRIVACY_POLICY_URL" SUPPORT_URL="$SUPPORT_URL" SUPPORT_EMAIL="$SUPPORT_EMAIL" \
-            LIBRARY_KEY="$LIBRARY_KEY" LIBRARY_KEY_SPARE="$LIBRARY_KEY_SPARE" \
+            LIBRARY_ADDRESS="$LIBRARY_ADDRESS" LIBRARY_KEY="$LIBRARY_KEY" LIBRARY_KEY_SPARE="$LIBRARY_KEY_SPARE" \
             archive 2>&1 | tee "$RUNNER_TEMP/build.log" | tail -n 200
           status=${PIPESTATUS[0]}
           echo "---- errors ----"
