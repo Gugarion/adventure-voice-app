@@ -780,6 +780,7 @@ enum UniverseLibrary {
     /// Writes a whole seed into an empty folder.
     static func writeSeed(_ o: Opened, taken: Taken, info: LibraryInfo, into seed: URL, store: StoryStore, step: () -> Void) throws {
         let fm = FileManager.default
+        try fm.createDirectory(at: seed, withIntermediateDirectories: true)        // a file may have no pictures, cover or notes
         func put(_ data: Data, _ path: String) throws {
             let url = seed.appendingPathComponent(path)
             try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
