@@ -3938,12 +3938,24 @@ extension SessionPortsTests {
             let client = playing([.text("The road is long.")])
             client.choices = Self.turnReply
             let session = makeSession(world: World())
+            _ = tableWithAJoinedPhone(session)
             session.updateParty { $0.mode = mode }
-            session.send("We ride.")
+            session.post("The round starts.")
             await session.turnTask?.value
             XCTAssertEqual(client.requests.count, 1)
             XCTAssertEqual(client.choicesAsked, 0)
         }
+    }
+
+    /// The others left in the middle of such a round: the story goes on as a solo one, with its choices.
+    func testChoicesAreAskedForWhenAGroupModeIsLeftOverInSoloPlay() async {
+        let client = playing([.text("The road is long.")])
+        client.choices = Self.turnReply
+        let session = makeSession(world: World())
+        session.updateParty { $0.mode = .encounter }
+        session.send("I ride.")
+        await session.turnTask?.value
+        XCTAssertEqual(client.choicesAsked, 1)
     }
 
     /// Chapter 1 can end before the DM saved a bible: the last scene is then all the next chapter has.

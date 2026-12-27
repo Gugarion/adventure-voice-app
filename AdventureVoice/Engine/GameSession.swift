@@ -797,7 +797,8 @@ final class GameSession: ObservableObject {
                 // Session zero, a chapter's end, a question to the table and a round where everyone writes their own
                 // move have no choices to offer; private beats needn't have any.
                 lacksChoices: { turn, told in
-                    requireNarration && !story.chapterComplete && party.reaction == nil && !party.mode.collectsMoves
+                    requireNarration && !story.chapterComplete && party.reaction == nil
+                        && !(party.isMultiplayer && party.mode.collectsMoves)
                         && !SessionZero.state(chapter: story.chapter, messages: turn, bibleWasEmpty: bibleWasEmpty).isRunning
                         && MissingChoices.due(told)
                 },

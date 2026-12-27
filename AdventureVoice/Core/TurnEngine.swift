@@ -74,7 +74,9 @@ struct TurnEngine {
                                     tools: tools, toolsAllowed: false, standing: standing, turnStart: turnStart)
             if let answer = await choices(request), !Task.isCancelled,
                let added = MissingChoices.addition(from: answer, to: told) {
-                messages[messages.count - 1] = MissingChoices.completed(end, with: added)
+                // The scene line may have come before a tool call: the choices go before it there.
+                let place = messages.indices.last { $0 >= start.count && MissingChoices.hasScene(messages[$0]) } ?? messages.count - 1
+                messages[place] = MissingChoices.completed(messages[place], with: added)
                 onText("\n\n" + added)
                 onMessages(messages)
             }

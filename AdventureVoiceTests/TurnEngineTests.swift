@@ -72,6 +72,17 @@ final class TurnEngineTests: XCTestCase {
         XCTAssertEqual(shown, "\n\n" + Self.choices + "\n[[scene: a shut door | shot: wide]]", "only what was missing is shown and read")
     }
 
+    /// Read again, the voices stop at the scene line, so the choices go before it also when a tool call came after it.
+    func testMissingChoicesGoBeforeASceneLineThatCameBeforeATool() async throws {
+        var first = tool("t1")
+        first.message.parts.insert(.text("The door is shut.\n[[scene: a shut door | shot: wide]]"), at: 0)
+        let client = ScriptedProvider([.reply(first), .reply(text("")), .reply(text(Self.choices))])
+        let out = try await TurnEngine(provider: client).run(instructions: .none, messages: start, tools: [], onText: { _ in },
+                                                             runTool: ok, lacksChoices: { MissingChoices.due($1) })
+        XCTAssertEqual(out[1].texts, ["The door is shut.\n\n" + Self.choices + "\n[[scene: a shut door | shot: wide]]"])
+        XCTAssertEqual(out[1].toolCalls.count, 1)
+    }
+
     func testATurnIsKeptWhenAskingForItsChoicesFails() async throws {
         for step in [ScriptedProvider.Step.fail(URLError(.timedOut)), .reply(text("Your choices are above.")),
                      .reply(DMReply(message: DMMessage(.dm, []), stop: .refused))] {

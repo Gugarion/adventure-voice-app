@@ -36,17 +36,25 @@ enum MissingChoices {
         return TurnParser.parse(completed(turn, with: added)).options.count == read.options.count ? added : nil
     }
 
-    /// The turn's last message with its choices where the storyteller should have written them.
+    /// A message of the turn with its choices where the storyteller should have written them.
     static func completed(_ message: DMMessage, with added: String) -> DMMessage {
         var out = message
+        var place: Int?
         for i in out.parts.indices.reversed() {
-            if case .text(let t) = out.parts[i] {
-                out.parts[i] = .text(completed(t, with: added))
-                return out
-            }
+            guard case .text(let t) = out.parts[i] else { continue }
+            if TurnParser.parse(t).scene != nil { place = i; break }
+            if place == nil { place = i }
         }
-        out.parts.append(.text(added))
+        if let place, case .text(let t) = out.parts[place] {
+            out.parts[place] = .text(completed(t, with: added))
+        } else {
+            out.parts.append(.text(added))
+        }
         return out
+    }
+
+    static func hasScene(_ message: DMMessage) -> Bool {
+        message.role == .dm && message.texts.contains { TurnParser.parse($0).scene != nil }
     }
 
     /// Before the scene line: the voices read nothing after it.
