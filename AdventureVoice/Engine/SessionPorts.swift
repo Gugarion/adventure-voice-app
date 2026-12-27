@@ -160,7 +160,8 @@ protocol PicturesPort: AnyObject {
     var session: GameSession? { get set }
     /// Paints the scene of a DM turn.
     func illustrate(_ entry: GameSession.Entry)
-    /// Picks up pictures that finished while the story was closed or the app was away.
+    /// Picks up pictures that finished while the story was closed or the app was away, and tries the waiting ones
+    /// again: also after Settings, where the PC's address or the painter may have changed.
     func collectFinished()
     /// Draws the reference sheets the visual guide still needs.
     func makeMissingSheets()

@@ -115,7 +115,8 @@ private final class FakePictures: PicturesPort {
     weak var session: GameSession?
     var illustrated: [Int] = []
     func illustrate(_ entry: GameSession.Entry) { illustrated.append(entry.id) }
-    func collectFinished() {}
+    var collected = 0
+    func collectFinished() { collected += 1 }
     func makeMissingSheets() {}
     func loadSheetDrafts() {}
     func dropOrphanDrafts() {}
@@ -227,6 +228,14 @@ final class SessionPortsTests: XCTestCase {
         return GameSession(story: story, settings: settings, narrator: narrator, listener: listener, table: table,
                            cloud: cloud, platform: platform, pictures: pictures,
                            records: SessionRecords(usage: usage, telemetry: stats, once: flags), store: store)
+    }
+
+    /// The PC's address may have changed in Settings: waiting pictures are tried again when it closes.
+    func testWaitingPicturesAreTriedAgainAfterSettings() {
+        let session = makeSession()
+        let before = pictures.collected
+        session.settingsChanged()
+        XCTAssertEqual(pictures.collected, before + 1)
     }
 
     func testTheDirectorsNoteGoesWithAStoryTurnButNotWithApplyNow() {
