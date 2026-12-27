@@ -338,6 +338,7 @@ struct StoryFileImport: View {
 /// Everything that takes space, with its size and a way to clean it up.
 struct StorageView: View {
     @AppStorage(DataSaver.allowKey) private var mobileData = false
+    @AppStorage(LibraryOnPhone.looksKey) private var looks = true
     @State private var storage: String?
     @State private var cleaning = false
     @State private var cleanResult: String?
@@ -373,6 +374,13 @@ struct StorageView: View {
                 Toggle("Download big files on mobile data", isOn: $mobileData)
             } footer: {
                 Text("Off: voice and picture models (hundreds of megabytes or more) wait for Wi-Fi, and the story carries on meanwhile.")
+            }
+            if LibraryOnPhone.shared.isOnline {
+                Section {
+                    Toggle("Look for universe updates", isOn: $looks)
+                } footer: {
+                    Text("Once a day, when you have an official universe, the app asks our website what's new. Nothing downloads until you choose it.")
+                }
             }
         }
         .navigationTitle("Storage")
@@ -426,6 +434,9 @@ struct AboutView: View {
                     Text("If you paint on your own PC, it gets the descriptions and reference pictures, character photos included. If you choose the free web painter, it gets only the scene description.")
                     Text("At a shared table, the players' phones exchange the story, moves, pictures and the voices it's read in. A character's photo goes only to the host, and a cloned voice is shared only if its owner turns on Players at my table can hear it.")
                     Text("Apple's speech recognition turns what you say into text, on this iPhone where it can and on Apple's servers otherwise. Stories sync through your own iCloud unless you turn that off.")
+                    if LibraryOnPhone.shared.isOnline {
+                        Text("Browse universes gets its list, covers and downloads from our website. Like any website, it sees your IP address. Nothing about you or your stories is sent.")
+                    }
                 }
                 .font(.callout)
             } header: { Text("Your data") }

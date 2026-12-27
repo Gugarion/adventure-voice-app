@@ -87,60 +87,12 @@ struct UniversePreviewView: View {
 
     private var m: UniverseManifest { item.opened.manifest }
     private var plan: UniverseLibrary.Plan { item.plan ?? UniverseLibrary.plan(for: item.opened, store: .shared, curated: item.curated) }
-    private var maker: String {
-        if item.official { return "Adventure Together" }
-        return OfficialSeal.isOurName(m.penName) ? "Not named" : m.penName ?? "Not named"
-    }
-    /// What it was made from. Our name stands there only when the file is ours.
-    private var ancestors: String {
-        m.basedOn.map { a in
-            guard let pen = a.penName, item.official || !OfficialSeal.isOurName(pen) else { return a.title }
-            return "\(a.title) by \(pen)"
-        }.joined(separator: ", ")
-    }
 
     var body: some View {
         NavigationStack {
             List {
-                if let data = item.opened.cover, let image = UIImage(data: data) {
-                    Section {
-                        Image(uiImage: image).resizable().scaledToFit()
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
-                            .accessibilityLabel("Cover of \(m.title)")
-                    }
-                }
-                Section {
-                    if !m.blurb.isEmpty { Text(m.blurb) }
-                    LabeledContent("Made by", value: maker)
-                    LabeledContent("Update", value: "\(m.version)")
-                    LabeledContent("License", value: m.license.label)
-                    if !m.basedOn.isEmpty {
-                        LabeledContent("Based on", value: ancestors)
-                    }
-                    if let w = m.whatsNew, !w.isEmpty { LabeledContent("What's new", value: w) }
-                }
-                if m.isFanWorld {
-                    Section {
-                        Label("Fan world, based on \(m.fanSources.joined(separator: ", "))", systemImage: "person.2.wave.2")
-                    } footer: {
-                        Text("Made by a fan, not by the owners of those universes. Share it with friends only, and never sell it.")
-                    }
-                }
-                Section("Tone") {
-                    ForEach(m.tone.lines, id: \.0) { LabeledContent($0.0, value: $0.1) }
-                    if let c = m.ceiling { Label(c.label + ": every table here keeps to it", systemImage: "figure.and.child.holdinghands") }
-                }
-                Section("What's inside") {
-                    count("Peoples and kinds", m.counts.kinds, m.highlights.kinds)
-                    count("Houses and realms", m.highlights.houses.count, m.highlights.houses)
-                    count("Places", m.counts.places, m.highlights.places)
-                    count("Characters", m.counts.people, m.highlights.people)
-                    count("Designs", m.counts.designs, m.highlights.designs)
-                    if m.counts.pictures > 0 { LabeledContent("Pictures", value: "\(m.counts.pictures), painted already") }
-                    if m.counts.voices > 0 { LabeledContent("Voices", value: "\(m.counts.voices)") }
-                    if m.counts.sealed > 0 { Label("Plus some surprises only the DM sees", systemImage: "lock") }
-                    if !m.highlights.style.isEmpty { LabeledContent("Art style", value: m.highlights.style) }
-                }
+                UniverseFactsSections(facts: UniverseFacts(m, official: item.official),
+                                      cover: item.opened.cover.flatMap { UIImage(data: $0) })
                 Section {
                     if let installed {
                         Button("Start a story here", systemImage: "sparkles") { finish(installed.universe, start: true) }
@@ -178,15 +130,6 @@ struct UniversePreviewView: View {
             Button("Add the official one", systemImage: "square.and.arrow.down") { install() }
         case .same, .older: Text("You already have this universe (update \(plan.have ?? m.version)).").foregroundStyle(.secondary)
         case .yours: Text("You made this one, so it stays as it is.").foregroundStyle(.secondary)
-        }
-    }
-
-    @ViewBuilder private func count(_ label: String, _ n: Int, _ names: [String]) -> some View {
-        if n > 0 || !names.isEmpty {
-            VStack(alignment: .leading, spacing: 2) {
-                LabeledContent(label, value: "\(max(n, names.count))")
-                if !names.isEmpty { Text(names.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary) }
-            }
         }
     }
 

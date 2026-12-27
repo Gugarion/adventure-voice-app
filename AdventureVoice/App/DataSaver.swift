@@ -9,23 +9,30 @@ final class DataSaver {
 
     private let monitor = NWPathMonitor()
     private let lock = NSLock()
-    private var expensive = false
+    private var expensive = false, lowData = false, connected = true
 
     private init() {
         monitor.pathUpdateHandler = { [weak self] path in
             guard let self else { return }
             self.lock.lock()
             self.expensive = path.isExpensive
+            self.lowData = path.isConstrained
+            self.connected = path.status == .satisfied
             self.lock.unlock()
         }
         monitor.start(queue: DispatchQueue(label: "data-saver", qos: .utility))
     }
 
     /// On mobile data (or a hotspot) right now.
-    static var onMobileData: Bool {
-        shared.lock.lock()
-        defer { shared.lock.unlock() }
-        return shared.expensive
+    static var onMobileData: Bool { shared.read(\.expensive) }
+    /// The phone is in Low Data Mode here.
+    static var isLowData: Bool { shared.read(\.lowData) }
+    static var isConnected: Bool { shared.read(\.connected) }
+
+    private func read(_ value: KeyPath<DataSaver, Bool>) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return self[keyPath: value]
     }
 
     /// Settings > Storage: download big files on mobile data too.

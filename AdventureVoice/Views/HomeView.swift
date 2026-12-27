@@ -5,7 +5,6 @@ import UniformTypeIdentifiers
 @MainActor final class HomeModel: ObservableObject {
     @Published private(set) var shelf = HomeShelf.titles(store: .shared)
     @Published private(set) var curated: [UniverseLibrary.Opened] = []
-    @Published private(set) var offers: [UniversePages.Offer] = []       // the same, for the universe list
     @Published private(set) var bundled: [(title: String, text: String)] = []
     @Published var message: String?
     /// Goes up with every refresh, for a universe's page: what it shows can change while the shelf stays the same.
@@ -15,7 +14,7 @@ import UniformTypeIdentifiers
     func refresh() {
         shelf = HomeShelf.titles(store: .shared, before: shelf)
         curated = CuratedUniverses.offered()
-        offers = UniverseShelf.offers(curated.map(\.manifest), store: .shared)
+        LibraryOnPhone.shared.read()
         let have = Set(shelf.stories.map(\.story.title))
         bundled = StoryStore.bundledBibles().filter { !have.contains($0.title) }
         reads += 1
@@ -32,12 +31,6 @@ import UniformTypeIdentifiers
             if again { again = false; load(); return }
             if full != shelf { withAnimation(.easeInOut(duration: 0.25)) { shelf = full } }
         }
-    }
-
-    /// The newer update of a universe that came with the app, not taken yet.
-    func newer(for u: UniverseMeta) -> UniverseLibrary.Opened? {
-        guard !curated.isEmpty, let from = StoryStore.shared.origin(of: u)?.id else { return nil }
-        return curated.first { $0.manifest.id == from }
     }
 
     var ready: [ReadyToPlay] {
@@ -71,6 +64,9 @@ struct HomeView: View {
     @State private var makingUniverse = false
     @State private var showTutorial = false
     @State private var openedUniverse: OpenedUniverse?        // a universe file being previewed
+    @State private var libraryEntry: UniverseCatalog.Entry?    // a universe of the library being looked at
+    @ObservedObject private var library = LibraryOnPhone.shared
+    @Environment(\.scenePhase) private var scenePhase
     @State private var sharingUniverseOf: StoryMeta?           // making a universe file from this story
     @Environment(\.windows) private var windows
     @ObservedObject private var guide = TourGuide.shared
@@ -86,6 +82,8 @@ struct HomeView: View {
     struct AllStories: Hashable {}
     /// The list of every universe.
     struct AllUniverses: Hashable {}
+    /// The finished universes to download.
+    struct BrowseUniverses: Hashable {}
 
     private var page: some View {
         HomePage(shelf: model.shelf, notices: notices, ready: model.ready, actions: actions)
@@ -155,16 +153,42 @@ struct HomeView: View {
         openedUniverse = OpenedUniverse(opened: o, curated: true)
     }
 
+    /// A universe in Browse, or a waiting update of one that's here.
+    private func see(_ i: LibraryPages.Item) {
+        switch i.source {
+        case .site(let e): libraryEntry = e
+        case .app:
+            guard let o = CuratedUniverses.bundled().first(where: { $0.manifest.id == i.id }) else { return }
+            openedUniverse = OpenedUniverse(opened: o, curated: true)
+        }
+    }
+
+    /// "Download update 3" on a universe's page: its window shows how it goes.
+    private func getUpdate(_ i: LibraryPages.Item) {
+        if case .site(let e) = i.source { library.download?.start(e) }
+        see(i)
+    }
+
+    /// A story starts once the window before it has closed.
+    private func startStory(in u: UniverseMeta) {
+        Task {
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            newStoryIn = NewStoryTarget(universe: u)
+        }
+    }
+
+    private func lookForUpdates() { library.lookForUpdates(firstStart: welcome, playing: !path.isEmpty) }
+
     private func askUniverseName() { renameText = ""; makingUniverse = true }
 
     /// A universe's page. It stays readable when the universe goes while it's open: deleting it from here leaves it.
     private func universePage(_ u: UniverseMeta) -> some View {
         let card = model.shelf.universes.first { $0.id == u.id }
-        let newer = model.newer(for: u)
+        let newer = library.update(for: u)
         return UniverseScreen(card: card ?? HomeShelf.Universe(universe: u),
                               stories: model.shelf.stories.filter { $0.story.universeID == u.id }, reads: model.reads, gone: card == nil,
-                              newer: newer?.manifest.version, story: storyActions, actions: universeActions,
-                              seeNewer: { if let newer { openedUniverse = OpenedUniverse(opened: newer, curated: true) } })
+                              newer: newer, note: library.note(for: u), story: storyActions, actions: universeActions,
+                              seeNewer: { if let newer { getUpdate(newer) } })
             .onAppear { universeOnScreen = u.id }
             .onDisappear { if universeOnScreen == u.id { universeOnScreen = nil } }
     }
@@ -182,10 +206,12 @@ struct HomeView: View {
                                    open: { path.append($0) })
                 }
                 .navigationDestination(for: AllUniverses.self) { _ in
-                    UniverseListView(universes: model.shelf.universes, offers: model.offers,
+                    UniverseListView(universes: model.shelf.universes,
+                                     browseLine: LibraryPages.browseLine(online: library.isOnline, updates: library.items.filter { $0.update != nil }.count),
                                      open: { if path.count == 1 { path.append($0) } },         // as on Home: one page per tap
-                                     offer: { seeCurated($0.id.uuidString) }, make: askUniverseName)
+                                     browse: { if path.count == 1 { path.append(BrowseUniverses()) } }, make: askUniverseName)
                 }
+                .navigationDestination(for: BrowseUniverses.self) { _ in BrowseView(library: library, see: see) }
                 .navigationDestination(for: UniverseMeta.self) { universePage($0) }
         }
         .alert("Make a universe", isPresented: $makingUniverse) {
@@ -232,7 +258,11 @@ struct HomeView: View {
         .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { DeepLinks.shared.open($0) }
         .onReceive(DeepLinks.shared.$invite.compactMap { $0 }) { openLink($0) }
         .onReceive(NotificationCenter.default.publisher(for: StorySync.changed)) { _ in refresh() }
-        .task { refresh() }
+        .task {
+            refresh()
+            lookForUpdates()
+        }
+        .onChange(of: scenePhase) { _, phase in if phase == .active { lookForUpdates() } }
         .fullWindow(isPresented: $welcome) {
             WelcomeView { choice in
                 UserDefaults.standard.set(true, forKey: "welcome.seen")
@@ -264,13 +294,11 @@ struct HomeView: View {
         .window(item: $openedUniverse, onDismiss: refresh) { item in
             UniversePreviewView(item: item) { u, start in
                 refresh()
-                if start {
-                    Task {
-                        try? await Task.sleep(nanoseconds: 500_000_000)
-                        newStoryIn = NewStoryTarget(universe: u)
-                    }
-                }
+                if start { startStory(in: u) }
             }
+        }
+        .window(item: $libraryEntry, onDismiss: refresh) { e in
+            if let download = library.download { LibraryUniverseView(entry: e, library: library, download: download, start: startStory) }
         }
         .window(item: $sharingUniverseOf, onDismiss: refresh) { s in ShareUniverseView(story: s).environmentObject(settings) }
         .window(item: $startingPointFor, onDismiss: refresh) { u in StartingPointView(universe: u, onSaved: refresh) }

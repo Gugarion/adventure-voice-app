@@ -45,25 +45,26 @@ struct StoryRowWords: View {
     }
 }
 
-/// Every universe on this phone, then the ones that come with the app. Making one stays at the bottom.
+/// The way to finished universes, then every universe on this phone. Making one stays at the bottom.
 struct UniverseListView: View {
     let universes: [HomeShelf.Universe]
-    var offers: [UniversePages.Offer] = []
+    /// What the row to Browse universes says under its name.
+    var browseLine = LibraryPages.browseLine(online: true, updates: 0)
     var open: (UniverseMeta) -> Void = { _ in }
-    var offer: (UniversePages.Offer) -> Void = { _ in }
+    var browse: () -> Void = {}
     var make: () -> Void = {}
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
+                Button(action: browse) { browseRow }.buttonStyle(.plain)
                 if universes.isEmpty {
-                    Text(offers.isEmpty ? "No universes yet. Make one to start." : "No universes yet. Make one, or add an official one.")
+                    Text("No universes yet. Make one, or browse the finished ones.")
                         .font(.subheadline).foregroundStyle(.theme(.quietText))
                 }
                 ForEach(universes) { u in
                     Button { open(u.universe) } label: { card(u) }.buttonStyle(.plain)
                 }
-                if !offers.isEmpty { official }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding()
@@ -91,14 +92,17 @@ struct UniverseListView: View {
         .contentShape(Rectangle())
     }
 
-    private var official: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Official").font(.title3.bold()).foregroundStyle(.theme(.text)).accessibilityAddTraits(.isHeader)
-            ForEach(offers) { o in
-                OfferCard(title: o.title, blurb: o.update.map { "Update \($0) is available." } ?? o.blurb,
-                          does: o.update == nil ? "See this universe" : "See this update") { offer(o) }
+    private var browseRow: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Browse universes").font(.headline).foregroundStyle(.theme(.text))
+                Text(browseLine).font(.subheadline).foregroundStyle(.theme(.quietText))
             }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right").foregroundStyle(.theme(.quietText)).accessibilityHidden(true)
         }
+        .multilineTextAlignment(.leading)
+        .modifier(OnCard())
     }
 }
 
@@ -108,14 +112,16 @@ struct UniverseScreen: View {
     let stories: [HomeShelf.Story]
     let reads: Int
     var gone = false
-    var newer: Int? = nil                       // the number of a waiting update that came with the app
+    var newer: LibraryPages.Item? = nil         // a waiting update
+    var note: String? = nil                     // it was taken out of the library
     var story: (StoryMeta) -> [RowAction] = { _ in [] }
     var actions = UniverseActions()
     var seeNewer: () -> Void = {}
     @State private var page: UniverseShelf?
 
     var body: some View {
-        UniversePageView(card: card, stories: stories, page: page, gone: gone, newer: newer, story: story, actions: actions, seeNewer: seeNewer)
+        UniversePageView(card: card, stories: stories, page: page, gone: gone, newer: newer, note: note, story: story, actions: actions,
+                         seeNewer: seeNewer)
             .task(id: reads) {
                 let u = card.universe, mine = stories.map(\.story)
                 let read = await Task.detached(priority: .userInitiated) { UniverseShelf.read(u, stories: mine, store: .shared) }.value
@@ -133,7 +139,8 @@ struct UniversePageView: View {
     let page: UniverseShelf?
     /// Deleted while this was open, perhaps on another phone: it can still be read, but nothing starts from it.
     var gone = false
-    var newer: Int? = nil
+    var newer: LibraryPages.Item? = nil
+    var note: String? = nil
     var story: (StoryMeta) -> [RowAction] = { _ in [] }
     var actions = UniverseActions()
     var seeNewer: () -> Void = {}
@@ -155,7 +162,8 @@ struct UniversePageView: View {
                         heading.padding(.horizontal)
                     }
                     if gone { words("This universe was deleted.") }
-                    if let newer { update(newer).padding(.horizontal) }
+                    if let note { words(note) }
+                    if let newer, let number = newer.update { update(newer, number).padding(.horizontal) }
                     if let page {
                         if page.isBare {
                             words("Nothing here yet. Start a story, and its world fills this page.")
@@ -201,19 +209,18 @@ struct UniversePageView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func update(_ number: Int) -> some View {
-        Button(action: seeNewer) {
-            VStack(alignment: .leading, spacing: 4) {
-                Label("Update \(number) is available", systemImage: "arrow.down.circle").labelStyle(.snug)
-                    .font(.headline).foregroundStyle(.theme(.text))
-                Text("Your stories stay as they are. Each story's menu has \u{201C}Update from universe\u{201D}.")
-                    .font(.subheadline).foregroundStyle(.theme(.quietText))
-                Text("See this update").font(.subheadline.bold()).foregroundStyle(.theme(.accent))
-            }
-            .multilineTextAlignment(.leading)
-            .modifier(OnCard())
+    private func update(_ i: LibraryPages.Item, _ number: Int) -> some View {
+        let news = [i.whatsNew.flatMap { $0.isEmpty ? nil : "New: " + $0 }, i.bytes.map(LibraryPages.size)].compactMap { $0 }
+        return VStack(alignment: .leading, spacing: 8) {
+            Label("Update \(number) is available", systemImage: "arrow.down.circle").labelStyle(.snug)
+                .font(.headline).foregroundStyle(.theme(.text))
+            if !news.isEmpty { Text(news.joined(separator: " \u{00B7} ")).font(.subheadline).foregroundStyle(.theme(.text)) }
+            Button(i.source == .app ? "See this update" : "Download update \(number)", action: seeNewer).pill()
+            Text("Your stories stay as they are. Each story's menu has \u{201C}Update from universe\u{201D}.")
+                .font(.subheadline).foregroundStyle(.theme(.quietText))
         }
-        .buttonStyle(.plain)
+        .multilineTextAlignment(.leading)
+        .modifier(OnCard())
     }
 
     private func title(_ words: String) -> some View {

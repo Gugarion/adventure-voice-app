@@ -71,6 +71,14 @@ final class LayoutGalleryUITests: XCTestCase {
     func testUniverseSeed() throws { try check("universeSeed") }
     func testUniverses() throws { try check("universes") }
     func testUniversesNone() throws { try check("universesNone") }
+    func testBrowse() throws { try check("browse") }
+    func testBrowseEmpty() throws { try check("browseEmpty") }
+    func testBrowseOffline() throws { try check("browseOffline") }
+    func testBrowseTooOld() throws { try check("browseTooOld") }
+    func testLibraryPage() throws { try check("libraryPage") }
+    func testLibraryDownloading() throws { try check("libraryDownloading") }
+    func testLibraryRefused() throws { try check("libraryRefused") }
+    func testUniversePageUpdate() throws { try check("universePageUpdate") }
     func testUniversePagePlain() throws { try check("universePagePlain") }
     func testUniversePageNew() throws { try check("universePageNew") }
     func testHomeInParchment() throws { try check("home", theme: "parchment") }
@@ -154,7 +162,7 @@ final class LayoutGalleryUITests: XCTestCase {
             }
             if screen.hasPrefix("play") { checkJump(app, where: "\(screen) at \(short)") }
             var last: Data?, named = false, ended = false
-            for page in 1...(screen.hasPrefix("home") || screen.hasPrefix("universePage") || screen == "universes" || screen == "universeSeed" || screen == "settings" ? 12 : 6) {     // these run down the page at the largest sizes
+            for page in 1...(screen.hasPrefix("home") || screen.hasPrefix("universePage") || screen.hasPrefix("browse") || screen.hasPrefix("library") || screen == "universes" || screen == "universeSeed" || screen == "settings" ? 12 : 6) {     // these run down the page at the largest sizes
                 let shot = XCUIScreen.main.screenshot()
                 let png = shot.pngRepresentation
                 if png == last { ended = true; break }          // scrolled to the end

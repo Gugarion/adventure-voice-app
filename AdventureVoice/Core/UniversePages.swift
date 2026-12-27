@@ -77,23 +77,6 @@ enum UniversePages {
     /// How many of a section's cards show before "Show all".
     static func limit(sideways: Bool) -> Int { sideways ? 12 : 4 }
 
-    // MARK: Universes that come with the app
-
-    /// One to add, or a newer update of one that's here.
-    struct Offer: Identifiable, Hashable {
-        var id: UUID
-        var title: String
-        var blurb: String
-        /// The update's number, for a universe that's here already.
-        var update: Int? = nil
-    }
-
-    /// `offered` is what Home has read: not here yet, or newer than here. `here` holds the ids of the files the
-    /// universes on this phone came from.
-    static func offers(_ offered: [UniverseManifest], here: Set<UUID>) -> [Offer] {
-        offered.map { Offer(id: $0.id, title: $0.title, blurb: $0.blurb, update: here.contains($0.id) ? $0.version : nil) }
-    }
-
     // MARK: Hidden
 
     /// How many entries stay hidden until a story reveals them. An open entry with a secret isn't one of them, and

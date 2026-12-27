@@ -64,13 +64,6 @@ struct UniverseShelf: Equatable {
                        line: UniversePages.line(blurb: info?.manifest.blurb ?? "", notes: StoryText.playerView(of: store.universeNotes(u))))
     }
 
-    /// The offers from the universes Home has read out of the app.
-    static func offers(_ offered: [UniverseManifest], store: StoryStore) -> [UniversePages.Offer] {
-        guard !offered.isEmpty else { return [] }           // the usual case, once they're all added
-        let store = StoryStore(lookingAt: store)
-        return UniversePages.offers(offered, here: Set(store.universes().compactMap { store.origin(of: $0)?.id }))
-    }
-
     /// Can take a moment with a large world: call it off the main thread. `stories` are the universe's, the one played
     /// last first.
     static func read(_ u: UniverseMeta, stories: [StoryMeta], store: StoryStore) -> UniverseShelf {

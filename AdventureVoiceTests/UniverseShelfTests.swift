@@ -166,18 +166,7 @@ final class UniverseShelfTests: XCTestCase {
         try Data("{ not a manifest".utf8).write(to: store.libraryURL(u))
         let before = files()
         XCTAssertEqual(HomeShelf.full(store: store, maySee: ChapterPages.everything).universes.count, 1)
-        _ = UniverseShelf.offers([UniverseManifest(title: "New")], store: store)
         XCTAssertEqual(files(), before)
-    }
-
-    func testAnUpdateIsToldFromAUniverseThatIsntHere() throws {
-        let u = try made()
-        var newer = try XCTUnwrap(store.libraryInfo(for: u)).manifest
-        newer.version = 4
-        let new = UniverseManifest(title: "Hollow Fen")
-        let offers = UniverseShelf.offers([newer, new], store: store)
-        XCTAssertEqual(offers.map(\.update), [4, nil])
-        XCTAssertEqual(offers.map(\.title), ["Ashen Vale", "Hollow Fen"])
     }
 
     // MARK: What it never shows

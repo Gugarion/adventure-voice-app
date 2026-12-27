@@ -20,6 +20,9 @@ struct LayoutGallery: View {
         case universePage, universePagePlain, universePageNew     // a universe's page: with pictures, without, and brand new
         case universeSeed                 // Save a starting point, replacing an older one, with something in every section
         case universes, universesNone     // the list of universes, and without any
+        case browse, browseEmpty, browseOffline, browseTooOld       // the library: a card of every kind, and its notices
+        case libraryPage, libraryDownloading, libraryRefused        // one universe of it, and its download
+        case universePageUpdate           // a universe's page with an update to download
         case tours, welcome
         case universe                     // a shared universe's page, before it's added
         case universeBeside               // the same, for a file that uses the id of one of ours
@@ -284,15 +287,20 @@ struct LayoutGallery: View {
                     AllStoriesView(shelf: Self.shelf, message: "Backup saved.", story: { _ in Self.storyRowActions })
                         .navigationDestination(for: StoryMeta.self) { Text($0.title) }
                 }
-            } else if screen == .universePage || screen == .universePagePlain || screen == .universePageNew {
+            } else if screen == .universePage || screen == .universePagePlain || screen == .universePageNew || screen == .universePageUpdate {
                 NavigationStack {
                     Self.universePage(screen)
                         .navigationDestination(for: StoryMeta.self) { Text($0.title) }
                 }
             } else if screen == .universes || screen == .universesNone {
                 NavigationStack {
-                    UniverseListView(universes: screen == .universes ? Self.shelf.universes : [], offers: Self.offers)
+                    UniverseListView(universes: screen == .universes ? Self.shelf.universes : [],
+                                     browseLine: LibraryPages.browseLine(online: true, updates: screen == .universes ? 2 : 0))
                 }
+            } else if screen == .browse || screen == .browseEmpty || screen == .browseOffline || screen == .browseTooOld {
+                NavigationStack { Self.browse(screen) }
+            } else if screen == .libraryPage || screen == .libraryDownloading || screen == .libraryRefused {
+                Self.libraryPage(screen)
             } else if screen == .universe {
                 // The curated kingdom's page, as a friend's file or Home opens it.
                 if let kingdom = CuratedUniverses.bundled().first {
@@ -464,7 +472,8 @@ struct LayoutGallery: View {
             // longest step, with an outlined spot under them.
             ForEach(Self.tourCards, id: \.self) { run in TourCard(run: run) }
         case .play, .playNoPicture, .playGroup, .playSpeakers, .playJoined, .longChapter, .voices, .voiceWaiting, .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .namePage, .namePageGuest, .bodyFacts, .bodyFactEdit, .bodyHeight, .bodyWeight, .bodySuggestions, .groupPage, .placeViews, .lookWindows, .rowWindows, .tableRules, .tableRulesGuest, .tableRulesWizard, .codex, .codexGuest, .storySoFar,
-             .privacy, .statsQuestion, .sharedScreen, .themes, .themeEditor, .storyTheme, .home, .homeFirst, .homeAll, .universePage, .universePagePlain, .universePageNew, .universeSeed, .universes, .universesNone, .welcome, .chapterPage, .chapterPageThin, .chapterPageNoPictures, .chapterPageGuest, .chapterNotHere, .codexGuestOlderHost, .chapterPicture, .chapterEnd, .chapterEndSolo, .universe, .universeBeside, .universeUpdate, .universeEraGone, .eraPicker, .rowActions:
+             .privacy, .statsQuestion, .sharedScreen, .themes, .themeEditor, .storyTheme, .home, .homeFirst, .homeAll, .universePage, .universePagePlain, .universePageNew, .universeSeed, .universes, .universesNone, .welcome, .chapterPage, .chapterPageThin, .chapterPageNoPictures, .chapterPageGuest, .chapterNotHere, .codexGuestOlderHost, .chapterPicture, .chapterEnd, .chapterEndSolo, .universe, .universeBeside, .universeUpdate, .universeEraGone, .eraPicker, .rowActions,
+             .browse, .browseEmpty, .browseOffline, .browseTooOld, .libraryPage, .libraryDownloading, .libraryRefused, .universePageUpdate:
             EmptyView()
         }
     }
@@ -527,13 +536,16 @@ struct LayoutGallery: View {
         let road = shelf.universes[0], harbour = shelf.universes[1]
         let stories = { (u: HomeShelf.Universe) in shelf.stories.filter { $0.story.universeID == u.id } }
         switch screen {
-        case .universePage:
+        case .universePage, .universePageUpdate:
             var page = UniverseShelf(from: "Official", fanWorld: true, about: "A cold coast where one lit road joins the hill towns. "
                                      + "The lamplighters keep it burning, the sea keeps what it takes, and this winter the harbour hasn't thawed.")
             page.sections = [.init(section: .people, cards: people), .init(section: .places, cards: places)]
             page.hidden = 4
             page.hasLooks = true
-            return UniversePageView(card: road, stories: stories(road), page: page, newer: 3, story: { _ in storyRowActions })
+            let taken = screen == .universePage         // out of the library, or with an update in it
+            return UniversePageView(card: road, stories: stories(road), page: page, newer: taken ? nil : libraryItems[1],
+                                    note: taken ? LibraryVerdicts.blockedNotice + " It stays on this iPhone, but can't be shared." : nil,
+                                    story: { _ in storyRowActions })
         case .universePagePlain:
             var page = UniverseShelf(about: "A harbour town with more boats than berths.")
             page.sections = [.init(section: .people, cards: plain(people)), .init(section: .places, cards: plain(places))]
@@ -576,11 +588,58 @@ struct LayoutGallery: View {
                     kind: .story),
     ]
 
-    private static let offers = [
-        UniversePages.Offer(id: UUID(), title: "The Kingdom Under the Hill",
-                            blurb: "Seven halls below one mountain, a queen who hasn't slept since spring, and a door nobody remembers building."),
-        UniversePages.Offer(id: UUID(), title: "The Lantern Road Country", blurb: "", update: 3),
-    ]
+    /// A universe of the library, with everything its list can say.
+    private static let libraryEntry = UniverseCatalog.Entry(
+        id: UUID(), update: 3, title: "The Lantern Road Country", line: "A cold coast where one lit road joins the hill towns.",
+        paragraph: "A cold coast where one lit road joins the hill towns. The lamplighters keep it burning, the sea keeps what it takes, "
+            + "and this winter the harbour hasn't thawed.",
+        whatsNew: "The drowned lighthouse and its keepers.", maker: "Adventure Together", license: .curated,
+        tone: .init(violence: 2, dark: 2, romance: 1, horror: 1), ceiling: .kidsOnly,
+        counts: .init(entries: 48, people: 12, kinds: 3, places: 9, designs: 6, pictures: 61, voices: 9, sealed: 4),
+        highlights: .init(kinds: ["Salt herons", "Lantern keepers"], houses: ["House Ferrow"],
+                          places: ["The Salt Gate", "Underwharf-by-the-Breakwater", "Hollow Hill"], people: ["Maren Oake"],
+                          designs: ["Lamplighters' coats"], style: "Ink and watercolour"),
+        cover: nil, files: [])
+
+    /// A card of every kind.
+    private static let libraryItems: [LibraryPages.Item] = {
+        func item(_ title: String, _ line: String, _ status: String) -> LibraryPages.Item {
+            LibraryPages.Item(id: UUID(), title: title, line: line, status: status, source: .app)
+        }
+        var update = item("The Lantern Road Country", libraryEntry.line, "On this iPhone \u{00B7} Update 3 is available")
+        update.source = .site(libraryEntry)
+        update.update = 3
+        update.whatsNew = libraryEntry.whatsNew
+        update.bytes = 8_400_000
+        return [item("Saltwind Isles", "Harbour towns under storm glass, where every ship pays its toll in weather.", "Official \u{00B7} 8.4 MB"),
+                update,
+                item("The Kingdom Under the Hill", "Seven halls below one mountain.", "Official \u{00B7} In the app"),
+                item("The Country Behind the Clockmaker's Unfortunate Door", "", "You have this one from a person"),
+                item("Hollow Fen", "Nobody has seen its lantern lit.", "Needs a newer Adventure Together"),
+                item("Harbour", "More boats than berths.", "You made this one")]
+    }()
+
+    private static func browse(_ screen: Screen) -> BrowsePage {
+        let cover: (LibraryPages.Item) async -> UIImage? = { i in
+            i.line.isEmpty ? nil : UIImage(contentsOfFile: sample(.scene).path)
+        }
+        switch screen {
+        case .browseEmpty: return BrowsePage(items: [], hasList: true)
+        case .browseOffline: return BrowsePage(items: Array(libraryItems.prefix(2)), trouble: .unreachable, day: "20 December", hasList: true, cover: cover)
+        case .browseTooOld: return BrowsePage(items: [], trouble: .newerApp)
+        default: return BrowsePage(items: libraryItems, hasList: true, cover: cover)
+        }
+    }
+
+    private static func libraryPage(_ screen: Screen) -> LibraryUniversePage {
+        let step: LibraryPages.Step
+        switch screen {
+        case .libraryDownloading: step = .fetching(done: 4_000_000, of: 8_400_000, paused: true)
+        case .libraryRefused: step = .failed(.didntMatch)
+        default: step = .offer(bytes: 8_400_000, update: nil, fromPerson: true)
+        }
+        return LibraryUniversePage(entry: libraryEntry, cover: UIImage(contentsOfFile: sample(.scene).path), step: step)
+    }
 
     /// A made-up universe's eras: a long name, a long summary, and one without any.
     private static let sampleEras = [
