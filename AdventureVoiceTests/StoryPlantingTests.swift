@@ -25,7 +25,7 @@ final class StoryPlantingTests: XCTestCase {
         let world = World(entries: [WorldEntry(id: "mill", kind: .place, name: "Old Mill", known: mill, common: true)] + extra)
         let guide = VisualGuide(style: "Ink and wash", entries: [
             VisualEntry(key: "orla", kind: "character", name: "Orla", look: orla, referenceImage: picture, sheet: true)])
-        return try UniverseLibrary.pack(m, world: world, guide: guide, art: [picture: Data([137, 80, 78, 71, UInt8(version)])])
+        return try UniverseLibrary.pack(m, world: world, guide: guide, art: [picture: Data([137, 80, 78, 71, UInt8(truncatingIfNeeded: version)])])
     }
 
     func testANewStoryKeepsWhatItWasPlantedFrom() throws {
