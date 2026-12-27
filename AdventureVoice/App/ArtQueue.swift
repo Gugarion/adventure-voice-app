@@ -87,7 +87,7 @@ extension GameSession {
             prompt.referenceLooks += shown.map { ($0.look.name, $0.look.look) }
             prompt.referenceKeys += shown.map(\.key)
         }
-        if SceneShotRules.usesView(prompt.shot, people: focus.count), let key = scene.place, let place = visualGuide.entry(key),
+        if SceneShotRules.usesView(SceneShotRules.shot(scene.shot), people: focus.count), let key = scene.place, let place = visualGuide.entry(key),
            let v = PlateRules.view(scene.view, of: place), let image = ImageFiles.cgImage(at: store.imageURL(v.file, story: story)),
            let look = inView.first(where: { $0.key == key }) {
             show(image, [look])
