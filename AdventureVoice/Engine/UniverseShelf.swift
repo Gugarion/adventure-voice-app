@@ -59,7 +59,7 @@ struct UniverseShelf: Equatable {
     static func listing(_ u: UniverseMeta, store: StoryStore) -> Listing {
         let store = StoryStore(lookingAt: store)
         let info = store.libraryInfo(for: u)
-        return Listing(from: UniversePages.from(info), fanWorld: info?.manifest.isFanWorld ?? false,
+        return Listing(from: UniversePages.from(info, official: store.isOfficial(u)), fanWorld: info?.manifest.isFanWorld ?? false,
                        shared: info.map { !$0.own } ?? false,
                        line: UniversePages.line(blurb: info?.manifest.blurb ?? "", notes: StoryText.playerView(of: store.universeNotes(u))))
     }
@@ -77,7 +77,7 @@ struct UniverseShelf: Equatable {
         let store = StoryStore(lookingAt: store)
         var out = UniverseShelf()
         let info = store.libraryInfo(for: u)
-        out.from = UniversePages.from(info)
+        out.from = UniversePages.from(info, official: store.isOfficial(u))
         out.fanWorld = info?.manifest.isFanWorld ?? false
         out.about = UniversePages.about(blurb: info?.manifest.blurb ?? "", notes: StoryText.playerView(of: store.universeNotes(u)))
         if store.isMadeHere(u) {

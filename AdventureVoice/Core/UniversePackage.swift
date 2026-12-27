@@ -213,7 +213,7 @@ enum UniversePackage {
     }
 
     /// The manifest of an unpacked package, after checking its format and that every listed file is there and
-    /// unchanged. Files it doesn't list are dropped from `files`.
+    /// unchanged. Files it doesn't list are dropped from `files`, but for a signature: that is made after the manifest.
     static func check(_ files: inout [String: Data]) throws -> UniverseManifest {
         guard let data = files[manifestPath] else { throw Problem.notAUniverse }
         let decoder = JSONDecoder()
@@ -237,6 +237,7 @@ enum UniversePackage {
             guard d.count == f.bytes, sha256(d) == f.sha256 else { throw Problem.mismatch(f.path) }
             kept[f.path] = d
         }
+        kept[OfficialSeal.path] = files[OfficialSeal.path]
         files = kept
         return manifest
     }

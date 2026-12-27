@@ -7,17 +7,18 @@ import XCTest
 /// The words on a universe's page. Every name here is made up.
 final class UniversePagesTests: XCTestCase {
     func testSaysWhereAUniverseCameFrom() {
-        XCTAssertEqual(UniversePages.from(nil), "Yours")
+        XCTAssertEqual(UniversePages.from(nil, official: false), "Yours")
         var m = UniverseManifest(title: "Ashen Vale")
-        XCTAssertEqual(UniversePages.from(LibraryInfo(manifest: m, own: true)), "Yours")
-        XCTAssertEqual(UniversePages.from(LibraryInfo(manifest: m, curated: true)), "Official")
-        XCTAssertEqual(UniversePages.from(LibraryInfo(manifest: m)), "Shared with you")
-        m.penName = "  "
-        XCTAssertEqual(UniversePages.from(LibraryInfo(manifest: m)), "Shared with you")
+        XCTAssertEqual(UniversePages.from(LibraryInfo(manifest: m, own: true), official: true), "Yours", "one made from ours is the player's")
+        XCTAssertEqual(UniversePages.from(LibraryInfo(manifest: m), official: true), "Official")
+        for pen in [nil, "  ", "Adventure Together", "The ADVENTURE-Together team", "Official"] {
+            m.penName = pen
+            XCTAssertEqual(UniversePages.from(LibraryInfo(manifest: m), official: false), "Shared with you", pen ?? "none")
+        }
         m.penName = "Vale Maker"
-        XCTAssertEqual(UniversePages.from(LibraryInfo(manifest: m)), "From Vale Maker")
+        XCTAssertEqual(UniversePages.from(LibraryInfo(manifest: m), official: false), "From Vale Maker")
         m.basedOn = [.init(id: UUID(), version: 1, title: "First Vale", penName: nil), .init(id: UUID(), version: 2, title: "Second Vale", penName: nil)]
-        XCTAssertEqual(UniversePages.from(LibraryInfo(manifest: m, own: true)), "Yours, based on Second Vale")
+        XCTAssertEqual(UniversePages.from(LibraryInfo(manifest: m, own: true), official: false), "Yours, based on Second Vale")
     }
 
     func testFactsAndCounts() {

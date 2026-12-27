@@ -77,6 +77,7 @@ final class LayoutGalleryUITests: XCTestCase {
     func testTours() throws { try check("tours") }
     func testWelcome() throws { try check("welcome") }
     func testUniverse() throws { try check("universe") }
+    func testUniverseBeside() throws { try check("universeBeside") }
     func testUniverseUpdate() throws { try check("universeUpdate") }
     func testUniverseEraGone() throws { try check("universeEraGone") }
     func testEraPicker() throws { try check("eraPicker") }

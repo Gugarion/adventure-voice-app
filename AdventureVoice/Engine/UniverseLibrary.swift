@@ -291,7 +291,7 @@ enum UniverseLibrary {
         var o = ExportOptions(title: u?.name ?? s.title)
         if let last = u.flatMap({ store.libraryInfo(for: $0) }) {
             o.blurb = last.manifest.blurb
-            o.penName = last.manifest.penName
+            o.penName = OfficialSeal.isOurName(last.manifest.penName) ? nil : last.manifest.penName
             o.tone = last.manifest.tone
             o.ceiling = last.manifest.ceiling
             if last.own { o.license = last.manifest.license }
@@ -303,10 +303,13 @@ enum UniverseLibrary {
     /// changes, so the file has no timeline: with one, they would be made twice. Throws when there's nothing to
     /// share yet.
     static func export(story s: StoryMeta, store: StoryStore, options o: ExportOptions, voices access: VoiceAccess = .none) throws -> Export {
+        guard !OfficialSeal.isOurName(o.penName) else { throw DMError(message: ourNameNotice) }
         let c = try contents(of: s, store: store, options: o, voices: access)
         let (files, m) = try read(c, of: s, store: store, options: o, voices: access)
         return Export(data: ZipStore.write(files), manifest: m, leftOut: c.leftOut)
     }
+
+    static let ourNameNotice = "That's the app's own name. Pick another pen name, or leave it empty."
 
     /// What goes in and what stays behind, worked out without reading a picture or a clip.
     struct Contents {
@@ -509,6 +512,8 @@ enum UniverseLibrary {
     struct Opened {
         var manifest: UniverseManifest
         var files: [String: Data]
+        /// What our signature on it says; nil for a file that isn't from us.
+        var mark: OfficialSeal.Mark? = nil
         var cover: Data? { files[UniversePackage.coverPath] }
     }
 
@@ -517,24 +522,26 @@ enum UniverseLibrary {
     static let maxFileBytes = 300 * 1024 * 1024
 
     /// Opens a universe file on disk, checking its size before reading it.
-    static func open(url: URL) throws -> Opened {
+    static func open(url: URL, keys: OfficialKeys = .current) throws -> Opened {
         let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
         guard size <= maxFileBytes else { throw DMError(message: "This file is too big to open.") }
-        return try open(try Data(contentsOf: url))
+        return try open(try Data(contentsOf: url), keys: keys)
     }
 
-    static func open(_ data: Data) throws -> Opened {
+    static func open(_ data: Data, keys: OfficialKeys = .current) throws -> Opened {
         guard data.count <= maxFileBytes else { throw DMError(message: "This file is too big to open.") }
-        var files = try ZipStore.read(data)
-        let m = try check(&files)
-        return Opened(manifest: m, files: files)
+        return try open(files: try ZipStore.read(data), keys: keys)
     }
 
     /// The same, for a folder of files already unpacked (a curated universe bundled in the app).
-    static func open(files raw: [String: Data]) throws -> Opened {
+    static func open(files raw: [String: Data], keys: OfficialKeys = .current) throws -> Opened {
         var files = raw
         let m = try check(&files)
-        return Opened(manifest: m, files: files)
+        switch OfficialSeal.check(files[OfficialSeal.path], kind: .universe, text: files[UniversePackage.manifestPath] ?? Data(), keys: keys) {
+        case .none: return Opened(manifest: m, files: files)
+        case .signed(let mark): return Opened(manifest: m, files: files, mark: mark)
+        case .broken: throw DMError(message: "Our signature on this file doesn't fit, so it wasn't added. Get it from Browse universes instead.")
+        }
     }
 
     private static func check(_ files: inout [String: Data]) throws -> UniverseManifest {
@@ -614,23 +621,26 @@ enum UniverseLibrary {
     }
 
     /// Makes an opened universe one of this phone's universes, or updates the copy already here. An update replaces the
-    /// universe's seed and nothing else: no story, and nothing written while playing. `step` is called after every
-    /// change on disk.
+    /// universe's seed and nothing else: no story, and nothing written while playing. A file that isn't ours never
+    /// touches a universe that is (Engine/OfficialUniverse.swift). `step` is called after every change on disk.
     @discardableResult
-    static func install(_ o: Opened, store: StoryStore, curated: Bool = false, step: () -> Void = {}) throws -> Installed {
-        let m = o.manifest, taken = try Self.taken(from: o)
+    static func install(_ o: Opened, store: StoryStore, curated: Bool = false, keys: OfficialKeys = .current,
+                        step: () -> Void = {}) throws -> Installed {
+        let taken = try Self.taken(from: o)            // with the file's own id, which its sealed part is made with
+        let plan = Self.plan(for: o, store: store, curated: curated, keys: keys)
+        var m = o.manifest
+        m.id = plan.id
         var info = LibraryInfo(manifest: m, curated: curated, own: false, installed: Date())
         func build(_ seed: URL) throws {
             try writeSeed(o, taken: taken, info: info, into: seed, store: store, step: step)
         }
 
-        if let u = store.universe(ofFile: m.id) {
-            let origin = store.origin(of: u)
-            if origin.map({ $0.id != m.id }) ?? (store.libraryInfo(for: u)?.own == true) {
+        if let u = plan.universe {
+            if plan.kind == .yours {
                 throw DMError(message: "This is the universe you shared from here. It's already on this phone.")
             }
-            if let have = origin?.version ?? store.libraryInfo(for: u)?.manifest.version, m.version < have {
-                throw DMError(message: "You already have a newer update of \(store.libraryInfo(for: u)?.manifest.title ?? u.name) (update \(have)).")
+            if plan.kind == .older {
+                throw DMError(message: "You already have a newer update of \(store.libraryInfo(for: u)?.manifest.title ?? u.name) (update \(plan.have ?? 0)).")
             }
             // A limit once given stays.
             info.manifest.ceiling = m.ceiling ?? store.ceiling(of: u)
@@ -730,6 +740,11 @@ enum UniverseLibrary {
             try put(data, "voices/" + name)
         }
         if let cover = o.cover { try put(cover, "cover.jpg") }
+        // What our signature was made on, exactly as it came: the mark is worked out from these two each time.
+        if o.mark != nil, let signature = o.files[OfficialSeal.path], let manifest = o.files[UniversePackage.manifestPath] {
+            try put(manifest, UniversePackage.manifestPath)
+            try put(signature, OfficialSeal.path)
+        }
         if !NotesSections.isEmpty(taken.notes) { try put(Data(taken.notes.utf8), "notes.md") }
         func keep<T: Encodable>(_ value: T, _ name: String) throws {
             try store.keep(value, seed.appendingPathComponent(name))
@@ -749,7 +764,7 @@ enum UniverseLibrary {
 /// Which file a universe on this phone came from, or was shared as (Engine/UniverseSeed.swift).
 struct LibraryInfo: Codable, Hashable {
     var manifest: UniverseManifest
-    /// Bundled with the app (ours), not from a file someone sent.
+    /// Came inside the app. A signed file isn't noted here: StoryStore.isOfficial says whether a universe is ours.
     var curated = false
     /// Made on this phone: exporting again makes its next update instead of starting someone's own universe.
     var own = false

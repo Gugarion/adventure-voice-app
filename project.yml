@@ -20,6 +20,10 @@ settings:
     # Where join links live (https://<address>/join). While it's this placeholder the app shows only its own
     # adventurevoice:// QR code and iCloud's invite links, never a dead link. docs/join-links.md says how to turn it on.
     JOIN_LINK_ADDRESS: "https://example.com/adventure-together"
+    # The public halves of the keys that sign the publisher's own universes (32 bytes in base64), main and spare. The
+    # TestFlight workflow puts them in from repository variables. Without them no file gets the "Official" mark.
+    LIBRARY_KEY: ""
+    LIBRARY_KEY_SPARE: ""
 packages:
   # On-device neural voices (Kokoro, Qwen3-TTS). Models download inside the app; none are bundled.
   MLXAudio:
@@ -124,6 +128,8 @@ targets:
         SupportURL: $(SUPPORT_URL)
         SupportEmail: $(SUPPORT_EMAIL)
         JoinLinkAddress: $(JOIN_LINK_ADDRESS)
+        LibraryKey: $(LIBRARY_KEY)
+        LibraryKeySpare: $(LIBRARY_KEY_SPARE)
         NSPhotoLibraryAddUsageDescription: Adventure Together saves story pictures to your Photos when you ask it to.
         NSCameraUsageDescription: Adventure Together uses the camera when you take a photo to draw your character from.
         NSMicrophoneUsageDescription: Adventure Together listens so you can answer the story by speaking.

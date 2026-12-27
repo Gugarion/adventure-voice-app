@@ -113,13 +113,13 @@ enum UniversePages {
 
     // MARK: Words
 
-    /// Where the universe came from. One that never was a file is the player's own.
-    static func from(_ info: LibraryInfo?) -> String {
+    /// Where the universe came from. One that never was a file is the player's own. `official`: StoryStore.isOfficial.
+    static func from(_ info: LibraryInfo?, official: Bool) -> String {
         guard let info else { return "Yours" }
         if info.own { return info.manifest.basedOn.last.map { "Yours, based on \($0.title)" } ?? "Yours" }
-        if info.curated { return "Official" }
+        if official { return "Official" }
         let pen = (info.manifest.penName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return pen.isEmpty ? "Shared with you" : "From \(pen)"
+        return pen.isEmpty || OfficialSeal.isOurName(pen) ? "Shared with you" : "From \(pen)"
     }
 
     /// The line under the name: "Official · Fan world · 2 stories". `from` is nil until it has been read.

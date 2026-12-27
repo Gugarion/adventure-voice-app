@@ -69,7 +69,10 @@ enum CuratedUniverses {
 struct OpenedUniverse: Identifiable {
     let id = UUID()
     var opened: UniverseLibrary.Opened
-    var curated = false
+    var curated = false                              // came inside the app
+    var plan: UniverseLibrary.Plan? = nil            // a sample's; otherwise worked out from what's on this phone
+
+    var official: Bool { curated || opened.mark == .official }
 }
 
 // MARK: Preview
@@ -84,7 +87,11 @@ struct UniversePreviewView: View {
     @State private var problem: String?
 
     private var m: UniverseManifest { item.opened.manifest }
-    private var existing: Int? { StoryStore.shared.version(ofFile: m.id) }
+    private var plan: UniverseLibrary.Plan { item.plan ?? UniverseLibrary.plan(for: item.opened, store: .shared, curated: item.curated) }
+    private var maker: String {
+        if item.official { return "Adventure Together" }
+        return OfficialSeal.isOurName(m.penName) ? "Not named" : m.penName ?? "Not named"
+    }
 
     var body: some View {
         NavigationStack {
@@ -98,7 +105,7 @@ struct UniversePreviewView: View {
                 }
                 Section {
                     if !m.blurb.isEmpty { Text(m.blurb) }
-                    LabeledContent("Made by", value: item.curated ? "Adventure Together" : (m.penName ?? "Not named"))
+                    LabeledContent("Made by", value: maker)
                     LabeledContent("Update", value: "\(m.version)")
                     LabeledContent("License", value: m.license.label)
                     if !m.basedOn.isEmpty {
@@ -132,10 +139,8 @@ struct UniversePreviewView: View {
                     if let installed {
                         Button("Start a story here", systemImage: "sparkles") { finish(installed.universe, start: true) }
                         Button("Done", systemImage: "checkmark") { finish(installed.universe, start: false) }
-                    } else if let have = existing, have >= m.version {
-                        Text("You already have this universe (update \(have)).").foregroundStyle(.secondary)
                     } else {
-                        Button(existing == nil ? "Add to my universes" : "Get update \(m.version)", systemImage: "square.and.arrow.down") { install() }
+                        offer(plan)
                     }
                     if let problem { Text(problem).font(.footnote).foregroundStyle(.secondary) }
                 } footer: {
@@ -152,6 +157,22 @@ struct UniversePreviewView: View {
         }
         .onAppear { TourGuide.shared.trigger(.openedUniverse) }
         .onDisappear { TourGuide.shared.leave(.universes) }
+    }
+
+    @ViewBuilder private func offer(_ plan: UniverseLibrary.Plan) -> some View {
+        if plan.beside {
+            Text("This file uses the id of one of our universes, but we didn't sign it. "
+                 + (plan.universe == nil ? "It will be added as a separate universe." : "It's kept as a separate universe."))
+        }
+        switch plan.kind {
+        case .add: Button("Add to my universes", systemImage: "square.and.arrow.down") { install() }
+        case .update: Button("Get update \(m.version)", systemImage: "square.and.arrow.down") { install() }
+        case .makeOfficial:
+            Text("You have this one from a person. Adding it makes it the official one. Your stories in it stay.")
+            Button("Add the official one", systemImage: "square.and.arrow.down") { install() }
+        case .same, .older: Text("You already have this universe (update \(plan.have ?? m.version)).").foregroundStyle(.secondary)
+        case .yours: Text("You made this one, so it stays as it is.").foregroundStyle(.secondary)
+        }
     }
 
     @ViewBuilder private func count(_ label: String, _ n: Int, _ names: [String]) -> some View {
@@ -266,6 +287,7 @@ struct ShareUniverseView: View {
     private var creditSection: some View {
         Section("Credit") {
             TextField("Your pen name (optional)", text: Binding(get: { options.penName ?? "" }, set: { options.penName = $0 }))
+            if OfficialSeal.isOurName(options.penName) { Text(UniverseLibrary.ourNameNotice).font(.footnote).foregroundStyle(.secondary) }
             Picker("License", selection: $options.license) {
                 ForEach([UniverseManifest.License.shareRemix, .shareAsIs, .friendsOnly], id: \.self) { Text($0.label).tag($0) }
             }
@@ -301,7 +323,7 @@ struct ShareUniverseView: View {
                 ShareLink(item: made) { Label("Share the universe file", systemImage: "square.and.arrow.up") }
             } else {
                 Button("Make the universe file", systemImage: "shippingbox") { make() }
-                    .disabled(LibraryRules.cleanName(options.title) == nil)
+                    .disabled(LibraryRules.cleanName(options.title) == nil || OfficialSeal.isOurName(options.penName))
             }
             if let problem { Text(problem).font(.footnote).foregroundStyle(.secondary) }
         } footer: {

@@ -22,6 +22,7 @@ struct LayoutGallery: View {
         case universes, universesNone     // the list of universes, and without any
         case tours, welcome
         case universe                     // a shared universe's page, before it's added
+        case universeBeside               // the same, for a file that uses the id of one of ours
         case universeUpdate               // Update from universe, with something in every section
         case universeEraGone              // Update from universe when the story's era is gone, with an Undo left
         case eraPicker                    // New story's choice of era
@@ -297,6 +298,10 @@ struct LayoutGallery: View {
                 if let kingdom = CuratedUniverses.bundled().first {
                     UniversePreviewView(item: OpenedUniverse(opened: kingdom, curated: true))
                 }
+            } else if screen == .universeBeside {
+                if let kingdom = CuratedUniverses.bundled().first {
+                    UniversePreviewView(item: OpenedUniverse(opened: kingdom, plan: .init(kind: .add, beside: true, id: UUID())))
+                }
             } else if screen == .universeUpdate {
                 UniverseUpdateList(update: Self.sampleUniverseUpdate, canUndo: true, apply: { _ in }, undo: {})
             } else if screen == .universeSeed {
@@ -459,7 +464,7 @@ struct LayoutGallery: View {
             // longest step, with an outlined spot under them.
             ForEach(Self.tourCards, id: \.self) { run in TourCard(run: run) }
         case .play, .playNoPicture, .playGroup, .playSpeakers, .playJoined, .longChapter, .voices, .voiceWaiting, .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .namePage, .namePageGuest, .bodyFacts, .bodyFactEdit, .bodyHeight, .bodyWeight, .bodySuggestions, .groupPage, .placeViews, .lookWindows, .rowWindows, .tableRules, .tableRulesGuest, .tableRulesWizard, .codex, .codexGuest, .storySoFar,
-             .privacy, .statsQuestion, .sharedScreen, .themes, .themeEditor, .storyTheme, .home, .homeFirst, .homeAll, .universePage, .universePagePlain, .universePageNew, .universeSeed, .universes, .universesNone, .welcome, .chapterPage, .chapterPageThin, .chapterPageNoPictures, .chapterPageGuest, .chapterNotHere, .codexGuestOlderHost, .chapterPicture, .chapterEnd, .chapterEndSolo, .universe, .universeUpdate, .universeEraGone, .eraPicker, .rowActions:
+             .privacy, .statsQuestion, .sharedScreen, .themes, .themeEditor, .storyTheme, .home, .homeFirst, .homeAll, .universePage, .universePagePlain, .universePageNew, .universeSeed, .universes, .universesNone, .welcome, .chapterPage, .chapterPageThin, .chapterPageNoPictures, .chapterPageGuest, .chapterNotHere, .codexGuestOlderHost, .chapterPicture, .chapterEnd, .chapterEndSolo, .universe, .universeBeside, .universeUpdate, .universeEraGone, .eraPicker, .rowActions:
             EmptyView()
         }
     }

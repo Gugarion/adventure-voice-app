@@ -50,7 +50,20 @@ jobs:
       PRIVACY_POLICY_URL: ${{ vars.PRIVACY_POLICY_URL }}
       SUPPORT_URL: ${{ vars.SUPPORT_URL }}
       SUPPORT_EMAIL: ${{ vars.SUPPORT_EMAIL }}
+      LIBRARY_KEY: ${{ vars.LIBRARY_KEY }}
+      LIBRARY_KEY_SPARE: ${{ vars.LIBRARY_KEY_SPARE }}
+      LIBRARY_ADDRESSES: ${{ vars.LIBRARY_ADDRESS }}${{ vars.LIBRARY_PREVIEW_ADDRESS }}
     steps:
+      - name: Check the universe library's keys
+        run: |
+          for name in LIBRARY_KEY LIBRARY_KEY_SPARE; do
+            key="${!name}"
+            if [ -z "$key" ] && [ -z "$LIBRARY_ADDRESSES" ]; then continue; fi
+            if ! [[ "$key" =~ ^[A-Za-z0-9+/]{43}=$ ]]; then
+              echo "::error::The variable $name isn't a public key (32 bytes in base64). A build with a library address needs both keys."
+              exit 1
+            fi
+          done
       - uses: actions/checkout@v4
       - name: Use the newest Xcode on the runner
         run: |
@@ -77,6 +90,7 @@ jobs:
             DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic \
             CURRENT_PROJECT_VERSION=${{ github.run_number }} \
             PRIVACY_POLICY_URL="$PRIVACY_POLICY_URL" SUPPORT_URL="$SUPPORT_URL" SUPPORT_EMAIL="$SUPPORT_EMAIL" \
+            LIBRARY_KEY="$LIBRARY_KEY" LIBRARY_KEY_SPARE="$LIBRARY_KEY_SPARE" \
             archive 2>&1 | tee "$RUNNER_TEMP/build.log" | tail -n 200
           status=${PIPESTATUS[0]}
           echo "---- errors ----"

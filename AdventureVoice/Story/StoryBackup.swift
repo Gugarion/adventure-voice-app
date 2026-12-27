@@ -114,7 +114,8 @@ enum StoryBackup {
         for (folder, files) in groups {
             let target = base.appendingPathComponent(folder, isDirectory: true)
             if fm.fileExists(atPath: target.path) { result.skipped += 1; continue }
-            for (path, contents) in files {
+            for (path, saved) in files {
+                guard let contents = folder.hasPrefix("Universes/") ? UniverseLibrary.withoutOurMark(path, saved) : saved else { continue }
                 let url = base.appendingPathComponent(path)
                 try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try contents.write(to: url, options: .atomic)
