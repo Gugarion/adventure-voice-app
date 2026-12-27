@@ -110,7 +110,8 @@ struct UniversePreviewView: View {
                 }
             }
             .tourCard()                                // the shared universes tour, the first time (TourViews)
-            .navigationTitle(m.title)
+            .navigationTitle("Universe")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Close") { dismiss() } }
         }
         .onAppear { TourGuide.shared.trigger(.openedUniverse) }

@@ -79,7 +79,7 @@ struct BrowsePage: View {
             // Decoration, as in the universe list: the words below say it all.
             LibraryCover(key: .init(item: i, checked: checked), load: { await cover(i) }).frame(height: 170).accessibilityHidden(true).padding(.bottom, 4)
             Text(i.title).font(.headline).foregroundStyle(.theme(.text))
-            if !i.line.isEmpty { Text(i.line).font(.subheadline).foregroundStyle(.theme(.text)).lineLimit(3) }
+            if !i.line.isEmpty { Text(i.line).font(.subheadline).foregroundStyle(.theme(.text)) }
             Text(i.status).font(.caption).foregroundStyle(.theme(.quietText))
         }
         .multilineTextAlignment(.leading)
@@ -145,7 +145,8 @@ struct LibraryUniversePage: View {
                 UniverseFactsSections(facts: UniverseFacts(entry), cover: cover)
                 Section { state }
             }
-            .navigationTitle(entry.title)
+            .navigationTitle("Universe")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Close", action: close) }
         }
     }
@@ -255,6 +256,8 @@ struct UniverseFactsSections: View {
             }
         }
         Section {
+            // In the page, where it wraps: as the bar's title most names were cut off.
+            Text(facts.title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
             if !facts.blurb.isEmpty { Text(facts.blurb) }
             LabeledContent("Made by", value: facts.maker)
             LabeledContent("Update", value: "\(facts.update)")

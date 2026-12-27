@@ -145,7 +145,8 @@ jobs:
           PART_2="testHome testHomeFirst testHomeAll testHomeInParchment testPlay testPlayNoPicture testPlayGroup
             testPlaySpeakers testPlayJoined testLongChapter testPlayInParchment testPlayInStarlight"
           PART_3="testVote testVoteInParchment testSettings testNamePage testPlaceViews testStoryTheme testThemes
-            testThemesInStarlight testFaceEditor"
+            testThemesInStarlight testFaceEditor testBrowse testBrowseEmpty testBrowseOffline testBrowseTooOld
+            testLibraryPage testLibraryDownloading testLibraryRefused testUniverseBeside"
           case "$PART" in
             1) PICK=-only-testing; LIST="$PART_1" ;;
             2) PICK=-only-testing; LIST="$PART_2" ;;
