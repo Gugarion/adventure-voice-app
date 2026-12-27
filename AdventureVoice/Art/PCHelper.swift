@@ -5,7 +5,7 @@ import CoreGraphics
 /// only when the app asks, and stops it after it sits idle. Without a helper, or when it can't be reached,
 /// the app talks to ComfyUI directly.
 enum PCHelper {
-    private static var lastMiss: Date?
+    private static var lastMiss: (helper: URL, at: Date)?
 
     /// The shared secret the helper checks (its --token), sent in the X-Adventure-Token header. Empty: none.
     static let tokenHeader = "X-Adventure-Token"
@@ -37,8 +37,8 @@ enum PCHelper {
     static func wake(_ what: String, near service: URL?, waiting: @MainActor () -> Void = {}) async -> Bool {
         guard let helper = base(near: service) else { return true }
         // No helper there a moment ago: talk to the service directly without waiting on it again.
-        if let miss = lastMiss, Date().timeIntervalSince(miss) < 600 { return true }
-        guard let first = await call(helper, "start", what) else { lastMiss = Date(); return true }
+        if let miss = lastMiss, miss.helper == helper, Date().timeIntervalSince(miss.at) < 600 { return true }
+        guard let first = await call(helper, "start", what) else { lastMiss = (helper, Date()); return true }
         lastMiss = nil
         if first[what]?.stringValue == "running" { return true }
         await waiting()

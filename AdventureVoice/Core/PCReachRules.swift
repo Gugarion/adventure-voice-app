@@ -31,10 +31,26 @@ enum PCReachRules {
     }
 
     /// The PC says it doesn't have a picture it was sent. At the address that took it, the picture is lost. At
-    /// another one it may be another PC, so the picture is painted there from the start.
-    static func startsOver(sentTo: String?, now: URL?) -> Bool {
-        guard let sentTo, let now = mark(now) else { return false }
+    /// another one it may be another PC, so the picture is painted there from the start, as it is when something
+    /// else paints now. Sent before the address was kept (nil): painted once more rather than lost.
+    static func startsOver(sentTo: String?, onPC: Bool, now: URL?) -> Bool {
+        guard onPC else { return true }
+        guard let now = mark(now) else { return false }
         return sentTo != now
+    }
+
+    enum AfterFailure { case tryAgain, startOver, wait, drop }
+
+    /// What happens to a picture whose painting failed. A change in Settings meanwhile comes first: what went wrong
+    /// at the old address, or with the old painter, says nothing about the new one.
+    /// `moved`: the PC's address changed since it started. `sent`: the PC took it.
+    static func afterFailure(_ error: Error, sent: Bool, startedOnPC: Bool, onPC: Bool, moved: Bool) -> AfterFailure {
+        if !onPC, sent { return .startOver }
+        if !onPC, startedOnPC { return .tryAgain }
+        if onPC, moved { return .tryAgain }
+        // Not sent yet: it waits for the PC (never another painter, never a smaller picture).
+        // Sent already: the PC has it, so it's collected once the phone can reach the PC again.
+        return keepsWaiting(onPC: onPC, error: error) || (sent && error is CancellationError) ? .wait : .drop
     }
 
     /// The status strip's line for the painting queue.
