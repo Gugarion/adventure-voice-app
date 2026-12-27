@@ -45,7 +45,7 @@ final class DMRulesTests: XCTestCase {
 
     /// A little above today's sizes: a part that outgrows its limit costs every turn of every story it goes with.
     func testThePartsShipAndStaySmall() throws {
-        let limits = ["dm-core": 24_500, "framework": 6_000, "dm-setup": 4_600, "dm-table": 11_800, "dm-universe": 1_800]
+        let limits = ["dm-core": 24_200, "framework": 3_700, "dm-setup": 4_700, "dm-table": 11_800, "dm-universe": 1_800]
         for part in Self.all {
             let size = try text(part).replacingOccurrences(of: "\r\n", with: "\n").utf8.count
             XCTAssertGreaterThan(size, 500, part)
@@ -65,7 +65,7 @@ final class DMRulesTests: XCTestCase {
         for part in Self.all where part != "dm-table" {
             XCTAssertFalse(try text(part).lowercased().contains("multiplayer"), part)
         }
-        for marker in ["{narrator}", "[[scene:", "[[your call", "[[host note]]", "[[table rules]]"] {
+        for marker in ["{narrator}", "[[scene:", "[[your call", "[[host note]]", "[[table rules]]", DirectorNote.noteTag] {
             XCTAssertTrue(try text("dm-core").contains(marker), marker)
         }
         for fact in ["age as a number", "gender", "height", "build", "skin", "fitness"] {
@@ -73,10 +73,49 @@ final class DMRulesTests: XCTestCase {
         }
     }
 
+    /// Two copies of a rule drift apart, and the DM then follows either. How a turn and a chapter go is the core's.
+    func testTheTurnAndChapterRulesHaveOneHome() throws {
+        let core = try text("dm-core"), framework = try text("framework")
+        for rule in ["Telling the story", "80 to 150 words", "second person", "Previously...", "Chapter N complete.",
+                     "every 10 to 15 turns", "End a chapter when", "Play a big moment out", "the same three never come back",
+                     "An image that keeps coming back", "only once, unless a rule says"] {
+            XCTAssertEqual(core.components(separatedBy: rule).count, 2, rule)
+            XCTAssertFalse(framework.contains(rule), rule)
+        }
+        for heading in ["## DM role", "## Guardrails", "## Content boundaries", "## Story bible template"] {
+            XCTAssertTrue(framework.contains(heading + "\n") || framework.contains(heading + "\r\n"), heading)
+        }
+    }
+
+    /// Each of these came out of pictures that went wrong without it. How to word one look goes with the tool that
+    /// writes looks.
+    func testTheRulesThePainterNeedsAreTold() throws {
+        let core = try text("dm-core")
+        for rule in ["no colours and nothing to show", "is never reworded", "never writing", "never by a body part it resembles",
+                     "One being per entry", "as a person first", "has no people in it", "put nothing in it they haven't seen"] {
+            XCTAssertTrue(core.contains(rule), rule)
+        }
+        let looks = "\(try XCTUnwrap(DMTools.tools(multiplayer: false).first { $0.name == "save_looks" }))"
+        for rule in ["one to three of anything", "only when its wearer really has it"] { XCTAssertTrue(looks.contains(rule), rule) }
+    }
+
+    /// The template's sections are the ones the notes are split and hidden by (NotesSections).
+    func testTheBibleTemplateNamesSectionsTheNotesKnow() throws {
+        let lines = try text("framework").replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
+        let from = try XCTUnwrap(lines.firstIndex(of: "## Story bible template"))
+        let names = lines[from...].compactMap { line -> String? in
+            guard let dot = line.range(of: ". "), Int(line[..<dot.lowerBound]) != nil, let colon = line.range(of: ":") else { return nil }
+            return line[dot.upperBound..<colon.lowerBound].lowercased()
+        }
+        XCTAssertEqual(names.count, 8)
+        XCTAssertEqual(names.last, "dm vault (spoilers)")
+        XCTAssertEqual(names.dropLast().filter { !NotesSections.knownNames.contains($0) }, [])
+    }
+
     /// A rule about a tool the DM isn't given would send it after something it can't do.
     func testEveryToolAPartNamesIsInItsStories() throws {
-        let fields: Set<String> = ["ask_player", "chapter_complete", "must_show", "on_top", "worn_by", "held_decisions", "plan_span",
-                                   "reaction_beat", "resolved_decisions", "universe_summary"]
+        let fields: Set<String> = ["chapter_complete", "held_decisions", "plan_span", "reaction_beat", "resolved_decisions",
+                                   "universe_summary"]
         let word = try NSRegularExpression(pattern: "\\b[a-z]+(?:_[a-z]+)+\\b")
         for part in Self.all {
             let t = try text(part)

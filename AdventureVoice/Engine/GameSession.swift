@@ -793,6 +793,18 @@ final class GameSession: ObservableObject {
                 onToolRound: {
                     split = true
                     saveToolRound(of: t)
+                },
+                // Session zero, a chapter's end, a question to the table and a round where everyone writes their own
+                // move have no choices to offer; private beats needn't have any.
+                lacksChoices: { turn, told in
+                    requireNarration && !story.chapterComplete && party.reaction == nil
+                        && !(party.isMultiplayer && party.mode.collectsMoves)
+                        && !SessionZero.state(chapter: story.chapter, messages: turn, bibleWasEmpty: bibleWasEmpty).isRunning
+                        && MissingChoices.due(told)
+                },
+                onAskingAgain: {
+                    saveToolRound(of: t)                  // the turn is safe, whatever happens to the app now
+                    narrator.awaitChoices()
                 })
             guard isStillWaiting(for: t) else { cameTooLate(); return }
             checkContextSize()
@@ -802,6 +814,8 @@ final class GameSession: ObservableObject {
             retryOnReturn = false
             store.saveMessages(messages, for: story, chapter: story.chapter)
             turnRunning = false                       // the reply is whole: the table may answer it
+            // The story was left while only the choices were to come: the turn lands when it's opened again.
+            if closed { return }
             settle { land(onItsWay ?? t) }
             awaited = []                              // before the round opens: it doesn't go to someone still away
             startPartyChoice()
@@ -1210,14 +1224,25 @@ extension GameSession {
         return [.text(note)]
     }
 
-    /// What goes with every request of a turn and is never kept in the chapter: the table rules and the looks
-    /// now (LookUpkeep.standing), as one block.
-    func standingBlock() -> [DMPart] {
+    /// What goes with every request of a turn and is never kept in the chapter, as one block: the table rules, the
+    /// looks now (LookUpkeep.standing) and, when the DM is about to tell a turn, what the last ones had in common.
+    func standingBlock(telling: Bool = true) -> [DMPart] {
         let rules = tableRulesNote().compactMap { part -> String? in if case .text(let t) = part { return t }; return nil }
         let scenes = entries.filter { $0.role == .dm }.suffix(2).compactMap { $0.parsed?.scene }
         let focus = scenes.reversed().flatMap { $0.cast + [$0.place].compactMap { $0 } } + partyKeys
         let looks = LookUpkeep.standing(guide: visualGuide, now: storyNow, focus: focus)
-        return ContextBuilder.standing(rules + [looks].compactMap { $0 }).map { [.text($0)] } ?? []
+        return ContextBuilder.standing(rules + [looks, telling ? directorNote() : nil].compactMap { $0 }).map { [.text($0)] } ?? []
+    }
+
+    private func directorNote() -> String? {
+        let told = entries.filter { $0.role == .dm && !$0.setup }
+        // Someone busy elsewhere in story time is out of the scene on purpose.
+        let here = party.present.filter { !$0.character.isEmpty && $0.activity.isEmpty }
+        return DirectorNote.note(turns: told.compactMap { entry in entry.parsed.flatMap { DirectorNote.Turn(entry.text, $0) } },
+                                 said: entries.filter { $0.role == .player }.suffix(8).map(\.text),
+                                 threads: DirectorNote.threads(in: store.bible(for: story)),
+                                 players: here.map { DirectorNote.Player(name: $0.character, key: $0.characterKey) },
+                                 names: world.entries.flatMap(\.names) + visualGuide.entries.map(\.name))
     }
 }
 

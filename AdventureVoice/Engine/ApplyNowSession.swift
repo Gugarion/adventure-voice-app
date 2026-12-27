@@ -72,7 +72,7 @@ extension GameSession {
             messages = try await TurnEngine(provider: settings.dm).run(
                 instructions: instructions(table: table), messages: messages,
                 tools: DMTools.tools(multiplayer: table), requireNarration: true,
-                standing: standingBlock(),
+                standing: standingBlock(telling: false),
                 onText: { _ in if firstWords == nil { firstWords = Date() } },
                 onReply: { reply in if let used = reply.conversationSize { story.contextTokens = used } },
                 runTool: { call, invalid, truncated in runTool(call, invalid: invalid, truncated: truncated, for: t) },

@@ -29,6 +29,9 @@ private final class FakeNarrator: NarratorPort {
     func beginTurn() { turns += 1; fed = "" }
     func feed(_ delta: String) { fed += delta }
     func finishTurn() { finished += 1 }
+    /// What was fed when the turn was told but for its choices.
+    var toldBeforeChoices: String?
+    func awaitChoices() { toldBeforeChoices = fed }
     func speakAll(_ text: String) {}
     func sayBrief(_ text: String) { brief.append(text) }
     func preview(_ text: String, profile: VoiceProfile) {}
@@ -146,6 +149,12 @@ final class CannedClient: DMProvider {
     var whileWriting: (@MainActor (Int) -> Void)?
     /// Something that happens once the answer's words are showing, before it's whole.
     var whileShowing: (@MainActor () -> Void)?
+    /// The answer when it's asked for the choices a turn lacks (MissingChoices); without one, that request fails.
+    /// Those requests are counted here and not among the others.
+    var choices: String?
+    private(set) var choicesAsked = 0
+    /// Something that happens while it's asked for them.
+    var whileAskedForChoices: (@MainActor () -> Void)?
     /// What goes wrong when there's no reply left.
     var failure: Error = DMError(message: "No reply.")
     init(_ replies: [String]) { self.replies = replies.map(Canned.text) }
@@ -154,6 +163,12 @@ final class CannedClient: DMProvider {
     var info: DMModelInfo { DMModelInfo(provider: "Canned", model: "test", contextLimit: 200_000, replyLimit: 32000) }
 
     func stream(_ request: DMRequest, onText: @escaping @MainActor (String) -> Void) async throws -> DMReply {
+        if request.messages.last?.text.hasPrefix(MissingChoices.tag) == true {
+            choicesAsked += 1
+            await whileAskedForChoices?()
+            guard let choices else { throw failure }
+            return DMReply(message: DMMessage(.dm, [.text(choices)]), stop: .finished)
+        }
         asked.append(request.messages)
         requests.append(request)
         await whileWriting?(requests.count)
@@ -212,6 +227,49 @@ final class SessionPortsTests: XCTestCase {
         return GameSession(story: story, settings: settings, narrator: narrator, listener: listener, table: table,
                            cloud: cloud, platform: platform, pictures: pictures,
                            records: SessionRecords(usage: usage, telemetry: stats, once: flags), store: store)
+    }
+
+    func testTheDirectorsNoteGoesWithAStoryTurnButNotWithApplyNow() {
+        let session = makeSession()
+        XCTAssertFalse("\(session.standingBlock())".contains(DirectorNote.noteTag), "nothing to say yet")
+        for (n, body) in ["Kit lifts the lamp.", "Kit listens.", "Kit runs."].enumerated() {
+            session.entries.append(.init(id: 900 + n, role: .dm, text: body, parsed: TurnParser.parse(body), dmTurn: n))
+        }
+        XCTAssertTrue("\(session.standingBlock())".contains(DirectorNote.noteTag))
+        XCTAssertFalse("\(session.standingBlock(telling: false))".contains(DirectorNote.noteTag))
+        // Session zero is no storytelling.
+        for i in session.entries.indices { session.entries[i].setup = true }
+        XCTAssertFalse("\(session.standingBlock())".contains(DirectorNote.noteTag))
+    }
+
+    func testTheDirectorsNoteKnowsWhoIsHere() {
+        let session = makeSession()
+        let names = ["Kit", "Ael", "Tamsin", "Orlo", "Wen"]
+        session.updateParty {
+            $0.players = names.map { var p = PartyPlayer(name: "P" + $0); p.character = $0; p.characterKey = $0.lowercased(); return p }
+            $0.players[2].present = false
+            $0.players[3].activity = "asleep until dawn"
+        }
+        for (n, body) in ["Rain drums.", "Kit lifts the lamp.", "Smoke drifts in.", "Somewhere a bell rings.\n\n[[scene: a dock | cast: ael]]"].enumerated() {
+            session.entries.append(.init(id: 900 + n, role: .dm, text: body, parsed: TurnParser.parse(body), dmTurn: n))
+        }
+        let note = "\(session.standingBlock())"
+        XCTAssertTrue(note.contains("Not in the last 4 turns: Wen."), note)
+    }
+
+    func testTheDirectorsNoteGoesWithTheRequestAndIsNeverSaved() async throws {
+        let client = playing(Array(repeating: .text(Self.turnReply), count: 4))
+        let session = makeSession()
+        for move in ["I walk.", "I wait.", "I look.", "I sit."] {
+            session.send(move)
+            await session.turnTask?.value
+        }
+        XCTAssertNil(session.error)
+        let last = try XCTUnwrap(client.requests.last)
+        XCTAssertTrue("\(last.standing)".contains("The last 3 turns all opened with"), "\(last.standing)")
+        XCTAssertFalse("\(last.messages)".contains(DirectorNote.noteTag))
+        XCTAssertFalse("\(store.messages(for: session.story, chapter: 1))".contains(DirectorNote.noteTag))
+        XCTAssertFalse(session.entries.contains { $0.text.contains(DirectorNote.noteTag) })
     }
 
     /// A house's sigil on a knight, in the looks and in the world, as the storyteller saves them.
@@ -3804,6 +3862,100 @@ extension SessionPortsTests {
         XCTAssertEqual(client.requests.count, 5)
         XCTAssertTrue(session.frozenWorld.contains("Kit leaves the mill by the river."))
         XCTAssertFalse(session.frozenWorld.contains("Kit bars the mill door."))
+    }
+
+    func testATurnWithoutChoicesGetsThemFromOneMoreRequest() async throws {
+        let client = playing([.text("The road bends.\n[[scene: a road at dusk | cast: kit | place: road]]"), .text(Self.turnReply)])
+        client.choices = Self.turnReply
+        let session = makeSession(world: World())
+        session.send("I walk.")
+        await session.turnTask?.value
+        XCTAssertNil(session.error)
+        XCTAssertEqual(client.choicesAsked, 1)
+        let turn = try XCTUnwrap(session.latestDMTurn?.parsed)
+        XCTAssertEqual(turn.options.map(\.text), ["Walk on", "Rest", "Turn back"])
+        XCTAssertEqual(turn.body, "The road bends.", "the story isn't told twice")
+        XCTAssertEqual(turn.scene?.scene, "a road at dusk")
+        let stored = try XCTUnwrap(session.latestDMTurn?.text)
+        XCTAssertTrue(stored.hasSuffix("C) Turn back\n[[scene: a road at dusk | cast: kit | place: road]]"), "read again, the choices are heard")
+        let before = try XCTUnwrap(narrator.toldBeforeChoices)
+        XCTAssertEqual(narrator.fed, before + "\n\nA) Walk on\nB) Rest\nC) Turn back")
+        XCTAssertFalse("\(store.messages(for: session.story, chapter: 1))".contains(MissingChoices.tag), "the question isn't kept")
+        session.send("I rest.")
+        await session.turnTask?.value
+        XCTAssertEqual(client.choicesAsked, 1, "a turn with choices is left alone")
+    }
+
+    func testATurnStandsWhenTheChoicesDontCome() async {
+        let client = playing([.text("The road bends.")])
+        let session = makeSession(world: World())
+        session.send("I walk.")
+        await session.turnTask?.value
+        XCTAssertNil(session.error)
+        XCTAssertEqual(client.choicesAsked, 1)
+        XCTAssertEqual(session.latestDMTurn?.parsed?.body, "The road bends.")
+    }
+
+    /// The turn is told: closing the app, leaving the story or stopping can't lose it any more.
+    func testStoppingWhileTheChoicesAreAskedForKeepsTheTurn() async {
+        let client = playing([.text("The road bends.")])
+        client.choices = Self.turnReply
+        let session = makeSession(world: World())
+        client.whileAskedForChoices = {
+            XCTAssertTrue("\(self.store.messages(for: session.story, chapter: 1))".contains("The road bends."), "saved before asking")
+            session.turnTask?.cancel()
+        }
+        session.send("I walk.")
+        await session.turnTask?.value
+        XCTAssertNil(session.error)
+        XCTAssertFalse(session.turnRunning)
+        XCTAssertEqual(session.latestDMTurn?.parsed?.body, "The road bends.")
+        XCTAssertEqual(session.latestDMTurn?.parsed?.options, [])
+    }
+
+    /// Left meanwhile, the story stays quiet, and the turn is there when it's opened again.
+    func testLeavingWhileTheChoicesAreAskedForLandsTheTurnOnReturn() async {
+        let client = playing([.text("The road bends.")])
+        client.choices = Self.turnReply
+        let session = makeSession(world: World())
+        client.whileAskedForChoices = {
+            session.closed = true
+            session.stopAll()
+        }
+        session.send("I walk.")
+        await session.turnTask?.value
+        XCTAssertEqual(session.phase, .idle)
+        XCTAssertEqual(narrator.finished, 0, "nothing is read for a story that was left")
+        let again = reopened(session)
+        XCTAssertEqual(again.latestDMTurn?.parsed?.body, "The road bends.")
+        XCTAssertNil(again.onItsWay)
+        XCTAssertEqual(again.draft, "", "the words went")
+    }
+
+    /// Everyone writes their own move in these rounds.
+    func testNoChoicesAreAskedForWhenTheTableAnswersFreely() async {
+        for mode in [Party.Mode.montage, .plan, .encounter] {
+            let client = playing([.text("The road is long.")])
+            client.choices = Self.turnReply
+            let session = makeSession(world: World())
+            _ = tableWithAJoinedPhone(session)
+            session.updateParty { $0.mode = mode }
+            session.post("The round starts.")
+            await session.turnTask?.value
+            XCTAssertEqual(client.requests.count, 1)
+            XCTAssertEqual(client.choicesAsked, 0)
+        }
+    }
+
+    /// The others left in the middle of such a round: the story goes on as a solo one, with its choices.
+    func testChoicesAreAskedForWhenAGroupModeIsLeftOverInSoloPlay() async {
+        let client = playing([.text("The road is long.")])
+        client.choices = Self.turnReply
+        let session = makeSession(world: World())
+        session.updateParty { $0.mode = .encounter }
+        session.send("I ride.")
+        await session.turnTask?.value
+        XCTAssertEqual(client.choicesAsked, 1)
     }
 
     /// Chapter 1 can end before the DM saved a bible: the last scene is then all the next chapter has.

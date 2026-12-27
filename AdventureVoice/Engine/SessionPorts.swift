@@ -32,6 +32,9 @@ protocol NarratorPort: AnyObject {
     func beginTurn()
     func feed(_ delta: String)
     func finishTurn()
+    /// The turn is told and only its choices may still come: what's there is read to its end, and the choices after
+    /// it, also when the scene line has come by. `finishTurn` still follows.
+    func awaitChoices()
     /// Reads a whole passage (a turn again, an answer, the help).
     func speakAll(_ text: String)
     /// A short spoken message in the system voice ("Sending.").
