@@ -66,13 +66,21 @@ struct VisualEntry: Codable, Identifiable, Hashable {
     var setting: String? = nil
     /// Pictures of what this kind, building style or land looks like (Core/PlateRules.swift), one per role.
     var plates: [Plate]? = nil
+    /// The body traits (BodyFacts.keys) nobody stated: filled in by the app, or an age from a shared file. Nil for
+    /// a character from before the app filled them.
+    var guessed: [String]? = nil
+    /// The storyteller keeps their true age hidden: the look shows only how old they seem.
+    var ageHidden: Bool? = nil
+    /// The story once had them as a child and a correction took that away: no confirmation makes an adult's age count.
+    var wasChild: Bool? = nil
     var id: String { key }
 
     /// How this looks at a moment (Core/Dossier.swift): its anchor with the layers in effect then, and the
     /// reference picture to paint from (a layer's own sheet, or the anchor's). `card` and `clock` age a member
     /// of a kind; `viewer` leaves out an illusion that character sees through.
-    func resolved(at m: StoryMoment, card: KindCard? = nil, clock: StoryClock? = nil, viewer: String? = nil) -> ResolvedLook {
-        DossierRules.resolve(anchor: anchorTraits, layers: layers ?? [], at: m, card: card, born: born, clock: clock, viewer: viewer)
+    func resolved(at m: StoryMoment, card: KindCard? = nil, clock: StoryClock? = nil, viewer: String? = nil,
+                  without: Set<String> = []) -> ResolvedLook {
+        DossierRules.resolve(anchor: anchorTraits, layers: layers ?? [], at: m, card: card, born: born, clock: clock, viewer: viewer, without: without)
     }
 
     /// The anchor as traits: the saved ones, or the whole look as one trait while it's still written as prose.
@@ -87,14 +95,22 @@ struct VisualEntry: Codable, Identifiable, Hashable {
         return layers?.first { $0.id == id }?.sheet ?? (r.replacedBy == nil ? referenceImage : nil)
     }
 
-    /// The shared designs in effect at a moment: a restated look from an older story keeps the designs it had.
+    /// An older story's later looks, oldest first.
+    private var restatedLooks: [LookLayer] { (layers ?? []).filter { $0.paint == .restated }.sorted { $0.start < $1.start } }
+
+    /// The shared designs in effect at a moment. `shares` are the newest look's, so what's put on or taken off shows
+    /// from there on; an earlier look from an older story keeps the designs it had.
     func sharesAt(_ m: StoryMoment) -> [SharedUse] {
-        let restated = (layers ?? []).filter { $0.paint == .restated && $0.applies(at: m) }.max { $0.start < $1.start }
-        if let r = restated, let s = r.shares { return s }
-        if let first = (layers ?? []).filter({ $0.paint == .restated }).min(by: { $0.start < $1.start }), m < first.start,
-           let s = anchorShares { return s }
+        let restated = restatedLooks
+        if let r = restated.last(where: { $0.applies(at: m) }) {
+            return (r.id == restated.last?.id ? shares : r.shares ?? shares) ?? []
+        }
+        if let first = restated.first, m < first.start, let s = anchorShares { return s }
         return shares ?? []
     }
+
+    /// The designs only its earlier looks may show.
+    var earlierShares: [SharedUse] { (anchorShares ?? []) + restatedLooks.dropLast().flatMap { $0.shares ?? [] } }
 }
 
 /// A picture asked for and not in yet, kept with the story until it arrives.
@@ -131,8 +147,11 @@ struct PendingArt: Codable, Hashable, Identifiable {
     var newLook: String? = nil
     /// A plate for the entry `key` (Core/PlateRules.swift) instead of its sheet.
     var plate: Plate.Role? = nil
-    /// How many times this picture was painted again because it had writing in it (TextCheckRules).
-    var textRepaints: Int? = nil
+    /// How many times this picture was painted again because it failed the check (PictureCheckRules).
+    var repaints: Int? = nil
+    /// A mark of the words, art style and pictures a sheet was last painted from (FailedSheets.swift), so a change
+    /// made meanwhile shows.
+    var paintedFrom: String? = nil
     /// A view plate: where it is seen from ("from the north hill"), and the kept scene it is made from ("Keep as
     /// a view"), else it is painted from the place sheet.
     var viewLabel: String? = nil
@@ -203,11 +222,15 @@ struct VisualGuide: Codable, Hashable {
     /// (KindRules), the shared designs after it unless a layer took them off (its own, its kind's, then those it
     /// inherits through the world record's links: a knight of a house wears the house livery), and changes that
     /// sit on top last. Reaction faces leave the designs out (`designs: false`): a sigil there lands on the face.
+    /// `ownSheet`: for their own reference sheet from words, the only picture whose words name a known adult's chest.
+    /// `fromPhoto`: a photo shows the body, so what the app guessed about it stays out. A character's weight always
+    /// does: the build says what a picture needs.
     func pictureLook(_ e: VisualEntry, at m: StoryMoment? = nil, world: World? = nil, designs: Bool = true,
-                     viewer: String? = nil) -> String {
+                     viewer: String? = nil, ownSheet: Bool = false, fromPhoto: Bool = false) -> String {
         let k = kind(of: e)
-        let r = resolved(e, at: m, viewer: viewer)
-        let own = e.kind == KindRules.kind ? KindRules.ownSheetLook(r.look, kindName: e.name) : r.look   // the kind's own sheet
+        let r = resolved(e, at: m, viewer: viewer, without: Set(fromPhoto ? e.guessed ?? [] : []).union(e.kind == "character" ? ["weight"] : []))
+        let own = e.kind == KindRules.kind ? KindRules.ownSheetLook(r.look, kindName: e.name)   // the kind's own sheet
+            : e.kind == "character" ? BodyFacts.spoken(BodyFacts.unweighed(r.look)) : r.look
         let withKind = r.replacedBy == nil ? (k.map { KindRules.look(own, kindName: $0.name, kindLook: $0.look) } ?? own) : own
         var lines: [String] = []
         if designs, r.showsDesigns {
@@ -222,14 +245,29 @@ struct VisualGuide: Codable, Hashable {
         } else {
             lines = [withKind]
         }
-        return DossierRules.pictureText(ResolvedLook(look: lines[0], onTop: r.onTop, showsDesigns: false), designs: [])
+        if ownSheet, !fromPhoto, let chest = r.chest.flatMap({ BodyFacts.chestWords([$0]) }),
+           AdultLooks.isKnownAdult(person(e, look: withKind, at: m)) {
+            lines[0] += (lines[0].hasSuffix(".") ? " " : ". ") + chest
+        }
+        let text = DossierRules.pictureText(ResolvedLook(look: lines[0], onTop: r.onTop, showsDesigns: false), designs: [])
+        return e.kind == "character" && !AdultLooks.isKnownAdult(person(e, look: withKind, at: m)) ? BodyFacts.plain(text) : text
+    }
+
+    /// What the story knows of a character at a moment, for AdultLooks. An age only a change gives, to someone first
+    /// met without one, counts as guessed too.
+    func person(_ e: VisualEntry, look: String, at m: StoryMoment?) -> AdultLooks.Person {
+        let first = resolved(e, at: nil).look
+        let known = e.born != nil || AdultLooks.ageIsKnown(.init(key: e.key, look: first, voice: e.voice))
+        // As first met, someone has the age of that moment: a year of birth counts for their own sheet too.
+        return .init(key: e.key, look: look, voice: e.voice, age: resolved(e, at: m ?? e.firstMet ?? StoryMoment(chapter: 1)).age,
+                     ageGuessed: e.ageHidden == true || e.wasChild == true || e.guessed?.contains("age") == true || !known)
     }
 
     /// An entry's dossier resolved at a moment, aged by its kind's life stages on the story clock. Nil moment:
     /// the anchor as first met.
-    func resolved(_ e: VisualEntry, at m: StoryMoment?, viewer: String? = nil) -> ResolvedLook {
-        guard let m else { return DossierRules.resolve(anchor: e.anchorTraits, layers: [], at: e.firstMet ?? StoryMoment(chapter: 1)) }
-        return e.resolved(at: m, card: kind(of: e)?.card, clock: clock, viewer: viewer)
+    func resolved(_ e: VisualEntry, at m: StoryMoment?, viewer: String? = nil, without: Set<String> = []) -> ResolvedLook {
+        guard let m else { return DossierRules.resolve(anchor: e.anchorTraits, layers: [], at: e.firstMet ?? StoryMoment(chapter: 1), without: without) }
+        return e.resolved(at: m, card: kind(of: e)?.card, clock: clock, viewer: viewer, without: without)
     }
 
     /// The designs an entry takes on through the world record (what it serves, belongs to or rules), each form
@@ -257,13 +295,29 @@ struct VisualGuide: Codable, Hashable {
 
     /// Whether an entry shows a design, itself or through its kind, in any of its looks.
     func shows(_ e: VisualEntry, design key: String) -> Bool {
-        let all = (e.shares ?? []) + (e.anchorShares ?? []) + (e.layers ?? []).flatMap { $0.shares ?? [] } + (kind(of: e)?.shares ?? [])
-        return all.contains { $0.key == key }
+        ((e.shares ?? []) + e.earlierShares + (kind(of: e)?.shares ?? [])).contains { $0.key == key }
     }
 
     /// The entries that show a design.
     func users(of key: String) -> [VisualEntry] {
         entries.filter { $0.key != key && shows($0, design: key) }
+    }
+
+    /// The designs a name's page lists: what its look shows (its kind's first), then what its world entry flies,
+    /// wears or is built in. Each once, and only those among the looks the reader may see.
+    func pageDesigns(look: VisualEntry?, entry: WorldEntry?, among visible: [VisualEntry]) -> [VisualEntry] {
+        var keys = look.map { designUses($0).map(\.design.key) } ?? []
+        for l in entry?.links ?? [] where l.rel.isDesign && !l.isPrivate && !keys.contains(l.to) { keys.append(l.to) }
+        return keys.compactMap { key in visible.first { $0.key == key && $0.kind == SharedDesignRules.kind } }
+    }
+
+    /// The designs nothing shows now, neither a look nor a world entry. One that only something hidden shows isn't
+    /// among them: listing it would give the hidden thing away.
+    func looseDesigns(in world: World, among visible: [VisualEntry]) -> [VisualEntry] {
+        let holding = world.entries.filter { !$0.isRetired || !($0.common || $0.tableKnows) }
+        let linked = Set(holding.flatMap(\.links).filter(\.rel.isDesign).map(\.to))
+        let shown = Set(entries.flatMap { designUses($0).map(\.design.key) })
+        return visible.filter { $0.kind == SharedDesignRules.kind && !linked.contains($0.key) && !shown.contains($0.key) }
     }
 }
 
@@ -300,7 +354,17 @@ final class StoryStore {
             .appendingPathComponent("Stories", isDirectory: true)
         try? fm.createDirectory(at: self.root, withIntermediateDirectories: true)
         checkFormat()
+        finishInstalls()
     }
+
+    /// The same stories, only to be looked at: a file that can't be read stays where it is, for the story that owns it
+    /// to find.
+    init(lookingAt other: StoryStore) {
+        root = other.root
+        onlyLooks = true
+    }
+
+    private var onlyLooks = false
 
     // MARK: Save format and problems
 
@@ -340,6 +404,7 @@ final class StoryStore {
     /// A file that couldn't be read is kept beside the original as name.bad-<time>, so a fresh save
     /// doesn't overwrite it and it can still be recovered.
     func setAside(_ url: URL, copy: Bool = false) {
+        guard !onlyLooks else { return }
         let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
         let bad = url.deletingLastPathComponent().appendingPathComponent(url.lastPathComponent + ".bad-" + stamp)
         do {
@@ -400,11 +465,9 @@ final class StoryStore {
         try? fm.createDirectory(at: dir(s).appendingPathComponent("bible-history"), withIntermediateDirectories: true)
         save(s)
         saveBible(bible, for: s)
-        // A new story in a universe inherits the universe's art style and established looks: a shared universe's
-        // seed at the chosen era, planted with its base (Engine/StoryPlanting.swift), or else the looks of a story already in it.
-        if let universe, !plant(universe, in: s, era: era), let sibling = stories(in: universe).first(where: { $0.id != s.id && !visualGuide(for: $0).entries.isEmpty }) {
-            saveVisualGuide(visualGuide(for: sibling), for: s)
-        }
+        // A new story in a universe begins with the universe's seed at the chosen era: its world, looks, voices and
+        // pictures (Engine/StoryPlanting.swift). Without a seed it has the universe's notes only.
+        if let universe { plant(universe, in: s, era: era) }
         return s
     }
 
@@ -427,7 +490,8 @@ final class StoryStore {
 
     func universes() -> [UniverseMeta] {
         let dirs = (try? fm.contentsOfDirectory(at: universeRoot, includingPropertiesForKeys: nil)) ?? []
-        return dirs.compactMap { read(UniverseMeta.self, $0.appendingPathComponent("universe.json")) }
+        return dirs.filter { !$0.lastPathComponent.hasPrefix(".") }      // one still being installed
+            .compactMap { read(UniverseMeta.self, $0.appendingPathComponent("universe.json")) }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
@@ -450,9 +514,16 @@ final class StoryStore {
         write(u, dir(u).appendingPathComponent("universe.json"))
     }
 
-    /// Deletes the universe's shared bible. Its stories are kept and become standalone.
+    /// Deletes the universe. Its stories are kept and become standalone, with their looks and pictures; what they noted
+    /// down to take its updates goes.
     func delete(_ u: UniverseMeta) {
-        for var s in stories(in: u) { s.universeID = nil; save(s, played: false) }
+        for var s in stories() {
+            // A story moved away since still has what this universe gave it, and one moved here has another's.
+            if (savedPlanting(for: s)?.universe ?? s.universeID) == u.id { forgetPlanting(for: s) }
+            guard s.universeID == u.id else { continue }
+            s.universeID = nil
+            save(s, played: false)
+        }
         try? fm.removeItem(at: dir(u))
     }
 
@@ -475,9 +546,9 @@ final class StoryStore {
     /// What the DM sees about a universe: its bible plus spoiler-free summaries of its other stories.
     func universeContext(for story: StoryMeta) -> String? {
         guard let u = universe(story.universeID) else { return nil }
-        let bible = universeBible(u).trimmingCharacters(in: .whitespacesAndNewlines)
+        let bible = universeNotes(u, for: story).trimmingCharacters(in: .whitespacesAndNewlines)
         var text = "# Universe: \(u.name)\n\n"
-        if let rule = libraryInfo(for: u)?.manifest.ceiling?.dmRule { text += "**Limit for this universe:** \(rule)\n\n" }
+        if let rule = ceiling(of: u)?.dmRule { text += "**Limit for this universe:** \(rule)\n\n" }
         text += bible.isEmpty ? "(The universe bible is empty: this is a new universe. Build it during session zero.)" : bible
         // The bible covers all of the universe's history; the story stands at one point of it.
         let timeline = timeline(for: u)
@@ -730,14 +801,19 @@ final class StoryStore {
     }
 
     func store<T: Encodable>(_ value: T, _ url: URL) {
-        let e = JSONEncoder(); e.dateEncodingStrategy = .iso8601
-        e.outputFormatting = [.sortedKeys]
         do {
             try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try e.encode(value).write(to: url, options: .atomic)
+            try keep(value, url)
         } catch {
             report("Couldn't save \(url.lastPathComponent): \(error.localizedDescription)")
         }
+    }
+
+    /// The same for something made of several files, which is complete or isn't there: the caller hears of a failure.
+    func keep<T: Encodable>(_ value: T, _ url: URL) throws {
+        let e = JSONEncoder(); e.dateEncodingStrategy = .iso8601
+        e.outputFormatting = [.sortedKeys]
+        try e.encode(value).write(to: url, options: .atomic)
     }
 }
 

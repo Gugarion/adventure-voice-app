@@ -10,11 +10,14 @@ With a token (from --token or the ADVENTURE_HELPER_TOKEN environment variable), 
 the X-Adventure-Token header. Type the same token in the app's Settings. Without one, the helper answers anyone who can reach it.
 
 Endpoints (listens on 127.0.0.1; put it behind `tailscale serve` so only your tailnet reaches it):
-    GET  /status            -> {"comfy": "stopped|starting|running", "idle_minutes": N}
+    GET  /status            -> {"comfy": "stopped|starting|running", "idle_minutes": N, "checker": "ready|no ollama|no model"}
     POST /start?what=comfy  -> starts ComfyUI if needed; returns status at once
     POST /stop?what=comfy   -> stops it now
     GET  /pictures          -> recent app pictures in ComfyUI's output folder, newest first
     GET  /picture?name=...  -> one of those pictures (PNG)
+    POST /check?tag=...     -> looks at the character sheet with that tag for faults (checker.py); also takes sex, ears and
+                               ranged, what the sheet was asked to show. Answers like GET, at once
+    GET  /check?tag=...     -> {"state": "waiting|checking|done|unchecked", "faults": [...]}
     POST /debug/picture     -> a picture the phone painted, with its prompt and references (JSON, the app's
                                debug mirror); saved in --debug-dir/<story>/ as <UTC time>_<tag>.png/.json
     POST /debug/story?id=..&title=..  -> one story's backup (JSON); saved as <story>/story_<UTC time>.json
@@ -24,12 +27,15 @@ import base64
 import hmac
 import json
 import os
+import socket
 import subprocess
 import threading
 import time
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
+
+from checker import SheetChecker
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEBUG_LIMIT = 60 * 1024 * 1024      # largest mirrored picture taken (a picture and its references)
@@ -173,6 +179,21 @@ def comfy_busy(port):
         return None
 
 
+def painter_busy(port):
+    """The same for who wants the graphics card: a ComfyUI too busy to answer counts as busy, and None means that it
+    isn't running."""
+    busy = comfy_busy(port)
+    if busy is not None:
+        return busy
+    try:
+        socket.create_connection(("127.0.0.1", port), timeout=10).close()
+        return True
+    except ConnectionRefusedError:
+        return None
+    except OSError:
+        return True
+
+
 def newest_job(port):
     """The last finished job as (id, when it finished or None); (None, None) when the history is empty."""
     for job_id, job in comfy_json(port, "/history?max_items=1").items():
@@ -263,6 +284,7 @@ def main():
     ap.add_argument("--reserve-vram", default="3",
                     help="GB of video memory ComfyUI leaves free; without it a 12 GB card overfills, spills into "
                          "system memory, and a sheet takes minutes where it took under one")
+    ap.add_argument("--ollama", default=None, help="the ollama program, for checking character sheets (default: the one on the PATH)")
     ap.add_argument("--token", default=os.environ.get("ADVENTURE_HELPER_TOKEN", ""),
                     help="shared secret the app must send in the X-Adventure-Token header")
     a = ap.parse_args()
@@ -276,6 +298,9 @@ def main():
                      "--reserve-vram", str(a.reserve_vram)],
                     a.comfy_dir, a.comfy_port, "/system_stats", os.path.join(a.log_dir, "comfy.log"))
     services = {"comfy": comfy}
+    out_dir = os.path.join(a.comfy_dir, "ComfyUI", "output")
+    checker = SheetChecker(py_embedded, out_dir, a.picture_prefix, a.log_dir, busy=lambda: painter_busy(a.comfy_port),
+                           free=lambda: free_memory(a.comfy_port), ollama=a.ollama)
 
     watch = IdleWatch(comfy, a.idle_minutes * 60)
 
@@ -301,7 +326,13 @@ def main():
         def status(self):
             idle = {n: round((time.time() - s.last_used) / 60, 1) for n, s in services.items()}
             return {"comfy": comfy.state(), "idle_minutes": idle,
-                    "stops_after_minutes": a.idle_minutes}
+                    "stops_after_minutes": a.idle_minutes, "checker": checker.state()}
+
+        def query(self):
+            return {k: v[0] for k, v in parse_qs(urlsplit(self.path).query).items()}
+
+        def checked(self, answer):
+            return self.reply(200, answer) if answer else self.reply(404, {"error": "no such sheet"})
 
         def targets(self):
             what = parse_qs(urlsplit(self.path).query).get("what", ["all"])[0]
@@ -323,7 +354,8 @@ def main():
                 return
             if path == "/status":
                 return self.reply(200, self.status())
-            out_dir = os.path.join(a.comfy_dir, "ComfyUI", "output")
+            if path == "/check":
+                return self.checked(checker.answer(self.query().get("tag", "")))
             if path == "/pictures":
                 # Recent app pictures, newest first, even after ComfyUI restarted and forgot its history.
                 files = [f for f in os.listdir(out_dir) if f.startswith(a.picture_prefix) and f.lower().endswith(".png")] if os.path.isdir(out_dir) else []
@@ -349,6 +381,9 @@ def main():
                 return
             if path in ("/debug/picture", "/debug/story"):
                 return self.debug(path)
+            if path == "/check":
+                q = self.query()
+                return self.checked(checker.ask(q.pop("tag", ""), q))
             ts = self.targets()
             if ts is None or path not in ("/start", "/stop", "/touch"):
                 return self.reply(404, {"error": "use /start, /stop or /touch with what=comfy|all"})

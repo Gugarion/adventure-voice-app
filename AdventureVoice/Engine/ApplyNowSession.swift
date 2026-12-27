@@ -114,7 +114,7 @@ extension GameSession {
     /// that now has shared options opens one. Reactions on options that are gone are dropped.
     func choicesReplaced(by turnID: UUID) {
         if let c = party.choice, let turn = latestDMTurn, c.turn == turn.id {
-            if let parsed = turn.parsed, parsed.options.count == 3, parsed.playerOptions.isEmpty {
+            if let parsed = turn.parsed, !parsed.options.isEmpty, parsed.playerOptions.isEmpty {
                 updateParty { $0.choice = c.replacingDMOptions(parsed.options) }
             } else {
                 choiceTimer?.cancel()

@@ -129,7 +129,7 @@ enum SpeechLines {
         var text: String
         var start: Int               // where its text begins in the turn, in UTF-16 units
         var speaker: String?         // nil: narration
-        var showsSpeaker = false     // the first of the speaker's lines in a row
+        var showsSpeaker = false     // the first of their lines since someone else spoke
     }
 
     /// Narration this short between two lines of one speaker stays with them.
@@ -154,11 +154,13 @@ enum SpeechLines {
             at = end + 1
         }
         var out: [Block] = []
+        var speaking: String?           // narration between two lines of one person doesn't start them anew
         for s in spans {
             let r = trimmed(s.range, ns)
             guard r.length > 0 else { continue }
             out.append(Block(id: out.count, text: ns.substring(with: r), start: r.location, speaker: s.speaker,
-                             showsSpeaker: s.speaker != nil && out.last?.speaker != s.speaker))
+                             showsSpeaker: s.speaker != nil && s.speaker != speaking))
+            speaking = s.speaker ?? speaking
         }
         return out
     }

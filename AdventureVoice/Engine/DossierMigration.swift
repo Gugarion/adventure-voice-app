@@ -38,7 +38,7 @@ enum DossierMigration {
             var l = LookLayer(id: DossierRules.uniqueID(DossierRules.slug(why), in: layers), label: why, type: .other,
                               start: StoryMoment(chapter: era.from), lasts: .permanent, paint: .restated, text: era.look)
             l.sheet = era.ref
-            l.shares = era.shares
+            if i < later.count - 1 { l.shares = era.shares }      // the newest look's designs stay the entry's own
             layers.append(l)
         }
         out.layers = layers

@@ -59,6 +59,7 @@ extension StoryStore {
             let changed = (try? folder.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
             if changed < monthAgo { remove(folder) }
         }
+        TablePictures.forget()
         return freed
     }
 }

@@ -19,12 +19,6 @@ extension GameSession {
         Dictionary(visualGuide.entries.compactMap { e in e.referenceImage.map { (e.key, $0) } }, uniquingKeysWith: { a, _ in a })
     }
 
-    /// The host's own character, by the id known-by lists use: the host's seat, or the story's main character.
-    var hostCharacterID: String? {
-        if let p = party.player(party.hostID) { return WorldWire.characterID(key: p.characterKey, name: p.character) }
-        return mainCharacter.flatMap { WorldWire.characterID(key: $0.key, name: $0.name) }
-    }
-
     /// Every way the DM may name a player character in a known-by list (name, character name, key), folded, to
     /// the id that character goes by.
     var worldCharacterIDs: [String: String] {
@@ -47,12 +41,6 @@ extension GameSession {
         return WorldWire.cards(world, for: reader, openWorld: openWorld, pictures: guidePictures)
     }
 
-    /// The cards for this phone's own screens (Story so far, the story's links): the host's character's view.
-    var hostWorldCards: [WorldCard] {
-        let reader: WorldWire.Reader = hostCharacterID.map { .player(character: $0) } ?? .table
-        return WorldWire.cards(world, for: reader, openWorld: openWorld, pictures: guidePictures)
-    }
-
     /// Names in the story text that open an entry on this phone.
     var worldLinks: [NameLink] { WorldWire.nameLinks(hostWorldCards) }
 
@@ -65,6 +53,24 @@ extension GameSession {
             .filter { $0.kind != .design }
     }
 
+    /// Whether two or more players play from this phone, passing it around.
+    var isPassedAround: Bool { party.players.filter { playsHere($0.id) }.count > 1 }
+
+    /// What a name's page takes its status word, ties and pictures from, given the host's own view (`hostWorldView`,
+    /// built once by the caller: it's the costly part): that view, or, on a phone that's passed around, only what the
+    /// whole table knows. The host's unlocks never reach that one.
+    func pageView(_ own: [WorldRules.Seen]) -> [WorldRules.Seen] {
+        guard isPassedAround else { return own }
+        return WorldRules.view(world, for: .host(character: nil, spoilers: []), openWorld: openWorld).filter { $0.kind != .design }
+    }
+
+    /// The pictures a look is in, for its page: none for a look whoever holds this phone may not see. `view` is the
+    /// page's (`pageView`).
+    func seenIn(_ key: String, in view: [WorldRules.Seen]) -> [ChapterPages.SeenIn] {
+        guard looks(in: view).contains(where: { $0.key == key }) else { return [] }
+        return ChapterPages.seenIn(key, chapter: story.chapter, pictures: illustrations, maySee: maySee)
+    }
+
     /// Entries the host can't see yet: listed only as there, with the name only once the story showed it.
     var hiddenFromHost: [WorldEntry] { unseenByHost.filter { !$0.isRetired } }
 
@@ -75,22 +81,11 @@ extension GameSession {
     }
 
     /// The visual guide's looks the host may see (Codex.visibleLooks): the lists, pages and menus use only these.
-    var hostLooks: [VisualEntry] {
-        let seen = hostWorldView                    // built once: it's the costly part
-        return looks(shown: Set(seen.map(\.id)), withheld: withheldNames(shown: seen.flatMap { [$0.name] + $0.aliases }))
-    }
+    var hostLooks: [VisualEntry] { looks(in: hostWorldView) }
 
-    /// The names a reader of these cards mustn't come across. The players' own characters sit at the table, so
-    /// everyone knows theirs.
-    func withheldNames(for cards: [WorldCard]) -> Set<String> {
-        withheldNames(shown: cards.flatMap { [$0.name] + ($0.aliases ?? []) })
-    }
-
-    func withheldNames(shown: [String]) -> Set<String> {
-        var known = shown
-        for p in party.players { known += [p.name, p.character] }
-        if let m = mainCharacter { known.append(m.name) }
-        return WorldRules.withheldNames(world, shown: known)
+    /// The looks someone with this view of the world may see.
+    func looks(in view: [WorldRules.Seen]) -> [VisualEntry] {
+        looks(shown: Set(view.map(\.id)), withheld: withheldNames(shown: view.flatMap { [$0.name] + $0.aliases }))
     }
 
     /// Whether the story has let this character speak, in any of these texts as the DM wrote them ({key} or
@@ -103,19 +98,6 @@ extension GameSession {
                 return part[..<end].trimmingCharacters(in: .whitespaces).lowercased() == key
             }
         }
-    }
-
-    /// The looks a reader of these cards may know of: none of an entry the cards leave out, except the players' own
-    /// characters, whom the whole table sees.
-    func looks(for cards: [WorldCard]) -> [VisualEntry] {
-        looks(shown: Set(cards.map(\.id)), withheld: withheldNames(for: cards))
-    }
-
-    func looks(shown: Set<String>, withheld: Set<String>) -> [VisualEntry] {
-        let hidden = world.entries.filter { $0.kind != .design && !shown.contains($0.id) }
-        let own = Set(party.players.compactMap { NamePages.look(of: $0, in: visualGuide.entries)?.key } + [mainCharacter?.key].compactMap { $0 })
-        let visible = Set(Codex.visibleLooks(visualGuide.entries, hidden: hidden, withheld: withheld).map(\.key))
-        return visualGuide.entries.filter { visible.contains($0.key) || own.contains($0.key) }
     }
 
     /// "Reveal to me (spoiler)": the host chose to see one entry in full, secret included. Only on this phone.
@@ -148,13 +130,30 @@ extension GameSession {
     /// The visual guide's designs as design entries of the world, and the design links of entries both know
     /// (WorldRules.syncDesigns), so a house's sigil reaches its knights in pictures. Run whenever either changes.
     func syncWorldDesigns() {
-        let designs = visualGuide.entries.filter { $0.kind == SharedDesignRules.kind }
-            .map { WorldRules.GuideDesign(key: $0.key, name: $0.name, form: $0.form) }
-        let uses = visualGuide.entries.compactMap { e in e.shares.map { (key: e.key, shares: $0) } }
-        let w = WorldRules.syncDesigns(designs, uses: uses, in: world)
+        let w = designsSynced(world)
         guard w != world else { return }
         world = w
         store.saveWorld(w, for: story)
+    }
+
+    func designsSynced(_ world: World) -> World {
+        let designs = visualGuide.entries.filter { $0.kind == SharedDesignRules.kind }
+            .map { WorldRules.GuideDesign(key: $0.key, name: $0.name, form: $0.form) }
+        let uses = visualGuide.entries.compactMap { e in e.shares.map { (key: e.key, shares: $0) } }
+        return WorldRules.syncDesigns(designs, uses: uses, in: world)
+    }
+
+    /// Changes which designs the world's entries show. Everyone who is painted differently because of it (a house's
+    /// knights, but not one with a sigil of their own) gets their painted sheet again.
+    func changeWorldDesigns(_ change: (World) -> World) {
+        let before = world, after = change(world)
+        guard after != before else { return }
+        world = after
+        store.saveWorld(after, for: story)
+        let guide = visualGuide
+        paintSheetsAgain(guide.entries.filter {
+            $0.sheet == true && guide.pictureLook($0, world: before) != guide.pictureLook($0, world: after)
+        })
     }
 
     /// A name a player looked up (Ask the DM's look-up), answered from what that player has seen: a new entry.

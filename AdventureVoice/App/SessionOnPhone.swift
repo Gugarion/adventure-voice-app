@@ -19,20 +19,47 @@ extension GameSession {
     var phoneCloud: CloudHost { cloud as! CloudHost }
     var phoneSettings: AppSettings { settings as! AppSettings }
 
-    /// Between turns, locks the Qwen3 voices this story uses that aren't locked yet (see VoiceAnchors),
-    /// so their next lines already sound like they always will.
-    func prepareLockedVoices() {
-        guard appPresence() != .background else { return }   // no GPU in the background
-        guard VoiceAnchors.enabled, let q = settings.ttsRepos[.qwen3], let c = settings.ttsRepos[.custom],
-              TTSHost.wasDownloaded(q), !TTSHost.isDisabled(.qwen3), !TTSHost.isDisabled(.custom) else { return }
-        var sources = voices.values.filter { $0.engine == .qwen3 }
-        if narratorProfile.engine == .qwen3 { sources.append(narratorProfile) }
-        let todo = sources.filter { !VoiceAnchors.exists($0) }
-        guard !todo.isEmpty else { return }
-        Task {
-            let made = await TTSHost.shared.ensureAnchors(todo, qwenRepo: q, cloneRepo: c)
-            if made > 0 { notice = made == 1 ? "Made a steady Qwen3 voice so it sounds the same every line." : "Made \(made) steady Qwen3 voices so they sound the same every line." }
+    /// The next voice this story needs made: a Qwen3 voice to lock (see VoiceAnchors), so its next lines already
+    /// sound like they always will, or a character's own voice to design. Never one that needs a download first.
+    fileprivate func nextVoiceJob() -> VoiceJob? {
+        if voiceBeingMade != nil { voiceBeingMade = nil }
+        guard !closed, ThisPhone.mayRun(.neuralVoices), !TTSHost.isDisabled(.custom),
+              let speaks = settings.ttsRepos[.custom], TTSHost.wasDownloaded(speaks) else { return nil }
+        if VoiceAnchors.enabled, let q = settings.ttsRepos[.qwen3], TTSHost.wasDownloaded(q), !TTSHost.isDisabled(.qwen3),
+           let source = (Array(voices.values) + [narratorProfile]).first(where: { $0.engine == .qwen3 && !$0.voice.isEmpty && !VoiceAnchors.exists($0) && !VoiceAnchors.failed.contains(VoiceAnchors.key($0)) }) {
+            return .lock(source)
         }
+        guard !TTSHost.isDisabled(.design), VoiceMakerDownload.missing.isEmpty else { return nil }
+        while let v = nextVoiceToDesign() {
+            guard CustomVoices.voice(v.id.uuidString) != nil else { return .design(v) }
+            voiceMade(v)            // saved just before the app closed
+            if stillNeeds(v) { return nil }
+        }
+        return nil
+    }
+
+    /// What came of a job. False stops the work until the next time.
+    fileprivate func finished(_ job: VoiceJob, _ audio: TTSHost.Audio?) -> Bool {
+        switch job {
+        case .lock(let source):
+            guard VoiceAnchors.exists(source) else {
+                VoiceAnchors.failed.insert(VoiceAnchors.key(source))
+                return true
+            }
+            notice = "Made a steady Qwen3 voice so it sounds the same every line."
+        case .design(let v):
+            guard stillNeeds(v) else { return true }
+            guard let audio, VoicePitch.clipFits(audio.samples, sampleRate: audio.sampleRate, text: VoiceAnchors.line,
+                                                             asked: v.description, facts: v.facts) else {
+                voiceCameOutWrong(v)
+                return true
+            }
+            let voice = CustomVoice(id: v.id, name: v.name, kind: .designed, description: v.isOpen ? v.description : "", transcript: VoiceAnchors.line,
+                                    female: v.facts.sex.map { $0 == .female }, madeFor: story.id)
+            guard (try? CustomVoices.save(voice, samples: audio.samples, sampleRate: audio.sampleRate)) != nil else { return false }
+            voiceMade(v)
+        }
+        return true
     }
 }
 
@@ -40,6 +67,7 @@ extension GameSession {
 @MainActor
 final class PhonePlatform: PlatformPort {
     private weak var session: GameSession?
+    private var makingVoices: Task<Void, Never>?
 
     /// Whether the app is in front, and a call when it comes back.
     func attach(_ session: GameSession) {
@@ -82,7 +110,36 @@ final class PhonePlatform: PlatformPort {
 
     func refreshTableActivity() { session?.refreshTableActivity() }
     func resumeCloud() { session?.resumeCloud() }
-    func prepareLockedVoices() { session?.prepareLockedVoices() }
+
+    func makeVoices() {
+        guard makingVoices == nil, let session, session.nextVoiceJob() != nil else { return }
+        let repos = session.settings.ttsRepos
+        makingVoices = Task { [weak self, weak session] in
+            let problem = await TTSHost.shared.makeVoices(
+                repos: repos, isQuiet: { [weak session] in session?.isQuiet ?? false },
+                next: { [weak session] in session?.nextVoiceJob() },
+                starts: { [weak session] job in
+                    guard !Task.isCancelled, case .design(let v) = job else { return }
+                    session?.voiceBeingMade = v.key
+                },
+                made: { [weak session] job, audio in session?.finished(job, audio) ?? false })
+            guard !Task.isCancelled else { return }     // stopped: the next one may already be at work
+            self?.makingVoices = nil
+            guard let session else { return }
+            if session.voiceBeingMade != nil { session.voiceBeingMade = nil }
+            // Said only to a player who asked; otherwise it's simply tried again later.
+            if let problem, !session.voiceRequests.isEmpty {
+                session.voiceRequests = []
+                session.notice = problem
+            }
+        }
+    }
+
+    func stopMakingVoices() {
+        makingVoices?.cancel()
+        makingVoices = nil
+        if session?.voiceBeingMade != nil { session?.voiceBeingMade = nil }
+    }
 }
 
 /// The phone's picture engines and painting queue (App/ArtQueue.swift, SheetFixes.swift, CharacterPhotos.swift).
@@ -118,8 +175,8 @@ final class PhoneHook {
 // MARK: The phone's objects behind the ports
 
 extension Narrator: NarratorPort {
-    func cast(key: String, description: String, engine: TTSEngine, avoid: Set<String>) -> VoiceProfile {
-        VoiceCatalog.cast(key: key, description: description, engine: engine, avoid: avoid)
+    func cast(key: String, look: String, description: String, engine: TTSEngine, avoid: Set<String>) -> VoiceProfile {
+        VoiceCatalog.cast(key: key, look: look, description: description, engine: engine, avoid: avoid)
     }
 }
 

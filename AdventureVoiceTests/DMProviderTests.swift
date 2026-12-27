@@ -340,7 +340,7 @@ final class DMProviderTests: XCTestCase {
     func preview(_ text: String, profile: VoiceProfile) {}
     func prepareInBackground(_ engine: TTSEngine, repo: String) {}
     func stop() {}
-    func cast(key: String, description: String, engine: TTSEngine, avoid: Set<String>) -> VoiceProfile { VoiceProfile(engine: engine, voice: key) }
+    func cast(key: String, look: String, description: String, engine: TTSEngine, avoid: Set<String>) -> VoiceProfile { VoiceProfile(engine: engine, voice: key) }
 }
 
 @MainActor private final class QuietListener: ListenerPort {
@@ -396,7 +396,8 @@ final class DMProviderTests: XCTestCase {
     func playListenTone() {}
     func refreshTableActivity() {}
     func resumeCloud() {}
-    func prepareLockedVoices() {}
+    func makeVoices() {}
+    func stopMakingVoices() {}
 }
 
 @MainActor private final class QuietPictures: PicturesPort {

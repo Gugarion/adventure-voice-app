@@ -25,7 +25,7 @@ final class NotesSectionsTests: XCTestCase {
 
     ## Current state
     Party:
-    - Wren holds the lantern.
+    - Lark holds the lantern.
 
     ## 8. DM Vault (spoilers)
     - The fog is alive.
@@ -105,7 +105,7 @@ final class NotesSectionsTests: XCTestCase {
 
     func testHeadingsWithoutMarksCountOnlyInNotesWithoutMarks() {
         XCTAssertFalse(names(modern).contains("Party"))
-        XCTAssertEqual(names("Premise:\nFog.\nParty:\nWren.\n"), ["Premise", "Party"])
+        XCTAssertEqual(names("Premise:\nFog.\nParty:\nLark.\n"), ["Premise", "Party"])
         // A heading inside the Vault doesn't change how the rest is read.
         XCTAssertEqual(names("**Premise**\nFog.\n**Cast**\nKit.\n## DM Vault\n### Twist\nThe bell.\n"), ["Premise", "Cast", "DM Vault"])
         XCTAssertEqual(names("## Cast\n#3 twist\nKit.\n"), ["Cast"])
@@ -171,7 +171,7 @@ final class NotesSectionsTests: XCTestCase {
         XCTAssertTrue(refusal([Edit(name: "Cast", text: "x"), Edit(name: "## cast", text: "y")], into: modern).contains("twice"))
         let two = "## Cast\nKit.\n## Cast\nOrla.\n"
         XCTAssertTrue(refusal([Edit(name: "Cast", text: "x")], into: two).contains("Use \"Cast (1)\" or \"Cast (2)\"."))
-        XCTAssertEqual(saved([Edit(name: "Cast (2)", text: "Wren.")], into: two), "## Cast\nKit.\n## Cast\nWren.\n")
+        XCTAssertEqual(saved([Edit(name: "Cast (2)", text: "Lark.")], into: two), "## Cast\nKit.\n## Cast\nLark.\n")
     }
 
     func testAnotherBracketIsAnotherSection() {
@@ -179,7 +179,7 @@ final class NotesSectionsTests: XCTestCase {
         XCTAssertTrue(refusal([Edit(name: "Cast (villains)", text: "Orla.")], into: notes).contains("There is no section"))
         XCTAssertEqual(saved([Edit(name: "Cast (villains)", text: "Orla.", isNew: true)], into: notes),
                        "## Cast (allies)\nKit.\n\n## Cast (villains)\nOrla.\n")
-        XCTAssertEqual(saved([Edit(name: "Cast", text: "Wren.")], into: notes), "## Cast (allies)\nWren.\n")
+        XCTAssertEqual(saved([Edit(name: "Cast", text: "Lark.")], into: notes), "## Cast (allies)\nLark.\n")
         XCTAssertTrue(refusal([Edit(name: "Cast (villains)", text: "Orla.")], into: "## Cast\nKit.\n").contains("There is no section"))
         XCTAssertEqual(names(saved([Edit(name: "Cast (allies)", text: "Kit."), Edit(name: "Cast (villains)", text: "Orla.")], into: "")),
                        ["Cast (allies)", "Cast (villains)"])
@@ -189,7 +189,7 @@ final class NotesSectionsTests: XCTestCase {
 
     func testAHeadingTheAppDoesNotKnowIsNotDroppedSilently() {
         let notes = "**Cast**\nKit.\n**Relationships**\nKit owes Orla.\n**DM Vault**\nThe bell.\n"
-        XCTAssertTrue(refusal([Edit(name: "Cast", text: "Kit and Wren.")], into: notes).contains("also holds \"Relationships\""))
+        XCTAssertTrue(refusal([Edit(name: "Cast", text: "Kit and Lark.")], into: notes).contains("also holds \"Relationships\""))
         XCTAssertTrue(saved([Edit(name: "Cast", text: "Kit.\n### Relationships\nPaid.")], into: notes).contains("**Relationships**\nPaid."))
         XCTAssertFalse(saved([Edit(name: "Cast", text: "Kit.", shorter: true)], into: notes).contains("Relationships"))
         let numbered = "1. Cast\nKit.\n2. Relationships\nKit owes Orla.\n3. DM Vault\nThe bell.\n"
@@ -201,11 +201,11 @@ final class NotesSectionsTests: XCTestCase {
             .contains("also holds \"Magic\""))
         // A list in numbered notes can change freely, and so can the words after a label.
         _ = saved([Edit(name: "Open threads", text: "1. Pay the ferry")], into: "6. Open threads\n1. Find Orla\n2. Pay the ferry\n7. Chapter log\nDusk.\n")
-        XCTAssertTrue(refusal([Edit(name: "Cast", text: "1. Kit\n2. Orla\n3. Wren\n4. Tam")],
-                              into: "3. Cast\n1. Kit\n2. Orla\n3. Wren\n4. Tam\n4. Relationships\nKit owes Orla.\n5. DM Vault\nThe bell.\n").contains("Relationships"))
+        XCTAssertTrue(refusal([Edit(name: "Cast", text: "1. Kit\n2. Orla\n3. Lark\n4. Tam")],
+                              into: "3. Cast\n1. Kit\n2. Orla\n3. Lark\n4. Tam\n4. Relationships\nKit owes Orla.\n5. DM Vault\nThe bell.\n").contains("Relationships"))
         _ = saved([Edit(name: "Cast", text: "- Kit: retired.")], into: "**Cast**\n**Kit:** pilot.\n")
         // With "#" headings the DM sees the same sections as the app, so a bold line is only text.
-        _ = saved([Edit(name: "Cast", text: "Wren.")], into: "## Cast\n**Friends**\nKit.\n")
+        _ = saved([Edit(name: "Cast", text: "Lark.")], into: "## Cast\n**Friends**\nKit.\n")
     }
 
     func testATitleAndAVaultTakeAnyNewSection() {
@@ -214,7 +214,7 @@ final class NotesSectionsTests: XCTestCase {
                        "# The Lantern Road\nMisty.\n\n## Lamp prices\nTwo coins.\n\n## Universe Vault\nOld gods.\n")
         XCTAssertTrue(refusal([Edit(name: "The Lantern Road", text: "Misty.\n### Timeline\nDusk.")], into: notes).contains("a section of its own"))
         // The whole notes pasted under the title would leave a second copy of the cast.
-        XCTAssertTrue(refusal([Edit(name: "The Lantern Road", text: "Misty.\n## Cast\nWren.")], into: "# The Lantern Road\nMisty.\n## Cast\nKit.\n")
+        XCTAssertTrue(refusal([Edit(name: "The Lantern Road", text: "Misty.\n## Cast\nLark.")], into: "# The Lantern Road\nMisty.\n## Cast\nKit.\n")
             .contains("a section of its own"))
     }
 

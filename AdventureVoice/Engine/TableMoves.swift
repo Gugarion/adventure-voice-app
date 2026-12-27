@@ -32,7 +32,8 @@ extension TableMove {
         case .wantPicture(let e): self = .wantPicture(e)
         case .pronounce(let t): self = .pronounce(t)
         case .correct(let t): self = .correct(t)
-        case .state, .notice, .picture, .voiceClip, .claim, .newPlayer, .wantPictures, .wantVoices, .display, .leave: return nil
+        case .state, .notice, .picture, .voiceClip, .chapter, .claim, .newPlayer, .wantPictures, .wantVoices, .wantChapter, .display, .leave:
+            return nil
         }
     }
 }
@@ -111,6 +112,7 @@ extension GameSession {
                 party.notes.append(here ? "\(p.name) is playing on their own time again."
                                         : "\(p.name) is taking a break. Keep their character with the group on autopilot.")
             }
+            stopAwaiting(id)
         case .limits(let id, let dials, let hardLines, let autopilot):
             keepParty { party in party.update(id) { pl in pl.dials = dials; pl.hardLines = hardLines; pl.autopilot = autopilot } }
         case .objectUndo(let id):

@@ -18,11 +18,26 @@ final class TableLogTests: XCTestCase {
         XCTAssertEqual(TableLog.steppedBack(log, chapter: 2, turn: 0).count, 3)       // back to the start of chapter 2
     }
 
-    func testTheLogKeepsTheNewest() {
-        var log: [TableEvent] = []
-        for i in 0..<(TableLog.kept + 5) { log = TableLog.appending(event(1, i), to: log) }
-        XCTAssertEqual(log.count, TableLog.kept)
-        XCTAssertEqual(log.first?.turn, 5)
+    func testAFullLogDropsWholeChaptersAndNeverTheNewest() {
+        let early = [event(1, 2), event(1, 4), event(2, 2), event(2, 4)]
+        var log = early + (0..<TableLog.kept - 4).map { event(3, $0) }
+        log = TableLog.appending(event(3, 9000), to: log)
+        XCTAssertEqual(log.first?.chapter, 2, "one event too many: chapter 1 goes, all of it")
+        XCTAssertEqual(log.count, TableLog.kept - 1)
+        for i in 0..<3 { log = TableLog.appending(event(3, 9001 + i), to: log) }
+        XCTAssertEqual(log.first?.chapter, 3)
+        XCTAssertEqual(log.last?.turn, 9003)
+        for i in 0..<5 { log = TableLog.appending(event(3, 9100 + i), to: log) }
+        XCTAssertEqual(log.count, TableLog.kept + 5, "the chapter being played is never cut")
+        XCTAssertEqual(log.first?.turn, 0)
+    }
+
+    /// An older build cut the log at an event, partway through chapter 1.
+    func testSteppingBackInAFullLogDropsTheChapterItBeginsIn() {
+        let full = [event(1, 40), event(2, 2)] + (0..<TableLog.kept - 2).map { event(3, $0) }
+        XCTAssertEqual(TableLog.steppedBack(full, chapter: 3, turn: 1).map(\.chapter), [2, 3])
+        let short = [event(1, 40), event(2, 2), event(3, 0)]
+        XCTAssertEqual(TableLog.steppedBack(short, chapter: 3, turn: 1).map(\.chapter), [1, 2, 3])
     }
 
     func testAMoveKnowsWhichOptionItPicked() {

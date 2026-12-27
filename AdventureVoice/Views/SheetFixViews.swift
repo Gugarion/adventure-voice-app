@@ -87,9 +87,27 @@ struct SheetPaintingRow: View {
     var body: some View {
         HStack {
             ProgressView().controlSize(.small)
-            Text(session.fixingSheets.contains(key) ? "Working out the fix..."
-                 : session.onPC && session.pcUnreachable ? PCReachRules.short : "\(session.painterAtStart) is painting the sheet...")
-                .font(.caption)
+            Text(words).font(.caption)
         }
+    }
+
+    private var words: String {
+        if session.fixingSheets.contains(key) { return "Working out the fix..." }
+        if session.onPC && session.pcUnreachable { return PCReachRules.short }
+        let again = PictureCheckRules.tryName(repaints: session.artJobs.first { $0.key == key }?.repaints)
+        return "\(session.painterAtStart) is painting the sheet" + (again.map { " again (\($0))..." } ?? "...")
+    }
+}
+
+/// A sheet that failed the picture check every time: what happened, and one more go.
+struct SheetFailedRows: View {
+    /// The look has an older sheet, which stays in use.
+    let hasOlder: Bool
+    var again: () -> Void
+
+    var body: some View {
+        Text(hasOlder ? "The new picture didn't come out right, so this one stays." : "This picture didn't come out right.")
+            .font(.callout)
+        Button("Paint again", systemImage: "paintbrush", action: again)
     }
 }

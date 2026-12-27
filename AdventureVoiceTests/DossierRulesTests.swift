@@ -220,8 +220,41 @@ final class DossierRulesTests: XCTestCase {
         var b = a; b.key = "bryn"; b.name = "Bryn"
         let g = LookUpkeep.gaps(guide: VisualGuide(style: "", entries: [kind, a, b]), now: at(1)).map(\.message)
         XCTAssertTrue(g.contains { $0.contains("has no `source`") })
-        XCTAssertTrue(g.contains { $0.contains("look names hair") })
+        XCTAssertFalse(g.contains { $0.contains("host") && $0.contains("hair") }, "the storyteller can't change a locked look, so it isn't told")
+        XCTAssertEqual(LookUpkeep.sharedVariety(guide: VisualGuide(style: "", entries: [kind, a, b])).map(\.key), ["sillari-people"])
+        kind.look = "Scaled people with frilled crests"
+        kind.card?.varies = ["scales": "green or blue"]
+        XCTAssertTrue(LookUpkeep.sharedVariety(guide: VisualGuide(style: "", entries: [kind])).isEmpty, "scaled skin names no scales")
         XCTAssertTrue(g.contains { $0.contains("Ael and Bryn look the same") })
+    }
+
+    func testAnOpenQuestionIsAskedOnce() {
+        var kind = VisualEntry(key: "sillari-people", kind: KindRules.kind, name: "Sillari", look: "Tall people")
+        var card = KindCard(source: "new"); card.questions = [KindCard.KindQuestion(question: "Do they sleep?")]
+        kind.card = card
+        let guide = VisualGuide(style: "", entries: [kind])
+        let standing = LookUpkeep.standing(guide: guide, now: at(1), focus: []) ?? ""
+        XCTAssertTrue(standing.contains("Do they sleep?"))
+        XCTAssertTrue(standing.contains(LookUpkeep.askOnce))
+        kind.card?.source = "new"; kind.card?.mustShow = ["long ears"]; kind.card?.varies = ["build": "slight to broad"]
+        kind.card?.questions = []
+        let settled = LookUpkeep.standing(guide: VisualGuide(style: "", entries: [kind]), now: at(1), focus: []) ?? ""
+        XCTAssertFalse(settled.contains(LookUpkeep.askOnce), "nothing is missing, so nothing is said")
+    }
+
+    /// A design changed, so the anchor's sheet was painted again: the sheets edited from it follow.
+    func testChangesFollowTheAnchorsNewSheet() {
+        func layer(_ id: String, _ paint: LookLayer.Paint, sheet: String?, end: StoryMoment? = nil, secret: Bool? = nil) -> LookLayer {
+            var l = LookLayer(id: id, label: id, start: at(2), lasts: .until, paint: paint)
+            l.sheet = sheet; l.end = end; l.secret = secret
+            return l
+        }
+        let layers = [layer("wolf-eyes", .swap, sheet: "a.png"), layer("scarred", .restated, sheet: "b.png"),
+                      layer("raven", .replace, sheet: "c.png"), layer("sling", .onTop, sheet: nil),
+                      layer("not-painted-yet", .swap, sheet: nil), layer("healed", .swap, sheet: "d.png", end: at(4)),
+                      layer("ends-later", .swap, sheet: "e.png", end: at(9)), layer("hidden", .swap, sheet: "f.png", secret: true)]
+        XCTAssertEqual(LayerSheetRules.followTheAnchor(layers, now: at(5)), ["wolf-eyes", "ends-later"],
+                       "a look from an older story keeps the picture it came with, and a secret change shows nothing")
     }
 
     func testAnOlderStoryIsBroughtUpToDate() {
@@ -250,7 +283,7 @@ final class DossierRulesTests: XCTestCase {
     // MARK: Older stories
 
     func testOlderChapterLooksBecomeTheAnchorAndRestatedChanges() {
-        var e = VisualEntry(key: "wren", kind: "character", name: "Wren", look: "one arm, grey streak", referenceImage: "sheet-c.png")
+        var e = VisualEntry(key: "lark", kind: "character", name: "Lark", look: "one arm, grey streak", referenceImage: "sheet-c.png")
         e.sheet = true
         e.since = 7
         e.shares = [SharedUse(key: "domes", on: "coat buttons")]

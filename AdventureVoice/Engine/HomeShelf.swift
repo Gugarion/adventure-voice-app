@@ -32,8 +32,10 @@ struct HomeShelf: Equatable {
         var universe: UniverseMeta
         var cover: URL? = nil
         var stories = 0
-        var shared = false              // came from someone else
+        var listing: UniverseShelf.Listing? = nil       // nil until it has been read
+        var news = false                // a story in it can take an update
         var id: UUID { universe.id }
+        var shared: Bool { listing?.shared ?? false }
     }
 
     var stories: [Story] = []           // the one played last first
@@ -54,6 +56,7 @@ struct HomeShelf: Equatable {
         let old = Dictionary(before.stories.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         out.stories = store.stories().map { s in
             var card = old[s.id] ?? Story(story: s)
+            if card.story.universeID != s.universeID { card.universeNews = false }      // that was the other universe's
             card.story = s
             return card
         }
@@ -61,7 +64,9 @@ struct HomeShelf: Equatable {
         out.universes = store.universes().map { u in
             var card = known[u.id] ?? Universe(universe: u)
             card.universe = u
-            card.stories = out.stories.filter { $0.story.universeID == u.id }.count
+            let inIt = out.stories.filter { $0.story.universeID == u.id }
+            card.stories = inIt.count
+            card.news = inIt.contains(where: \.universeNews)
             return card
         }
         if let now = out.hero?.story, let was = before.hero?.story, now.id == was.id, now.chapter == was.chapter {
@@ -71,7 +76,7 @@ struct HomeShelf: Equatable {
         return out
     }
 
-    static func full(store: StoryStore) -> HomeShelf {
+    static func full(store: StoryStore, maySee: @escaping ChapterPages.MaySee) -> HomeShelf {
         var out = titles(store: store)
         var newest: [UUID: URL] = [:]               // each universe's newest story picture
         var pictures: [Illustration] = []           // the first story's
@@ -84,7 +89,7 @@ struct HomeShelf: Equatable {
             // A picture whose file is gone stands for nothing.
             let all = store.illustrations(for: s).filter { store.hasPicture($0.file, in: s) }
             if i == 0 { pictures = all }
-            if let cover = CoverRules.story(all) {
+            if let cover = CoverRules.story(all, maySee: ChapterPages.shows(maySee)) {
                 let url = store.imageURL(cover.file, story: s)
                 out.stories[i].cover = url
                 if let u = s.universeID, newest[u] == nil { newest[u] = url }
@@ -93,7 +98,8 @@ struct HomeShelf: Equatable {
         var own: [UUID: URL] = [:]
         for i in out.universes.indices {
             let u = out.universes[i].universe
-            out.universes[i].shared = store.libraryInfo(for: u).map { !$0.own } ?? false
+            out.universes[i].listing = UniverseShelf.listing(u, store: store)
+            out.universes[i].news = out.stories.contains { $0.story.universeID == u.id && $0.universeNews }
             own[u.id] = store.universeCover(u, latest: out.stories.first { $0.story.universeID == u.id }?.story)
             out.universes[i].cover = own[u.id] ?? newest[u.id]
         }
@@ -101,17 +107,18 @@ struct HomeShelf: Equatable {
             out.stories[i].cover = out.stories[i].story.universeID.flatMap { own[$0] }
         }
         if let s = out.hero?.story {
-            out.chapters = chapters(of: s, pictures: pictures, store: store)
+            out.chapters = chapters(of: s, pictures: pictures, store: store, maySee: maySee)
             out.now = whereThingsStand(in: s, store: store)
         }
         return out
     }
 
     /// The finished chapters with their covers, then the one being played without. None in Chapter 1.
-    static func chapters(of s: StoryMeta, pictures: [Illustration], store: StoryStore) -> [Chapter] {
+    static func chapters(of s: StoryMeta, pictures: [Illustration], store: StoryStore,
+                         maySee: @escaping ChapterPages.MaySee) -> [Chapter] {
         guard s.chapter > 1 else { return [] }
         var out = CoverRules.finished(chapter: s.chapter, complete: s.chapterComplete).map { n in
-            Chapter(number: n, cover: CoverRules.chapter(n, of: pictures).map { store.imageURL($0.file, story: s) }, finished: true)
+            Chapter(number: n, cover: CoverRules.chapter(n, of: pictures, maySee: ChapterPages.shows(maySee)).map { store.imageURL($0.file, story: s) }, finished: true)
         }
         if !s.chapterComplete { out.append(Chapter(number: s.chapter, finished: false)) }
         return out

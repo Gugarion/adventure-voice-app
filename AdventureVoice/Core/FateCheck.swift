@@ -93,8 +93,10 @@ enum FateCheck {
     /// hangs on it). Nil for any other line.
     static func stakesMarker(_ line: String) -> FateStakes? {
         let t = line.trimmingCharacters(in: .whitespaces).lowercased()
-        guard t.hasPrefix("[[at stake"), t.hasSuffix("]]") else { return nil }
-        let level = t.dropFirst("[[at stake".count).dropLast(2).trimmingCharacters(in: CharacterSet(charactersIn: ": "))
+        guard t.hasPrefix("[["), t.hasSuffix("]]") else { return nil }
+        let inside = t.dropFirst(2).dropLast(2).trimmingCharacters(in: .whitespaces)
+        guard inside.hasPrefix("at stake") else { return nil }
+        let level = inside.dropFirst("at stake".count).trimmingCharacters(in: CharacterSet(charactersIn: ": "))
         return level == "high" ? .high : .doubt
     }
 

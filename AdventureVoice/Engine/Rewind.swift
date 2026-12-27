@@ -20,6 +20,8 @@ struct RestorePoint: Codable, Identifiable {
     var lastMessage: String?        // fingerprint of the chapter's last message before the move
     var bible: String               // fingerprint of the bible text
     var universeBible: String?
+    var universeSaved: String? = nil   // fingerprint of the universe's own notes as this turn's DM saved them
+    var baseNotes: String? = nil    // fingerprint of the file's notes the story had
     var party: Party
     var guide: VisualGuide
     var world: World? = nil         // nil in points saved before the world record
@@ -41,6 +43,8 @@ struct RewindEntry: Codable, Identifiable, Hashable {
     var label: String
     var bible: String
     var universeBible: String?
+    var universeSaved: String? = nil
+    var baseNotes: String? = nil
     var speakerID: UUID? = nil      // whose move it was before (nil in stories from before this was kept)
     var applied: Bool? = nil        // the point before an Apply now (ApplyNow), not before a move
 }
@@ -58,17 +62,47 @@ extension StoryStore {
 
     /// Saves a restore point with the texts it needs. Nobody can step back to it until it's listed.
     func writeRestorePoint(_ p: RestorePoint, bible: String, universeBible: String?, for s: StoryMeta) {
-        let texts: [(String?, String?)] = [(p.bible, bible), (p.universeBible, universeBible)]
+        let base = universe(s.universeID).flatMap { baseNotes(for: s, in: $0) }
+        let texts: [(String?, String?)] = [(p.bible, bible), (p.universeBible, universeBible), (p.baseNotes, base)]
         for (hash, text) in texts {
             guard let hash, let text else { continue }
-            let url = textURL(hash, s)
-            if !FileManager.default.fileExists(atPath: url.path) {
-                try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-                writeText(text, to: url)
-            }
+            keepText(text, hash, s)
         }
         store(p, pointURL(p.id, s))
     }
+
+    private func keepText(_ text: String, _ hash: String, _ s: StoryMeta) {
+        let url = textURL(hash, s)
+        guard !FileManager.default.fileExists(atPath: url.path) else { return }
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        writeText(text, to: url)
+    }
+
+    private func text(_ hash: String?, _ s: StoryMeta) -> String? {
+        hash.flatMap { try? String(contentsOf: textURL($0, s), encoding: .utf8) }
+    }
+
+    /// The turn that began at this point is about to save the universe's own notes as `own`.
+    func noteUniverseSaved(_ own: String, at id: UUID, for s: StoryMeta) {
+        guard var p = load(RestorePoint.self, pointURL(id, s)) else { return }
+        let hash = RewindRules.digest(own)
+        keepText(own, hash, s)
+        p.universeSaved = hash
+        store(p, pointURL(id, s))
+    }
+
+    /// The universe's own notes without what this story's turns wrote into them since a point. Other stories share
+    /// them, so what those wrote since stays.
+    func universeBible(_ u: UniverseMeta, without undone: [UUID], for s: StoryMeta) -> String {
+        undone.reversed().reduce(universeBible(u)) { notes, id in
+            guard let p = load(RestorePoint.self, pointURL(id, s)), p.story.universeID == u.id,
+                  let before = text(p.universeBible, s), let after = text(p.universeSaved, s) else { return notes }
+            return NotesLayers.takingBack(notes, wrote: after, over: before)
+        }
+    }
+
+    /// The file's notes the story had at a point.
+    func baseNotes(at p: RestorePoint, for s: StoryMeta) -> String? { text(p.baseNotes, s) }
 
     /// The turn after a saved restore point landed: players can step back to it now. Only the newest ones are kept.
     /// Listing it again changes nothing.
@@ -76,7 +110,7 @@ extension StoryStore {
         let listed = rewindEntries(for: s)
         guard !listed.contains(where: { $0.id == id }), let p = load(RestorePoint.self, pointURL(id, s)) else { return }
         let entry = RewindEntry(id: p.id, created: p.created, label: p.label, bible: p.bible, universeBible: p.universeBible,
-                                speakerID: p.speakerID, applied: p.sent == ApplyNow.tag ? true : nil)
+                                universeSaved: p.universeSaved, baseNotes: p.baseNotes, speakerID: p.speakerID, applied: p.sent == ApplyNow.tag ? true : nil)
         let (kept, dropped) = RewindRules.prune(listed + [entry])
         for d in dropped { try? FileManager.default.removeItem(at: pointURL(d.id, s)) }
         store(kept, rewindIndexURL(s))
@@ -105,8 +139,7 @@ extension StoryStore {
     func restorePoint(_ id: UUID, for s: StoryMeta) -> (point: RestorePoint, bible: String, universeBible: String?)? {
         guard let p = load(RestorePoint.self, pointURL(id, s)),
               let bible = try? String(contentsOf: textURL(p.bible, s), encoding: .utf8) else { return nil }
-        let universe = p.universeBible.flatMap { try? String(contentsOf: textURL($0, s), encoding: .utf8) }
-        return (p, bible, universe)
+        return (p, bible, text(p.universeBible, s))
     }
 
     /// Removes a restore point and every one after it (the story has gone back to before them).
@@ -120,10 +153,10 @@ extension StoryStore {
     }
 
     private func removeUnusedTexts(_ kept: [RewindEntry], _ s: StoryMeta) {
-        var used = Set(kept.flatMap { [$0.bible, $0.universeBible].compactMap { $0 } })
+        var used = Set(kept.flatMap { [$0.bible, $0.universeBible, $0.universeSaved, $0.baseNotes].compactMap { $0 } })
         // A turn on its way needs its texts too, and its point isn't listed yet.
         for p in unlistedPoints(kept, s).compactMap({ load(RestorePoint.self, pointURL($0, s)) }) {
-            used.formUnion([p.bible, p.universeBible].compactMap { $0 })
+            used.formUnion([p.bible, p.universeBible, p.universeSaved, p.baseNotes].compactMap { $0 })
         }
         let folder = rewindDir(s).appendingPathComponent("texts", isDirectory: true)
         for f in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []

@@ -34,7 +34,7 @@ private final class FakeNarrator: NarratorPort {
     func preview(_ text: String, profile: VoiceProfile) {}
     func prepareInBackground(_ engine: TTSEngine, repo: String) {}
     func stop() { stops += 1 }
-    func cast(key: String, description: String, engine: TTSEngine, avoid: Set<String>) -> VoiceProfile {
+    func cast(key: String, look: String, description: String, engine: TTSEngine, avoid: Set<String>) -> VoiceProfile {
         VoiceProfile(engine: engine, voice: "voice-" + key)
     }
 }
@@ -60,7 +60,8 @@ private final class FakeTable: TableHostPort, CloudHostPort {
     var changes = 0
     var phones: Set<UUID> = []
     func hasPhone(_ playerID: UUID) -> Bool { phones.contains(playerID) }
-    func savedTokens(_ story: UUID) -> [String: UUID] { [:] }
+    var tokens: [String: UUID] = [:]         // phones let back in by themselves
+    func savedTokens(_ story: UUID) -> [String: UUID] { tokens }
     func remove(_ id: UUID) {}
     func checkNow() {}
     func storyChanged() { changes += 1 }
@@ -92,7 +93,7 @@ private final class FakeSettings: SettingsPort {
 
 @MainActor
 private final class FakePlatform: PlatformPort {
-    var attached = false, backgroundEnded = 0, lockedVoices = 0
+    var attached = false, backgroundEnded = 0, voicesMade = 0, voicesStopped = 0
     var alerts: [String] = []
     func attach(_ session: GameSession) { attached = true }
     func configureAudio() {}
@@ -102,7 +103,8 @@ private final class FakePlatform: PlatformPort {
     func playListenTone() {}
     func refreshTableActivity() {}
     func resumeCloud() {}
-    func prepareLockedVoices() { lockedVoices += 1 }
+    func makeVoices() { voicesMade += 1 }
+    func stopMakingVoices() { voicesStopped += 1 }
 }
 
 @MainActor
@@ -144,6 +146,10 @@ final class CannedClient: DMProvider {
     var whileWriting: (@MainActor (Int) -> Void)?
     /// Something that happens once the answer's words are showing, before it's whole.
     var whileShowing: (@MainActor () -> Void)?
+    /// The answer when it's asked for the choices a turn lacks (MissingChoices); without one, that request fails.
+    /// Those requests are counted here and not among the others.
+    var choices: String?
+    private(set) var choicesAsked = 0
     /// What goes wrong when there's no reply left.
     var failure: Error = DMError(message: "No reply.")
     init(_ replies: [String]) { self.replies = replies.map(Canned.text) }
@@ -152,6 +158,11 @@ final class CannedClient: DMProvider {
     var info: DMModelInfo { DMModelInfo(provider: "Canned", model: "test", contextLimit: 200_000, replyLimit: 32000) }
 
     func stream(_ request: DMRequest, onText: @escaping @MainActor (String) -> Void) async throws -> DMReply {
+        if request.messages.last?.text.hasPrefix(MissingChoices.tag) == true {
+            choicesAsked += 1
+            guard let choices else { throw failure }
+            return DMReply(message: DMMessage(.dm, [.text(choices)]), stop: .finished)
+        }
         asked.append(request.messages)
         requests.append(request)
         await whileWriting?(requests.count)
@@ -255,6 +266,385 @@ final class SessionPortsTests: XCTestCase {
         XCTAssertFalse(session.entries.contains { $0.text.contains(DirectorNote.noteTag) })
     }
 
+    /// A house's sigil on a knight, in the looks and in the world, as the storyteller saves them.
+    private func sessionWithASigil() -> GameSession {
+        let session = makeSession()
+        session.updateWorld([WorldRules.Patch(id: "ione", kind: .person, name: "Ser Ione", known: "A knight.", common: true),
+                             WorldRules.Patch(id: "house-ash", kind: .house, name: "House Ash", known: "An old house.", common: true)], by: .dm)
+        saveLooks(session, [
+            ["key": "ash-sigil", "kind": "design", "name": "Ash sigil", "form": "emblem", "look": "a silver tree on grey"],
+            ["key": "ione", "kind": "character", "name": "Ser Ione", "look": "a tall knight", "shares": ["ash-sigil"]],
+        ])
+        XCTAssertEqual(session.world.entry("ione")?.links, [WorldLink(rel: .flies, to: "ash-sigil")], "the world knows what the look shows")
+        return session
+    }
+
+    private func saveLooks(_ session: GameSession, _ entries: JSON) {
+        XCTAssertFalse(session.runTool(DMToolCall(id: "t", name: "save_looks", input: ["entries": entries]), invalid: [], truncated: false).isError)
+    }
+
+    /// The designs in the words the painter gets for an entry now, in the guide's order.
+    private func painted(_ key: String, _ session: GameSession) -> [String] {
+        let guide = session.visualGuide, words = guide.pictureLook(guide.entry(key)!, at: session.storyNow, world: session.world)
+        return guide.entries.filter { $0.kind == SharedDesignRules.kind && words.contains($0.look) }.map(\.look)
+    }
+
+    /// Every look has a painted sheet that matches it.
+    private func withSheets(_ session: GameSession) {
+        for i in session.visualGuide.entries.indices where session.visualGuide.entries[i].kind != SharedDesignRules.kind {
+            session.visualGuide.entries[i].sheet = true
+        }
+        session.staleSheets = []
+    }
+
+    /// A sheet that failed the picture check every time isn't painted again at the next start, until its look changes.
+    func testAFailedSheetIsRememberedUntilItsLookChanges() {
+        let session = makeSession()
+        saveLooks(session, [["key": "kit", "kind": "character", "name": "Kit", "look": "a thin squire"]])
+        XCTAssertNil(session.failedSheet("kit"))
+        session.noteFailedSheet("kit", layer: nil)
+        XCTAssertNotNil(session.failedSheet("kit"))
+        XCTAssertNil(session.failedSheet("kit", layer: "fever"), "a change's sheet counts by itself")
+        let again = reopened(session)
+        again.loadFailedSheets()
+        XCTAssertNotNil(again.failedSheet("kit"))
+        saveLooks(again, [["key": "kit", "kind": "character", "name": "Kit", "look": "a stout squire"]])
+        XCTAssertNil(again.failedSheet("kit"))
+        again.loadFailedSheets()
+        XCTAssertEqual(store.failedSheets(for: again.story), [], "and nothing of it stays behind")
+    }
+
+    /// A change's own sheet is edited from the look's sheet, so its failure counts only while both stay the same.
+    func testAChangesFailedSheetFollowsBothPictures() {
+        let session = makeSession()
+        saveLooks(session, [["key": "kit", "kind": "character", "name": "Kit", "look": "a thin squire"]])
+        guard let i = session.visualGuide.entries.firstIndex(where: { $0.key == "kit" }) else { return XCTFail("no look") }
+        session.visualGuide.entries[i].layers = [LookLayer(id: "fever", label: "Fever", type: .curse, start: StoryMoment(chapter: 1),
+                                                           paint: .onTop, text: "pale and sweating")]
+        session.noteFailedSheet("kit", layer: "fever")
+        XCTAssertNotNil(session.failedSheet("kit", layer: "fever"))
+        XCTAssertNil(session.failedSheet("kit"), "the look's own sheet is fine")
+        session.visualGuide.entries[i].referenceImage = "sheet-new.png"
+        XCTAssertNil(session.failedSheet("kit", layer: "fever"), "there's a new sheet to edit it from")
+        session.visualGuide.entries[i].referenceImage = nil
+        XCTAssertNotNil(session.failedSheet("kit", layer: "fever"))
+        session.forgetFailedSheet("kit", layer: "fever")
+        XCTAssertNil(session.failedSheet("kit", layer: "fever"), "asked for again")
+        XCTAssertEqual(store.failedSheets(for: session.story), [])
+    }
+
+    /// A sheet that failed gets another try as the same job; one whose words changed meanwhile is a new sheet, so its
+    /// tries start over.
+    func testAFailedSheetGetsAnotherTryWithTheWordsOfNow() {
+        let session = makeSession()
+        saveLooks(session, [["key": "kit", "kind": "character", "name": "Kit", "look": "a thin squire in a grey tunic"]])
+        session.artJobs = [PendingArt(key: "kit", look: "a thin squire in a grey tunic")]
+        let first = session.notePaintedFrom(session.artJobs[0])
+        XCTAssertNotNil(first.paintedFrom)
+        XCTAssertEqual(session.artJobs, [first], "kept with the job")
+        XCTAssertEqual(session.sheetFate(first, writing: false, uneven: false, mended: false), .keep)
+
+        guard case .edit(let second) = session.sheetFate(first, writing: false, uneven: true, mended: false) else { return XCTFail("no second try") }
+        XCTAssertEqual(second.repaints, 1)
+        session.artJobs = [second]
+        XCTAssertEqual(session.sheetFate(second, writing: true, uneven: false, mended: true), .keep, "plain at last")
+        guard case .again = session.sheetFate(second, writing: true, uneven: false, mended: false) else { return XCTFail("writing gets its last try") }
+        XCTAssertEqual(session.notePaintedFrom(second).repaints, 1, "the same words, so the count goes on")
+
+        var third = second.again()
+        session.artJobs = [third]
+        XCTAssertEqual(session.sheetFate(third, writing: false, uneven: true, mended: true), .giveUp)
+        XCTAssertEqual(session.sheetFate(third, writing: true, uneven: false, mended: true), .keep)
+
+        saveLooks(session, [["key": "kit", "kind": "character", "name": "Kit", "look": "a stout squire"]])
+        guard case .again(let fresh) = session.sheetFate(third, writing: false, uneven: true, mended: true) else { return XCTFail("given up on its old words") }
+        XCTAssertNil(fresh.repaints)
+        XCTAssertNil(fresh.paintedFrom)
+        let tag = third.tag
+        third = session.notePaintedFrom(third)
+        XCTAssertNil(third.repaints, "changed while it waited for its next try")
+        XCTAssertNotEqual(third.tag, tag, "a picture of the old words isn't taken for the new one")
+        XCTAssertEqual(third.look, "a stout squire")
+    }
+
+    /// A creature is painted anew: edited, a wolf lost its hind legs.
+    func testACreaturesFailedSheetIsPaintedAnew() {
+        let session = makeSession()
+        saveLooks(session, [["key": "fen-wolf", "kind": .string(KindRules.kind), "name": "Fen wolf", "look": "a grey wolf"]])
+        var job = PendingArt(key: "fen-wolf", look: "a grey wolf")
+        job.plate = .turnaround
+        session.artJobs = [job]
+        guard case .again(let second) = session.sheetFate(job, writing: false, uneven: true, mended: false) else { return XCTFail("edited, or let go") }
+        XCTAssertEqual(second.plate, .turnaround)
+        XCTAssertEqual(second.repaints, 1)
+        // Let go for its writing, it would be painted again at every start of the app.
+        let third = second.again()
+        session.artJobs = [third]
+        XCTAssertEqual(session.sheetFate(third, writing: true, uneven: false, mended: false), .keep)
+    }
+
+    /// Only a person's sheet is edited, whichever way the sheet was asked for: a new art style asks for a creature's
+    /// without a plate, and a change has a sheet of its own.
+    func testOnlyAPersonsSheetIsEdited() {
+        let session = makeSession()
+        saveLooks(session, [["key": "fen-wolf", "kind": .string(KindRules.kind), "name": "Fen wolf", "look": "a grey wolf"],
+                            ["key": "marsh-folk", "kind": .string(KindRules.kind), "name": "Marsh folk", "look": "tall and green"],
+                            ["key": "humans", "kind": .string(KindRules.kind), "name": "Humans", "look": "people"],
+                            ["key": "grey", "kind": "character", "name": "Grey", "look": "an old wolf"],
+                            ["key": "sedge", "kind": "character", "name": "Sedge", "look": "a tall boatman"],
+                            ["key": "kit", "kind": "character", "name": "Kit", "look": "a thin squire"]])
+        for (key, species) in [("grey", "fen-wolf"), ("sedge", "marsh-folk"), ("kit", "humans")] {
+            guard let i = session.visualGuide.entries.firstIndex(where: { $0.key == key }) else { return XCTFail("no look for " + key) }
+            session.visualGuide.entries[i].species = species
+            session.visualGuide.entries[i].layers = [
+                LookLayer(id: "old", label: "Older", start: StoryMoment(chapter: 1), paint: .swap, text: "white hair"),
+                LookLayer(id: "bear", label: "A bear", start: StoryMoment(chapter: 1), paint: .replace, text: "a brown bear"),
+                LookLayer(id: "owl", label: "An owl", start: StoryMoment(chapter: 1), paint: .restated, text: "a barn owl"),
+                LookLayer(id: "elder", label: "Old", start: StoryMoment(chapter: 1), paint: .restated, text: "an old squire with white hair"),
+            ]
+        }
+        // The storyteller is asked what members differ in for animals too, so that doesn't make them a people.
+        guard let wolf = session.visualGuide.entries.firstIndex(where: { $0.key == "fen-wolf" }) else { return XCTFail("no wolf") }
+        session.visualGuide.entries[wolf].card = KindCard(varies: ["coat": "grey or black"])
+        session.updateWorld([WorldRules.Patch(id: "marsh-folk", kind: .people, name: "Marsh folk", known: "They pole the boats.")], by: .dm)
+
+        func isEdited(_ key: String, layer: String? = nil) -> Bool? {
+            var job = PendingArt(key: key)
+            job.layer = layer
+            session.artJobs = [job]
+            switch session.sheetFate(job, writing: false, uneven: true, mended: false) {
+            case .edit: return true
+            case .again: return false
+            default: return nil
+            }
+        }
+        XCTAssertEqual(isEdited("fen-wolf"), false, "a creature")
+        XCTAssertEqual(isEdited("grey"), false, "a creature with a name")
+        XCTAssertEqual(isEdited("grey", layer: "old"), false)
+        XCTAssertEqual(isEdited("sedge"), true, "one of a people")
+        XCTAssertEqual(isEdited("sedge", layer: "old"), true)
+        XCTAssertEqual(isEdited("sedge", layer: "bear"), false, "turned into an animal")
+        XCTAssertEqual(isEdited("kit"), true, "a human")
+        XCTAssertEqual(isEdited("kit", layer: "bear"), false)
+        XCTAssertEqual(isEdited("kit", layer: "owl"), false, "an older story's new look can be an animal too")
+        XCTAssertEqual(isEdited("kit", layer: "elder"), true, "or the same person")
+        guard let kit = session.visualGuide.entries.firstIndex(where: { $0.key == "kit" }) else { return XCTFail("no kit") }
+        session.visualGuide.entries[kit].species = "moor-cat"
+        XCTAssertEqual(isEdited("kit"), false, "a kind the story has no look of")
+        session.visualGuide.entries[kit].species = "human"
+        XCTAssertEqual(isEdited("kit"), true, "a human, whatever the story calls its humans")
+        session.visualGuide.entries[kit].species = nil
+        session.visualGuide.entries[kit].look = "broad and quiet"
+        XCTAssertEqual(isEdited("kit"), false, "nothing says it's a person")
+        session.visualGuide.entries[kit].look = "a thin squire in a grey tunic"
+        XCTAssertEqual(isEdited("kit"), true, "someone without a kind")
+        // Only made-up kinds need an entry, so a plain animal has none.
+        session.visualGuide.entries[kit].look = "a lean dog with muddy paws"
+        XCTAssertEqual(isEdited("kit"), false, "an animal by its feet")
+        session.visualGuide.entries[kit].look = "a lean woman"
+        XCTAssertEqual(isEdited("kit"), true)
+        session.updateWorld([WorldRules.Patch(id: "kit", kind: .creature, name: "Kit", known: "Follows the boats.")], by: .dm)
+        XCTAssertEqual(isEdited("kit"), false, "an animal by its page")
+        // An older story's kinds were all taken for peoples. The storyteller can put that right.
+        session.updateWorld([WorldRules.Patch(id: "fen-wolf", kind: .people, name: "Fen wolf", known: "They hunt at dusk.")], by: .dm)
+        XCTAssertEqual(isEdited("grey"), false, "their words say what they are")
+        session.updateWorld([WorldRules.Patch(id: "marsh-folk", kind: .creature, name: "Marsh folk")], by: .dm)
+        XCTAssertEqual(isEdited("sedge"), false, "with its page put right")
+        session.updateWorld([WorldRules.Patch(id: "marsh-folk", kind: .place, name: "Marsh folk")], by: .dm)
+        XCTAssertEqual(session.world.entry("marsh-folk")?.kind, .creature, "no other kind can change")
+    }
+
+    /// A failed sheet nobody needs any more is let go without a word.
+    func testAFailedSheetNobodyNeedsIsLetGo() {
+        let session = makeSession()
+        saveLooks(session, [["key": "kit", "kind": "character", "name": "Kit", "look": "a thin squire in a grey tunic"]])
+        let job = PendingArt(key: "kit", look: "a thin squire in a grey tunic"), other = PendingArt(key: "kit", look: "a stout squire")
+        session.artJobs = [job, other]
+        XCTAssertEqual(session.sheetFate(job, writing: false, uneven: true, mended: false), .drop, "the same sheet is on the list already")
+        var older = other
+        older.paintedFrom = "other words"
+        session.artJobs = [job, older]
+        guard case .edit = session.sheetFate(job, writing: false, uneven: true, mended: false) else { return XCTFail("that one shows other words") }
+        session.artJobs = [job, other]
+        XCTAssertEqual(session.sheetFate(job, writing: false, uneven: false, mended: false), .keep, "a good one is used all the same")
+        var ofAChange = PendingArt(key: "kit")
+        ofAChange.layer = "fever"
+        session.artJobs = [job, ofAChange]
+        guard case .edit = session.sheetFate(job, writing: false, uneven: true, mended: false) else { return XCTFail("another picture isn't its twin") }
+        XCTAssertEqual(session.sheetFate(ofAChange, writing: false, uneven: true, mended: false), .drop, "that change is gone")
+        XCTAssertEqual(session.sheetFate(PendingArt(key: "nobody"), writing: false, uneven: true, mended: false), .drop)
+    }
+
+    /// The note names the change whose sheet failed, and never tells of a secret one.
+    func testTheNoteAboutAFailedSheetKeepsSecrets() {
+        let session = makeSession()
+        saveLooks(session, [["key": "kit", "kind": "character", "name": "Kit", "look": "a thin squire"]])
+        guard let i = session.visualGuide.entries.firstIndex(where: { $0.key == "kit" }) else { return XCTFail("no look") }
+        var curse = LookLayer(id: "curse", label: "Cursed", type: .curse, start: StoryMoment(chapter: 1), paint: .onTop, text: "black veins")
+        curse.secret = true
+        session.visualGuide.entries[i].layers = [LookLayer(id: "fever", label: "Fever", type: .illness, start: StoryMoment(chapter: 1),
+                                                           paint: .onTop, text: "pale and sweating"), curse]
+        XCTAssertEqual(session.failedSheetNotice("kit", layer: nil), "Kit's new reference sheet didn't come out right, so it wasn't kept.")
+        XCTAssertEqual(session.failedSheetNotice("kit", layer: "fever"), "Kit's new sheet for \"Fever\" didn't come out right, so it wasn't kept.")
+        XCTAssertNil(session.failedSheetNotice("kit", layer: "curse"))
+        XCTAssertNil(session.failedSheetNotice("kit", layer: "gone"))
+        XCTAssertNil(session.failedSheetNotice("nobody", layer: nil))
+        XCTAssertEqual(session.sheetName("kit"), "Kit")
+        // Someone only another player's character knows: no name in the note, nor in the list of pictures being painted.
+        saveLooks(session, [["key": "mole", "kind": "character", "name": "Orrin Vale", "look": "a man in a grey hood"]])
+        var party = Party()
+        party.players = [PartyPlayer(name: "Host", character: "Kit", characterKey: "kit"),
+                         PartyPlayer(name: "Sam", character: "Mira Fen", characterKey: "mira")]
+        session.party = party
+        session.updateWorld([WorldRules.Patch(id: "mole", kind: .person, name: "Orrin Vale", known: "A stranger.",
+                                              knownBy: [WorldEntry.Knowing(character: "mira")])], by: .dm)
+        XCTAssertNotNil(session.visualGuide.entry("mole"))
+        XCTAssertNil(session.failedSheetNotice("mole", layer: nil))
+        XCTAssertNil(session.sheetName("mole"))
+    }
+
+    /// A design taken off a name comes off its world entry too: pictures follow the world's links, so one left behind
+    /// kept painting the design.
+    func testADesignTakenOffIsNoLongerPainted() {
+        let session = sessionWithASigil()
+        XCTAssertEqual(painted("ione", session), ["a silver tree on grey"])
+        saveLooks(session, [["key": "kit", "kind": "character", "name": "Kit", "look": "a thin squire"]])
+        withSheets(session)
+        session.removeDesign("ash-sigil", from: "ione")
+        XCTAssertEqual(painted("ione", session), [], "taken off by the player")
+        XCTAssertEqual(session.staleSheets, ["ione"], "only the sheet that showed it is painted again")
+        session.syncWorldDesigns()
+        XCTAssertEqual(painted("ione", session), [], "and it doesn't come back")
+    }
+
+    /// The same when the storyteller leaves it out of a later save.
+    func testADesignTheStorytellerTakesOffIsNoLongerPainted() {
+        let session = sessionWithASigil()
+        saveLooks(session, [["key": "ione", "shares": []]])
+        XCTAssertEqual(painted("ione", session), [])
+    }
+
+    /// A look from an older story has its later looks on the timeline. What's put on or taken off changes the newest one;
+    /// the earlier ones keep what they showed.
+    func testADesignChangesOnTheNewestLookOfAnOlderStory() throws {
+        let session = sessionWithASigil()
+        let i = try XCTUnwrap(session.visualGuide.entries.firstIndex { $0.key == "ione" })
+        var ione = session.visualGuide.entries[i]
+        ione.since = 1
+        ione.earlier = [LegacyLookEra(from: 1, look: "a young squire", referenceImage: nil, sheet: nil, why: "Knighted", shares: nil)]
+        session.visualGuide.entries[i] = DossierMigration.migrate(ione)
+        XCTAssertEqual(painted("ione", session), ["a silver tree on grey"])
+        session.removeDesign("ash-sigil", from: "ione")
+        XCTAssertEqual(painted("ione", session), [], "taken off by the player")
+        session.setDesign("ash-sigil", for: "ione")
+        XCTAssertEqual(painted("ione", session), ["a silver tree on grey"], "and put back on")
+        saveLooks(session, [["key": "ione", "shares": []]])
+        XCTAssertEqual(painted("ione", session), [], "taken off by the storyteller")
+    }
+
+    /// Only those who are painted differently get their sheet again: not one whose people have an emblem of their own.
+    func testAHousesNewDesignRepaintsOnlyThoseItShowsOn() {
+        let session = sessionWithASigil()
+        let serves = [WorldLink(rel: .serves, to: "house-ash")]
+        session.updateWorld([WorldRules.Patch(id: "kit", kind: .person, name: "Kit", known: "A squire.", common: true, addLinks: serves),
+                             WorldRules.Patch(id: "orla", kind: .person, name: "Orla", known: "A guide.", common: true, addLinks: serves)], by: .dm)
+        saveLooks(session, [["key": "ash-banner", "kind": "design", "name": "Ash banner", "form": "emblem", "look": "a black tower on white"],
+                            ["key": "fenfolk", "kind": "species", "name": "Fenfolk", "look": "grey skin", "shares": ["ash-sigil"]],
+                            ["key": "orla", "kind": "character", "name": "Orla", "look": "a tall guide", "species": "fenfolk"],
+                            ["key": "kit", "kind": "character", "name": "Kit", "look": "a thin squire"]])
+        withSheets(session)
+        session.setDesign("ash-banner", for: "house-ash")
+        XCTAssertEqual(painted("kit", session), ["a black tower on white"])
+        XCTAssertEqual(painted("orla", session), ["a silver tree on grey"])
+        XCTAssertEqual(session.staleSheets, ["kit"])
+    }
+
+    /// A design that was only a link in the world, behind the one the look shows, comes off without painting anything.
+    func testTakingOffADesignThatWasNotPaintedPaintsNothing() {
+        let session = sessionWithASigil()
+        saveLooks(session, [["key": "brenn-arms", "kind": "design", "name": "Brenn arms", "form": "emblem", "look": "a gold bridge on blue"]])
+        session.updateWorld([WorldRules.Patch(id: "ione", addLinks: [WorldLink(rel: .flies, to: "brenn-arms")])], by: .dm)
+        XCTAssertEqual(painted("ione", session), ["a silver tree on grey"])
+        withSheets(session)
+        session.removeDesign("brenn-arms", from: "ione")
+        XCTAssertEqual(session.world.entry("ione")?.links, [WorldLink(rel: .flies, to: "ash-sigil")])
+        XCTAssertEqual(session.staleSheets, [])
+    }
+
+    /// A house has no look, so its designs are links in the world record. Everyone who serves it is painted with them.
+    func testAHouseShowsADesignWithoutALookOfItsOwn() throws {
+        let session = sessionWithASigil()
+        session.removeDesign("ash-sigil", from: "ione")
+        session.updateWorld([WorldRules.Patch(id: "ione", addLinks: [WorldLink(rel: .serves, to: "house-ash")])], by: .dm)
+        XCTAssertEqual(painted("ione", session), [])
+        session.setDesign("ash-sigil", for: "house-ash")
+        XCTAssertEqual(session.world.entry("house-ash")?.links, [WorldLink(rel: .flies, to: "ash-sigil")])
+        XCTAssertNotEqual(session.world.entry("house-ash")?.source, .host, "the storyteller may still write about the house")
+        XCTAssertEqual(painted("ione", session), ["a silver tree on grey"])
+        session.newDesign(named: "Ash livery", form: .clothing, look: "a grey tabard", for: "house-ash")
+        XCTAssertEqual(painted("ione", session), ["a silver tree on grey", "a grey tabard"], "a new one shows at once")
+        XCTAssertEqual(session.designUsers("ash-sigil").entries.map(\.id), ["house-ash"])
+        session.removeDesign("ash-sigil", from: "house-ash")
+        XCTAssertEqual(painted("ione", session), ["a grey tabard"])
+        XCTAssertTrue(session.designUsers("ash-sigil").entries.isEmpty)
+    }
+
+    /// The player adds a design to a keep that has a look: those who serve there are painted with it from then on, not
+    /// only once the storyteller next writes about the world.
+    func testADesignThePlayerAddsReachesThoseWhoServeAtOnce() {
+        let session = sessionWithASigil()
+        session.updateWorld([WorldRules.Patch(id: "keep", kind: .place, name: "The Keep", known: "A keep.", common: true),
+                             WorldRules.Patch(id: "ione", addLinks: [WorldLink(rel: .serves, to: "keep")])], by: .dm)
+        saveLooks(session, [["key": "keep", "kind": "place", "name": "The Keep", "look": "a square tower"],
+                            ["key": "keep-livery", "kind": "design", "name": "Keep livery", "form": "clothing", "look": "a red coat"]])
+        session.setDesign("keep-livery", for: "keep")
+        XCTAssertEqual(session.world.entry("keep")?.links, [WorldLink(rel: .wears, to: "keep-livery")])
+        XCTAssertEqual(painted("ione", session), ["a silver tree on grey", "a red coat"])
+    }
+
+    /// The lines on a name's page: its look's designs, then its world entry's, once each and only what may be seen.
+    func testAPageListsItsDesignsOnce() throws {
+        let session = sessionWithASigil()
+        saveLooks(session, [["key": "ash-livery", "kind": "design", "name": "Ash livery", "form": "clothing", "look": "a grey tabard"]])
+        session.updateWorld([WorldRules.Patch(id: "ione", addLinks: [WorldLink(rel: .wears, to: "ash-livery")])], by: .dm)
+        let guide = session.visualGuide, ione = try XCTUnwrap(guide.entry("ione")), entry = try XCTUnwrap(session.world.entry("ione"))
+        XCTAssertEqual(guide.pageDesigns(look: ione, entry: entry, among: guide.entries).map(\.key), ["ash-sigil", "ash-livery"])
+        XCTAssertEqual(guide.pageDesigns(look: nil, entry: entry, among: guide.entries.filter { $0.key != "ash-sigil" }).map(\.key),
+                       ["ash-livery"], "one named after something hidden isn't listed")
+        XCTAssertEqual(guide.pageDesigns(look: nil, entry: session.world.entry("house-ash"), among: guide.entries).map(\.key), [])
+    }
+
+    /// A design nothing shows now is found in Check every look, also when an earlier look shows it. One only a hidden
+    /// name shows isn't: that would tell.
+    func testLooseDesigns() {
+        let session = sessionWithASigil()
+        func loose() -> [String] { session.visualGuide.looseDesigns(in: session.world, among: session.visualGuide.entries).map(\.key) }
+        XCTAssertEqual(loose(), [])
+        session.removeDesign("ash-sigil", from: "ione")
+        XCTAssertEqual(loose(), ["ash-sigil"])
+        let i = session.visualGuide.entries.firstIndex { $0.key == "ione" }!
+        session.visualGuide.entries[i].anchorShares = [SharedUse(key: "ash-sigil")]
+        XCTAssertEqual(loose(), ["ash-sigil"])
+        XCTAssertEqual(session.designUsers("ash-sigil").looks.map(\.key), ["ione"], "its window says which look showed it")
+        session.updateWorld([WorldRules.Patch(id: "cult", kind: .faction, name: "The Grey Hand", secret: "A cult.",
+                                              addLinks: [WorldLink(rel: .flies, to: "ash-sigil")])], by: .dm)
+        XCTAssertEqual(loose(), [], "shown by something, though the host can't see it")
+        XCTAssertTrue(session.designUsers("ash-sigil").entries.isEmpty, "and the design's window doesn't name it")
+    }
+
+    /// A deleted design leaves nothing behind in the world: its link would keep the realm's own emblem away.
+    func testADeletedDesignLeavesTheWorldToo() {
+        let session = sessionWithASigil()
+        session.updateWorld([WorldRules.Patch(id: "realm", kind: .realm, name: "Brenn", known: "A kingdom."),
+                             WorldRules.Patch(id: "ione", addLinks: [WorldLink(rel: .serves, to: "realm")])], by: .dm)
+        saveLooks(session, [["key": "brenn-arms", "kind": "design", "name": "Brenn arms", "form": "emblem", "look": "a gold bridge on blue"]])
+        session.updateWorld([WorldRules.Patch(id: "realm", addLinks: [WorldLink(rel: .flies, to: "brenn-arms")])], by: .dm)
+        XCTAssertEqual(painted("ione", session), ["a silver tree on grey"], "the nearest emblem wins")
+        session.deleteDesign("ash-sigil")
+        XCTAssertNil(session.world.entry("ash-sigil"))
+        XCTAssertEqual(painted("ione", session), ["a gold bridge on blue"])
+    }
+
     func testLooksAreAddedNeverDroppedAndChangesGoOnTheTimeline() {
         let session = makeSession()
         func call(_ name: String, _ input: JSON) -> DMToolResult { session.runTool(DMToolCall(id: "t", name: name, input: input), invalid: [], truncated: false) }
@@ -268,7 +658,8 @@ final class SessionPortsTests: XCTestCase {
         // The same words split into traits are not a new look: the sheet stays and nothing is rechecked.
         XCTAssertFalse(call("save_looks", ["entries": [["key": "ael", "kind": "character", "name": "Ael",
                                                         "traits": ["clothing": "in a red jerkin", "age": "a young woman"]]]]).text.contains("picture check"))
-        XCTAssertEqual(session.visualGuide.entry("ael")?.look, "a young woman in a red jerkin")
+        let ael = session.visualGuide.entry("ael")?.look ?? ""
+        XCTAssertTrue(ael.contains("A young woman.") && ael.contains("In a red jerkin."), ael)
         XCTAssertFalse(session.staleSheets.contains("ael"))
         // A later save with one entry leaves the others as they were.
         let r = call("save_looks", ["entries": [["key": "ferry", "kind": "vehicle", "name": "Ferry", "look": "a flat wooden ferry"]]])
@@ -376,10 +767,168 @@ final class SessionPortsTests: XCTestCase {
         XCTAssertEqual(deviceRecords().usage, deviceBefore.usage, "the device's usage file is untouched")
 
         // When the narration ends, the session readies the voices and waits for the player.
+        let made = platform.voicesMade
         narrator.onFinished?()
         XCTAssertEqual(session.phase, .idle)
-        XCTAssertEqual(platform.lockedVoices, 1)
+        XCTAssertEqual(platform.voicesMade, made + 1)
         XCTAssertFalse(listener.isListening)
+
+        // Leaving the story stops that work.
+        let stopped = platform.voicesStopped
+        session.stopAll()
+        XCTAssertEqual(platform.voicesStopped, stopped + 1)
+    }
+
+    /// "Voice library": a new character waits for a voice of their own, which is made once and then stays.
+    func testADesignedVoiceIsMadeOnceAndKept() throws {
+        let session = makeSession(), id = UUID()
+        saveLooks(session, [["key": "mira", "kind": "character", "name": "Mira", "look": "a slim woman of forty in a grey coat", "voice": "low and dry"]])
+        session.setVoice(VoiceProfile(engine: .custom, voice: id.uuidString, design: true), for: "mira")
+        session.setVoice(VoiceProfile(engine: .custom, voice: UUID().uuidString, design: true), for: "a-stranger")
+        session.setVoice(VoiceProfile(engine: .custom, voice: UUID().uuidString), for: "bo")
+
+        // The stranger waits until something is known; a voice that was deleted (Bo's) isn't made again.
+        let job = try XCTUnwrap(session.nextVoiceToDesign())
+        XCTAssertEqual(job.key, "mira")
+        XCTAssertEqual(job.id, id)
+        XCTAssertEqual(job.description, "A woman of about 40. Her voice: low and dry")
+
+        session.voiceMade(job)
+        XCTAssertEqual(session.voices["mira"], VoiceProfile(engine: .custom, voice: id.uuidString))
+        XCTAssertNil(session.nextVoiceToDesign())
+        let reopened = GameSession(story: session.story, settings: settings, narrator: narrator, listener: listener, table: table,
+                                   cloud: cloud, platform: platform, pictures: pictures,
+                                   records: SessionRecords(usage: usage, telemetry: stats, once: flags), store: store)
+        XCTAssertEqual(reopened.voiceFor("mira").voice, id.uuidString)
+        XCTAssertNil(reopened.nextVoiceToDesign())
+    }
+
+    func testADesignedVoiceIsTriedThreeTimes() throws {
+        let session = makeSession()
+        saveLooks(session, [["key": "mira", "kind": "character", "name": "Mira", "look": "a woman of forty in a grey coat"]])
+        session.setVoice(VoiceProfile(engine: .custom, voice: UUID().uuidString, design: true), for: "mira")
+        for i in 0..<3 {
+            session.notice = nil
+            let job = try XCTUnwrap(session.nextVoiceToDesign())
+            XCTAssertEqual(job.attempt, i)
+            session.voiceCameOutWrong(job)
+        }
+        XCTAssertNil(session.nextVoiceToDesign())
+        XCTAssertNotNil(session.notice)
+        XCTAssertEqual(session.voices["mira"]?.isWaiting, true, "still nobody else's voice")
+    }
+
+    /// Asked for by hand: the character keeps the voice they have until the new one is there.
+    func testAnAskedForVoiceReplacesTheOldOneWhenItsReady() throws {
+        let session = makeSession(), old = VoiceProfile(engine: .kokoro, voice: "af_heart")
+        saveLooks(session, [["key": "mira", "kind": "character", "name": "Mira", "look": "a woman of forty in a grey coat"],
+                            ["key": "bo", "kind": "character", "name": "Bo", "look": "a man of sixty in an apron"]])
+        session.setVoice(old, for: "mira")
+        session.setVoice(old, for: "bo")
+        let before = platform.voicesMade
+        session.designVoices(["mira", "bo", "a-stranger"])
+        XCTAssertEqual(session.voiceRequests.map(\.key), ["mira", "bo"], "nothing is known of the stranger")
+        XCTAssertEqual(platform.voicesMade, before + 1)
+        XCTAssertEqual(session.voices["mira"], old)
+
+        let mira = try XCTUnwrap(session.nextVoiceToDesign())
+        XCTAssertEqual(mira.key, "mira")
+        session.voiceMade(mira)
+        XCTAssertEqual(session.voices["mira"], VoiceProfile(engine: .custom, voice: mira.id.uuidString))
+
+        // Three wrong ones: Bo simply keeps his voice.
+        for _ in 0..<3 { session.voiceCameOutWrong(try XCTUnwrap(session.nextVoiceToDesign())) }
+        XCTAssertNil(session.nextVoiceToDesign())
+        XCTAssertEqual(session.voices["bo"], old)
+
+        // The player picks another meanwhile: the request ends.
+        session.designVoices(["bo"])
+        let bo = try XCTUnwrap(session.nextVoiceToDesign())
+        session.setVoice(VoiceProfile(engine: .kokoro, voice: "bm_george"), for: "bo")
+        XCTAssertFalse(session.stillNeeds(bo))
+        XCTAssertNil(session.nextVoiceToDesign())
+    }
+
+    func testMakeItNowStartsAFailedVoiceAgain() throws {
+        let session = makeSession(), id = UUID()
+        saveLooks(session, [["key": "mira", "kind": "character", "name": "Mira", "look": "a woman of forty in a grey coat"]])
+        session.setVoice(VoiceProfile(engine: .custom, voice: id.uuidString, design: true, tries: 3), for: "mira")
+        XCTAssertNil(session.nextVoiceToDesign())
+        XCTAssertEqual(session.waitingVoice("mira", ready: true), "The voice didn't come out right")
+        session.designVoices(["mira"])
+        let job = try XCTUnwrap(session.nextVoiceToDesign())
+        XCTAssertNotEqual(job.id, id, "the same id would sound the same again")
+        XCTAssertEqual(session.voices["mira"]?.voice, job.id.uuidString)
+        XCTAssertEqual(session.waitingVoice("mira", ready: false), "Waiting for the voice designer")
+        session.voiceCameOutWrong(job)
+        XCTAssertEqual(session.nextVoiceToDesign()?.attempt, 1)
+        XCTAssertEqual(session.voices["mira"]?.tries, 1)
+        session.voiceMade(job)
+        XCTAssertNil(session.waitingVoice("mira", ready: true))
+        XCTAssertTrue(session.voiceRequests.isEmpty)
+    }
+
+    /// Voices are only made while nobody reads, listens or is about to; and that goes on by itself afterwards.
+    func testVoicesAreOnlyMadeWhileItsQuiet() {
+        let session = makeSession()
+        session.phase = .idle
+        XCTAssertTrue(session.isQuiet)
+        session.listenSoon = true
+        XCTAssertFalse(session.isQuiet)
+        session.listenSoon = false
+        for phase in [GameSession.Phase.speaking, .thinking, .listening] {
+            session.phase = phase
+            XCTAssertFalse(session.isQuiet)
+        }
+        session.phase = .idle
+        let made = platform.voicesMade, stopped = platform.voicesStopped
+        session.previewVoice(VoiceProfile(engine: .kokoro, voice: "af_heart"), name: "Mira")
+        XCTAssertEqual(platform.voicesStopped, stopped + 1)
+        XCTAssertEqual(platform.voicesMade, made + 1, "it goes on by itself")
+    }
+
+    /// The designer took a while to download: a voice picked by hand meanwhile stays, and so does a closed story.
+    func testAVoicePickedDuringTheDownloadStays() throws {
+        let session = makeSession(), old = VoiceProfile(engine: .kokoro, voice: "af_heart")
+        saveLooks(session, [["key": "mira", "kind": "character", "name": "Mira", "look": "a woman of forty"],
+                            ["key": "bo", "kind": "character", "name": "Bo", "look": "a man of sixty"]])
+        session.setVoice(old, for: "mira")
+        session.setVoice(old, for: "bo")
+        let asked = session.voices
+        session.setVoice(VoiceProfile(engine: .kokoro, voice: "bf_emma"), for: "mira")
+        session.designVoices(["mira", "bo"], asked: asked)
+        XCTAssertEqual(session.voiceRequests.map(\.key), ["bo"])
+        session.voiceRequests = []
+        session.closed = true
+        session.designVoices(["bo"])
+        XCTAssertTrue(session.voiceRequests.isEmpty)
+    }
+
+    /// The text, the check of the clip and the voice agree on who it is; speed and pitch set while waiting stay.
+    func testTheDesignAgreesOnWhoItIs() throws {
+        let session = makeSession()
+        saveLooks(session, [["key": "mira", "kind": "character", "name": "Mira", "look": "a wizard of forty in grey, she carries a staff"]])
+        session.setVoice(VoiceProfile(engine: .custom, voice: UUID().uuidString, speed: 1.2, pitch: 0.9, design: true), for: "mira")
+        let job = try XCTUnwrap(session.nextVoiceToDesign())
+        XCTAssertEqual(job.facts.sex, .female)
+        XCTAssertTrue(job.description.hasPrefix("A woman"))
+        session.voiceMade(job)
+        XCTAssertEqual(session.voices["mira"], VoiceProfile(engine: .custom, voice: job.id.uuidString, speed: 1.2, pitch: 0.9))
+    }
+
+    func testAVoiceNobodyWaitsForAnymoreIsDropped() throws {
+        let session = makeSession(), chosen = VoiceProfile(engine: .kokoro, voice: "af_heart")
+        saveLooks(session, [["key": "mira", "kind": "character", "name": "Mira", "look": "a woman of forty in a grey coat"]])
+        session.setVoice(VoiceProfile(engine: .custom, voice: UUID().uuidString, design: true), for: "mira")
+        let job = try XCTUnwrap(session.nextVoiceToDesign())
+        session.setVoice(chosen, for: "mira")
+        XCTAssertFalse(session.stillNeeds(job))
+        session.voiceMade(job)
+        session.voiceCameOutWrong(job)
+        XCTAssertEqual(session.voices["mira"], chosen)
+        session.setVoice(VoiceProfile(engine: .custom, voice: UUID().uuidString, design: true), for: "mira")
+        session.closed = true
+        XCTAssertNil(session.nextVoiceToDesign())
     }
 
     func testOpeningAStoryWritesOnlyInTheTestsFolder() async throws {
@@ -1208,6 +1757,21 @@ final class SessionPortsTests: XCTestCase {
         return (session, client, host, joined)
     }
 
+    /// The card at a chapter's end has a group's highlights as the log and the players stand, and none in solo play.
+    func testTheHighlightsFollowTheLogAndThePlayers() {
+        let session = makeSession()
+        let (host, _) = tableWithAJoinedPhone(session)
+        XCTAssertEqual(session.chapterHighlights, [])
+        session.logEvent(.claim, player: host.id, "my call")
+        XCTAssertEqual(session.chapterHighlights, ["Took the spotlight: Mira claimed the call once"])
+        session.logEvent(.claim, player: host.id, "my call")
+        XCTAssertEqual(session.chapterHighlights, ["Took the spotlight: Mira claimed the call 2 times"])
+        session.updateParty { $0.players[0].name = "Lark" }
+        XCTAssertEqual(session.chapterHighlights, ["Took the spotlight: Lark claimed the call 2 times"])
+        session.updateParty { $0.players.removeLast() }
+        XCTAssertEqual(session.chapterHighlights, [], "there's no one to compare with")
+    }
+
     func testTwoMessagesAtOnceStartOneTurn() async {
         let (session, client, _, _) = busyTable(2)
         session.post("I open the red door")
@@ -1652,6 +2216,209 @@ final class SessionPortsTests: XCTestCase {
             try? await Task.sleep(for: .milliseconds(20))
             await session.turnTask?.value
         }
+    }
+
+    func testAHiddenVoteIsHiddenOnTheHostsPhoneToo() async throws {
+        let (session, _, host, joined) = busyTable(1)
+        session.updateParty { $0.hiddenVotes = true }
+        session.post("I open the red door")
+        await session.turnTask?.value
+        narrator.onFinished?()
+        session.choose(.vote("B"), by: joined.id)
+        session.choose(.react(option: "B", emoji: "😠"), by: joined.id)
+        session.choose(.react(option: "A", emoji: "😂"), by: host.id)
+        let shown = try XCTUnwrap(session.choiceShownHere)
+        XCTAssertEqual(shown.votes, [joined.id.uuidString: "?"])
+        XCTAssertEqual(Set(shown.reactions.keys), ["A"], "only what was tapped here")
+        XCTAssertEqual(session.party.choice?.votes[joined.id.uuidString], "B")
+    }
+
+    /// Their phone dropped out for a moment while it's their turn, so the host could play them here.
+    func testAPhoneThatDropsOutDoesntShowItsVoteOnTheHosts() async throws {
+        let (session, _, _, joined) = busyTable(1)
+        session.updateParty { $0.hiddenVotes = true }
+        session.post("I open the red door")
+        await session.turnTask?.value
+        narrator.onFinished?()
+        session.choose(.vote("B"), by: joined.id)
+        session.choose(.react(option: "B", emoji: "😠"), by: joined.id)
+        session.updateParty { p in
+            p.update(joined.id) { $0.deviceID = nil }
+            p.activeID = joined.id
+        }
+        table.tokens = ["kit-phone": joined.id]
+        XCTAssertEqual(session.choiceVoter, joined.id)
+        let shown = try XCTUnwrap(session.choiceShownHere)
+        XCTAssertEqual(shown.votes, [joined.id.uuidString: "?"])
+        XCTAssertTrue(shown.reactions.isEmpty)
+        table.tokens = [:]
+        XCTAssertEqual(session.choiceShownHere?.votes, [joined.id.uuidString: "B"], "they share this phone")
+    }
+
+    /// A table of three with a call open on the player who has a phone of their own, and `replies` answers left.
+    private func callTable(_ replies: Int) async -> (session: GameSession, client: CannedClient, host: PartyPlayer,
+                                                     joined: PartyPlayer, third: PartyPlayer) {
+        let (session, client, host, joined) = busyTable(1 + replies)
+        let third = PartyPlayer(name: "Ana")
+        session.updateParty { $0.players.append(third); $0.mode = .spotlight; $0.spotlightID = joined.id }
+        session.post("I open the red door")
+        await session.turnTask?.value
+        narrator.onFinished?()
+        XCTAssertEqual(session.party.choice?.decider, joined.id)
+        XCTAssertFalse(session.isBusy)
+        return (session, client, host, joined, third)
+    }
+
+    private func lastSent(_ client: CannedClient) -> String { client.requests.last?.messages.last?.texts.joined() ?? "" }
+
+    func testACallGoesOnWhenItsPlayerStepsAway() async throws {
+        let t = await callTable(2)
+        t.session.choose(.vote("A"), by: t.host.id)
+        t.session.choose(.vote("A"), by: t.third.id)
+        XCTAssertFalse(t.session.isBusy, "leans don't make the call")
+        t.session.setPresent(t.joined.id, false)
+        await letThingsSettle(t.session)
+        XCTAssertEqual(t.client.requests.count, 2)
+        XCTAssertTrue(lastSent(t.client).contains("\(t.joined.label) stepped away before choosing. If it can wait"), lastSent(t.client))
+        let outcome = "\(t.joined.name) stepped away before choosing."
+        XCTAssertEqual(t.session.party.choiceResults.values.map(\.outcome), [outcome])
+        XCTAssertEqual(t.session.party.player(t.joined.id)?.spotlights, 0, "a call never made isn't their turn in it")
+        let point = try XCTUnwrap(t.session.rewindList.last)
+        t.session.performUndo(point.id, redo: true)
+        await letThingsSettle(t.session)
+        XCTAssertEqual(t.client.requests.count, 3)
+        XCTAssertEqual(t.session.party.choiceResults.values.map(\.outcome), [outcome], "a turn done again says the same")
+    }
+
+    func testACallGoesOnWhenItsPlayerIsRemoved() async {
+        let t = await callTable(1)
+        t.session.removePlayer(t.joined.id)
+        await letThingsSettle(t.session)
+        XCTAssertEqual(t.client.requests.count, 2)
+        XCTAssertTrue(lastSent(t.client).contains("\(t.joined.label) left the table before choosing."), lastSent(t.client))
+        XCTAssertEqual(t.session.party.choiceResults.values.map(\.outcome), ["\(t.joined.name) left the table before choosing."])
+        XCTAssertNil(t.session.party.spotlightID)
+    }
+
+    func testACallWaitsForAPlayerWhoIsntBackYet() async {
+        let t = await callTable(1)
+        t.session.closed = true
+        t.session.setPresent(t.joined.id, false)
+        t.session.closed = false                 // open again, before the other phone is back
+        t.session.resumeWaiting()
+        await letThingsSettle(t.session)
+        XCTAssertNotNil(t.session.party.choice)
+        XCTAssertEqual(t.client.requests.count, 1)
+        t.session.goOnWithoutThem()
+        await letThingsSettle(t.session)
+        XCTAssertEqual(t.client.requests.count, 2)
+        XCTAssertTrue(lastSent(t.client).contains("stepped away before choosing"), lastSent(t.client))
+    }
+
+    /// Someone who isn't back yet is waited for until the storyteller's next turn, not in what that turn opens.
+    func testTheNextTurnDoesntHandItsCallToSomebodyStillAway() async {
+        let t = await callTable(1)
+        t.session.closed = true
+        t.session.setPresent(t.joined.id, false)
+        t.session.closed = false
+        t.session.resumeWaiting()
+        t.session.goOnWithoutThem()
+        await letThingsSettle(t.session)
+        narrator.onFinished?()
+        await letThingsSettle(t.session)
+        XCTAssertEqual(t.session.party.spotlightID, t.joined.id)
+        XCTAssertNotNil(t.session.party.choice)
+        XCTAssertNil(t.session.party.choice?.decider, "everyone votes")
+        XCTAssertEqual(t.client.requests.count, 2, "no turn that nobody chose")
+    }
+
+    /// The app closed just as a turn landed: the call it opens is still its player's, who only isn't back yet.
+    func testACallThatOpensWithTheStoryWaitsForItsPlayer() async {
+        let t = await callTable(0)
+        t.session.updateParty { $0.choice = nil }
+        t.session.setPresent(t.joined.id, false)
+        let again = reopened(t.session)
+        again.justLanded = true
+        again.start()
+        XCTAssertEqual(again.party.choice?.decider, t.joined.id)
+        XCTAssertEqual(t.client.requests.count, 1)
+    }
+
+    /// On their own time they play between turns, whether they did before the story opened or go over to it now.
+    func testACallDoesntWaitForAPlayerOnTheirOwnTime() async {
+        for already in [true, false] {
+            let t = await callTable(1)
+            t.session.closed = true
+            t.session.setPresent(t.joined.id, false)
+            if already { t.session.updateParty { p in p.update(t.joined.id) { $0.ownTime = true } } }
+            t.session.closed = false
+            t.session.resumeWaiting()
+            XCTAssertEqual(t.session.isAwaited(t.joined.id), !already)
+            if !already { t.session.perform(.setOwnTime(t.joined.id, true)) }
+            await letThingsSettle(t.session)
+            XCTAssertEqual(t.client.requests.count, 2, "already: \(already)")
+            XCTAssertTrue(lastSent(t.client).contains("stepped away before choosing"), lastSent(t.client))
+        }
+    }
+
+    func testACallWaitsForNobodyButItsPlayer() async {
+        let (session, client, host, joined) = busyTable(2)
+        session.updateParty { $0.mode = .spotlight; $0.spotlightID = host.id }
+        session.post("I open the red door")
+        await session.turnTask?.value
+        narrator.onFinished?()
+        XCTAssertEqual(session.party.choice?.decider, host.id)
+        session.closed = true
+        session.setPresent(joined.id, false)
+        session.closed = false
+        session.resumeWaiting()
+        session.choose(.vote("A"), by: host.id)
+        await letThingsSettle(session)
+        XCTAssertEqual(client.requests.count, 2, "somebody who isn't back yet has no say in it")
+    }
+
+    func testACallStaysOpenWhileNobodyIsHere() async {
+        let t = await callTable(1)
+        for id in [t.host.id, t.third.id, t.joined.id] { t.session.setPresent(id, false) }
+        t.session.updateParty { $0.choice?.ends = Date().addingTimeInterval(-1) }
+        t.session.settleWaiting()
+        await letThingsSettle(t.session)
+        XCTAssertNotNil(t.session.party.choice, "not even when its time is up")
+        XCTAssertEqual(t.client.requests.count, 1)
+        t.session.setPresent(t.host.id, true)
+        await letThingsSettle(t.session)
+        XCTAssertEqual(t.client.requests.count, 2, "it goes on with the first one back")
+    }
+
+    func testASpotlightOnSomebodyWhoIsntHereOpensAsAVote() async {
+        for removed in [false, true] {
+            let (session, _, _, joined) = busyTable(1)
+            session.updateParty {
+                $0.players.append(PartyPlayer(name: "Ana"))
+                $0.mode = .spotlight
+                $0.spotlightID = joined.id
+            }
+            if removed { session.removePlayer(joined.id) } else { session.setPresent(joined.id, false) }
+            session.post("I open the red door")
+            await session.turnTask?.value
+            narrator.onFinished?()
+            XCTAssertNotNil(session.party.choice, "removed: \(removed)")
+            XCTAssertNil(session.party.choice?.decider, "removed: \(removed)")
+        }
+    }
+
+    func testASnapOnSomebodyWhoIsAwayHoldsNobody() async {
+        let (session, client, _, joined) = busyTable(1)
+        client.replies = [.text("The rope snaps!\n[[snap]]\nA) Grab the ledge\nB) Let go\nC) Swing")]
+        session.updateParty { $0.spotlightID = joined.id }
+        session.post("I climb")
+        await session.turnTask?.value
+        narrator.onFinished?()
+        XCTAssertEqual(session.snapPlayer, joined.id)
+        session.setPresent(joined.id, false)
+        XCTAssertNil(session.snapPlayer)
+        session.setPresent(joined.id, true)
+        XCTAssertEqual(session.snapPlayer, joined.id, "back in time")
     }
 
     func testAVoteWhoseTimeIsUpGoesOnceWhenItFails() async {
@@ -2368,6 +3135,19 @@ final class SessionPortsTests: XCTestCase {
         XCTAssertEqual(session.party.notes.filter { $0.contains("stepped away") }.count, 1)
     }
 
+    func testEditingAPlayersPageKeepsAChoiceThatCameMeanwhile() {
+        var old = PartyPlayer(name: "Kit", character: "Kit", characterKey: "kit")
+        old.held = ["Take the oath?", "Sell the boat?"]
+        var edited = old
+        edited.held.removeFirst()
+        edited.hardLines = "No spiders"
+        var now = old
+        now.held.append("Leave with Ana?")
+        now.takeEdits(from: old, to: edited)
+        XCTAssertEqual(now.held, ["Sell the boat?", "Leave with Ana?"])
+        XCTAssertEqual(now.hardLines, "No spiders")
+    }
+
     func testAPlayerRemovedDuringATurnStaysRemovedWhenItFails() async {
         let (session, _, kit) = sessionInAFailingTurn()
         session.removePlayer(kit.id)
@@ -3078,6 +3858,34 @@ extension SessionPortsTests {
         XCTAssertFalse(session.frozenWorld.contains("Kit bars the mill door."))
     }
 
+    func testATurnWithoutChoicesGetsThemFromOneMoreRequest() async throws {
+        let client = playing([.text("The road bends.\n[[scene: a road at dusk | cast: kit | place: road]]"), .text(Self.turnReply)])
+        client.choices = Self.turnReply
+        let session = makeSession(world: World())
+        session.send("I walk.")
+        await session.turnTask?.value
+        XCTAssertNil(session.error)
+        XCTAssertEqual(client.choicesAsked, 1)
+        let turn = try XCTUnwrap(session.latestDMTurn?.parsed)
+        XCTAssertEqual(turn.options.map(\.text), ["Walk on", "Rest", "Turn back"])
+        XCTAssertEqual(turn.body, "The road bends.", "the story isn't told twice")
+        XCTAssertEqual(turn.scene?.scene, "a road at dusk")
+        XCTAssertFalse("\(store.messages(for: session.story, chapter: 1))".contains(MissingChoices.tag), "the question isn't kept")
+        session.send("I rest.")
+        await session.turnTask?.value
+        XCTAssertEqual(client.choicesAsked, 1, "a turn with choices is left alone")
+    }
+
+    func testATurnStandsWhenTheChoicesDontCome() async {
+        let client = playing([.text("The road bends.")])
+        let session = makeSession(world: World())
+        session.send("I walk.")
+        await session.turnTask?.value
+        XCTAssertNil(session.error)
+        XCTAssertEqual(client.choicesAsked, 1)
+        XCTAssertEqual(session.latestDMTurn?.parsed?.body, "The road bends.")
+    }
+
     /// Chapter 1 can end before the DM saved a bible: the last scene is then all the next chapter has.
     func testTheLastSceneGoesOverWithoutABible() async throws {
         let client = playing([.text("The road bends.\n[[scene: a road at dusk | cast: kit | place: road]]"), .text(Self.turnReply)])
@@ -3259,6 +4067,168 @@ extension SessionPortsTests {
         XCTAssertEqual(store.savedPlanting(for: story)?.universeVersion, 2)
     }
 
+    /// A share gives the universe the player's own number 1. The window still counts by the seed's number.
+    func testLookingAtTheUpdateAfterAShareClearsTheBadgeForGood() throws {
+        let id = UUID()
+        func file(_ version: Int) throws -> UniverseMeta {
+            let data = try StoryPlantingTests.universeFile(id: id, version: version, mill: "A mill.", orla: "red coat", picture: "orla-1.png")
+            return try UniverseLibrary.install(try UniverseLibrary.open(data), store: store).universe
+        }
+        let u = try file(2)
+        let story = store.createStory(title: "New run", bible: "", universe: u)
+        let session = GameSession(story: story, settings: settings, narrator: narrator, listener: listener, table: table,
+                                  cloud: cloud, platform: platform, pictures: pictures,
+                           records: SessionRecords(usage: usage, telemetry: stats, once: flags), store: store)
+        _ = try file(3)
+        let shared = try UniverseLibrary.export(story: story, store: store, options: .init(title: "Hollow Fen, mine"))
+        store.markExported(shared.manifest, from: story)
+        XCTAssertEqual(store.libraryInfo(for: u)?.manifest.version, 1)
+        XCTAssertTrue(store.universeUpdateWaiting(for: story))
+        let update = try XCTUnwrap(session.universeUpdate())
+        XCTAssertEqual(update.from, 2)
+        XCTAssertEqual(update.to, 3)
+        session.noteUpToDate(with: update)
+        XCTAssertEqual(store.savedPlanting(for: story)?.universeVersion, 3)
+        XCTAssertFalse(store.universeUpdateWaiting(for: story))
+    }
+
+    private static let fenNotes = "## Places\nAn old mill.\n\n## People\nOrla mends nets.\n\n## Universe Vault\nHidden.\n"
+
+    private func fen(_ id: UUID, _ version: Int, notes: String) throws -> UniverseMeta {
+        var m = UniverseManifest(title: "Hollow Fen")
+        m.id = id
+        m.version = version
+        let world = World(entries: [WorldEntry(id: "mill", kind: .place, name: "Old Mill", known: "A mill.", common: true)])
+        return try UniverseLibrary.install(try UniverseLibrary.open(
+            UniverseLibrary.pack(m, world: world, guide: VisualGuide(style: "Ink and wash", entries: []), bible: notes)), store: store).universe
+    }
+
+    private func sessionInTheFen(_ u: UniverseMeta) -> GameSession {
+        GameSession(story: store.createStory(title: "New run", bible: "Kit walks.", universe: u), settings: settings, narrator: narrator,
+                    listener: listener, table: table, cloud: cloud, platform: platform, pictures: pictures,
+                    records: SessionRecords(usage: usage, telemetry: stats, once: flags), store: store)
+    }
+
+    /// Everything the next turn's instructions say.
+    private func readsNow(_ session: GameSession) throws -> String {
+        try session.instructions(table: false).sections.map(\.text).joined()
+    }
+
+    /// Only the notes are new: the window says so, and the DM reads them from the next turn.
+    func testAnUpdateBringsTheNewNotesAndItsUndoTakesThemAway() throws {
+        let id = UUID()
+        let u = try fen(id, 1, notes: Self.fenNotes)
+        let session = sessionInTheFen(u)
+        _ = try fen(id, 2, notes: Self.fenNotes.replacingOccurrences(of: "An old mill.", with: "A new mill."))
+        let update = try XCTUnwrap(session.universeUpdate())
+        XCTAssertTrue(update.plan.isEmpty)
+        XCTAssertTrue(update.notesAreNewer)
+        session.noteUpToDate(with: update)
+        XCTAssertTrue(store.universeUpdateWaiting(for: session.story), "looking isn't taking")
+        XCTAssertTrue(try readsNow(session).contains("An old mill."))
+
+        session.updateFromUniverse(useTheirs: [])
+        XCTAssertTrue(try readsNow(session).contains("A new mill."))
+        XCTAssertFalse(store.universeUpdateWaiting(for: session.story))
+        session.undoUniverseUpdate()
+        XCTAssertTrue(try readsNow(session).contains("An old mill."))
+        XCTAssertTrue(store.universeUpdateWaiting(for: session.story))
+    }
+
+    /// A story that knows no base (from before it was kept) had only the universe's own notes.
+    func testUndoTakesTheNewNotesFromAStoryWithoutABaseToo() throws {
+        let id = UUID()
+        let u = try fen(id, 1, notes: Self.fenNotes)
+        let session = sessionInTheFen(u)
+        store.removeBase(for: session.story)
+        _ = try fen(id, 2, notes: Self.fenNotes.replacingOccurrences(of: "An old mill.", with: "A new mill."))
+        session.updateFromUniverse(useTheirs: [])
+        XCTAssertTrue(try readsNow(session).contains("A new mill."))
+        session.undoUniverseUpdate()
+        XCTAssertTrue(try readsNow(session).contains("An old mill."))
+        XCTAssertFalse(try readsNow(session).contains("A new mill."))
+    }
+
+    /// The update changed only what play had written over, so there was nothing to take. Without what play wrote, there is.
+    func testAStepBackPastTheDMsOwnSaveBringsTheOldNotesBack() async throws {
+        let save = DMToolCall(id: "a", name: "save_universe_bible", input: ["sections": [["name": "Places", "text": "Ashes."]]])
+        _ = playing([.tools([save]), .text(Self.turnReply)])
+        let id = UUID()
+        let u = try fen(id, 1, notes: Self.fenNotes)
+        let session = sessionInTheFen(u)
+        session.send("I burn the mill.")
+        await session.turnTask?.value
+        XCTAssertEqual(store.universeBible(u), Self.fenNotes.replacingOccurrences(of: "An old mill.", with: "Ashes."))
+
+        _ = try fen(id, 2, notes: Self.fenNotes.replacingOccurrences(of: "An old mill.", with: "A new mill."))
+        let update = try XCTUnwrap(session.universeUpdate())
+        XCTAssertTrue(update.isEmpty)
+        session.noteUpToDate(with: update)
+        XCTAssertFalse(store.universeUpdateWaiting(for: session.story))
+
+        session.performUndo(try XCTUnwrap(session.rewindList.last).id, redo: false)
+        XCTAssertEqual(store.universeBible(u), Self.fenNotes)
+        XCTAssertEqual(store.universeNotes(u, for: session.story), Self.fenNotes)
+        XCTAssertTrue(store.universeUpdateWaiting(for: session.story))
+    }
+
+    /// The universe is gone: the story opens, plays and steps back as a standalone one.
+    func testAStoryStepsBackAfterItsUniverseWasDeleted() async throws {
+        _ = playing([.text(Self.turnReply)])
+        let u = try fen(UUID(), 1, notes: Self.fenNotes)
+        let first = sessionInTheFen(u)
+        first.send("I look around.")
+        await first.turnTask?.value
+        store.delete(u)
+
+        let kept = try XCTUnwrap(store.stories().first { $0.id == first.story.id })
+        XCTAssertNil(kept.universeID)
+        let session = GameSession(story: kept, settings: settings, narrator: narrator,
+                                  listener: listener, table: table, cloud: cloud, platform: platform, pictures: pictures,
+                                  records: SessionRecords(usage: usage, telemetry: stats, once: flags), store: store)
+        session.refreshRewind()
+        session.performUndo(try XCTUnwrap(session.rewindList.last).id, redo: false)
+        XCTAssertNil(session.story.universeID)
+        XCTAssertNil(store.savedPlanting(for: session.story))
+        XCTAssertNil(session.universeUpdate())
+        XCTAssertNil(store.universe(u.id), "a step back doesn't bring it back")
+        XCTAssertFalse(try readsNow(session).isEmpty)
+    }
+
+    func testAStepBackKeepsWhatAnotherStoryWroteInTheUniverse() throws {
+        let u = try fen(UUID(), 1, notes: Self.fenNotes)
+        let session = sessionInTheFen(u)
+        let saved = session.makeRestorePoint(text: "I burn the mill.", speaker: nil, actors: [], hostNotes: [])
+        store.writeRestorePoint(saved.point, bible: saved.bible, universeBible: saved.universeBible, for: session.story)
+        let burnt = Self.fenNotes.replacingOccurrences(of: "An old mill.", with: "Ashes.")
+        store.noteUniverseSaved(burnt, at: saved.point.id, for: session.story)
+        // Another story's DM writes after that.
+        store.saveUniverseBible(burnt.replacingOccurrences(of: "Orla mends nets.", with: "Orla left town."), for: u)
+        store.listRestorePoint(saved.point.id, for: session.story)
+        session.refreshRewind()
+        session.performUndo(saved.point.id, redo: false)
+        XCTAssertEqual(store.universeBible(u), Self.fenNotes.replacingOccurrences(of: "Orla mends nets.", with: "Orla left town."))
+    }
+
+    /// The Undo of the update is long gone, but the point knows which notes the story had.
+    func testAStepBackToBeforeAnUpdateBringsItsNotesBack() throws {
+        let id = UUID()
+        let u = try fen(id, 1, notes: Self.fenNotes)
+        let session = sessionInTheFen(u)
+        var saved = session.makeRestorePoint(text: "I look around.", speaker: nil, actors: [], hostNotes: [])
+        saved.point.created = Date(timeIntervalSinceNow: -60)       // times are saved to the second
+        store.writeRestorePoint(saved.point, bible: saved.bible, universeBible: saved.universeBible, for: session.story)
+        store.listRestorePoint(saved.point.id, for: session.story)
+        _ = try fen(id, 2, notes: Self.fenNotes.replacingOccurrences(of: "An old mill.", with: "A new mill."))
+        session.updateFromUniverse(useTheirs: [])
+        session.finishUniverseUpdate()
+        session.refreshRewind()
+        session.performUndo(saved.point.id, redo: false)
+        XCTAssertTrue(try readsNow(session).contains("An old mill."))
+        XCTAssertEqual(store.universeNotes(u, for: session.story), Self.fenNotes)
+        XCTAssertTrue(store.universeUpdateWaiting(for: session.story))
+    }
+
     func testAStepBackToBeforeAnUpdateForgetsIt() throws {
         let id = UUID()
         let first = try StoryPlantingTests.universeFile(id: id, version: 1, mill: "A mill.", orla: "red coat", picture: "orla-1.png")
@@ -3284,6 +4254,8 @@ extension SessionPortsTests {
         XCTAssertNil(store.savedPlanting(for: story)?.universeVersion)
         XCTAssertNil(store.baseCanon(for: story))
         XCTAssertTrue(store.universeUpdateWaiting(for: story))
+
+        XCTAssertEqual(store.savedPlanting(for: story)?.tookSeed, true, "or it would count as a world of its own")
 
         // A step back to a point after the update changes nothing.
         session.updateFromUniverse(useTheirs: [])
@@ -3846,7 +4818,8 @@ extension SessionPortsTests {
         XCTAssertEqual(session.world.entry(KingdomTutorial.arms)?.kind, .design, "a design saved with save_looks is in the world")
         XCTAssertEqual(session.visualGuide.clock?.year(in: 1), 412)
         try await pick("B", session)                       // king
-        XCTAssertEqual(session.visualGuide.entry(KingdomTutorial.king)?.traits?.count, 6)
+        let king = try XCTUnwrap(session.visualGuide.entry(KingdomTutorial.king))
+        XCTAssertEqual(king.anchorTraits.filter { king.guessed?.contains($0.key) != true }.count, 6)
         XCTAssertEqual(WorldRules.designs(for: KingdomTutorial.king, in: session.world).map(\.design),
                        [KingdomTutorial.arms, KingdomTutorial.stone], "the king shows the realm's designs through rules")
         try await pick("A", session)                       // houses
@@ -4171,5 +5144,212 @@ extension SessionPortsTests {
         XCTAssertEqual(client.requests.count, 2)
         XCTAssertEqual(client.requests[1].instructions, client.requests[0].instructions)
         XCTAssertEqual(client.requests[1].tools, client.requests[0].tools)
+    }
+
+    // MARK: Chapter pages of the open story
+
+    /// The Codex's own way to a chapter: the one being played from memory, an earlier one from its file.
+    func testTheOpenStorysChapterPagesHoldOnlyWhatThePlayersRead() throws {
+        let first = makeSession()
+        var story = first.story
+        let turn = """
+            The mill burns.
+
+            [[options: kit]]
+            A) KITONLY
+            B) Hide
+            C) Shout
+
+            A) Run
+            B) Hide
+            C) Shout
+
+            [[scene: SCENEWORD at the mill | cast: CASTWORD | place: HIDDENPLACE]]
+            """
+        for n in 1...2 {
+            store.saveMessages([.table("Begin Chapter \(n)"), DMMessage(.dm, [.text(turn)]),
+                                .table("[[secret from Ana]] Kit does this in secret: SECRETMOVE"),
+                                DMMessage(.dm, [.text("The bridge holds.\n\nA) Cross\nB) Wait\nC) Swim")]),
+                                .table("B) Wait"), DMMessage(.dm, [.text("Night falls.")])],
+                               for: story, chapter: n)
+        }
+        story.chapter = 2
+        store.save(story)
+        store.saveIllustrations((1...2).flatMap { n in
+            (0...1).map { Illustration(chapter: n, turn: $0, scene: "SCENEWORD", cast: ["CASTWORD"], place: "HIDDENPLACE", file: "\(n)-\($0).jpg", backend: "test", chosen: true) }
+        }, for: story)
+        first.story = story
+        let session = reopened(first)
+        XCTAssertEqual(session.chapterRows.map(\.number).sorted(), [1, 2])
+        for n in 1...2 {
+            let reading = n == 1 ? ChapterPages.read(1, of: story, store: store, names: [:], maySee: session.maySee) : nil
+            let page = try XCTUnwrap(session.chapterPage(n, reading: reading, names: [:]))
+            XCTAssertEqual(page.scenes.map { $0.words?.body.hasPrefix($0.turn.turn == 0 ? "The mill burns." : "The bridge holds.") }, [true, true], "chapter \(n)")
+            let all = String(describing: page) + page.scenes.compactMap(\.caption).joined()
+            for marker in ["SCENEWORD", "CASTWORD", "HIDDENPLACE", "KITONLY", "SECRETMOVE"] {
+                XCTAssertFalse(all.contains(marker), "chapter \(n) tells \(marker)")
+            }
+            XCTAssertEqual(page.choices.map(\.chosen), n == 1 ? ["B"] : [], "a chapter lists its choices once it's finished")
+        }
+        XCTAssertEqual(session.choicesMade, 1)
+        session.updateStory { $0.chapterComplete = true }
+        XCTAssertEqual(session.chapterPage(2, reading: nil, names: [:])?.choices.map(\.told), ["The bridge holds."])
+    }
+
+    /// On a phone that's passed around, a name's page shows only what the whole table knows, whatever its owner's
+    /// character knows or they unlocked.
+    func testAPassedAroundPhoneShowsTheTablesTies() {
+        let session = makeSession(world: World(entries: [
+            WorldEntry(id: "kit", kind: .person, name: "Kit", known: "A ferryman.", common: true,
+                       links: [WorldLink(rel: .serves, to: "crown", knownBy: ["kit"])]),
+            WorldEntry(id: "crown", kind: .faction, name: "The Crown", known: "They rule.", common: true),
+        ]))
+        session.visualGuide = VisualGuide(style: "", entries: [VisualEntry(key: "kit", kind: "character", name: "Kit", look: "short")])
+        session.illustrations = [Illustration(chapter: 1, turn: 0, scene: "SCENELINE", cast: ["kit"], place: "", file: "a.png",
+                                              backend: "test", chosen: true)]
+        let kit = PartyPlayer(name: "Ana", character: "Kit", characterKey: "kit")
+        session.updateParty { $0.players = [kit] }
+        XCTAssertFalse(session.isPassedAround)
+        var view: [WorldRules.Seen] { session.pageView(session.hostWorldView) }
+        var ties: [String] { NameTies.groups(for: "kit", in: NameTies.known(view)).map(\.label) }
+        XCTAssertEqual(ties, ["Serves"], "what the one player's character knows")
+        XCTAssertEqual(session.seenIn("kit", in: view).map(\.chapter), [1])
+        XCTAssertTrue(session.seenIn("nobody", in: view).isEmpty)
+        session.updateParty { $0.players = [kit, PartyPlayer(name: "Ben", character: "Mira")] }
+        XCTAssertTrue(session.isPassedAround)
+        XCTAssertEqual(ties, [])
+        XCTAssertEqual(session.seenIn("kit", in: view).map(\.chapter), [1])
+    }
+
+    /// VoiceOver never reads the storyteller's note to the painter.
+    func testAPicturesCaptionIsntTheSceneLine() {
+        let session = makeSession()
+        for chapter in [session.story.chapter, session.story.chapter + 1] {
+            let p = Illustration(chapter: chapter, turn: 0, scene: "SCENELINE", cast: [], place: "", file: "a.png", backend: "test")
+            XCTAssertEqual(session.caption(of: p), "A picture from chapter \(chapter)")
+        }
+    }
+
+    // MARK: Chapter pages for joined phones (Engine/TableChapters.swift)
+
+    /// Two chapters of the same shape, the first finished, with a marker in everything other phones may not get.
+    private func tableOfTwoChapters() throws -> GameSession {
+        let first = makeSession(world: World(entries: [
+            WorldEntry(id: "kit", kind: .person, name: "Kit", known: "A ferryman.", common: true),
+            WorldEntry(id: "mira", kind: .person, name: "NOTMET", known: "", secret: "UNKNOWNCARD"),
+        ]))
+        var story = first.story
+        let opening = """
+            {kit} "The mill burns," Kit says. LATERWORDS follow.
+
+            [[options: kit]]
+            A) KITONLY
+            B) Hide
+            C) Shout
+
+            A) Run
+            B) Hide
+            C) Shout
+
+            [[scene: SCENEWORD at the mill | cast: kit, mira | place: HIDDENPLACE]]
+            """
+        for n in 1...2 {
+            store.saveMessages([.table("Begin Chapter \(n)"), DMMessage(.dm, [.text(opening)]),
+                                .table("[[secret from Ana]] Kit does this in secret: SECRETMOVE"),
+                                DMMessage(.dm, [.text("The bridge holds. MORETOLD.\n\nA) Cross\nB) Wait\nC) Swim")]),
+                                .table("B) Wait"), DMMessage(.dm, [.text("Night falls.")])],
+                               for: story, chapter: n)
+        }
+        story.chapter = 2
+        store.save(story)
+        func picture(_ chapter: Int, _ turn: Int, _ file: String, _ cast: [String], chosen: Bool = true) -> Illustration {
+            Illustration(chapter: chapter, turn: turn, scene: "SCENEWORD", cast: cast, place: "HIDDENPLACE", file: file, backend: "test", chosen: chosen)
+        }
+        store.saveIllustrations([picture(1, 0, "p1.jpg", ["kit", "mira"]), picture(1, 1, "unused.jpg", [], chosen: false),
+                                 picture(1, 1, "p3.jpg", ["mira"]), picture(2, 0, "p2.jpg", ["kit"])], for: story)
+        store.saveVisualGuide(VisualGuide(style: "", entries: [VisualEntry(key: "kit", kind: "character", name: "Kit", look: "short"),
+                                                               VisualEntry(key: "mira", kind: "character", name: "NOTMET", look: "tall")]), for: story)
+        first.story = story
+        let session = reopened(first)
+        session.updateParty { $0.players = [PartyPlayer(name: "Ana", character: "Kit", characterKey: "kit"), PartyPlayer(name: "Ben", character: "Sol")] }
+        return session
+    }
+
+    func testAJoinedPhonesChapterHoldsOnlyWhatTheTableRead() async throws {
+        let session = try tableOfTwoChapters()
+        let cards = session.worldCards(for: nil)
+        XCTAssertEqual(cards.map(\.id), ["kit"])
+        let made = await session.tableChapter(1, cards: cards)
+        let chapter = try XCTUnwrap(made)
+        XCTAssertEqual(chapter.page.scenes.map(\.file), ["p1", "p3"], "pictures go by their ids")
+        XCTAssertEqual(chapter.shows, ["p1": ["kit"]], "only cards the reader has, and nothing about the rest")
+        XCTAssertEqual(chapter.page.choices.map(\.chosen), ["B"])
+        XCTAssertEqual(chapter.page.choices.map(\.words), ["The bridge holds."], "a choice needs only its turn's first sentence")
+        let sent = String(decoding: try XCTUnwrap(TableWire.encode(.chapter(chapter))), as: UTF8.self)
+        XCTAssertTrue(sent.contains("LATERWORDS"), "the words beside a picture go whole")
+        for marker in ["SCENEWORD", "HIDDENPLACE", "KITONLY", "SECRETMOVE", "NOTMET", "UNKNOWNCARD", "mira", ".jpg"] {
+            XCTAssertFalse(sent.contains(marker), "the page tells \(marker)")
+        }
+        for (n, mark) in session.chapterMarks(cards: cards) {
+            XCTAssertEqual(n, 1)
+            XCTAssertEqual(mark.page.scenes.map(\.file), ["p1", "p3"])
+        }
+    }
+
+    /// Someone the table hasn't met speaks on a page: their words are there, and neither their name nor their key.
+    func testAStrangerOnAChaptersPageStaysOne() async throws {
+        let session = try tableOfTwoChapters()
+        let opening = "{mira} \"Go back,\" says the tall one.\n\nA) Run\nB) Hide\nC) Shout"
+        store.saveMessages([.table("Begin Chapter 1"), DMMessage(.dm, [.text(opening)])], for: session.story, chapter: 1)
+        let made = await session.tableChapter(1, cards: session.worldCards(for: nil))
+        let chapter = try XCTUnwrap(made)
+        XCTAssertEqual(chapter.page.scenes.first?.words?.speech.map(\.key), ["?1"])
+        XCTAssertNil(chapter.speakers)
+        let sent = String(decoding: try XCTUnwrap(TableWire.encode(.chapter(chapter))), as: UTF8.self)
+        XCTAssertTrue(sent.contains("says the tall one"))
+        XCTAssertFalse(sent.contains("mira") || sent.contains("NOTMET"))
+    }
+
+    /// Who a picture shows is said by the reader's own cards, so what one character learned stays with their player.
+    func testAChaptersPicturesNameOnlyWhomTheReaderKnows() async throws {
+        let session = try tableOfTwoChapters()
+        session.updateWorld([WorldRules.Patch(id: "mira", kind: .person, name: "NOTMET", known: "Keeps the mill.",
+                                              knownBy: [WorldEntry.Knowing(character: "kit")])], by: .dm)
+        let ana = try XCTUnwrap(session.party.players.first?.id), ben = try XCTUnwrap(session.party.players.last?.id)
+        let anas = await session.tableChapter(1, cards: session.worldCards(for: ana))
+        XCTAssertEqual(anas?.shows, ["p1": ["kit", "mira"], "p3": ["mira"]])
+        let bens = await session.tableChapter(1, cards: session.worldCards(for: ben))
+        XCTAssertEqual(bens?.shows, ["p1": ["kit"]])
+        XCTAssertNotNil(bens)
+    }
+
+    func testOnlyFinishedChaptersGoToJoinedPhones() async throws {
+        let session = try tableOfTwoChapters()
+        let playing = await session.tableChapter(2, cards: [])
+        XCTAssertNil(playing, "the chapter in play")
+        let ahead = await session.tableChapter(3, cards: [])
+        XCTAssertNil(ahead)
+        XCTAssertEqual(session.chapterPictures, ["p1", "p3"])
+        XCTAssertEqual(session.tableChapters.map(\.number).sorted(), [1, 2])
+        XCTAssertEqual(session.tableChapters.first { $0.number == 1 }?.cover, "p3")
+        XCTAssertNil(session.tableChapters.first { $0.number == 2 }?.cover)
+        session.updateStory { $0.chapterComplete = true }
+        let ended = await session.tableChapter(2, cards: [])
+        XCTAssertEqual(ended?.page.scenes.map(\.file), ["p2"])
+        XCTAssertEqual(session.chapterPictures, ["p1", "p2", "p3"])
+        XCTAssertEqual(Set(session.chapterMarks(cards: []).keys), [1, 2])
+    }
+
+    /// The marks are how the host sees that a page it shared has to be made again.
+    func testAPagesMarkChangesWithItsPictures() throws {
+        let session = try tableOfTwoChapters()
+        let before = session.chapterMarks(cards: [])
+        XCTAssertEqual(session.chapterMarks(cards: []), before)
+        session.illustrations = session.illustrations.map { p in
+            guard p.file == "p1.jpg" else { return p }
+            return Illustration(chapter: 1, turn: 0, scene: p.scene, cast: p.cast, place: "", file: "again.jpg", backend: "test", chosen: true)
+        }
+        XCTAssertNotEqual(session.chapterMarks(cards: []), before)
+        XCTAssertEqual(session.chapterMarks(cards: [])[1]?.page.scenes.map(\.file), ["again", "p3"])
     }
 }

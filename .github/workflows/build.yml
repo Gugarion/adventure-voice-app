@@ -8,7 +8,41 @@ concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  # A check that already passed on exactly this commit isn't run again: merging a finished branch into rework moves
+  # the same commit there, and only what's missing needs a Mac. Started by hand (workflow_dispatch), everything runs.
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      checks: read
+    outputs:
+      compile: ${{ steps.pick.outputs.compile }}
+      tests: ${{ steps.pick.outputs.tests }}
+      parts: ${{ steps.pick.outputs.parts }}
+    steps:
+      - id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          passed=""
+          if [ "$EVENT" = push ]; then
+            # When GitHub can't say, nothing counts as passed and everything runs.
+            passed=$(gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?filter=all&per_page=100" \
+              --jq '.check_runs[] | select(.app.slug == "github-actions" and .conclusion == "success") | .name') || passed=""
+          fi
+          has() { grep -qxF "$1" <<< "$passed"; }
+          for job in compile tests; do
+            if has "$job"; then echo "$job=false"; else echo "$job=true"; fi
+          done >> "$GITHUB_OUTPUT"
+          parts=""
+          for part in 1 2 3 4; do has "layout ($part)" || parts="$parts${parts:+,}$part"; done
+          echo "parts=[$parts]" >> "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+
   compile:
+    needs: plan
+    if: needs.plan.outputs.compile == 'true'
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
@@ -36,6 +70,8 @@ jobs:
 
   # The unit tests run on the Mac itself (no simulator), separately from the compile check.
   tests:
+    needs: plan
+    if: needs.plan.outputs.tests == 'true'
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
@@ -71,17 +107,19 @@ jobs:
           if-no-files-found: ignore
 
   # Layout check: the sample screens on an iPhone simulator at large text sizes. Pictures of every screen are
-  # uploaded as the "layout-shots-1" to "layout-shots-3" artifacts, pass or fail. Free on a public repository.
-  # Three parts side by side: one job for everything, and later one for each half, ran out of time.
+  # uploaded as the "layout-shots-1" to "layout-shots-4" artifacts, pass or fail. Free on a public repository.
+  # Four parts side by side: with three, the longest took 88 of its 90 minutes.
   layout:
     name: layout (${{ matrix.part }})
+    needs: plan
+    if: needs.plan.outputs.parts != '[]'
     runs-on: macos-latest
-    # A part takes 35 to 60 min; each new screen adds a few minutes.
+    # A part takes 40 to 70 min, about 18 of them before its first test; each new screen adds 1 to 5.
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3]
+        part: ${{ fromJSON(needs.plan.outputs.parts) }}
     steps:
       - uses: actions/checkout@v4
       - name: Use the newest Xcode on the runner
@@ -98,16 +136,21 @@ jobs:
         env:
           PART: ${{ matrix.part }}
         run: |
-          # Parts 1 and 2 run only their own list; part 3 skips both, so it gets every other test, a newly added one too.
+          # Parts 1 to 3 run only their own list; part 4 skips all three, so it gets every other test, a newly added one too.
           PART_1="testPictures testSummary testLobby testFaces testFaceSection testTips testSheetFix
             testNamePageGuest testTableRules testTableRulesWizard testCodexGuest testPrivacy testSharedScreen
-            testThemeEditor testTours testUniverse testUniverseEraGone testRowActions testSharedScreenInStarlight"
+            testThemeEditor testTours testUniverse testUniverseSeed testUniverseEraGone testRowActions testSharedScreenInStarlight
+            testChapterPage testChapterPageThin testChapterPageNoPictures testChapterPicture testChapterEnd testChapterEndSolo
+            testChapterPageGuest testChapterNotHere testCodexGuestOlderHost testGroupPage"
           PART_2="testHome testHomeFirst testHomeAll testHomeInParchment testPlay testPlayNoPicture testPlayGroup
             testPlaySpeakers testPlayJoined testLongChapter testPlayInParchment testPlayInStarlight"
+          PART_3="testVote testVoteInParchment testSettings testNamePage testPlaceViews testStoryTheme testThemes
+            testThemesInStarlight testFaceEditor"
           case "$PART" in
             1) PICK=-only-testing; LIST="$PART_1" ;;
             2) PICK=-only-testing; LIST="$PART_2" ;;
-            *) PICK=-skip-testing; LIST="$PART_1 $PART_2" ;;
+            3) PICK=-only-testing; LIST="$PART_3" ;;
+            *) PICK=-skip-testing; LIST="$PART_1 $PART_2 $PART_3" ;;
           esac
           SELECT=()
           for t in $LIST; do SELECT+=("$PICK:AdventureVoiceUITests/LayoutGalleryUITests/$t"); done

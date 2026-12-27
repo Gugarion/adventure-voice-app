@@ -33,6 +33,18 @@ final class ScriptedProvider: DMProvider {
     }
 }
 
+/// Tells a turn without choices at once, then takes a minute over anything it's asked next.
+private final class SlowSecondReply: DMProvider {
+    private var asked = 0
+    var info: DMModelInfo { DMModelInfo(provider: "Slow", model: "test", contextLimit: 200_000, replyLimit: 32000) }
+
+    func stream(_ request: DMRequest, onText: @escaping @MainActor (String) -> Void) async throws -> DMReply {
+        asked += 1
+        if asked > 1 { try await Task.sleep(nanoseconds: 60_000_000_000) }
+        return ScriptedProvider.text("The door is shut.")
+    }
+}
+
 @MainActor
 final class TurnEngineTests: XCTestCase {
     private let start: [DMMessage] = [.table("Begin Chapter 1.")]
@@ -40,6 +52,52 @@ final class TurnEngineTests: XCTestCase {
     private func tool(_ id: String) -> DMReply { ScriptedProvider.tool(id) }
     private func ok(_ call: DMToolCall, _ invalid: Set<String>, _ truncated: Bool) -> DMToolResult {
         DMToolRules.result(id: call.id, "Saved.")
+    }
+
+    private static let choices = "A) Knock\nB) Wait\nC) Leave"
+
+    func testMissingChoicesAreAskedForOnceAndEndTheSameTurn() async throws {
+        let client = ScriptedProvider([.reply(tool("t1")), .reply(text("The door is shut.")),
+                                       .reply(text("The door is shut.\n\n" + Self.choices + "\n[[scene: a shut door | shot: wide]]"))])
+        var shown = ""
+        let out = try await TurnEngine(provider: client).run(instructions: .none, messages: start, tools: [], onText: { shown += $0 },
+                                                             runTool: ok, lacksChoices: MissingChoices.due)
+        XCTAssertEqual(client.toolsAllowed, [true, true, false])
+        XCTAssertEqual(client.requests.last?.messages.last?.text, MissingChoices.ask)
+        XCTAssertEqual(out.count, 4, "the opening, the tool call, its result and the turn")
+        let turn = TurnParser.parse(out.last?.texts.joined(separator: "\n") ?? "")
+        XCTAssertEqual(turn.body, "The door is shut.")
+        XCTAssertEqual(turn.options.map(\.text), ["Knock", "Wait", "Leave"])
+        XCTAssertEqual(turn.scene?.scene, "a shut door")
+        XCTAssertEqual(shown, "\n\n" + Self.choices + "\n[[scene: a shut door | shot: wide]]", "only what was missing is shown and read")
+    }
+
+    func testATurnIsKeptWhenAskingForItsChoicesFails() async throws {
+        for step in [ScriptedProvider.Step.fail(URLError(.timedOut)), .reply(text("Your choices are above.")),
+                     .reply(DMReply(message: DMMessage(.dm, []), stop: .refused))] {
+            let client = ScriptedProvider([.reply(text("The door is shut.")), step])
+            let out = try await TurnEngine(provider: client).run(instructions: .none, messages: start, tools: [], onText: { _ in },
+                                                                 runTool: ok, lacksChoices: MissingChoices.due)
+            XCTAssertEqual(client.requests.count, 2, "asked once, never again")
+            XCTAssertEqual(out.map(\.text), ["Begin Chapter 1.", "The door is shut."])
+        }
+    }
+
+    func testATurnDoesntWaitLongForItsChoices() async throws {
+        let client = SlowSecondReply()
+        let out = try await TurnEngine(provider: client, choicesWait: 0.05).run(instructions: .none, messages: start, tools: [], onText: { _ in },
+                                                                                runTool: ok, lacksChoices: MissingChoices.due)
+        XCTAssertEqual(out.last?.text, "The door is shut.")
+    }
+
+    func testWhichTurnsLackChoices() {
+        XCTAssertTrue(MissingChoices.due("The door is shut."))
+        XCTAssertTrue(MissingChoices.due("The door is shut.\n[[scene: a shut door | shot: wide]]"))
+        for fine in ["", "The door is shut.\n\n" + Self.choices, "[You carry a lamp and two coins.]",
+                     "The wall shakes.\n[[your call: kit]] Kit is about to jump.\nA) Duck\nB) Stand",
+                     "The hall fills.\n[[options: kit]]\nA) Sing\nB) Hide", "[[scene: a shut door | shot: wide]]"] {
+            XCTAssertFalse(MissingChoices.due(fine), fine)
+        }
     }
 
     func testPlainTurn() async throws {

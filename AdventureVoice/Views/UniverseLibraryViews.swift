@@ -18,8 +18,12 @@ enum UniverseVoices {
             guard let v = CustomVoices.voice(id), v.kind == .designed, let uuid = UUID(uuidString: id),
                   let clip = try? Data(contentsOf: CustomVoices.sampleURL(uuid)) else { return nil }
             let e = JSONEncoder(); e.dateEncodingStrategy = .iso8601
-            guard let info = try? e.encode(v) else { return nil }
+            guard let info = try? e.encode(v.untied) else { return nil }
             return (info, clip)
+        }
+        a.clipBytes = { id in
+            guard let v = CustomVoices.voice(id), v.kind == .designed else { return 0 }
+            return (try? CustomVoices.sampleURL(v.id).resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
         }
         return a
     }
@@ -36,6 +40,7 @@ enum UniverseVoices {
             guard FileManager.default.fileExists(atPath: clip.path) else { continue }
             v.shareWithTable = nil
             v.fromTable = nil
+            v.madeFor = nil
             try? FileManager.default.createDirectory(at: CustomVoices.dir(v.id), withIntermediateDirectories: true)
             try? FileManager.default.copyItem(at: clip, to: CustomVoices.sampleURL(v.id))
             try? CustomVoices.save(v)
@@ -53,9 +58,10 @@ enum CuratedUniverses {
 
     /// Bundled universes not on this phone yet, or newer than the copy here.
     static func offered(store: StoryStore = .shared) -> [UniverseLibrary.Opened] {
-        let have = Dictionary(store.universes().compactMap { u in store.libraryInfo(for: u).map { ($0.manifest.id, $0.manifest.version) } },
-                              uniquingKeysWith: { a, _ in a })
-        return bundled().filter { o in (have[o.manifest.id] ?? 0) < o.manifest.version }
+        let have = Dictionary(store.universes().compactMap { u in store.origin(of: u).map { ($0.id, $0.version) } }, uniquingKeysWith: max)
+        let ours = bundled()
+        for o in ours { UniverseLibrary.takeOver(o, store: store) }
+        return ours.filter { o in (have[o.manifest.id] ?? 0) < o.manifest.version }
     }
 }
 
@@ -78,9 +84,7 @@ struct UniversePreviewView: View {
     @State private var problem: String?
 
     private var m: UniverseManifest { item.opened.manifest }
-    private var existing: LibraryInfo? {
-        StoryStore.shared.universes().compactMap { StoryStore.shared.libraryInfo(for: $0) }.first { $0.manifest.id == m.id }
-    }
+    private var existing: Int? { StoryStore.shared.version(ofFile: m.id) }
 
     var body: some View {
         NavigationStack {
@@ -95,7 +99,7 @@ struct UniversePreviewView: View {
                 Section {
                     if !m.blurb.isEmpty { Text(m.blurb) }
                     LabeledContent("Made by", value: item.curated ? "Adventure Together" : (m.penName ?? "Not named"))
-                    LabeledContent("Version", value: "\(m.version)")
+                    LabeledContent("Update", value: "\(m.version)")
                     LabeledContent("License", value: m.license.label)
                     if !m.basedOn.isEmpty {
                         LabeledContent("Based on", value: m.basedOn.map { $0.title + ($0.penName.map { " by \($0)" } ?? "") }.joined(separator: ", "))
@@ -128,15 +132,15 @@ struct UniversePreviewView: View {
                     if let installed {
                         Button("Start a story here", systemImage: "sparkles") { finish(installed.universe, start: true) }
                         Button("Done", systemImage: "checkmark") { finish(installed.universe, start: false) }
-                    } else if let have = existing, have.manifest.version >= m.version {
-                        Text("You already have this universe (version \(have.manifest.version)).").foregroundStyle(.secondary)
+                    } else if let have = existing, have >= m.version {
+                        Text("You already have this universe (update \(have)).").foregroundStyle(.secondary)
                     } else {
-                        Button(existing == nil ? "Add to my universes" : "Update to version \(m.version)", systemImage: "square.and.arrow.down") { install() }
+                        Button(existing == nil ? "Add to my universes" : "Get update \(m.version)", systemImage: "square.and.arrow.down") { install() }
                     }
                     if let problem { Text(problem).font(.footnote).foregroundStyle(.secondary) }
                 } footer: {
                     if let installed, installed.updated {
-                        Text("Updated. New stories start from this version; stories already under way keep their own copy.")
+                        Text("Updated. New stories start from this update; stories already under way keep their own copy.")
                     } else {
                         Text("Adding it makes a universe you can start stories in. Its pictures are ready, so nobody waits for painting.")
                     }
@@ -184,9 +188,7 @@ struct ShareUniverseView: View {
     @EnvironmentObject var settings: AppSettings
     @Environment(\.dismiss) private var dismiss
     @State private var options: UniverseLibrary.ExportOptions
-    @State private var changed: [WorldEntry] = []
-    @State private var changedHidden = 0
-    @State private var players: [VisualEntry] = []
+    @State private var choices = UniverseLibrary.Choices()
     @State private var preview: [UniverseLibrary.LeftOut] = []
     @State private var made: URL?
     @State private var problem: String?
@@ -196,16 +198,8 @@ struct ShareUniverseView: View {
     init(story: StoryMeta) {
         self.story = story
         let store = StoryStore.shared
-        let u = store.universe(story.universeID)
-        previous = u.flatMap { store.libraryInfo(for: $0) }
-        var o = UniverseLibrary.ExportOptions(title: u?.name ?? story.title)
-        if let p = previous {
-            o.blurb = p.manifest.blurb
-            o.penName = p.manifest.penName
-            o.tone = p.manifest.tone
-            o.ceiling = p.manifest.ceiling
-            if p.own { o.license = p.manifest.license }
-        }
+        previous = store.universe(story.universeID).flatMap { store.libraryInfo(for: $0) }
+        let o = UniverseLibrary.options(for: story, store: store)
         _options = State(initialValue: o)
         _kidsOnly = State(initialValue: o.ceiling == .kidsOnly)
     }
@@ -223,9 +217,9 @@ struct ShareUniverseView: View {
                 } else {
                     nameSection
                     includeSection
-                    if !changed.isEmpty || changedHidden > 0 { changedSection }
-                    if !players.isEmpty { playersSection }
-                    if !preview.isEmpty { privacySection }
+                    ChangedInPlaySection(choices: choices, options: $options)
+                    ReadyMadeSection(choices: choices, options: $options)
+                    LeftOutSection(leftOut: preview)
                     creditSection
                     toneSection
                     makeSection
@@ -235,6 +229,7 @@ struct ShareUniverseView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Close") { dismiss() } }
             .task { load() }
+            .onChange(of: options.readyMade) { refreshPreview() }
         }
     }
 
@@ -268,57 +263,14 @@ struct ShareUniverseView: View {
         }
     }
 
-    private var changedSection: some View {
-        Section {
-            ForEach(changed) { e in
-                Picker(e.name, selection: Binding(get: { options.changed[e.id] ?? .leaveOut }, set: { options.changed[e.id] = $0 })) {
-                    ForEach(UniverseRules.ChangedChoice.allCases, id: \.self) { Text($0.label).tag($0) }
-                }
-            }
-            if changedHidden > 0 {
-                Text(changedHidden == 1 ? "1 entry you haven't discovered yet is left out."
-                                        : "\(changedHidden) entries you haven't discovered yet are left out.")
-                    .foregroundStyle(.secondary)
-            }
-        } header: {
-            Text("Changed in your story")
-        } footer: {
-            Text("These changed during play (a death, a fall). Left out by default, so the next group isn't spoiled. Set back makes them as they began.")
-        }
-    }
-
-    private var playersSection: some View {
-        Section {
-            ForEach(players) { p in
-                Toggle("Include \(p.name) as a ready-made character", isOn: Binding(
-                    get: { options.readyMade.contains(p.key) },
-                    set: { if $0 { options.readyMade.insert(p.key) } else { options.readyMade.remove(p.key) }; refreshPreview() }))
-            }
-        } header: {
-            Text("Player characters")
-        } footer: {
-            Text("Left out unless you include them. A ready-made character keeps their looks and dossier, nothing of the player.")
-        }
-    }
-
-    private var privacySection: some View {
-        Section {
-            ForEach(preview) { Label($0.line, systemImage: "hand.raised") }
-        } header: {
-            Text("Left out for privacy")
-        } footer: {
-            Text("Anything drawn from a real person never leaves your phone.")
-        }
-    }
-
     private var creditSection: some View {
         Section("Credit") {
             TextField("Your pen name (optional)", text: Binding(get: { options.penName ?? "" }, set: { options.penName = $0 }))
             Picker("License", selection: $options.license) {
                 ForEach([UniverseManifest.License.shareRemix, .shareAsIs, .friendsOnly], id: \.self) { Text($0.label).tag($0) }
             }
-            if previous?.own == true {
-                TextField("What's new in this version", text: Binding(get: { options.whatsNew ?? "" }, set: { options.whatsNew = $0 }))
+            if let previous, previous.own, previous.unshared != true {
+                TextField("What's new in this update", text: Binding(get: { options.whatsNew ?? "" }, set: { options.whatsNew = $0 }))
             }
         }
     }
@@ -358,23 +310,12 @@ struct ShareUniverseView: View {
     }
 
     private func load() {
-        let store = StoryStore.shared
-        (changed, changedHidden) = UniverseRules.changedInPlay(store.world(for: story), base: store.baseCanon(for: story)?.world)
-        let keys = UniverseLibrary.playerKeys(story: story, store: store)
-        players = store.visualGuide(for: story).entries.filter { keys.contains($0.key) && $0.photo == nil }
+        choices = UniverseLibrary.choices(in: story, store: .shared)
         refreshPreview()
     }
 
     private func refreshPreview() {
-        let store = StoryStore.shared
-        var list = UniverseLibrary.exportGuide(store.visualGuide(for: story), players: UniverseLibrary.playerKeys(story: story, store: store),
-                                               readyMade: options.readyMade, pictures: options.pictures).leftOut
-        let names = Dictionary(store.visualGuide(for: story).entries.map { ($0.key, $0.name) }, uniquingKeysWith: { a, _ in a })
-        let voices = UniverseVoices.access
-        for (key, p) in store.voices(for: story) where p.engine == .custom && voices.isRecorded(p.voice) {
-            list.append(.init(name: names[key] ?? key, reason: .recordedVoice))
-        }
-        preview = list
+        preview = (try? UniverseLibrary.contents(of: story, store: .shared, options: options, voices: UniverseVoices.access))?.leftOut ?? []
     }
 
     private func make() {

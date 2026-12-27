@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 /// Runs one story: the conversation with Claude, narration, hands-free listening and illustrations.
 @MainActor
@@ -12,10 +15,16 @@ final class GameSession: ObservableObject {
         var text: String
         var parsed: ParsedTurn?
         var dmTurn: Int?               // 0-based index of this DM turn in the chapter
-        var result: ChoiceResult?      // a closed Party choice, shown as its options rather than as text
+        var vote = false               // a closed Party choice
+        var result: ChoiceResult?      // its card, shown rather than the text; kept for the chapter being played
         var fate: FateOutcome?         // the fate check drawn for this move, shown with it
         var notes: [String] = []       // the DM's short out-of-turn answers to Apply now, shown under the turn
         var setup = false              // part of session zero (SessionZero), folded away once the story begins
+
+        var hostNotes: [String] = []   // what Apply now's answers say to the host about the app; never sent to a joined phone
+
+        /// What stands under the turn on the host's phone.
+        var hostSees: [String] { notes + hostNotes + (parsed?.hostNotes ?? []) }
     }
 
     @Published var story: StoryMeta
@@ -85,6 +94,8 @@ final class GameSession: ObservableObject {
     @Published var illustrations: [Illustration]
     @Published var illustrating: Set<Int> = []  // DM turns being drawn
     @Published private(set) var voices: [String: VoiceProfile]  // each speaker's voice, by visual guide key
+    @Published var voiceRequests: [VoiceRequest] = []           // voices the player asked for (Engine/VoiceDesignSession.swift)
+    @Published var voiceBeingMade: String?                      // the character whose voice is made right now
     @Published var notice: String?                           // a short message in the status strip
     var noticeLink: LinkedNotice?                            // what it opens, when `tell` said one (NoticeLink.swift)
     var pendingVoiceUndo: UUID?                              // "undo that" said aloud: waits for a yes
@@ -103,6 +114,8 @@ final class GameSession: ObservableObject {
     var awaited: Set<UUID> = []
     @Published var privateScreen: PrivateScreen?             // pass-the-phone screen for one player
     @Published var turnRunning = false          // a DM turn is on its way (it can be cancelled)
+    var logVersion = 0                          // counts changes to the event log (TableEvents.swift)
+    var lastHighlights: (from: HighlightsSource, lines: [String])?      // the last ones read (MomentSession.swift)
     @Published var pendingSend: String?         // a spoken reply waiting a moment before it goes
     @Published var pendingSecondsLeft = 0
     @Published var listenSoon = false            // automatic listening is about to start
@@ -120,7 +133,9 @@ final class GameSession: ObservableObject {
     @Published var lookReview: LookReview.Result?          // "Review everything": what Apply all would take
     @Published var reviewUndo: ReviewUndo?                 // what Apply all changed, for Undo
     /// Every entry that applies here (this story's, its universe's, every story's); the voices use `effective`.
-    @Published private(set) var pronunciations: [Pronunciation] { didSet { narrator.pronunciations = Pronunciation.effective(pronunciations) } }
+    @Published private(set) var pronunciations: [Pronunciation] { didSet { restorePronunciations() } }
+    /// The ones that came with the universe's file, for names the players' list doesn't have.
+    @Published private(set) var universePronunciations: [Pronunciation] = [] { didSet { restorePronunciations() } }
     var answering: Set<UUID> = []                    // players whose question is being answered now
     var questionsWaiting: [UUID: [(question: String, term: String?)]] = [:]      // and what they asked meanwhile
     var voiceSetCache: (set: TableVoiceSet, key: Int)?       // the voices other phones get (TableVoices.swift)
@@ -226,7 +241,7 @@ final class GameSession: ObservableObject {
         self.pronunciations = store.pronunciations(for: story)
         loadChapter()
 
-        narrator.pronunciations = Pronunciation.effective(pronunciations)
+        restorePronunciations()
         narrator.onFinished = { [weak self] in self?.narrationFinished() }
         narrator.onNotice = { [weak self] text in self?.notice = text }
         narrator.onInterrupted = { [weak self] in
@@ -311,8 +326,13 @@ final class GameSession: ObservableObject {
     @Published var redrawOffer: RedrawOffer?   // "N pictures show X. Redraw?" for the host (LookChanges.swift)
     @Published var sheetDrafts: [String: SheetDraft] = [:]   // new sheets the host compares before use (SheetFixes.swift)
     @Published var fixingSheets: Set<String> = []             // fixes the asking model is reading the sheet for
+    @Published var failedSheets: [FailedSheet] = []           // sheets that failed the picture check (FailedSheets.swift)
+    #if canImport(CoreGraphics)
+    var rejectedSheets: [UUID: CGImage] = [:]  // sheets set aside for their background, by the job that edits them; never stored
+    #endif
     var reimagining: Set<String> = []          // looks a player asked to fix: the DM's next change brings the redraw card
     @Published var wakingPC = false           // the PC helper is starting ComfyUI
+    @Published var sheetsBeingChecked: Set<UUID> = []       // jobs whose sheet the PC looks at: no new painting goes there meanwhile
     @Published var pcUnreachable = false      // the last try couldn't reach the PC: pictures wait for it (PCReachRules)
     /// Pictures already turned into JPEGs for other phones at the table, by picture id.
     var jpegCache: [String: Data] = [:] { didSet { if jpegCache.count > 40 { jpegCache = [:] } } }
@@ -335,7 +355,16 @@ final class GameSession: ObservableObject {
         return text
     }
 
+    /// Makes a change to what the story has of its universe. If the DM's text of the universe is another one now, the
+    /// chapter's copy is made anew when it's next loaded: without this the DM would play on with the old one.
+    func changingUniverse(_ change: () -> Void) {
+        let before = store.universeContext(for: story)
+        change()
+        if store.universeContext(for: story) != before { try? FileManager.default.removeItem(at: snapshotURL("universe")) }
+    }
+
     func loadChapter() {
+        universePronunciations = store.seedPronunciations(for: story)
         messages = store.messages(for: story, chapter: story.chapter)
         let bible = frozen("bible") { store.bible(for: story) }
         bibleWasEmpty = bible.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -390,23 +419,28 @@ final class GameSession: ObservableObject {
         refreshRewind()
         if justLanded {
             justLanded = false
+            awaitThoseAway()
             startPartyChoice()
             startInterviewsIfAsked()
         }
         // Start fetching the neural voices now, so the first lines wait as little as possible.
-        for engine in Set([narratorProfile.engine, settings.characterEngine]) where engine.isNeural {
+        // A new character's voice from the library is made first; its models load then, and never download unasked.
+        let speaks = settings.characterEngine != .custom || voices.values.contains { $0.engine == .custom && !$0.isWaiting }
+        for engine in Set([narratorProfile.engine] + (speaks ? [settings.characterEngine] : [])) where engine.isNeural {
             if let repo = settings.ttsRepos[engine] { narrator.prepareInBackground(engine, repo: repo) }
         }
         listener.silenceTimeout = settings.silenceSeconds
         narrator.readOptions = settings.readOptions
         pictures.collectFinished()
         pictures.loadSheetDrafts()
+        loadFailedSheets()
         pictures.makeMissingSheets()
         if party.skipVote != nil { updateParty { $0.skipVote = nil } }   // a vote left open when the story closed
         tidyOptionReactions()
         platform.resumeCloud()
         platform.configureAudio()
         resumeWaiting()
+        platform.makeVoices()
         if story.lobby == true && messages.isEmpty {
             // Started with friends: the lobby waits for the host to start.
         } else if messages.isEmpty && !story.chapterComplete {
@@ -451,6 +485,7 @@ final class GameSession: ObservableObject {
         cancelPendingSend()
         cancelAutoListen()
         turnTask?.cancel()
+        platform.stopMakingVoices()
         narrator.stop()
         listener.stop()
         phase = .idle
@@ -724,10 +759,13 @@ final class GameSession: ObservableObject {
         defer { endBackground() }
         phase = .thinking
         liveText = ""
+        pauseMakingVoices()
         narrator.beginTurn()
         let engine = TurnEngine(provider: settings.dm)
         let started = Date()
         var firstWords: Date?
+        // A tool call splits the turn: what comes after it starts on a line of its own, as in the finished turn.
+        var before = "", part = "", split = false
         do {
             messages = try await engine.run(
                 instructions: instructions(table: table), messages: messages,
@@ -736,14 +774,28 @@ final class GameSession: ObservableObject {
                 onText: { [weak self] delta in
                     guard let self else { return }
                     if firstWords == nil { firstWords = Date() }
-                    self.liveText += delta
+                    if split {
+                        (before, part, split) = (self.liveText, "", false)
+                        if !before.isEmpty { self.narrator.feed("\n") }
+                    }
+                    part += delta
+                    if before.isEmpty {
+                        self.liveText += delta
+                    } else {
+                        self.liveText = self.sessionZero.isRunning ? before + "\n" + part : ChoiceList.joined(before, part)
+                    }
                     self.narrator.feed(delta)
                     if self.phase == .thinking { self.phase = .speaking }
                 },
                 onReply: { reply in if let used = reply.conversationSize { story.contextTokens = used } },
                 runTool: { call, invalid, truncated in runTool(call, invalid: invalid, truncated: truncated, for: t) },
                 onMessages: { messages = $0 },
-                onToolRound: { saveToolRound(of: t) })
+                onToolRound: {
+                    split = true
+                    saveToolRound(of: t)
+                },
+                // Session zero and a chapter's end have no choices to offer; private beats needn't have any.
+                lacksChoices: { requireNarration && !sessionZero.isRunning && !story.chapterComplete && MissingChoices.due($0) })
             guard isStillWaiting(for: t) else { cameTooLate(); return }
             checkContextSize()
             records.usage.count(.turn)
@@ -753,18 +805,19 @@ final class GameSession: ObservableObject {
             store.saveMessages(messages, for: story, chapter: story.chapter)
             turnRunning = false                       // the reply is whole: the table may answer it
             settle { land(onItsWay ?? t) }
+            awaited = []                              // before the round opens: it doesn't go to someone still away
             startPartyChoice()
             startInterviewsIfAsked()
             if phase == .thinking { phase = .speaking }
             narrator.finishTurn()
-            if party.isMultiplayer, let body = latestDMTurn?.parsed?.body {
-                platform.alert(story.title, body.split(separator: "\n").first.map(String.init) ?? body, id: "host-turn")
+            // A turn that holds only a question tells the table nothing.
+            if party.isMultiplayer, let told = latestDMTurn?.parsed?.body.split(separator: "\n").first {
+                platform.alert(story.title, String(told), id: "host-turn")
             }
             if let turn = latestDMTurn, settings.autoIllustrate, settings.backendKind.isAutomatic, turn.parsed?.scene != nil,
                !illustrations.contains(where: { $0.chapter == story.chapter && $0.turn == turn.dmTurn }) {
                 pictures.illustrate(turn)
             }
-            awaited = []
             settleWaiting()
         } catch {
             guard isStillWaiting(for: t) else { cameTooLate(); return }
@@ -840,7 +893,7 @@ final class GameSession: ObservableObject {
         let description = entry?.voice ?? ""
         var used = Set(voices.values.map(\.voice))
         used.insert(narratorProfile.voice)
-        let profile = narrator.cast(key: key, description: description,
+        let profile = narrator.cast(key: key, look: entry?.look ?? "", description: description,
                                         engine: settings.characterEngine, avoid: used)
         voices[key] = profile
         store.saveVoices(voices, for: story)
@@ -869,12 +922,15 @@ final class GameSession: ObservableObject {
         voices[key] = nil
         let entry = visualGuide.entry(key)
         let used = Set(voices.values.map(\.voice)).union([narratorProfile.voice])
-        setVoice(narrator.cast(key: key, description: entry?.voice ?? "", engine: engine, avoid: used), for: key)
+        setVoice(narrator.cast(key: key, look: entry?.look ?? "", description: entry?.voice ?? "", engine: engine, avoid: used), for: key)
     }
 
     var toldCache: (raw: [String], told: [String])?      // toldTexts()
 
-    struct Speaker: Identifiable { var key: String; var name: String; var description: String?; var id: String { key } }
+    struct Speaker: Identifiable {
+        static let unnamed = "Someone not named yet"
+        var key: String; var name: String; var description: String?; var id: String { key }
+    }
 
     /// Everyone who has a voice or could speak, as far as the host may know: voiced speakers first, then other
     /// characters in the guide. One the world record still keeps from them goes under the name the story
@@ -891,7 +947,7 @@ final class GameSession: ObservableObject {
                 return Speaker(key: k, name: name, description: nil)
             }
             let named = told.contains { WorldRules.says(StoryText.stripTags($0), name) }
-            return Speaker(key: k, name: named ? name : "Someone not named yet", description: nil)
+            return Speaker(key: k, name: named ? name : Speaker.unnamed, description: nil)
         }
         for e in looks where e.kind == "character" && voices[e.key] == nil {
             out.append(Speaker(key: e.key, name: e.name, description: e.voice))
@@ -903,6 +959,7 @@ final class GameSession: ObservableObject {
         keepWaitingWords()
         cancelPendingSend()
         listener.stop()
+        pauseMakingVoices()
         if phase == .speaking { phase = .idle }    // a preview shouldn't start hands-free listening afterwards
         narrator.repos = settings.ttsRepos
         narrator.preview("This is how \(name) sounds. Are you ready to go?", profile: profile)
@@ -963,11 +1020,13 @@ final class GameSession: ObservableObject {
         return out
 
         func addEntry(_ m: DMMessage, index: Int, setup: Bool) {
-            var text = m.texts
+            let said = m.texts
                 .filter { !$0.hasPrefix("[[party]]") && !$0.hasPrefix("[[host note]]") && !$0.hasPrefix("[[app]]") && !TableRules.isNote($0)
                           && !$0.hasPrefix("[[player correction]]")
                           && !FateCheck.isNote($0) && !$0.hasPrefix(ContextBuilder.recallTag) }   // hidden notes
-                .joined(separator: "\n")
+            // Session zero may describe ideas at length and then sum them up, so nothing goes there.
+            var text = m.role == .dm && !setup ? said.dropFirst().reduce(said.first ?? "") { ChoiceList.joined($0, $1) }
+                                               : said.joined(separator: "\n")
             if m.role == .dm, var a = applying {
                 if !text.isEmpty {
                     a.reply += (a.reply.isEmpty ? "" : "\n") + text
@@ -975,24 +1034,25 @@ final class GameSession: ObservableObject {
                     if let t = a.target {
                         out[t].text = ApplyNow.turnText(a.text, answeredBy: a.reply)
                         out[t].parsed = TurnParser.parse(out[t].text)
-                        let note = ApplyNow.reply(a.reply).note
+                        let answer = ApplyNow.reply(a.reply), note = answer.note
+                        out[t].hostNotes += answer.hostNotes.filter { !out[t].hostNotes.contains($0) }
                         out[t].notes = a.notes + (note.isEmpty ? [] : [note])
                     }
                 }
                 return
             }
             if m.role == .table {
-                let result = text.hasPrefix("[[party choice]]")
-                    ? results[Party.resultKey(chapter: chapter, message: index)] : nil
+                let vote = text.hasPrefix("[[party choice]]")
+                let result = vote ? results[Party.resultKey(chapter: chapter, message: index)] : nil
                 let fate = m.texts.lazy.compactMap(FateCheck.outcome(inNote:)).first
                 if text.hasPrefix("[[secret from ") { afterSecretMove = true }
                 text = publicView(of: text)
-                if !text.isEmpty { out.append(Entry(id: out.count, role: .player, text: text, result: result, fate: fate, setup: setup)) }
+                if !text.isEmpty { out.append(Entry(id: out.count, role: .player, text: text, vote: vote, result: result, fate: fate, setup: setup)) }
             } else if !text.isEmpty {
                 let newTurn = afterSecretMove
                 afterSecretMove = false
                 if !newTurn, let last = out.last, last.role == .dm, last.setup == setup {       // same DM turn, split by a tool call
-                    let merged = last.text + "\n" + text
+                    let merged = setup ? last.text + "\n" + text : ChoiceList.joined(last.text, text)
                     out[out.count - 1].text = merged
                     out[out.count - 1].parsed = TurnParser.parse(merged)
                 } else if !newTurn, let last = out.last, last.role == .dm, last.setup {
@@ -1031,13 +1091,13 @@ extension GameSession {
         listener.stop()
         if phase == .speaking { phase = .idle }
         narrator.repos = settings.ttsRepos
-        narrator.pronunciations = [p] + Pronunciation.effective(pronunciations.filter { $0.id != p.id && $0.term != p.term })
+        narrator.pronunciations = [p] + Pronunciation.effective(pronunciations, ours: universePronunciations).filter { $0.id != p.id && $0.term != p.term }
         narrator.preview(p.term + ".", profile: narratorProfile)
         sendWaitingSkip()
     }
 
     /// Back to the saved guide after hearing an edit.
-    func restorePronunciations() { narrator.pronunciations = Pronunciation.effective(pronunciations) }
+    func restorePronunciations() { narrator.pronunciations = Pronunciation.effective(pronunciations, ours: universePronunciations) }
 }
 
 // MARK: A turn that fails changes nothing

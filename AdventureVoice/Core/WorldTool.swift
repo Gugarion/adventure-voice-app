@@ -25,7 +25,7 @@ enum WorldTool {
             "type": "object",
             "properties": [
                 "id": ["type": "string", "description": "Short lowercase slug, unique in the story (house-vane). Use the visual guide key when the entry has one. Never change an id once used."],
-                "kind": ["type": "string", "enum": .array(kinds), "description": "Needed for a new entry."],
+                "kind": ["type": "string", "enum": .array(kinds), "description": "Needed for a new entry. On a saved one it only corrects people (a kind of persons) to creature (a kind of animals or monsters), or back."],
                 "name": ["type": "string", "description": "Needed for a new entry: the name exactly as the story writes it."],
                 "aliases": ["type": "array", "items": ["type": "string"], "description": "Other names the story uses for it. Added to the saved ones."],
                 "known": ["type": "string", "description": "What the players have learned about it, 1 to 3 plain sentences, in-world."],

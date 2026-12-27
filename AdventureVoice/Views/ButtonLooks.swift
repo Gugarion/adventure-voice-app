@@ -21,21 +21,38 @@ extension View {
     func oneLine() -> some View {
         lineLimit(1).minimumScaleFactor(0.8).layoutPriority(1)
     }
+
+    /// The words of a list row that is one label: one line, and as many as they need at the accessibility text
+    /// sizes, where one line would cut them.
+    func rowLabel() -> some View { modifier(RowLabel()) }
+}
+
+private struct RowLabel: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    func body(content: Content) -> some View {
+        content.lineLimit(textSize.isAccessibilitySize ? nil : 1).minimumScaleFactor(0.8).layoutPriority(1)
+    }
 }
 
 /// An icon right beside its words. A list spreads a plain `Label` over its wide icon column, which is right for a
 /// row that is one label, and wrong for a small label under a row's title or inside a button: those are `snug`.
 struct SnugLabelStyle: LabelStyle {
+    var iconLast = false
+
     func makeBody(configuration: Configuration) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 7) {
-            configuration.icon
+            if !iconLast { configuration.icon }
             configuration.title
+            if iconLast { configuration.icon }
         }
     }
 }
 
 extension LabelStyle where Self == SnugLabelStyle {
     static var snug: SnugLabelStyle { SnugLabelStyle() }
+    /// The icon after the words, for an arrow that points onward.
+    static var snugIconLast: SnugLabelStyle { SnugLabelStyle(iconLast: true) }
 }
 
 extension View {

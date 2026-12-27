@@ -8,7 +8,7 @@ struct UniverseNotesView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                let text = StoryStore.playerView(of: StoryStore.shared.universeBible(universe))
+                let text = StoryStore.playerView(of: StoryStore.shared.universeNotes(universe))
                 Text(text.isEmpty ? "The DM writes this universe's notes during the first story's session zero." : text)
                     .font(.callout)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -31,7 +31,9 @@ struct LookChecksView: View {
 
     var body: some View {
         let looks = session.hostLooks
-        let marked = looks.filter { session.lookTip($0.key) != nil || session.sheetDrafts[$0.key] != nil || session.paintingSheets.contains($0.key) }
+        let loose = session.visualGuide.looseDesigns(in: session.world, among: looks)
+        let marked = looks.filter { session.lookTip($0.key) != nil || session.sheetDrafts[$0.key] != nil || session.paintingSheets.contains($0.key)
+            || session.failedSheetNote($0) != nil }
         NavigationStack {
             List {
                 Section {
@@ -99,6 +101,18 @@ struct LookChecksView: View {
                         }
                     }
                 }
+                if !loose.isEmpty {
+                    Section {
+                        ForEach(loose) { e in
+                            Button { editing = e } label: { LookRow.of(e, session: session) }
+                                .buttonStyle(.plain)
+                        }
+                    } header: {
+                        Text("Designs nothing shows")
+                    } footer: {
+                        Text("Add one on the page of a character, people, house, realm or place, or open it to delete it.")
+                    }
+                }
             }
             .navigationTitle("Check every look")
             .navigationBarTitleDisplayMode(.inline)
@@ -117,46 +131,6 @@ struct LookChecksView: View {
     }
 }
 
-/// Shared designs (Codex, host only): sigils, uniforms, patterns and building styles several characters, peoples
-/// or places share, painted the same everywhere. A design has no world entry, so it is edited and deleted here.
-struct DesignsView: View {
-    @ObservedObject var session: GameSession
-    @State private var editing: VisualEntry?
-    @State private var makingDesign = false
-    @State private var deletingDesign: VisualEntry?
-
-    var body: some View {
-        List {
-            Section {
-                ForEach(session.visualGuide.entries.filter { $0.kind == SharedDesignRules.kind }) { e in
-                    Button { editing = e } label: { LookRow.of(e, session: session) }
-                        .buttonStyle(.plain)
-                        // The screen asks first (deletingDesign).
-                        .rowActions(e.name, [.removeAsked("Delete design") { deletingDesign = e }])
-                }
-                Button("New design", systemImage: "plus") { makingDesign = true }
-            } footer: {
-                Text("A sigil, uniform, pattern or building style that several characters, peoples or places share, painted the same everywhere.")
-            }
-        }
-        .navigationTitle("Designs")
-        .navigationBarTitleDisplayMode(.inline)
-        .window(isPresented: $makingDesign) { NewDesignSheet(session: session) }
-        .window(item: $editing) { e in LookEditor(session: session, entry: e) }
-        .confirmationDialog("Delete \(deletingDesign?.name ?? "this design")?",
-                            isPresented: Binding(get: { deletingDesign != nil }, set: { if !$0 { deletingDesign = nil } }),
-                            titleVisibility: .visible) {
-            Button("Delete design", role: .destructive) {
-                if let d = deletingDesign { session.deleteDesign(d.key) }
-                deletingDesign = nil
-            }
-            Button("Cancel", role: .cancel) { deletingDesign = nil }
-        } message: {
-            Text("It comes off every character, people and place that shows it, and their reference sheets are painted again without it.")
-        }
-    }
-}
-
 /// One look in the Looks list: its reference picture on the left and the words beside it. A character's sheet is a
 /// wide three-pose picture, so the picture's slot is wide too and shows the whole sheet (letterboxed when a picture
 /// is another shape); it never spills over the name. The layout gallery shows this row with sheets of every shape.
@@ -168,6 +142,7 @@ struct LookRow: View {
     var tips: Int? = nil
     var painting = false
     var draft = false                   // a new sheet waits for the host to compare (SheetFixes.swift)
+    var failed: String? = nil           // what it says when a sheet failed the picture check (FailedSheets.swift)
     var picture: URL? = nil
 
     /// The size of a character sheet (1248 by 832) at the height of a row's first two lines.
@@ -181,6 +156,7 @@ struct LookRow: View {
                 tips: session.lookTip(e.key)?.tips.count,
                 painting: session.paintingSheets.contains(e.key),
                 draft: session.sheetDrafts[e.key] != nil,
+                failed: session.failedSheetNote(e),
                 picture: e.referenceImage.map { StoryStore.shared.imageURL($0, story: session.story) })
     }
 
@@ -202,6 +178,9 @@ struct LookRow: View {
                 } else if draft {
                     Label("New sheet to compare", systemImage: "square.on.square")
                         .font(.caption2.bold()).foregroundStyle(.theme(.accent))
+                } else if let failed {
+                    Label(failed, systemImage: "exclamationmark.triangle")
+                        .font(.caption2.bold()).foregroundStyle(.theme(.alert))
                 }
             }
             .labelStyle(.snug)
@@ -332,6 +311,14 @@ struct LookEditor: View {
                         if session.paintingSheets.contains(entry.key) || session.fixingSheets.contains(entry.key) {
                             SheetPaintingRow(session: session, key: entry.key)
                         } else if session.canMakeSheets {
+                            let failed = session.sheetFailed(entry.key)
+                            if failed {
+                                SheetFailedRows(hasOlder: current?.referenceImage != nil) {
+                                    if session.phoneHoldsPictures { return windows.explainHeld(.pictures) }
+                                    session.updateLook(key: entry.key, look: look)
+                                    session.paintAgain(entry.key)
+                                }
+                            }
                             if current?.sheet == true {
                                 Button("Fix a detail", systemImage: "wand.and.stars") {
                                     if session.phoneHoldsPictures { return windows.explainHeld(.pictures) }
@@ -340,11 +327,13 @@ struct LookEditor: View {
                                     askingFix = true
                                 }
                             }
-                            Button(current?.sheet == true ? "Paint the reference sheet again" : "Paint a reference sheet",
-                                   systemImage: "paintbrush") {
-                                if session.phoneHoldsPictures { return windows.explainHeld(.pictures) }
-                                session.updateLook(key: entry.key, look: look)
-                                session.repaintSheet(entry.key)
+                            if !failed {
+                                Button(current?.sheet == true ? "Paint the reference sheet again" : "Paint a reference sheet",
+                                       systemImage: "paintbrush") {
+                                    if session.phoneHoldsPictures { return windows.explainHeld(.pictures) }
+                                    session.updateLook(key: entry.key, look: look)
+                                    session.repaintSheet(entry.key)
+                                }
                             }
                         }
                     } header: {
@@ -460,13 +449,13 @@ extension LookEditor {
     /// Scenes with this entry in them, any of which can become its reference picture.
     @ViewBuilder func sceneReferenceSection() -> some View {
         Section("Use a scene as the reference") {
-            let pics = session.illustrations.filter { $0.draft != true && ($0.cast.contains(entry.key) || $0.place == entry.key) }
+            let pics = session.illustrations.filter { $0.draft != true && ($0.cast.contains(entry.key) || $0.place == entry.key) && session.maySee($0) }
             if pics.isEmpty { Text("Pictures with \(entry.name) in them will show up here.").font(.caption) }
             ScrollView(.horizontal) {
-                HStack {
+                LazyHStack {
                     ForEach(pics) { p in
                         let chosen = session.visualGuide.entry(entry.key)?.referenceImage == p.file
-                        StoredImage(url: session.imageURL(p), description: p.scene)
+                        StoredImage(url: session.imageURL(p), description: session.caption(of: p))
                             .frame(width: 110, height: 110)
                             .overlay(alignment: .topTrailing) {
                                 if chosen {
@@ -486,9 +475,12 @@ extension LookEditor {
     /// it shows in its usual place for this kind of entry, and tapping it can say where else.
     @ViewBuilder func designsSection(_ current: VisualEntry?) -> some View {
         let guide = session.visualGuide
-        let mine = current?.shares ?? []
-        let fromKind = current.flatMap { guide.kind(of: $0) }.map { k in (k.shares ?? []).filter { u in !mine.contains { $0.key == u.key } } } ?? []
-        let designs = guide.entries.filter { $0.kind == SharedDesignRules.kind && !mine.map(\.key).contains($0.key) }
+        let visible = session.hostLooks.filter { $0.kind == SharedDesignRules.kind }     // none named after something hidden
+        let mine = (current?.shares ?? []).filter { u in visible.contains { $0.key == u.key } }
+        let fromKind = current.flatMap { guide.kind(of: $0) }.map { k in
+            (k.shares ?? []).filter { u in visible.contains { $0.key == u.key } && !mine.contains { $0.key == u.key } }
+        } ?? []
+        let designs = visible.filter { d in !mine.contains { $0.key == d.key } }
         Section {
             ForEach(mine, id: \.key) { use in
                 let name = guide.entry(use.key)?.name ?? use.key
@@ -547,11 +539,16 @@ extension LookEditor {
     /// For a shared design: everything that shows it.
     @ViewBuilder func designUsersSection() -> some View {
         let guide = session.visualGuide
-        let users = guide.users(of: entry.key)
+        let users = session.designUsers(entry.key)
         Section {
-            if users.isEmpty { Text("Nothing shows it yet. Add it to a character, people, place or vehicle from their own look.").font(.caption) }
-            ForEach(users) { u in
+            if users.looks.isEmpty, users.entries.isEmpty {
+                Text("Nothing you know of shows it. Add it on the page of a character, people, house, realm or place.").font(.caption)
+            }
+            ForEach(users.looks) { u in
                 LabeledContent(u.name, value: Self.whereShown(entry.key, by: u.key, in: guide))
+            }
+            ForEach(users.entries) { e in
+                LabeledContent(e.name, value: SharedDesignRules.Form(guide.entry(entry.key)?.form).pageLabel(flies: e.kind.givesDesigns))
             }
         } header: {
             Text("Shown by")
@@ -559,7 +556,7 @@ extension LookEditor {
         Section {
             Button("Delete design", systemImage: "trash", role: .destructive) { confirmingDelete = true }
         } footer: {
-            Text("It comes off everything above, and their reference sheets are painted again without it. To take it off just one, use the red button in that one's own look.")
+            Text("It comes off everything above, and their reference sheets are painted again without it. To take it off just one, open that one's own page.")
         }
     }
 
@@ -697,37 +694,6 @@ struct StyleEditor: View {
             reviewed = trimmed
             review = r
             if r.isEmpty { session.changeStyle(trimmed, byHost: true); dismiss() }
-        }
-    }
-}
-
-/// A timeline of the chosen picture for each scene, chapter by chapter.
-struct MemoriesView: View {
-    @ObservedObject var session: GameSession
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        let chosen = session.illustrations.filter(\.chosen).sorted { ($0.chapter, $0.turn) < ($1.chapter, $1.turn) }
-        let chapters = Array(Set(chosen.map(\.chapter))).sorted()
-        NavigationStack {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 20) {
-                    if chosen.isEmpty { Text("Painted scenes collect here as you play.").foregroundStyle(.secondary) }
-                    ForEach(chapters, id: \.self) { ch in
-                        Text("Chapter \(ch)").font(.title2.bold())
-                        ForEach(chosen.filter { $0.chapter == ch }) { p in
-                            VStack(alignment: .leading, spacing: 6) {
-                                StoredImage(url: session.imageURL(p), fit: true, viewable: true, description: p.scene).frame(height: 260)
-                                Text(p.scene).font(.callout)
-                                Text(p.created, style: .date).font(.caption2).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                }
-                .padding()
-            }
-            .navigationTitle("Scenes")
-            .toolbar { Button("Done") { dismiss() } }
         }
     }
 }

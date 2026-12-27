@@ -69,12 +69,14 @@ extension GameSession {
             }
             guard let list = input["sections"]?.arrayValue else { return result(NotesSections.missingList.text, error: true) }
             guard !list.isEmpty else { return result(NotesSections.nothingSent.text, error: true) }
-            switch NotesSections.save(list, into: store.universeBible(u), firstNeedsVault: false) {
+            switch NotesSections.save(list, into: store.universeNotes(u, for: story), firstNeedsVault: false) {
             case .failure(let refusal): return result(refusal.text, error: true)
             case .success(let saved):
-                onItsWay?.savedUniverse = RewindRules.digest(saved.text)
+                let own = store.ownNotes(saving: saved.text, u, for: story)
+                onItsWay?.savedUniverse = RewindRules.digest(own)
+                if let turn = onItsWay { store.noteUniverseSaved(own, at: turn.id, for: story) }
                 saveUnsent()
-                store.saveUniverseBible(saved.text, for: u)
+                store.saveUniverseBible(own, for: u)
                 return result(saved.report)
             }
 
@@ -157,7 +159,9 @@ extension GameSession {
         var changedSheets: [String] = []
         var locked: [String] = []
         var lockedDesigns: [String] = []
+        var takenOff: [(key: String, designs: Set<String>)] = []
         var written: [(name: String, kind: String, look: String)] = []
+        var refused: [(name: String, keys: [String])] = []
         var count = 0
         for e in raw {
             guard let key = e["key"]?.stringValue?.trimmingCharacters(in: .whitespaces).lowercased(), !key.isEmpty else { continue }
@@ -179,6 +183,8 @@ extension GameSession {
             if let w = LookTools.strings(e["worn_by"]), !w.isEmpty { entry.wornBy = w }
             if let st = e["setting"]?.stringValue, !st.isEmpty { entry.setting = st }
             entry.shares = shares
+            let gone = Set((old?.shares ?? []).map(\.key)).subtracting((shares ?? []).map(\.key))
+            if !gone.isEmpty { takenOff.append((key, gone)) }
             let lockedLook = old.map { ($0.kind == KindRules.kind || $0.kind == SharedDesignRules.kind) && KindRules.isLockedChange(old: $0.look, new: look) } ?? false
             if lockedLook, let old {
                 // Kinds and designs are locked once written: everything that shows them keeps matching. Only the
@@ -193,6 +199,8 @@ extension GameSession {
             } else if old?.look != look {
                 entry.setAnchor(look)
             }
+            if e["age_hidden"]?.boolValue == true { entry.ageHidden = true }
+            refused.append((entry.name, entry.settleBody(after: old, clock: visualGuide.clock)))
             if entry.kind == KindRules.kind {
                 let c = LookTools.card(e, old: old?.card)
                 entry.card = c.card
@@ -204,7 +212,7 @@ extension GameSession {
             // A member newly tied to a kind, new shared designs or a corrected look: the old sheet would pull
             // pictures back to what it showed, so it's painted again.
             if let old, old.sheet == true || old.referenceImage != nil,
-               old.species != entry.species || old.shares != entry.shares || old.look != entry.look || old.card?.mustShow != entry.card?.mustShow {
+               old.species != entry.species || old.shares != entry.shares || BodyFacts.unweighed(old.look) != BodyFacts.unweighed(entry.look) || old.card?.mustShow != entry.card?.mustShow {
                 changedSheets.append(key)
             }
         }
@@ -213,12 +221,14 @@ extension GameSession {
         let check = DescriptionCheck.dmNote(changed: written, style: newStyle.isEmpty || newStyle == visualGuide.style ? nil : newStyle)
         if guide.style.isEmpty, !newStyle.isEmpty { guide.style = newStyle }
         replaceVisualGuide(guide, changedSheets: changedSheets)
+        for t in takenOff { changeWorldDesigns { WorldRules.dropDesigns(t.designs, from: t.key, in: $0) } }
         if !newStyle.isEmpty, newStyle != visualGuide.style { changeStyle(newStyle, byHost: false) }
         for key in fixed { reimagining.remove(key); offerRedraw(key: key) }
         let gaps = LookUpkeep.gaps(guide: visualGuide, now: storyNow)
         let parts: [String?] = ["Saved \(count) entries; the others stay as they were.",
                                 locked.isEmpty ? nil : KindRules.lockedNote(locked),
                                 lockedDesigns.isEmpty ? nil : SharedDesignRules.lockedNote(lockedDesigns),
+                                BodyFacts.refusedNote(refused),
                                 check, gaps.isEmpty ? nil : LookUpkeep.note(gaps)]
         return parts.compactMap { $0 }.joined(separator: " ")
     }

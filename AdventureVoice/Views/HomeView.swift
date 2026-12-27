@@ -5,15 +5,20 @@ import UniformTypeIdentifiers
 @MainActor final class HomeModel: ObservableObject {
     @Published private(set) var shelf = HomeShelf.titles(store: .shared)
     @Published private(set) var curated: [UniverseLibrary.Opened] = []
+    @Published private(set) var offers: [UniversePages.Offer] = []       // the same, for the universe list
     @Published private(set) var bundled: [(title: String, text: String)] = []
     @Published var message: String?
+    /// Goes up with every refresh, for a universe's page: what it shows can change while the shelf stays the same.
+    @Published private(set) var reads = 0
     private var loading = false, again = false
 
     func refresh() {
         shelf = HomeShelf.titles(store: .shared, before: shelf)
         curated = CuratedUniverses.offered()
+        offers = UniverseShelf.offers(curated.map(\.manifest), store: .shared)
         let have = Set(shelf.stories.map(\.story.title))
         bundled = StoryStore.bundledBibles().filter { !have.contains($0.title) }
+        reads += 1
         load()
     }
 
@@ -22,11 +27,17 @@ import UniformTypeIdentifiers
         guard !loading else { again = true; return }
         loading = true
         Task {
-            let full = await Task.detached(priority: .userInitiated) { HomeShelf.full(store: .shared) }.value
+            let full = await Task.detached(priority: .userInitiated) { HomeShelf.full(store: .shared, maySee: ChapterPages.everything) }.value
             loading = false
             if again { again = false; load(); return }
             if full != shelf { withAnimation(.easeInOut(duration: 0.25)) { shelf = full } }
         }
+    }
+
+    /// The newer update of a universe that came with the app, not taken yet.
+    func newer(for u: UniverseMeta) -> UniverseLibrary.Opened? {
+        guard !curated.isEmpty, let from = StoryStore.shared.origin(of: u)?.id else { return nil }
+        return curated.first { $0.manifest.id == from }
     }
 
     var ready: [ReadyToPlay] {
@@ -47,14 +58,17 @@ struct HomeView: View {
     @State private var exportName = ""
     @State private var newStoryIn: NewStoryTarget?
     @State private var path = NavigationPath()
+    @State private var universeOnScreen: UUID?               // whose page is on top
     @State private var pendingDelete: StoryMeta?
     @State private var pendingUniverseDelete: UniverseMeta?
     @State private var notesFor: UniverseMeta?
+    @State private var startingPointFor: UniverseMeta?
     @State private var joiningTable = false
     @State private var invite: Invite?
     @State private var renamingStory: StoryMeta?
     @State private var renamingUniverse: UniverseMeta?
     @State private var renameText = ""
+    @State private var makingUniverse = false
     @State private var showTutorial = false
     @State private var openedUniverse: OpenedUniverse?        // a universe file being previewed
     @State private var sharingUniverseOf: StoryMeta?           // making a universe file from this story
@@ -68,10 +82,10 @@ struct HomeView: View {
         var universe: UniverseMeta?
     }
 
-    /// The list of every story, from the top or from one universe.
-    struct AllStories: Hashable {
-        var universe: UUID?
-    }
+    /// The list of every story.
+    struct AllStories: Hashable {}
+    /// The list of every universe.
+    struct AllUniverses: Hashable {}
 
     private var page: some View {
         HomePage(shelf: model.shelf, notices: notices, ready: model.ready, actions: actions)
@@ -84,6 +98,7 @@ struct HomeView: View {
                 ToolbarItem(placement: .primaryAction) {
                     Menu {
                         Button("New story", systemImage: "sparkles") { newStoryIn = NewStoryTarget(universe: nil) }
+                        Button("Make a universe", systemImage: "plus.circle", action: askUniverseName)
                         Button("Import a story from a file", systemImage: "square.and.arrow.down") { importing = true }
                         Button("Open a universe file", systemImage: "globe") {
                             windows.importFile([.universeFile]) { openUniverseFile($0) }
@@ -103,16 +118,20 @@ struct HomeView: View {
         HomeActions(
             open: { if path.isEmpty { path.append($0) } },         // a second tap while it opens does nothing
             story: storyActions,
-            all: { if path.isEmpty { path.append(AllStories(universe: $0)) } },
+            chapter: { n in
+                guard let s = model.shelf.hero?.story else { return }
+                windows.show { StoredChapterView(story: s, chapter: n) }
+            },
+            all: { if path.isEmpty { path.append(AllStories()) } },
+            universe: { if path.isEmpty { path.append($0) } },
+            universes: { if path.isEmpty { path.append(AllUniverses()) } },
             newStory: { newStoryIn = NewStoryTarget(universe: nil) },
             join: { invite = nil; joiningTable = true },
             addKey: { showSettings = true },
             closeMessage: { model.message = nil },
             tutorial: { showTutorial = true },
             skipTutorial: { guide.skipTutorial() },
-            curated: { id in
-                if let o = model.curated.first(where: { $0.manifest.id.uuidString == id }) { openedUniverse = OpenedUniverse(opened: o, curated: true) }
-            },
+            curated: seeCurated,
             install: { title in
                 guard let b = model.bundled.first(where: { $0.title == title }) else { return }
                 StoryStore.shared.createStory(title: b.title, bible: b.text)
@@ -126,7 +145,28 @@ struct HomeView: View {
             rename: { renameText = $0.name; renamingUniverse = $0 },
             notes: { notesFor = $0 },
             share: { sharingUniverseOf = $0 },
+            startingPoint: { startingPointFor = $0 },
             delete: { pendingUniverseDelete = $0 })
+    }
+
+    /// The preview of a universe that comes with the app.
+    private func seeCurated(_ id: String) {
+        guard let o = model.curated.first(where: { $0.manifest.id.uuidString == id }) else { return }
+        openedUniverse = OpenedUniverse(opened: o, curated: true)
+    }
+
+    private func askUniverseName() { renameText = ""; makingUniverse = true }
+
+    /// A universe's page. It stays readable when the universe goes while it's open: deleting it from here leaves it.
+    private func universePage(_ u: UniverseMeta) -> some View {
+        let card = model.shelf.universes.first { $0.id == u.id }
+        let newer = model.newer(for: u)
+        return UniverseScreen(card: card ?? HomeShelf.Universe(universe: u),
+                              stories: model.shelf.stories.filter { $0.story.universeID == u.id }, reads: model.reads, gone: card == nil,
+                              newer: newer?.manifest.version, story: storyActions, actions: universeActions,
+                              seeNewer: { if let newer { openedUniverse = OpenedUniverse(opened: newer, curated: true) } })
+            .onAppear { universeOnScreen = u.id }
+            .onDisappear { if universeOnScreen == u.id { universeOnScreen = nil } }
     }
 
     @ViewBuilder private func play(_ s: StoryMeta) -> some View {
@@ -137,10 +177,29 @@ struct HomeView: View {
         NavigationStack(path: $path) {
             page
                 .navigationDestination(for: StoryMeta.self) { play($0) }
-                .navigationDestination(for: AllStories.self) { all in
-                    AllStoriesView(shelf: model.shelf, start: all.universe, message: model.message,
-                                   story: storyActions, universe: universeActions)
+                .navigationDestination(for: AllStories.self) { _ in
+                    AllStoriesView(shelf: model.shelf, message: model.message, story: storyActions, universe: universeActions,
+                                   open: { path.append($0) })
                 }
+                .navigationDestination(for: AllUniverses.self) { _ in
+                    UniverseListView(universes: model.shelf.universes, offers: model.offers,
+                                     open: { if path.count == 1 { path.append($0) } },         // as on Home: one page per tap
+                                     offer: { seeCurated($0.id.uuidString) }, make: askUniverseName)
+                }
+                .navigationDestination(for: UniverseMeta.self) { universePage($0) }
+        }
+        .alert("Make a universe", isPresented: $makingUniverse) {
+            TextField("Name", text: $renameText)
+            Button("Make it") {
+                guard let name = LibraryRules.cleanName(renameText) else { return }
+                let u = StoryStore.shared.createUniverse(name: name)
+                refresh()
+                path.append(u)
+            }
+            .disabled(LibraryRules.cleanName(renameText) == nil)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Stories you start in it share its world, its history and its characters.")
         }
         .alert("Rename story", isPresented: Binding(get: { renamingStory != nil }, set: { if !$0 { renamingStory = nil } })) {
             TextField("Title", text: $renameText)
@@ -201,7 +260,7 @@ struct HomeView: View {
                 path.append(story)
             }
         }
-        .window(item: $notesFor) { u in UniverseNotesView(universe: u) }
+        .window(item: $notesFor, onDismiss: refresh) { u in UniverseNotesView(universe: u) }
         .window(item: $openedUniverse, onDismiss: refresh) { item in
             UniversePreviewView(item: item) { u, start in
                 refresh()
@@ -214,6 +273,7 @@ struct HomeView: View {
             }
         }
         .window(item: $sharingUniverseOf, onDismiss: refresh) { s in ShareUniverseView(story: s).environmentObject(settings) }
+        .window(item: $startingPointFor, onDismiss: refresh) { u in StartingPointView(universe: u, onSaved: refresh) }
         .onReceive(DeepLinks.shared.$universeFile.compactMap { $0 }) { url in
             DeepLinks.shared.universeFile = nil
             openUniverseFile(url)
@@ -239,6 +299,7 @@ struct HomeView: View {
                     Task { await CloudTables.shared.endTable(s.id, phones: phones) }
                 }
                 StoryStore.shared.delete(s)
+                CustomVoices.sweep()
                 Themes.shared.forget(story: s.id)        // the player's own theme pick for it goes too
                 pendingDelete = nil
                 refresh()
@@ -255,12 +316,14 @@ struct HomeView: View {
         ) { u in
             Button("Delete universe", role: .destructive) {
                 StoryStore.shared.delete(u)
+                CustomVoices.sweep()
                 pendingUniverseDelete = nil
+                if universeOnScreen == u.id, !path.isEmpty { path.removeLast() }
                 refresh()
             }
             Button("Cancel", role: .cancel) { pendingUniverseDelete = nil }
-        } message: { _ in
-            Text("This deletes the shared universe notes. Its stories are kept and become standalone. It can't be undone.")
+        } message: { u in
+            Text("This deletes the universe\(StoryStore.shared.startingPoint(u) == nil ? " and its notes" : ", its notes and its starting point"). Its stories are kept with their looks and pictures, and become standalone. It can't be undone.")
         }
     }
 

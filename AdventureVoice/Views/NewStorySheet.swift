@@ -10,6 +10,7 @@ struct NewStorySheet: View {
     @State private var title = ""
     @State private var choice = "none"          // "none", "new", or a universe id
     @State private var newUniverseName = ""
+    @State private var notesOnly = false             // the chosen universe has stories, and no starting point yet
     @State private var eras: [UniverseEra] = []      // the chosen universe's, when there are two or more
     @State private var era = ""
     @State private var quickStart = false
@@ -33,7 +34,10 @@ struct NewStorySheet: View {
                         TextField("Universe name", text: $newUniverseName)
                     }
                 } footer: {
-                    Text("Stories in the same universe share a world, its history and its characters. The DM weaves in what happened in the other stories.")
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Stories in the same universe share a world, its history and its characters. The DM weaves in what happened in the other stories.")
+                        if notesOnly { Text("No starting point yet, so this story begins from the universe's notes only.") }
+                    }
                 }
                 if !eras.isEmpty { EraPicker(eras: eras, choice: $era) }
                 Section {
@@ -78,7 +82,9 @@ struct NewStorySheet: View {
             }
             .onAppear { if let u = initialUniverse { choice = u.id.uuidString } }
             .onChange(of: choice) {
-                eras = universes.first { $0.id.uuidString == choice }.map { StoryStore.shared.timeline(for: $0).choices } ?? []
+                let store = StoryStore.shared, chosen = universes.first { $0.id.uuidString == choice }
+                eras = chosen.map { store.timeline(for: $0).choices } ?? []
+                notesOnly = chosen.map { !store.hasSeed($0) && store.isMadeHere($0) && !store.stories(in: $0).isEmpty } ?? false
                 era = eras.first?.id ?? ""
             }
             .window(isPresented: $settingRules) { TableRulesWizard(rules: rules ?? TableRules()) { rules = $0 } }

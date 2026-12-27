@@ -8,21 +8,35 @@ import UIKit
 struct LayoutGallery: View {
     enum Screen: String, CaseIterable {
         case talk                             // the mic: listening, about to send, about to listen
-        case pictures, vote, summary, moments, lobby, settings, faces, faceEditor, faceSection, optionReactions, tips, looks, sheetFix
+        case pictures, vote, voteHidden, summary, moments, lobby, settings, faces, faceEditor, faceSection, optionReactions, tips, looks, sheetFix
         case tableRules, tableRulesGuest, tableRulesWizard, codex, codexGuest, storySoFar, privacy, statsQuestion, sharedScreen
         case themes, themeEditor, storyTheme
         case play, playNoPicture, playGroup   // the Play screen's stage with the story under it
         case playSpeakers                     // eight people talking in one turn
         case playJoined                       // the same on a joined phone, with its own controls
         case longChapter                      // the real Play screen at the end of a long chapter
+        case voices, voiceWaiting             // the characters' voices, one still to be made, and that one's page
         case home, homeFirst, homeAll     // Home with stories, Home on a new phone, and All stories
+        case universePage, universePagePlain, universePageNew     // a universe's page: with pictures, without, and brand new
+        case universeSeed                 // Save a starting point, replacing an older one, with something in every section
+        case universes, universesNone     // the list of universes, and without any
         case tours, welcome
         case universe                     // a shared universe's page, before it's added
         case universeUpdate               // Update from universe, with something in every section
         case universeEraGone              // Update from universe when the story's era is gone, with an Undo left
         case eraPicker                    // New story's choice of era
+        case chapterPage, chapterPageThin // a chapter's page: a long chapter, and one with nothing kept
+        case chapterPageNoPictures // a chapter played without pictures: what happened, its choices, highlights
+        case chapterPageGuest, chapterNotHere // on a joined phone: with some of its pictures, and before its page has come
+        case codexGuestOlderHost          // a joined phone's Codex when the host's app doesn't send chapters
+        case chapterPicture               // a picture with the words it was painted for
+        case chapterEnd, chapterEndSolo   // the card at a chapter's end, a joined phone's under the host's; and in solo play
         case rowActions                   // rows with their "…" button
         case namePage, namePageGuest      // a name's page on the host's phone and on a joined phone
+        case bodyFacts, bodyFactEdit      // "Body" on a character's page with every kind of line, and changing one
+        case bodyHeight, bodyWeight       // a height and a weight in either unit
+        case bodySuggestions              // everyone's suggestions at once
+        case groupPage                    // a house's page: no look, but the designs its people share
         case placeViews                   // a place's views on its page
         case lookWindows, rowWindows      // the window tests (WindowStaysOpenUITests), not the layout pictures
     }
@@ -98,6 +112,13 @@ struct LayoutGallery: View {
                         }
                         .font(.system(size: 11))            // small at every text size, clear of the swipes
                     }
+            } else if screen == .voices {
+                CastVoicesView(session: Self.voicesSample)
+            } else if screen == .voiceWaiting {
+                NavigationStack {
+                    CharacterVoiceEditor(session: Self.voicesSample,
+                                         speaker: .init(key: "mira", name: "Mira of the Lantern Road", description: "low and dry, a little hoarse"))
+                }
             } else if screen == .playJoined {
                 NavigationStack {
                     if let state = Self.joinedPlay.state {
@@ -111,14 +132,48 @@ struct LayoutGallery: View {
                 // whose turn it is and the options with live votes.
                 SharedScreenBoard(view: SharedScreen.view(Self.screenState), picture: Self.sample(.sheet),
                                   joinCode: Invite(.nearby).qrImage())
-            } else if screen == .codex || screen == .codexGuest {
-                // The Codex's contents: Story so far, the shelves with counts, on the host's phone the hidden
-                // entries and the pictures, looks and pronunciations; on a joined phone the pictures it was sent.
+            } else if screen == .codex || screen == .codexGuest || screen == .codexGuestOlderHost {
+                // The Codex's contents: Story so far, the chapters (under an older host only the one in play), the shelves with
+                // counts, on the host's phone the hidden entries, then the pictures, looks and pronunciations.
                 NavigationStack {
                     CodexList(contents: screen == .codex ? Self.codexHost : Self.codexGuest, search: .constant(""),
-                              lookUp: { _ in }, more: AnyView(Self.codexMore(host: screen == .codex)))
+                              lookUp: { _ in }, chapters: screen == .codexGuestOlderHost ? Array(Self.chapterRows.suffix(1)) : Self.chapterRows,
+                              picture: Self.chapterPicture,
+                              more: AnyView(Self.codexMore(host: screen == .codex, earlier: screen == .codexGuestOlderHost)))
                         .navigationTitle("Codex")
                         .navigationBarTitleDisplayMode(.inline)
+                }
+            } else if screen == .chapterPage || screen == .chapterPageThin || screen == .chapterPageNoPictures {
+                // A long chapter with pictures of every shape (one of them lost), choices and highlights; a chapter
+                // from before anything was kept; and one without pictures, so its choices come first.
+                NavigationStack {
+                    ChapterPageView(page: screen == .chapterPage ? Self.chapter : screen == .chapterPageThin
+                                        ? ChapterPages.Page(chapter: 1, now: false) : Self.chapterNoPictures,
+                                    picture: Self.chapterPicture, open: { _ in })
+                }
+            } else if screen == .chapterPageGuest {
+                NavigationStack {
+                    ChapterPageView(page: Self.chapterPartlyHere, more: GuestChapter.Missing.picturesOnHost.line, picture: Self.chapterPicture,
+                                    open: { _ in })
+                }
+            } else if screen == .chapterNotHere {
+                NavigationStack { ChapterNotHere(chapter: 12, why: .coming) }
+            } else if screen == .chapterPicture {
+                // The turn with eight speakers under its picture, with a picture before it and more after.
+                NavigationStack {
+                    ChapterPictureView(page: Self.chapter, start: Self.chapter.scenes[1].turn, names: PlayStageSample.speakers,
+                                       sheets: ["mira": Self.sample(.sheet), "captain": Self.sample(.sheet)],
+                                       picture: Self.chapterPicture)
+                }
+            } else if screen == .chapterEnd || screen == .chapterEndSolo {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        PreviouslyRow(chapter: 11) {}
+                        ChapterEndCard(chapter: 12, cover: Self.sample(.scene), pictures: 14, choices: 9,
+                                       highlights: screen == .chapterEnd ? Self.chapter.highlights : [], lookBack: {}, begin: {})
+                        if screen == .chapterEnd { ChapterEndCard(chapter: 12, pictures: 14, highlights: Self.chapter.highlights, lookBack: {}) }
+                    }
+                    .padding()
                 }
             } else if screen == .storySoFar {
                 // The Story so far page: about this story, chapters, where things stand, open threads and a
@@ -140,12 +195,26 @@ struct LayoutGallery: View {
                 }
             } else if screen == .namePage || screen == .lookWindows {
                 // A character's page on the host's phone: who plays them, the look, the photo place, painting and
-                // the player's sections. The window tests open the look editor (its New shared design and Where
-                // on...) from here, and Designs from the bar.
-                NavigationStack {
-                    NamePageView(session: Self.session, target: .name("guide:aldous"))
-                        .toolbar { NavigationLink("Designs") { DesignsView(session: Self.session) } }
+                // the player's sections. The window tests open a design's window and the look editor (its New
+                // design... and Where on...) from here.
+                NamePageWindow(session: Self.session, target: .name("guide:aldous"))
+            } else if screen == .bodyFacts {
+                Form {
+                    BodySection(rows: Self.bodyRows, edit: { _ in }, use: {}, confirmAge: {}, paintAgain: {})
                 }
+            } else if screen == .bodyFactEdit {
+                BodyFactSheet(row: Self.bodyRows[4]) { _ in nil }
+            } else if screen == .bodyHeight {
+                BodyFactSheet(row: Self.bodyRows[2]) { _ in nil }
+            } else if screen == .bodyWeight {
+                BodyFactSheet(row: Self.bodyRows[3]) { _ in nil }
+            } else if screen == .bodySuggestions {
+                BodySuggestionsSheet(people: [
+                    .init(key: "aldous", name: "Aldous", rows: [Self.bodyRows[2], Self.bodyRows[5]]),
+                    .init(key: "corrin", name: "Marshal Corrin of the Salt Gate", rows: [Self.bodyRows[2], Self.bodyRows[4], Self.bodyRows[5]]),
+                ]) { _ in }
+            } else if screen == .groupPage {
+                NamePageWindow(session: Self.session, target: .name("house-corrin"))
             } else if screen == .placeViews {
                 // A place's views: a draft to keep, two kept ones with their "…", one painting, and Paint a view.
                 Form {
@@ -156,8 +225,8 @@ struct LayoutGallery: View {
                                    painting: true, canPaint: true, paint: { _ in }, keep: { _ in }, remove: { _ in }, rename: { _, _ in })
                 }
             } else if screen == .namePageGuest {
-                // The player's own character's page on a joined phone: look, photo, faces, arc card, stepping away.
-                NavigationStack { GuestNamePage(guest: Self.guest, id: nil) }
+                // The player's own character's page on a joined phone: ties, look, photo, faces, arc card, stepping away.
+                GuestNamePageWindow(guest: Self.guest, id: "mira")
             } else if screen == .rowWindows {
                 // Pieces that open a window or ask from inside a form's rows.
                 Form {
@@ -183,8 +252,8 @@ struct LayoutGallery: View {
                             Text("Wilhelmina Ashgrove-Thistlewaite of the Lantern Road")
                                 .rowActions("Wilhelmina", [RowAction(title: "Rename", systemImage: "pencil"),
                                                            .remove("Delete", ask: "Delete this?") {}])
-                            Text("Wren")
-                                .rowActions("Wren", [.remove(ask: "Remove this?") {}])
+                            Text("Lark")
+                                .rowActions("Lark", [.remove(ask: "Remove this?") {}])
                         }
                         Section("Rows that open a page") {
                             NavigationLink {} label: {
@@ -214,6 +283,15 @@ struct LayoutGallery: View {
                     AllStoriesView(shelf: Self.shelf, message: "Backup saved.", story: { _ in Self.storyRowActions })
                         .navigationDestination(for: StoryMeta.self) { Text($0.title) }
                 }
+            } else if screen == .universePage || screen == .universePagePlain || screen == .universePageNew {
+                NavigationStack {
+                    Self.universePage(screen)
+                        .navigationDestination(for: StoryMeta.self) { Text($0.title) }
+                }
+            } else if screen == .universes || screen == .universesNone {
+                NavigationStack {
+                    UniverseListView(universes: screen == .universes ? Self.shelf.universes : [], offers: Self.offers)
+                }
             } else if screen == .universe {
                 // The curated kingdom's page, as a friend's file or Home opens it.
                 if let kingdom = CuratedUniverses.bundled().first {
@@ -221,6 +299,8 @@ struct LayoutGallery: View {
                 }
             } else if screen == .universeUpdate {
                 UniverseUpdateList(update: Self.sampleUniverseUpdate, canUndo: true, apply: { _ in }, undo: {})
+            } else if screen == .universeSeed {
+                StartingPointForm(universe: "The Lantern Road Country", model: .constant(Self.startingPoint))
             } else if screen == .universeEraGone {
                 UniverseUpdateList(update: nil, canUndo: true, apply: { _ in }, undo: {}, eraGone: true)
             } else if screen == .eraPicker {
@@ -268,23 +348,30 @@ struct LayoutGallery: View {
                     } header: {
                         Text("Reference sheet")
                     }
+                    Section("Sheets that didn't come out right") {
+                        SheetFailedRows(hasOlder: true, again: {})
+                        SheetFailedRows(hasOlder: false, again: {})
+                    }
                 }
             } else if screen == .looks {
-                // Look rows (Check every look, Designs): reference pictures of every shape beside long and short looks.
+                // Look rows (Check every look): reference pictures of every shape beside long and short looks.
                 List {
                     Section("Characters") {
                         LookRow(name: "Ser Aldous Brook", look: Self.longLook, changes: 2, tips: 2, picture: Self.sample(.sheet))
                         LookRow(name: "Mira of the Fens", look: "Tall, sharp-eyed, a grey wool cloak.", painting: true,
                                 picture: Self.sample(.sheet))
                         LookRow(name: "The Old King", look: Self.crown, painting: true, picture: Self.sample(.missing))
-                        LookRow(name: "Wren", look: "A small girl in a patched red coat.")
+                        LookRow(name: "Lark", look: "A small girl in a patched red coat.")
+                        LookRow(name: "Tomas Reed", look: "A stooped ferryman in a tarred coat.",
+                                failed: "Its sheet for Drowned by the tide didn't come out right",
+                                picture: Self.sample(.sheet))
                     }
                     Section("Peoples and creatures") {
-                        LookRow(name: "Tidewalker", kindLine: "One of the Drowned · Shows House Corrin sigil, Salt Watch uniform",
+                        LookRow(name: "Tidewalker", kindLine: "One of the Drowned",
                                 look: Self.longLook, picture: Self.sample(.tall))
                     }
-                    Section("Designs") {
-                        LookRow(name: "House Corrin sigil", kindLine: "Emblem or sigil · Shown by Ser Aldous Brook, Mira of the Fens, The Salt Gate",
+                    Section("Designs nothing shows") {
+                        LookRow(name: "House Corrin sigil", kindLine: "Emblem or sigil",
                                 look: "A large silver crescent moon above three wavy black lines, on a deep blue field.")
                     }
                     // A look's own shared designs, as the look editor shows them.
@@ -324,6 +411,9 @@ struct LayoutGallery: View {
         case .vote:
             PartyChoiceCard(choice: Self.openChoice, me: Self.ana, names: Self.names, canGoOn: true, submit: { _ in true })
             PartyChoiceCard(choice: Self.spotlight, me: Self.ben, names: Self.names, submit: { _ in true })
+        case .voteHidden:
+            PartyChoiceCard(choice: Self.hiddenChoice, me: Self.ana, names: Self.names, submit: { _ in true })
+            ChoiceResultCard(result: Self.spotlight.result(name: Self.name, turns: [:], gone: .away))
         case .summary:
             ChoiceResultCard(result: Self.closedChoice.result(name: Self.name, turns: [:], current: Self.ana))
             ChoiceResultCard(result: Self.spotlightDecided.result(name: Self.name, turns: [:]))
@@ -368,11 +458,21 @@ struct LayoutGallery: View {
             // A guided tour's card: a first step (no Back), a step waiting for the player and the
             // longest step, with an outlined spot under them.
             ForEach(Self.tourCards, id: \.self) { run in TourCard(run: run) }
-        case .play, .playNoPicture, .playGroup, .playSpeakers, .playJoined, .longChapter, .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .namePage, .namePageGuest, .placeViews, .lookWindows, .rowWindows, .tableRules, .tableRulesGuest, .tableRulesWizard, .codex, .codexGuest, .storySoFar,
-             .privacy, .statsQuestion, .sharedScreen, .themes, .themeEditor, .storyTheme, .home, .homeFirst, .homeAll, .welcome, .universe, .universeUpdate, .universeEraGone, .eraPicker, .rowActions:
+        case .play, .playNoPicture, .playGroup, .playSpeakers, .playJoined, .longChapter, .voices, .voiceWaiting, .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .namePage, .namePageGuest, .bodyFacts, .bodyFactEdit, .bodyHeight, .bodyWeight, .bodySuggestions, .groupPage, .placeViews, .lookWindows, .rowWindows, .tableRules, .tableRulesGuest, .tableRulesWizard, .codex, .codexGuest, .storySoFar,
+             .privacy, .statsQuestion, .sharedScreen, .themes, .themeEditor, .storyTheme, .home, .homeFirst, .homeAll, .universePage, .universePagePlain, .universePageNew, .universeSeed, .universes, .universesNone, .welcome, .chapterPage, .chapterPageThin, .chapterPageNoPictures, .chapterPageGuest, .chapterNotHere, .codexGuestOlderHost, .chapterPicture, .chapterEnd, .chapterEndSolo, .universe, .universeUpdate, .universeEraGone, .eraPicker, .rowActions:
             EmptyView()
         }
     }
+
+    private static let bodyRows: [BodyPage.Row] = [
+        .init(key: "age", value: "34 years old", source: .guessed, canEdit: true, canConfirm: true),
+        .init(key: "gender", source: .inLook, canEdit: false),
+        .init(key: "height", value: "183 cm tall", source: .stated, canEdit: true),
+        .init(key: "weight", value: "82.5 kg", source: .stated, canEdit: true),
+        .init(key: "build", value: "wiry build with long arms and stooped shoulders", source: .stated, canEdit: true),
+        .init(key: "skin", value: "warm tan skin", source: .proposed, canEdit: true),
+        .init(key: "fitness", source: .unknown, canEdit: true),
+    ]
 
     /// Home with a picture of every shape, a story without one, a table with friends and an unfinished chapter.
     private static let shelf: HomeShelf = {
@@ -391,8 +491,11 @@ struct LayoutGallery: View {
             HomeShelf.Story(story: story("The Clockmaker's Unfortunate Apprentice", 1), cover: sample(.tall), friends: 3, waiting: 2),
             HomeShelf.Story(story: story("Tide", 1, harbour)),
         ]
-        shelf.universes = [HomeShelf.Universe(universe: road, cover: sample(.scene), stories: 2),
-                           HomeShelf.Universe(universe: harbour, stories: 1, shared: true)]
+        shelf.universes = [HomeShelf.Universe(universe: road, cover: sample(.scene), stories: 2,
+                                              listing: .init(from: "From The Lamplighters' Reading Circle", fanWorld: true, shared: true,
+                                                             line: "A cold coast where one lit road joins the hill towns, and nobody says who pays for the oil."),
+                                              news: true),
+                           HomeShelf.Universe(universe: harbour, stories: 1, listing: .init(from: "Shared with you", shared: true))]
         shelf.chapters = [HomeShelf.Chapter(number: 1, cover: sample(.scene), finished: true),
                           HomeShelf.Chapter(number: 2, cover: sample(.tall), finished: true),
                           HomeShelf.Chapter(number: 3, finished: true), HomeShelf.Chapter(number: 4, finished: false)]
@@ -400,10 +503,78 @@ struct LayoutGallery: View {
         return shelf
     }()
 
+    /// A universe's page: one with a file, pictures and a waiting update; one made here, without pictures; and one just made.
+    private static func universePage(_ screen: Screen) -> UniversePageView {
+        func card(_ name: String, _ line: String?, _ picture: Sample? = nil) -> UniverseShelf.Card {
+            UniverseShelf.Card(id: name, name: name, line: line, picture: picture.map { sample($0) })
+        }
+        let people = [
+            card("The Lamplighters of the Upper Road", "They keep every lantern between the hill towns burning, and never say who pays them.", .tall),
+            card("Salt herons", "Tall grey birds that follow the last boat home.", .square),
+            card("House Ferrow", "Owns the quay and most of what lands on it."),
+            card("Maren Oake", nil, .sheet)]
+            + (1...12).map { card("Lantern keeper \($0)", "Looks after one mile of the road.") }
+        let places = [
+            card("The Salt Gate", "The old sea gate, shut since the harbour froze.", .scene),
+            card("Underwharf-by-the-Breakwater", "A town built on the piles of an older one.", .square),
+            card("Hollow Hill", "Nobody has seen its lantern lit.")]
+        func plain(_ cards: [UniverseShelf.Card]) -> [UniverseShelf.Card] { cards.map { var c = $0; c.picture = nil; return c } }
+        let road = shelf.universes[0], harbour = shelf.universes[1]
+        let stories = { (u: HomeShelf.Universe) in shelf.stories.filter { $0.story.universeID == u.id } }
+        switch screen {
+        case .universePage:
+            var page = UniverseShelf(from: "Official", fanWorld: true, about: "A cold coast where one lit road joins the hill towns. "
+                                     + "The lamplighters keep it burning, the sea keeps what it takes, and this winter the harbour hasn't thawed.")
+            page.sections = [.init(section: .people, cards: people), .init(section: .places, cards: places)]
+            page.hidden = 4
+            page.hasLooks = true
+            return UniversePageView(card: road, stories: stories(road), page: page, newer: 3, story: { _ in storyRowActions })
+        case .universePagePlain:
+            var page = UniverseShelf(about: "A harbour town with more boats than berths.")
+            page.sections = [.init(section: .people, cards: plain(people)), .init(section: .places, cards: plain(places))]
+            page.takenFrom = "Tide"
+            page.fromLatest = true
+            page.newStories = .init(canSave: true)
+            return UniversePageView(card: harbour, stories: stories(harbour), page: page, story: { _ in storyRowActions })
+        default:
+            return UniversePageView(card: HomeShelf.Universe(universe: UniverseMeta(name: "The Country Behind the Clockmaker's Door")),
+                                    stories: [], page: UniverseShelf())
+        }
+    }
+
+    /// Replacing a starting point, with a choice of stories and one of everything.
+    private static let startingPoint: StartingPointForm.Model = {
+        func story(_ title: String) -> StoryMeta { var s = shelf.stories[0].story; s.id = UUID(); s.title = title; return s }
+        let sources = [StartingPointSource(story: story("The Lamplighter's Long Way Home Through the Drowned Harbour"), state: .ready),
+                       StartingPointSource(story: story("Tide"), state: .nothing), StartingPointSource(story: story("Salt"), state: .openFirst)]
+        var m = StartingPointForm.Model()
+        m.sources = sources
+        m.chosen = sources[0].id
+        m.options = .init(title: "The Lantern Road Country", blurb: "A cold coast where one lit road joins the hill towns.")
+        m.choices.changed = [WorldEntry(id: "mill", kind: .place, name: "The Old Mill Below the Salt Gate")]
+        m.choices.changedHidden = 2
+        m.choices.players = [VisualEntry(key: "maren", kind: "character", name: "Maren Oake of the Upper Lantern Road", look: "")]
+        m.replaces = true
+        var plan = CanonRules.Plan()
+        plan.added = [.init(area: .world, key: "gate", name: "The Salt Gate of the Drowned Harbour", outcome: .added), .init(area: .world, key: "x", name: nil, outcome: .added)]
+        plan.changed = [.init(area: .look, key: "kit", name: "Kit", outcome: .takeTheirs)]
+        plan.removed = [.init(area: .world, key: "ford", name: "The Ford", outcome: .removedByThem)]
+        m.preview = StartingPointPreview(entries: 48, designs: 3, pictures: 61, voices: 9, bytes: 184_000_000, hidden: 3,
+                                         leftOut: [.init(name: "Maren Oake of the Upper Lantern Road", reason: .player), .init(name: "Odo", reason: .recordedVoice)],
+                                         changes: plan)
+        return m
+    }()
+
     private static let ready = [
         ReadyToPlay(id: "kingdom", title: "The Kingdom Under the Hill", kind: .universe),
         ReadyToPlay(id: "road", title: "Night Train to Varrow", blurb: "Eleven passengers, ten tickets, and a conductor who won't say which stop is next.",
                     kind: .story),
+    ]
+
+    private static let offers = [
+        UniversePages.Offer(id: UUID(), title: "The Kingdom Under the Hill",
+                            blurb: "Seven halls below one mountain, a queen who hasn't slept since spring, and a door nobody remembers building."),
+        UniversePages.Offer(id: UUID(), title: "The Lantern Road Country", blurb: "", update: 3),
     ]
 
     /// A made-up universe's eras: a long name, a long summary, and one without any.
@@ -522,21 +693,77 @@ struct LayoutGallery: View {
     }
 
     /// The Codex's own rows below the names, as CodexView and GuestCodexView show them.
-    @ViewBuilder private static func codexMore(host: Bool) -> some View {
+    @ViewBuilder private static func codexMore(host: Bool, earlier: Bool) -> some View {
         Section("Pictures") {
-            if host { Label("Painting now", systemImage: "paintbrush").oneLine().badge(2) }
-            Label("Scenes", systemImage: "photo.stack").oneLine()
-            Label("Characters and places", systemImage: "person.crop.rectangle.stack").oneLine()
+            if host { Label("Painting now", systemImage: "paintbrush").rowLabel().badge(2) }
+            Label("Characters and places", systemImage: "person.crop.rectangle.stack").rowLabel()
+            if earlier { Label("Earlier pictures", systemImage: "photo.stack").rowLabel() }
             if host {
-                Label("Art style", systemImage: "paintpalette").oneLine()
-                Label("Check every look", systemImage: "lightbulb").oneLine().badge(3)
+                Label("Art style", systemImage: "paintpalette").rowLabel()
+                Label("Check every look", systemImage: "lightbulb").rowLabel().badge(3)
             }
         }
         Section {
-            if host { Label("Designs", systemImage: "seal").oneLine() }
-            Label("Pronunciations", systemImage: "character.bubble").oneLine()
+            Label("Pronunciations", systemImage: "character.bubble").rowLabel()
         }
     }
+
+    /// A chapter's pictures are named by their shape.
+    private static func chapterPicture(_ file: String) -> URL { sample(Sample(rawValue: file) ?? .missing) }
+
+    private static let chapterRows = [
+        ChapterPages.Row(number: 1, now: false, cover: "scene", pictures: 14),
+        ChapterPages.Row(number: 2, now: false, cover: "tall", pictures: 1),
+        ChapterPages.Row(number: 3, now: false),
+        ChapterPages.Row(number: 4, now: true, pictures: 4),
+    ]
+
+    /// The same chapter on a phone that has four of its pictures.
+    private static let chapterPartlyHere: ChapterPages.Page = {
+        var page = chapter
+        page.scenes = Array(page.scenes.prefix(4))
+        return page
+    }()
+
+    private static let chapter: ChapterPages.Page = {
+        let shapes: [Sample] = [.scene, .scene, .tall, .square, .missing, .scene, .sheet, .scene, .square, .scene, .scene, .tall, .scene, .scene]
+        let scenes = shapes.enumerated().map { i, shape in
+            ChapterPages.Scene(turn: .init(chapter: 3, turn: i * 2), file: shape.rawValue,
+                               words: i == 1 ? .init(body: PlayStageSample.talk.body, speech: PlayStageSample.talk.speech)
+                                   : .init(body: PlayStageSample.turns[i % PlayStageSample.turns.count]))
+        }
+        return ChapterPages.Page(
+            chapter: 3, now: false, cover: "scene",
+            happened: ["Mira takes the knight across the marsh at night, and the ferry comes back without its lantern.",
+                       "The Salt Gate is shut to them.",
+                       "Lord Bram offers help, at a price nobody names, and Captain Wexcombe-Hallow counts the keys twice.",
+                       "Someone inside the watch house cut the portcullis chain."],
+            scenes: scenes, choices: choices,
+            highlights: ["Lone wolf: Ben voted against the party 4 times", "Peacemaker: Ana changed their vote twice"])
+    }()
+
+    private static let chapterNoPictures = ChapterPages.Page(chapter: 3, now: false, happened: chapter.happened, choices: choices,
+                                                             highlights: chapter.highlights)
+
+    /// An option taken, votes settled three ways and a long move of the player's own.
+    private static let choices: [ChapterPages.Choice] = {
+        let gate = [TurnOption(letter: "A", text: "Talk to the guard"), TurnOption(letter: "B", text: "Climb the wall"),
+                    TurnOption(letter: "C", text: "Wait for dark, count the lanterns on the wall and slip in behind the last cart of the evening")]
+        let ford = [TurnOption(letter: "A", text: "Swim"), TurnOption(letter: "B", text: "Follow the bank north, whatever Captain Wexcombe-Hallow says about it"),
+                    TurnOption(letter: "C", text: "Turn back")]
+        func choice(_ turn: Int, _ words: String, _ options: [TurnOption], chosen: String? = nil, outcome: String? = nil,
+                    instead: String? = nil) -> ChapterPages.Choice {
+            ChapterPages.Choice(turn: .init(chapter: 3, turn: turn), words: words, options: options, chosen: chosen,
+                                outcome: outcome, instead: instead)
+        }
+        return [choice(0, "The gate is shut, and the guard won't look up.", gate, chosen: "B"),
+                choice(2, "The river runs high under the broken bridge, and the far bank is only a line of reeds in the rain.", ford,
+                       chosen: "B", outcome: "Tie: the party attempts B."),
+                choice(4, "The captain waits.", gate, outcome: "The party goes with D) Ask what the keys are worth (Ben's idea)."),
+                choice(6, "Lord Bram pours the wine himself.", ford, outcome: "The party lets the DM pick."),
+                choice(9, "The chain is cut clean through.", gate,
+                       instead: "Mira: We build a raft from the ferry's doors, leave the lantern burning on the pier so they think we're still here, and drift past the Salt Gate with the tide.")]
+    }()
 
     private static let storyPage = StorySoFar.Page(
         about: ["A ferry pilot and a disgraced knight search the drowned coast for the bell that keeps the sea back."],
@@ -545,30 +772,55 @@ struct LayoutGallery: View {
         now: ["Chapter 3, at the Salt Gate, at low tide, with the guards changing watch."],
         threads: ["Who cut the portcullis chain?", "What does Lord Bram really want from the knight's family?"])
 
-    /// A made-up story with a character, a shared design he shows and a place. Kept in memory only.
+    /// A made-up story with a character, a shared design he shows, a place, and who and what they're tied to. Kept in
+    /// memory, all but its one picture file; the story's id is fixed, so that has one folder.
     @MainActor fileprivate static let session: GameSession = {
-        let s = GameSession(story: StoryMeta(title: "Sample story"), settings: AppSettings())
+        let s = GameSession(story: StoryMeta(id: UUID(uuidString: "5A3B1E60-0000-4000-8000-000000000001") ?? UUID(), title: "Sample story"),
+                            settings: AppSettings())
         s.visualGuide = VisualGuide(style: "Painterly fantasy art", entries: [
             VisualEntry(key: "aldous", kind: "character", name: "Ser Aldous Brook", look: longLook,
                         shares: [SharedUse(key: "corrin")]),
             VisualEntry(key: "corrin", kind: SharedDesignRules.kind, name: "House Corrin sigil",
                         look: "A large silver crescent moon above three wavy black lines, on a deep blue field.", form: "emblem"),
+            VisualEntry(key: "livery", kind: SharedDesignRules.kind, name: "Livery of the Corrin household guard",
+                        look: "A deep blue tabard with silver edging over plain mail.", form: "clothing"),
             VisualEntry(key: "gate", kind: "place", name: "The Salt Gate", look: "A sea wall of black stone with a rusted portcullis."),
         ])
+        s.world.entries = [WorldEntry(id: "house-corrin", kind: .house, name: "House Corrin",
+                                      known: "Keepers of the Salt Gate for nine generations, and lords of very little else.",
+                                      common: true,
+                                      links: [WorldLink(rel: .flies, to: "corrin"), WorldLink(rel: .wears, to: "livery")]),
+                           WorldEntry(id: "aldous", kind: .person, name: "Ser Aldous Brook",
+                                      known: "A knight without a lord, and the last to leave the ferry.", common: true,
+                                      links: [WorldLink(rel: .swornTo, to: "house-corrin"), WorldLink(rel: .enemyOf, to: "ysolde")]),
+                           WorldEntry(id: "gate", kind: .place, name: "The Salt Gate", known: "A sea wall of black stone.", common: true,
+                                      links: [WorldLink(rel: .seatOf, to: "house-corrin")]),
+                           WorldEntry(id: "ysolde", kind: .person, name: "Captain Ysolde Wexcombe-Hallow", known: "She kept the keys.",
+                                      common: true, links: [WorldLink(rel: .memberOf, to: "house-corrin")], status: .dead)]
+        let picture = s.imageURL(file: "scene.png")
+        try? FileManager.default.createDirectory(at: picture.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? FileManager.default.copyItem(at: LayoutGallery.sample(.scene), to: picture)
+        s.illustrations = [0, 4, 6, 9].map { turn in
+            Illustration(chapter: 1, turn: turn, scene: "", cast: ["aldous"], place: "gate", file: "scene.png", backend: "sample", chosen: true)
+        }
         s.party.players = [PartyPlayer(name: "Anastasia", character: "Ser Aldous Brook", characterKey: "aldous"),
                            PartyPlayer(name: "Ben", character: "Mira of the Fens")]
         return s
     }()
 
-    /// A joined phone seated as Mira, with no card for her yet.
+    /// A joined phone seated as Mira, who serves a house she knows of.
     @MainActor private static let guest: TableGuest = {
-        let g = TableGuest()
         let me = PartyPlayer(name: "Ben", character: "Mira of the Fens")
-        g.state = TableState(storyID: UUID(), title: "Sample story", chapter: 2, entries: [], live: "", busy: false,
+        let state = TableState(storyID: UUID(), title: "Sample story", chapter: 2, entries: [], live: "", busy: false,
                              seats: [TableSeat(id: me.id, name: "Ben", character: "Mira of the Fens", present: true, active: true,
                                                declared: false, taken: true)],
                              mode: .narrative, spotlight: nil, reaction: nil, you: me, yourMove: nil, skipVote: nil)
-        return g
+        return TableGuest(sample: state, world: [
+            WorldCard(id: "mira", kind: "person", name: "Mira of the Fens",
+                      text: "A ferry pilot who knows every channel of the marsh.",
+                      links: [.init(rel: WorldLink.Relation.serves.rawValue, to: "house-corrin")]),
+            WorldCard(id: "house-corrin", kind: "house", name: "House Corrin", text: "Keepers of the Salt Gate."),
+        ])
     }()
 
     /// A joined phone in the middle of a chapter: two turns with their pictures, and moves waiting for the DM, long
@@ -599,17 +851,20 @@ struct LayoutGallery: View {
                                mode: .narrative, spotlight: nil, reaction: nil, you: me, yourMove: nil, skipVote: nil)
         state.canPaint = true
         state.picturesOn = true
+        func keep(_ picture: TablePicture, _ kind: Sample) {
+            guard let jpeg = try? Data(contentsOf: LayoutGallery.sample(kind)) else { return }
+            TablePictures.save(jpeg, for: picture, caption: nil, at: Date(), story: story)
+        }
         for (entry, kind) in [Sample.square, .scene].enumerated() {
             let picture = TablePicture(id: "gallery-joined-\(entry)", entry: entry)
-            let url = TablePictures.url(picture.id, story: story)
-            try? FileManager.default.copyItem(at: LayoutGallery.sample(kind), to: url)
+            keep(picture, kind)
             state.pictures.append(picture)
         }
         state.speakers = PlayStageSample.speakers
         var sheet = TablePicture(id: "gallery-joined-sheet")
         sheet.key = "mira"
         sheet.sheet = true
-        try? FileManager.default.copyItem(at: LayoutGallery.sample(.sheet), to: TablePictures.url(sheet.id, story: story))
+        keep(sheet, .sheet)
         state.pictures.append(sheet)
         g.state = state
         return g
@@ -643,6 +898,29 @@ struct LayoutGallery: View {
         settings.narratorProfile = VoiceProfile(engine: .apple, voice: settings.voiceID)
         settings.characterEngine = .apple
         return GameSession(story: story, settings: settings)
+    }()
+
+    /// Characters in every state: a voice still to be made, one that failed, one nobody knows yet, and a plain one.
+    @MainActor private static let voicesSample: GameSession = {
+        let story = StoryMeta(id: UUID(uuidString: "00000000-0000-0000-0000-0000000000C3")!, title: "The Lantern Road", chapter: 1)
+        let store = StoryStore.shared
+        store.delete(story)
+        try? FileManager.default.createDirectory(at: store.artDir(story), withIntermediateDirectories: true)
+        let settings = AppSettings()
+        settings.narratorProfile = VoiceProfile(engine: .apple, voice: settings.voiceID)
+        settings.characterEngine = .apple
+        let session = GameSession(story: story, settings: settings)
+        let looks: JSON = [
+            ["key": "mira", "kind": "character", "name": "Mira of the Lantern Road", "look": "a woman of forty in a grey coat", "voice": "low and dry, a little hoarse"],
+            ["key": "bo", "kind": "character", "name": "Bo", "look": "a broad man of sixty in an apron", "voice": "warm and slow"],
+        ]
+        _ = session.runTool(DMToolCall(id: "gallery", name: "save_looks", input: ["entries": looks]), invalid: [], truncated: false)
+        func waiting(_ tries: Int? = nil) -> VoiceProfile { VoiceProfile(engine: .custom, voice: UUID().uuidString, design: true, tries: tries) }
+        session.setVoice(waiting(), for: "mira")
+        session.setVoice(waiting(3), for: "bo")
+        session.setVoice(waiting(), for: "a-voice-in-the-dark")
+        session.setVoice(VoiceProfile(engine: .kokoro, voice: "bm_george"), for: "gatekeeper")
+        return session
     }()
 
     private static func viewPlate(_ id: String, _ label: String, draft: Bool? = nil) -> Plate {
@@ -737,6 +1015,16 @@ struct LayoutGallery: View {
         c.apply(.react(option: "B", emoji: "😂"), by: cleo)
         c.apply(.writing(true), by: ben)
         return c
+    }
+
+    /// A hidden vote, as one player sees it: who voted, their own emoji, and nothing of what the others think.
+    private static var hiddenChoice: PartyChoice {
+        var c = PartyChoice.start(turn: 3, options: options, voters: [ana, ben, cleo], limitMinutes: nil, hidden: true)
+        c.apply(.vote("B"), by: ben)
+        c.apply(.vote("A"), by: cleo)
+        c.apply(.react(option: "A", emoji: "😂"), by: ana)
+        c.apply(.react(option: "B", emoji: "😠"), by: ben)
+        return c.visible(to: ana)
     }
 
     /// The same round closed on a tie that the player whose turn it is broke.

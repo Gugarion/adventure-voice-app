@@ -274,6 +274,14 @@ actor TTSHost {
         return dir
     }
 
+    /// Downloads a model without loading it, so it's there when it's needed.
+    static func fetch(_ e: TTSEngine, repo: String) async throws {
+        guard !wasDownloaded(repo) else { return }
+        let dir = try await download(e, repo: repo)
+        _ = try validate(e, dir: dir)
+        UserDefaults.standard.set(true, forKey: "tts.downloaded.\(repo)")
+    }
+
     private func dropOthers(keeping repo: String) {
         guard models.keys.contains(where: { $0 != repo }) else { return }
         unloadAll()
@@ -407,6 +415,19 @@ actor TTSHost {
             Self.waiting.withLock { $0 = count }
         }
     }
+
+    /// For work nobody waits for: takes the gate only when it's free, so it never makes a picture or a line stop.
+    private func tryAcquireModel() -> Bool {
+        guard !modelBusy else { return false }
+        modelBusy = true
+        return true
+    }
+
+    /// Work nobody waits for also stops as soon as anything else wants the gate.
+    private var mustGiveWay: Bool { Self.shouldStop() || !modelWaiters.isEmpty }
+
+    /// When the designer last didn't load, so the voices aren't unloaded for nothing after every turn.
+    private var designerFailed: (at: Date, why: String)?
 
     private func releaseModel() {
         if modelWaiters.isEmpty { modelBusy = false } else { modelWaiters.removeFirst().resume() }
@@ -558,7 +579,7 @@ extension TTSHost {
 
     /// Makes a locked voice's reference clip with the CustomVoice model. Call while holding the model gate.
     /// CustomVoice is only needed for this, so the caller unloads it afterwards to make room for the Base model.
-    private func makeAnchor(_ source: VoiceProfile, qwenRepo: String) async -> Bool {
+    private func makeAnchor(_ source: VoiceProfile, qwenRepo: String, givesWay: Bool = false) async -> Bool {
         let id = VoiceAnchors.id(source)
         if CustomVoices.voice(id.uuidString) != nil { return true }
         guard !Self.isDisabled(.qwen3) else { return false }
@@ -577,7 +598,7 @@ extension TTSHost {
                 text: VoiceAnchors.line, voice: voice, refAudio: nil, refText: nil, language: "English",
                 generationParameters: Self.steadiness(for: model, engine: .qwen3, hasMood: false)
             ) {
-                if Self.shouldStop() { Self.stepDone(); return false }
+                if givesWay ? mustGiveWay : Self.shouldStop() { Self.stepDone(); return false }
                 samples += chunk
             }
             Self.stepDone()
@@ -585,7 +606,8 @@ extension TTSHost {
             Self.stepDone()
             return false
         }
-        guard Double(samples.count) / Double(model.sampleRate) > 3 else { return false }
+        // A cancelled stream just ends, so what came so far may be half a clip: never locked in.
+        guard !Task.isCancelled, Double(samples.count) / Double(model.sampleRate) > 3 else { return false }
         let v = CustomVoice(id: id, name: source.voice, kind: .anchor, description: VoiceAnchors.key(source),
                             transcript: VoiceAnchors.line)
         return (try? CustomVoices.save(v, samples: samples, sampleRate: model.sampleRate)) != nil
@@ -611,25 +633,109 @@ extension TTSHost {
         return await speakInCustomVoice(text, voiceID: VoiceAnchors.id(source).uuidString, model: model, attempt: attempt)
     }
 
-    /// Locks every voice given that isn't locked yet (between turns), then frees CustomVoice and loads Base.
-    func ensureAnchors(_ sources: [VoiceProfile], qwenRepo: String, cloneRepo: String) async -> Int {
-        var seen = Set<String>()
-        let todo = sources.filter { !VoiceAnchors.exists($0) && seen.insert(VoiceAnchors.key($0)).inserted }
-        guard !todo.isEmpty else { return 0 }
-        await acquireModel()
-        defer { releaseModel(); Memory.clearCache() }
-        var made = 0
-        for s in todo {
-            if await makeAnchor(s, qwenRepo: qwenRepo) { made += 1 }
+    /// Makes the voices a story still needs, one after another, whenever nothing else wants the models. It ends when
+    /// `next` has nothing more, when `made` says so, when a model can't load, or when it's cancelled. While the story
+    /// isn't quiet, something else uses the models or the app is off screen, it waits. `made` gets no audio for a job
+    /// that made none. Returns why the designer couldn't load, if that ended it.
+    func makeVoices(repos: [TTSEngine: String], isQuiet: @escaping @MainActor @Sendable () -> Bool,
+                    next: @escaping @MainActor @Sendable () -> VoiceJob?,
+                    starts: @escaping @MainActor @Sendable (VoiceJob) -> Void,
+                    made: @escaping @MainActor @Sendable (VoiceJob, Audio?) -> Bool) async -> String? {
+        while !Task.isCancelled, await next() != nil {
+            // Quiet for a moment, not just between two things: a mic that opens by itself needs that long.
+            var quiet = await isQuiet()
+            if quiet {
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                quiet = await isQuiet()
+            }
+            if quiet, !Self.shouldStop(), tryAcquireModel() {
+                let goOn = await makeWhileFree(repos: repos, isQuiet: isQuiet, next: next, starts: starts, made: made)
+                releaseModel()
+                guard goOn else { return designerFailed?.why }
+            }
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
         }
-        models[qwenRepo] = nil
+        return nil
+    }
+
+    /// Call while holding the model gate. Leaves neither maker loaded, however it ends. False: no use going on now.
+    private func makeWhileFree(repos: [TTSEngine: String], isQuiet: @MainActor @Sendable () -> Bool,
+                               next: @MainActor @Sendable () -> VoiceJob?,
+                               starts: @MainActor @Sendable (VoiceJob) -> Void,
+                               made: @MainActor @Sendable (VoiceJob, Audio?) -> Bool) async -> Bool {
+        guard let cloneRepo = repos[.custom] else { return false }
+        defer {
+            for e in [TTSEngine.qwen3, .design] { free(e, repo: repos[e]) }
+            Memory.clearCache()
+        }
+        while !mustGiveWay, await isQuiet(), let job = await next() {
+            if mustGiveWay { return true }
+            var audio: Audio?
+            await starts(job)
+            switch job {
+            case .lock(let source):
+                guard let repo = repos[.qwen3] else { return false }
+                free(.design, repo: repos[.design])
+                if await !makeAnchor(source, qwenRepo: repo, givesWay: true), mustGiveWay { return true }
+            case .design(let v):
+                guard let repo = repos[.design] else { return false }
+                if models[repo] == nil {
+                    if let d = designerFailed, Date().timeIntervalSince(d.at) < 900 { return false }
+                    unloadAll()
+                    do { _ = try await loadForDesign(repo: repo) } catch {
+                        if !Self.isPaused { designerFailed = (Date(), error.localizedDescription) }
+                        return Self.isPaused
+                    }
+                    designerFailed = nil
+                }
+                guard !mustGiveWay, let model = models[repo] else { return mustGiveWay }
+                Self.seedRandom("\(v.id.uuidString)#\(v.attempt)")
+                do {
+                    audio = try await designClip(v.description, line: VoiceAnchors.line, model: model, givesWay: true)
+                } catch is CancellationError {
+                    return true
+                } catch {
+                    audio = nil            // counts as a try, so a description the model can't do doesn't go on forever
+                }
+            }
+            guard await made(job, audio) else { return false }
+        }
+        // All made: the voice that speaks them loads now, so the next turn doesn't wait for it.
+        if !mustGiveWay, await isQuiet() {
+            for e in [TTSEngine.qwen3, .design] { free(e, repo: repos[e]) }
+            if models[cloneRepo] == nil {
+                loadingNow = true
+                _ = try? await load(.custom, repo: cloneRepo, evict: false)
+                loadingNow = false
+            }
+        }
+        return true
+    }
+
+    private func free(_ e: TTSEngine, repo: String?) {
+        guard let repo, models[repo] != nil else { return }
+        models[repo] = nil
         Memory.clearCache()
-        if models[cloneRepo] == nil {
-            loadingNow = true
-            _ = try? await load(.custom, repo: cloneRepo, evict: false)
-            loadingNow = false
+        if states[e] == .ready { states[e] = .notLoaded }
+    }
+
+    /// One clip from the loaded designer. Throws `CancellationError` when it was stopped. Call while holding the gate.
+    private func designClip(_ description: String, line: String, model: SpeechGenerationModel, givesWay: Bool) async throws -> Audio {
+        var samples: [Float] = []
+        var p = model.defaultGenerationParameters
+        let cap = NarrationRules.maxCodecTokens(characters: line.count)
+        p.maxTokens = min(p.maxTokens ?? cap, cap)
+        Self.step(.design, "designing a voice", onGPU: true)
+        defer { Self.stepDone(); Memory.clearCache() }
+        for try await chunk in model.generateSamplesStream(
+            text: line, voice: description, refAudio: nil, refText: nil, language: "English", generationParameters: p
+        ) {
+            if givesWay ? mustGiveWay : Self.shouldStop() { throw CancellationError() }
+            samples += chunk
         }
-        return made
+        if Task.isCancelled { throw CancellationError() }       // a cancelled stream just ends
+        guard !samples.isEmpty else { throw ImageError(message: "The designer produced no audio. Try again or change the description.") }
+        return Audio(samples: samples, sampleRate: model.sampleRate)
     }
 
     /// Makes a sample voice from a description with the VoiceDesign model. Every other model is unloaded
@@ -639,21 +745,11 @@ extension TTSHost {
         defer { releaseModelForDesign() }
         if models[repo] == nil { unloadAll() }
         let model = try await loadForDesign(repo: repo)
-        defer { Memory.clearCache() }
-        var samples: [Float] = []
-        Self.step(.design, "designing a voice", onGPU: true)
-        for try await chunk in model.generateSamplesStream(
-            text: line, voice: description, refAudio: nil, refText: nil, language: "English"
-        ) {
-            if Self.shouldStop() {
-                Self.stepDone()
-                throw ImageError(message: "Stopped, because the app left the screen. Try again.")
-            }
-            samples += chunk
+        do {
+            return try await designClip(description, line: line, model: model, givesWay: false)
+        } catch is CancellationError {
+            throw ImageError(message: "Stopped, because the app left the screen. Try again.")
         }
-        Self.stepDone()
-        guard !samples.isEmpty else { throw ImageError(message: "The designer produced no audio. Try again or change the description.") }
-        return Audio(samples: samples, sampleRate: model.sampleRate)
     }
 
     /// Frees the voice designer's memory.
@@ -662,6 +758,12 @@ extension TTSHost {
         defer { releaseModelForDesign() }
         if models[repo] != nil { unloadAll() }
     }
+}
+
+/// A voice to make between turns: a Qwen3 voice to lock, or a character's own voice to design.
+enum VoiceJob: Sendable {
+    case lock(VoiceProfile)
+    case design(VoiceToDesign)
 }
 
 /// Plays synthesized samples, with pitch and speed adjustable per voice.

@@ -6,15 +6,14 @@ struct PartyView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var adding = false
     @State private var removing: PartyPlayer?
+    @State private var path: [CodexPage] = []
 
     var body: some View {
-        NavigationStack {
+        CodexStack(session: session, path: $path) {
             List {
                 Section {
                     ForEach(session.party.players) { p in
-                        NavigationLink {
-                            NamePageView(session: session, target: .player(p.id))
-                        } label: {
+                        NavigationLink(value: CodexPage.player(p.id)) {
                             HStack {
                                 VStack(alignment: .leading) {
                                     Text(p.label).font(.headline)
@@ -165,12 +164,13 @@ struct HostTableRulesPage: View {
 struct MyCharacterSheet: View {
     @ObservedObject var session: GameSession
     @Environment(\.dismiss) private var dismiss
+    @State private var path: [CodexPage] = []
 
     var body: some View {
-        NavigationStack {
+        CodexStack(session: session, path: $path) {
             Group {
                 if let me = session.party.active ?? session.party.player(session.party.hostID) {
-                    NamePageView(session: session, target: .player(me.id), mine: true)
+                    NamePageView(session: session, target: .player(me.id), mine: true) { path.append($0) }
                 } else {
                     Text("Nobody is playing on this phone yet.").foregroundStyle(.secondary)
                 }

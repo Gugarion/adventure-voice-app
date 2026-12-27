@@ -80,4 +80,24 @@ final class CloudRulesTests: XCTestCase {
         XCTAssertTrue(CloudRules.pushWork("private-changes") == (table: false, stories: true))
         XCTAssertTrue(CloudRules.pushWork(nil) == (table: true, stories: true))
     }
+
+    // MARK: Finished chapters' pages
+
+    func testAChaptersFileIsNamedByWhatIsInIt() {
+        let one = CloudRules.chapterFile(3, Data("a".utf8))
+        XCTAssertEqual(one, CloudRules.chapterFile(3, Data("a".utf8)))
+        XCTAssertNotEqual(one, CloudRules.chapterFile(3, Data("b".utf8)))
+        XCTAssertTrue(one.hasPrefix("3-") && one.hasSuffix(".json"), one)
+        XCTAssertEqual(CloudRules.chapter(ofFile: one), 3)
+        XCTAssertEqual(CloudRules.chapter(ofFile: "12.json"), 12, "a page from a host nearby")
+        XCTAssertNil(CloudRules.chapter(ofFile: "table.json"))
+        XCTAssertNil(CloudRules.chapter(ofFile: "3-abc"))
+        XCTAssertNil(CloudRules.chapter(ofFile: ""))
+    }
+
+    func testOnlyPagesThatDontHoldAnyMoreAreRemoved() {
+        let shared: Set<String> = ["1-aa.json", "2-bb.json", "2-cc.json", "3-dd.json", "odd.json"]
+        XCTAssertEqual(CloudRules.staleChapters(shared, finished: [1, 2], made: [2: "2-cc.json"]), ["2-bb.json", "3-dd.json", "odd.json"])
+        XCTAssertEqual(CloudRules.staleChapters(shared, finished: [1, 2, 3], made: [:]), ["odd.json"], "a page not made again yet stays")
+    }
 }

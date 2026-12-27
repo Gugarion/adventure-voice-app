@@ -13,6 +13,124 @@ extension VisualEntry {
         traits = kept.isEmpty ? nil : kept
         look = DossierRules.text(kept)
     }
+
+    /// A new or corrected character's body traits: what a correction didn't mention stays as saved, and what nobody
+    /// ever said of a new character is filled in and marked as guessed (BodyFacts). `old`: the entry before this
+    /// correction; one from before the app filled them only keeps what it has. Returns the sent traits not saved.
+    /// `clock`: the story's, which turns a year of birth into an age.
+    mutating func settleBody(after old: VisualEntry?, clock: StoryClock?) -> [String] {
+        guard kind == "character" else { return [] }
+        let saved = old?.anchorTraits ?? []
+        var refused: [String] = []
+        // The values that hold; what is saved already is left alone, so an old story's look never changes by itself.
+        // The same words, at most split into traits anew, are saved as they are: only the chest isn't among the words.
+        let sameWords = old.map { $0.look == look } ?? false
+        var list = BodyFacts.weightApart(anchorTraits).compactMap { t -> LookTrait? in
+            guard BodyFacts.keys.contains(t.key), !saved.contains(t), !sameWords || t.key == "chest" else { return t }
+            if let text = BodyFacts.checked(t.key, t.text) { return LookTrait(key: t.key, text: text) }
+            refused.append(t.key)
+            return nil
+        }
+        // Only a value that holds takes the place of a saved one.
+        let kept = BodyFacts.carried(from: saved, into: list, look: DossierRules.text(list)).filter { !sameWords || $0.key == "chest" }
+        list += kept
+        let words = sameWords ? look : DossierRules.text(list)
+        var open = Set(old?.guessed ?? [])
+        if !sameWords { open.formIntersection(kept.map(\.key)) }
+        // An adult's age that turns up later, on someone who had none or was a child, is nobody's statement until the
+        // player confirms it, and one the app guessed stays so whatever is sent for it. A new year of birth counts even
+        // while the story has no clock to make an age of it.
+        if let old, old.guessed?.contains("age") == true || (!old.saysAdult(old.look, clock) && (saysAdult(words, clock) || (born != nil && born != old.born))) { open.insert("age") }
+        if let old, old.readsAsChild(old.look, clock), !readsAsChild(words, clock) { wasChild = true }
+        let adult = AdultLooks.isKnownAdult(.init(key: key, look: words, voice: voice, age: age(by: clock),
+                                                  ageGuessed: open.contains("age") || ageHidden == true || wasChild == true))
+        if !adult {
+            list.removeAll { t in
+                guard BodyFacts.adultOnly.contains(t.key), !sameWords || t.key == "chest" else { return false }
+                if !saved.contains(t), !kept.contains(t) { refused.append(t.key) }
+                return true
+            }
+        }
+        if old == nil {
+            let new = BodyFacts.missing(traits: list, look: words, voice: voice, key: key, isMember: species != nil,
+                                        hasBorn: born != nil, bornAge: age(by: clock), knownAdult: adult)
+                .filter { $0.key != "age" || !refused.contains("age") }     // "ancient" was meant as something
+            list += new
+            open.formUnion(new.map(\.key))
+        }
+        if sameWords {
+            if traits != old?.traits { traits = list }
+        } else if list != anchorTraits {
+            setAnchor(traits: list)
+        }
+        if old == nil || old?.guessed != nil || !open.isEmpty { guessed = BodyFacts.keys.filter(open.contains) }
+        return refused
+    }
+
+    /// Someone gave an age, a decade or a year of birth, and it is an adult's: "woman" says nothing of one born fifteen
+    /// years ago.
+    private func saysAdult(_ words: String, _ clock: StoryClock?) -> Bool {
+        let p = AdultLooks.Person(key: key, look: words, voice: voice, age: age(by: clock))
+        return AdultLooks.ageIsKnown(p) && p.facts.stage == .adult
+    }
+    func readsAsChild(_ words: String, _ clock: StoryClock?) -> Bool {
+        AdultLooks.facts(look: words, voice: voice, age: age(by: clock)).stage == .child
+    }
+    func age(by clock: StoryClock?) -> Int? {
+        DossierRules.age(born: born, clock: clock, chapter: firstMet?.chapter ?? 1)
+    }
+    private var saysAge: Bool { born != nil || AdultLooks.ageIsKnown(.init(key: key, look: look, voice: voice)) }
+
+    /// Without what the app guessed, for comparing what was really said. The age stays: a shared file's is marked too,
+    /// and a version saved before it was marked says the same.
+    mutating func dropGuessed() {
+        if let g = guessed?.filter({ $0 != "age" }), let t = traits, t.contains(where: { g.contains($0.key) }) {
+            let said = t.filter { !g.contains($0.key) }
+            // A look written as prose was one trait only while the guesses stood beside it.
+            if said.count == 1, said[0].key == "look" { setAnchor(said[0].text) } else { setAnchor(traits: said) }
+        }
+        guessed = nil
+    }
+
+    /// The chest size stays with this story: it isn't in a shared file, nor a difference between two versions.
+    mutating func dropChest() {
+        if let t = traits, t.contains(where: { BodyFacts.name($0.key) == "chest" }) {
+            let rest = t.filter { BodyFacts.name($0.key) != "chest" }
+            traits = rest.isEmpty || (rest.count == 1 && rest[0].key == "look") ? nil : rest
+        }
+        layers = layers?.map { var l = $0; l.sets = l.sets?.filter { BodyFacts.name($0.key) != "chest" }; return l }
+    }
+
+    /// The universe's version of a look: what nobody stated in it gives way to what this story has, a hidden age stays
+    /// hidden, and its age counts as stated only when this story already had an adult's.
+    mutating func keepBody(of mine: VisualEntry, clock: StoryClock?) {
+        ageHidden = mine.ageHidden
+        guard kind == "character" else { return }
+        if mine.wasChild == true || (mine.readsAsChild(mine.look, clock) && !readsAsChild(look, clock)) { wasChild = true }
+        let g = guessed ?? []
+        let own = mine.anchorTraits.filter { g.contains($0.key) }
+        let keys = Set(own.map(\.key))
+        if !own.isEmpty { setAnchor(traits: anchorTraits.filter { !keys.contains($0.key) } + own) }
+        var open = Set(g).subtracting(keys).union(keys.filter { mine.guessed?.contains($0) == true })
+        let had = mine.saysAdult(mine.look, clock)
+        if saysAdult(look, clock) || (born != nil && born != mine.born && !had) {
+            if had, mine.guessed?.contains("age") != true { open.remove("age") } else { open.insert("age") }
+        }
+        // The same year of birth that proved nothing here proves nothing from there.
+        if born != nil, born == mine.born, mine.guessed?.contains("age") == true { open.insert("age") }
+        if !open.isEmpty || guessed != nil || mine.guessed != nil { guessed = BodyFacts.keys.filter(open.contains) }
+        if let c = mine.traits?.first(where: { $0.key == "chest" }), !anchorTraits.contains(where: { $0.key == "chest" }) { traits = anchorTraits + [c] }
+    }
+
+    /// From someone else's file: every age in it is theirs to claim, not this player's, and a chest size stays out.
+    mutating func fromElsewhere() {
+        guard kind == "character" else { return }
+        dropChest()
+        ageHidden = nil
+        let says = saysAge
+        let g = BodyFacts.keys.filter { ($0 == "age" && says) || guessed?.contains($0) == true }
+        guessed = g.isEmpty ? nil : g
+    }
 }
 
 extension GameSession {

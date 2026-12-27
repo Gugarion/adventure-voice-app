@@ -96,7 +96,7 @@ enum DescriptionCheck {
         guard !nouns.isEmpty || !shows.isEmpty else { return [] }
         let named = (nouns.isEmpty ? shows : nouns).prefix(2).map { "\"\($0)\"" }.joined(separator: " and ")
         return [Tip(problem: "The painter paints whatever the art style names, so \(named) may show up in every picture.",
-                    fix: "Keep the style to how pictures are painted (medium, light, mood), and put a group's colours or sigil in a design (Codex, Designs).")]
+                    fix: "Keep the style to how pictures are painted (medium, light, mood), and put a group's colours or sigil in a design on that group's own page.")]
     }
 
     private static let headwearItems = #"(?:crowns?|circlets?|diadems?|coronets?|tiaras?|helms?|helmets?|headdress(?:es)?|hats?|hoods?|masks?|caps?|headbands?)"#
@@ -114,7 +114,7 @@ enum DescriptionCheck {
                     fix: "Describe it by shape and material, such as \"a crown of branching gold spikes\", unless they really have \(real).")]
     }
 
-    private static let animals = #"(?:foxe?s?|wolf|wolves|dogs?|hounds?|cats?|hawks?|falcons?|ravens?|crows?|owls?|horses?|ponies|pony|mules?|monkeys?|parrots?|ferrets?|rats?|mice|mouse|dragons?|snakes?|serpents?|lizards?|birds?|bears?|boars?|goats?|stags?|deer|rabbits?|hares?|frogs?|toads?|beetles?|moths?|bats?|fish|sharks?|crabs?|spiders?|apes?|lions?|tigers?|badgers?|otters?|weasels?|squirrels?)"#
+    static let animals = #"(?:foxe?s?|wolf|wolves|dogs?|hounds?|cats?|hawks?|falcons?|ravens?|crows?|owls?|horses?|ponies|pony|mules?|monkeys?|parrots?|ferrets?|rats?|mice|mouse|dragons?|snakes?|serpents?|lizards?|birds?|bears?|boars?|goats?|stags?|deer|rabbits?|hares?|frogs?|toads?|beetles?|moths?|bats?|fish|sharks?|crabs?|spiders?|apes?|lions?|tigers?|badgers?|otters?|weasels?|squirrels?)"#
 
     /// An animal written into someone's look: painted merged with them, or into every picture of them.
     static func companion(_ t: String) -> [Tip] {

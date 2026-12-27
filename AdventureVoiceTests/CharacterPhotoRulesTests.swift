@@ -28,7 +28,7 @@ final class CharacterPhotoRulesTests: XCTestCase {
         XCTAssertFalse(p.contains("Mira"), "a name in the prompt gets painted as a label")
         XCTAssertTrue(p.contains("face shape, hair, skin tone and build"))
         XCTAssertTrue(p.hasSuffix(CharacterPhotoRules.sheetLayout(look: "tall smuggler in a long coat")))
-        XCTAssertTrue(p.contains("about eight heads tall"))
+        XCTAssertTrue(p.contains("Natural proportions for their age"), "nothing says this is an adult")
         XCTAssertTrue(p.contains("identical face"))
     }
 
@@ -64,7 +64,7 @@ final class CharacterPhotoRulesTests: XCTestCase {
         for look in ["tall woman, sandals", "fox-person, bare paws", "young man, green tunic"] {
             let l = CharacterPhotoRules.sheetLayout(look: look)
             XCTAssertFalse(l.contains("small feet"), l)
-            XCTAssertTrue(l.contains("about eight heads tall"), l)
+            XCTAssertEqual(l.contains("about eight heads tall"), !look.contains("fox"), l)
         }
         XCTAssertTrue(CharacterPhotoRules.sheetLayout(look: "young man, green tunic").contains("Plain closed boots"))
         // Bare feet are only what the look says: no paws or hooves for a barefoot woman.

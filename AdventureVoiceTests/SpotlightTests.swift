@@ -20,10 +20,58 @@ final class SpotlightTests: XCTestCase {
         c.apply(.vote("B"), by: sam)
         c.apply(.vote("B"), by: ana)
         XCTAssertFalse(c.isComplete(here: [kit, sam, ana]), "leans don't close it")
-        XCTAssertEqual(c.waitingOn(here: [sam, ana]), [kit], "it waits for its player even while they're away")
+        XCTAssertEqual(c.waitingOn(here: [kit, sam, ana]), [kit])
         c.apply(.vote("A"), by: kit)
         XCTAssertTrue(c.isComplete(here: [kit, sam, ana]))
         XCTAssertEqual(c.winner(turns: [:]), "A", "the call beats the leans")
+    }
+
+    func testACallDoesntWaitForAPlayerWhoIsntHere() {
+        let c = spotlight()
+        XCTAssertEqual(c.waitingOn(here: [sam, ana]), [])
+        XCTAssertTrue(c.isComplete(here: [sam, ana]))
+        XCTAssertFalse(c.isComplete(here: []), "nothing goes while nobody is here")
+        var made = c
+        made.apply(.vote("A"), by: kit)
+        XCTAssertFalse(made.isComplete(here: []))
+        XCTAssertTrue(made.isComplete(here: [sam]), "a call that was made stands")
+    }
+
+    func testTheDMHearsWhyACallWasntMade() {
+        var c = spotlight()
+        c.apply(.vote("B"), by: sam)
+        let away = c.message(name: name, turns: [:], gone: .away)
+        XCTAssertTrue(away.contains("Kit stepped away before choosing. If it can wait, hold it for Kit (held_decisions); "
+                                    + "if not, Kit's autopilot wishes decide."), away)
+        XCTAssertFalse(away.contains("didn't decide"), away)
+        XCTAssertTrue(away.contains("Refuse"), "the leans still go along: \(away)")
+        let left = c.message(name: name, turns: [:], gone: .left)
+        XCTAssertTrue(left.contains("Kit left the table before choosing. Kit's autopilot wishes decide."), left)
+        XCTAssertFalse(left.contains("held_decisions"), left)
+    }
+
+    func testWhyACallGoesWithoutItsPlayer() {
+        var c = spotlight()
+        var party = Party()
+        var kits = PartyPlayer(name: "Kit", character: "Mara")
+        kits.id = kit
+        party.players = [kits, PartyPlayer(name: "Sam")]
+        XCTAssertNil(party.gone(from: c), "here, and still thinking")
+        party.players[0].present = false
+        XCTAssertEqual(party.gone(from: c), .away)
+        XCTAssertEqual(party.label(of: kit, in: c), "Kit (Mara)")
+        party.players.removeFirst()
+        XCTAssertEqual(c.callName { _ in "A player" }, "A player")
+        c.deciderLeft = PartyChoice.Left(name: "Kit", label: "Kit (Mara)")
+        XCTAssertEqual(c.callName { _ in "A player" }, "Kit")
+        XCTAssertEqual(party.gone(from: c), .left)
+        XCTAssertEqual(party.name(of: kit, in: c), "Kit")
+        XCTAssertEqual(party.label(of: kit, in: c), "Kit (Mara)")
+        XCTAssertEqual(party.name(of: ana, in: c), "A player")
+        c.apply(.vote("A"), by: kit)
+        XCTAssertNil(party.gone(from: c), "they had chosen before they went")
+        c.decider = nil
+        XCTAssertNil(party.gone(from: c), "a vote is nobody's call")
     }
 
     func testWithoutTheirCallTheLeaningDecides() {

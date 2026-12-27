@@ -26,11 +26,55 @@ final class SceneShotRulesTests: XCTestCase {
         XCTAssertEqual(SceneShotRules.shot(nil), .medium)
     }
 
-    func testFocusIsAtMostTwoAndOneForACloseUp() {
-        XCTAssertEqual(SceneShotRules.focus(SceneLine(scene: "x", cast: ["a", "b", "c"], place: nil, shot: "medium", focus: ["b"])), ["b"])
-        XCTAssertEqual(SceneShotRules.focus(SceneLine(scene: "x", cast: ["a", "b", "c"], place: nil)), ["a", "b"])
-        XCTAssertEqual(SceneShotRules.focus(SceneLine(scene: "x", cast: ["a", "b"], place: nil, shot: "close-up", focus: ["b", "a"])), ["b"])
-        XCTAssertEqual(SceneShotRules.focus(SceneLine(scene: "x", cast: ["a", "b", "c"], place: nil, shot: "wide")), ["a", "b"])
+    func testFocusIsUpToFiveOnThePCAndOneForACloseUp() {
+        let six = ["a", "b", "c", "d", "e", "f"]
+        func focus(_ shot: String?, _ named: [String], onPC: Bool = true) -> [String] {
+            SceneShotRules.focus(SceneLine(scene: "x", cast: six, place: nil, shot: shot, focus: named), onPC: onPC)
+        }
+        XCTAssertEqual(focus("medium", ["b"]), ["b"])
+        XCTAssertEqual(focus("medium", six), ["a", "b", "c", "d", "e"])
+        XCTAssertEqual(focus("medium", six, onPC: false), ["a", "b"])
+        XCTAssertEqual(focus("close-up", ["b", "a"]), ["b"])
+        XCTAssertEqual(focus("medium", ["a", "b", "A", "c"]), ["a", "b", "c"], "a key said twice is one person")
+        XCTAssertEqual(focus("wide", []), ["a", "b", "c", "d", "e"])
+        XCTAssertEqual(SceneShotRules.focus(SceneLine(scene: "x", cast: six, place: "hall", shot: "medium", focus: ["hall", "a", "b"]), onPC: false),
+                       ["a", "b"], "the place has its own picture")
+        XCTAssertEqual(focus(nil, []), ["a", "b"], "the scene's words don't say who does what")
+    }
+
+    func testMoreThanTwoPeopleShareTwoPictures() {
+        XCTAssertEqual((0...5).map { SceneShotRules.shares(people: $0) }, [[], [1], [1, 1], [1, 2], [2, 2], [3, 2]])
+        XCTAssertEqual(SceneShotRules.spots(6, shares: [3, 2, 1]).map(\.words),
+                       ["the left of picture 1", "the middle of picture 1", "the right of picture 1",
+                        "the left of picture 2", "the right of picture 2", "picture 3"])
+        XCTAssertEqual(SceneShotRules.spots(2, shares: []).map(\.words), ["picture 1", "picture 2"])
+        let people = [("Ana", "red hair"), ("Bel", "white bun"), ("Kit", "grey wings")]
+        let t = SceneShotRules.prompt(style: "Oil painting", shot: .wide, scene: "The captain @ana points; the old woman @bel ducks; the winged woman @kit lands",
+                                      pictured: people + [("Deck", "a ship's deck")], pictureKeys: ["ana", "bel", "kit", "deck"], shares: [1, 2, 1],
+                                      unpictured: [], placeName: "Deck")
+        XCTAssertTrue(t.contains("The captain from picture 1 points; the old woman from the left of picture 2 ducks; the winged woman from the right of picture 2 lands."), t)
+        XCTAssertTrue(t.contains("Each person from the pictures appears exactly once. Picture 1: red hair. The left of picture 2: white bun. "
+                                 + "The right of picture 2: grey wings. Picture 3 shows the setting: a ship's deck."), t)
+        let view = SceneShotRules.prompt(style: "Oil painting", shot: .wide, scene: "The captain @ana points; @bel ducks; @kit lands",
+                                         pictured: [("Deck", "a ship's deck")] + people, pictureKeys: ["deck", "ana", "bel", "kit"], shares: [1, 1, 2],
+                                         unpictured: [], placeName: "Deck", fromView: true)
+        XCTAssertTrue(view.contains("The captain from picture 2 points; from the left of picture 3 ducks; from the right of picture 3 lands."), view)
+        XCTAssertTrue(view.contains("Picture 2: red hair. The left of picture 3: white bun."), view)
+    }
+
+    func testAViewIsOnlyForAWideShotOfUpToThree() {
+        XCTAssertTrue(SceneShotRules.usesView(.wide, people: 0))
+        XCTAssertTrue(SceneShotRules.usesView(.wide, people: 3))
+        XCTAssertFalse(SceneShotRules.usesView(.wide, people: 4))
+        XCTAssertFalse(SceneShotRules.usesView(.medium, people: 1))
+    }
+
+    func testPeopleStandSideBySideOnOneLine() {
+        let row = SheetCropRules.sideBySide([(300, 800), (200, 600), (1664, 1664)])
+        XCTAssertEqual([row.width, row.height], [300 + 40 + 200 + 40 + 832, 832])
+        XCTAssertEqual(row.boxes.map(\.x), [0, 340, 580])
+        XCTAssertEqual(row.boxes.map { $0.y + $0.height }, [832, 832, 832])
+        XCTAssertEqual(row.boxes.map(\.width), [300, 200, 832])
     }
 
     func testAWideShotWithoutFocusDescribesEveryone() {
@@ -207,46 +251,6 @@ final class SceneShotRulesTests: XCTestCase {
         XCTAssertEqual(SceneShotRules.fitted({ $0.count <= limit }) { twoPeopleAtTheGate($0) }, twoPeopleAtTheGate(.settingWords))
         // Nothing fits: the shortest is painted (the painter still reads its first 512 tokens).
         XCTAssertEqual(SceneShotRules.fitted({ _ in false }) { twoPeopleAtTheGate($0) }, twoPeopleAtTheGate(.shortMoment))
-    }
-
-    func testAThirdFocusPersonIsOnlyOneTheDMNamed() {
-        let three = SceneLine(scene: "x", cast: ["a", "b", "c"], place: nil, shot: "medium", focus: ["a", "b", "c"])
-        XCTAssertEqual(SceneShotRules.third(three), "c")
-        XCTAssertEqual(SceneShotRules.focus(three), ["a", "b"])         // the first pass still has two
-        var wide = three; wide.shot = "wide"
-        XCTAssertEqual(SceneShotRules.third(wide), "c")
-        var close = three; close.shot = "close-up"
-        XCTAssertNil(SceneShotRules.third(close))
-        XCTAssertNil(SceneShotRules.third(SceneLine(scene: "x", cast: ["a", "b", "c"], place: nil, shot: "wide")))
-        XCTAssertNil(SceneShotRules.third(SceneLine(scene: "x", cast: ["a", "b", "c"], place: nil, shot: "medium", focus: ["a", "b"])))
-        // A key repeated in focus is not a third person.
-        XCTAssertNil(SceneShotRules.third(SceneLine(scene: "x", cast: ["a", "b"], place: nil, shot: "medium", focus: ["a", "b", "A"])))
-    }
-
-    func testTheSceneSplitsByTheThirdPersonsSentences() throws {
-        let scene = "On a cobbled street at dawn, the young woman @ana and the old woman @bel look up in alarm! Between them the winged woman @kit lands hard, wings spread wide. Dust rises."
-        let parts = try XCTUnwrap(SceneShotRules.split(scene, third: "kit"))
-        XCTAssertEqual(parts.first, "On a cobbled street at dawn, the young woman @ana and the old woman @bel look up in alarm! Dust rises.")
-        XCTAssertEqual(parts.then, "Between them the winged woman @kit lands hard, wings spread wide.")
-        // A key that only starts the same is someone else.
-        XCTAssertNil(SceneShotRules.split("@ana waves. @kitty runs.", third: "kit"))
-        // One sentence for all three, or the third never marked: no second pass.
-        XCTAssertNil(SceneShotRules.split("@ana and @bel watch @kit land", third: "kit"))
-        XCTAssertNil(SceneShotRules.split("@ana and @bel watch. Someone lands.", third: "kit"))
-        // A run of marks ends one sentence; the first part always ends as a sentence.
-        let trailing = try XCTUnwrap(SceneShotRules.split("@ana waits... @bel shrugs?! Then @kit lands. Dust rises", third: "kit"))
-        XCTAssertEqual(trailing.first, "@ana waits... @bel shrugs?! Dust rises.")
-        XCTAssertEqual(trailing.then, "Then @kit lands.")
-    }
-
-    func testTheSecondPassKeepsTheSceneAndAddsTheThirdOnce() {
-        let t = SceneShotRules.addPrompt(style: "Oil painting", then: "The winged woman @kit kneels before the old woman @bel, head bowed.",
-                                         thirdKey: "kit", look: "a slim woman with grey wings, smiling")
-        XCTAssertEqual(t, "Oil painting. Picture 1 is the scene: keep everything in it exactly as it is, the same people, their faces, clothes and poses, the same place, light and framing. "
-                       + "Add one more person to it: the person from picture 2, a slim woman with grey wings. "
-                       + "The winged woman from picture 2 kneels before the old woman, head bowed. "
-                       + "Picture 2 only shows what this person looks like; draw them in a new pose that fits the moment, in the light of the scene. "
-                       + "They appear exactly once. Nobody else is added.")
     }
 
     func testAWordsOnlySettingIsNeverTrimmed() {

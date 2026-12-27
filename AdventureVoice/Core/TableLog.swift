@@ -33,18 +33,23 @@ struct TableEvent: Codable, Hashable {
 }
 
 enum TableLog {
-    /// Events kept per story (the newest), so the file stays small over a long novel.
+    /// Events kept per story, so the file stays small over a long novel. Whole chapters go, the oldest first, and
+    /// never the newest one: a chapter the log still has is all there (Crawl's awards count its events).
     static let kept = 5000
 
-    /// Adds an event, keeping only the newest ones.
+    /// Adds an event. A log that grew past `kept` loses its oldest chapters.
     static func appending(_ e: TableEvent, to log: [TableEvent]) -> [TableEvent] {
-        Array((log + [e]).suffix(kept))
+        var out = log + [e]
+        while out.count > kept, let oldest = out.first?.chapter, oldest < e.chapter { out.removeAll { $0.chapter == oldest } }
+        return out
     }
 
     /// The log after the story stepped back to `turn` messages into `chapter`: everything from that point on
-    /// is gone, as the turns are.
+    /// is gone, as the turns are. A full log from an older build may begin partway through a chapter: that chapter
+    /// goes too, since nothing would tell it from a whole one once the log is shorter.
     static func steppedBack(_ log: [TableEvent], chapter: Int, turn: Int) -> [TableEvent] {
-        log.filter { $0.chapter < chapter || ($0.chapter == chapter && $0.turn < turn) }
+        let begun = log.count >= kept ? log.first?.chapter : nil
+        return log.filter { ($0.chapter < chapter && $0.chapter != begun) || ($0.chapter == chapter && $0.turn < turn) }
     }
 
     /// The letter of the option a move picked ("B) Hide" or "b"), if any of `options` matches.

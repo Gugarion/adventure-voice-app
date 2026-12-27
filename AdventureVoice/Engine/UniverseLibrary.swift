@@ -12,7 +12,7 @@ enum UniverseLibrary {
     // MARK: Export
 
     /// What the creator chose on the export screen.
-    struct ExportOptions {
+    struct ExportOptions: Equatable {
         var title: String
         var blurb = ""
         var penName: String? = nil
@@ -53,6 +53,8 @@ enum UniverseLibrary {
         var isRecorded: (String) -> Bool = { _ in false }
         /// A designed voice's details and clip, to send along.
         var designed: (String) -> (info: Data, clip: Data)? = { _ in nil }
+        /// How big a designed voice's clip is, without reading it.
+        var clipBytes: (String) -> Int = { _ in 0 }
 
         static let none = VoiceAccess()
     }
@@ -63,19 +65,43 @@ enum UniverseLibrary {
         var leftOut: [LeftOut]
     }
 
-    /// Characters played by people: the party's characters, and in a solo story the one the bible's "Player
-    /// character" section names.
-    static func playerKeys(story s: StoryMeta, store: StoryStore) -> Set<String> {
-        let guide = store.visualGuide(for: s)
-        var keys = Set(store.party(for: s).players.map(\.characterKey).filter { !$0.isEmpty })
-        let partyNames = Set(store.party(for: s).players.map { $0.character.lowercased() }.filter { !$0.isEmpty })
+    /// Characters played by people: `keys` are their looks', and the rest finds one that only has a world entry.
+    struct Players {
+        var keys: Set<String> = []
+        var names: Set<String> = []        // the party's characters, folded
+        var section = ""                   // the bible's words about the player's character, folded
+    }
+
+    /// The party's characters, and in a solo story the one the bible's "Player character" section names.
+    static func players(of s: StoryMeta, store: StoryStore) -> Players {
+        let guide = store.visualGuide(for: s), party = store.party(for: s).players
+        var keys = Set(party.map(\.characterKey).filter { !$0.isEmpty })
+        let partyNames = Set(party.map { $0.character.lowercased() }.filter { !$0.isEmpty })
         let section = playerSection(store.bible(for: s)).lowercased()
         for e in guide.entries where e.kind == "character" {
             if partyNames.contains(e.name.lowercased()) || (!section.isEmpty && !e.name.isEmpty && section.contains(e.name.lowercased())) {
                 keys.insert(e.key)
             }
         }
-        return keys
+        return Players(keys: keys, names: Set(partyNames.map(WorldRules.fold)).subtracting([""]), section: WorldRules.fold(section))
+    }
+
+    /// The world entries of the players' own characters that don't go: the same ones as their looks, and those that
+    /// have no look.
+    private static func playerEntries(_ world: World, looks: [VisualEntry], players: Players, readyMade: Set<String>) -> [WorldEntry] {
+        guard !players.keys.isEmpty || !players.names.isEmpty || !players.section.isEmpty else { return [] }
+        let going = Set(looks.filter { readyMade.contains($0.key) }.map { WorldRules.fold($0.name) })
+        let staying = Set(looks.filter { players.keys.contains($0.key) && !readyMade.contains($0.key) }.map { WorldRules.fold($0.name) })
+            .union(players.names).subtracting([""])
+        let section = " " + players.section + " "
+        return world.entries.filter { e in
+            if readyMade.contains(e.id) { return false }
+            if players.keys.contains(e.id) { return true }
+            guard [.person, .ruler].contains(e.kind) else { return false }
+            let name = WorldRules.fold(e.name), names = Set(e.names.map(WorldRules.fold)).union([name])
+            guard names.isDisjoint(with: going) else { return false }
+            return !names.isDisjoint(with: staying) || (!name.isEmpty && section.contains(" " + name + " "))
+        }
     }
 
     /// The text under the bible's player character headings, at any level, or "". Missing one would send a player's
@@ -145,6 +171,8 @@ enum UniverseLibrary {
             e.photo = nil
             e.since = nil
             e.earlier = nil
+            e.ageHidden = nil
+            e.dropChest()
             e.firstMet = StoryMoment(chapter: 1)
             e.look = UniversePackage.capped(e.look)
             // Only changes that are part of the world as it stands; anything begun in play stays with the story.
@@ -203,54 +231,142 @@ enum UniverseLibrary {
         }
     }
 
+    /// What anyone may see of a world and its looks, and what stays sealed: the one filter behind both "Share
+    /// universe" and the universe's own page, so the page never shows more than the file would.
+    struct OpenPart {
+        var world: World
+        var guide: VisualGuide
+        /// Every picture the open part points at, by its name in the art folder.
+        var pictures: Set<String>
+        var sealed: [WorldEntry]
+        /// Looks that go with the sealed entries, as words.
+        var secret: [VisualEntry]
+        var leftOut: [LeftOut]
+        var hidden: Hidden
+    }
+
+    static func openPart(world: World, base: World?, looks: VisualGuide, players: Players, options o: ExportOptions) -> OpenPart {
+        let own = playerEntries(world, looks: looks.entries, players: players, readyMade: o.readyMade)
+        let split = UniverseRules.split(world, base: base, mode: o.secrets, changed: o.changed,
+                                        leaveOut: o.leaveOutEntries.union(own.map(\.id)))
+        let hidden = Hidden(world)
+        let kept = exportGuide(looks, players: players.keys, readyMade: o.readyMade, pictures: o.pictures, sealed: split.sealed, hidden: hidden)
+        var pictures = kept.files
+        // World entries' own pictures (cards), when their group is on. One that belongs to a look that stays behind, or
+        // shows someone drawn from a photo, stays with it.
+        let staying = looks.entries.filter { $0.photo != nil || (players.keys.contains($0.key) && !o.readyMade.contains($0.key)) }
+        let theirs = Set(staying.flatMap { e in
+            [e.photo, e.referenceImage].compactMap { $0 } + (e.layers ?? []).compactMap(\.sheet) + (e.plates ?? []).map(\.file)
+        })
+        let photographed = staying.filter { $0.photo != nil }
+        var open = split.world
+        for i in open.entries.indices {
+            if let p = open.entries[i].picture, o.pictures.contains(group(of: open.entries[i])), !theirs.contains(p),
+               NamePages.look(for: open.entries[i], in: photographed) == nil { pictures.insert(p) }
+            else { open.entries[i].picture = nil }
+        }
+        let named = Set(kept.leftOut.map(\.name))
+        let alone = own.filter { ($0.common || $0.tableKnows) && !named.contains($0.name) }.map { LeftOut(name: $0.name, reason: .player) }
+        return OpenPart(world: open, guide: kept.guide, pictures: pictures, sealed: split.sealed, secret: kept.secret,
+                        leftOut: kept.leftOut + alone, hidden: hidden)
+    }
+
+    /// What the maker is asked about a story before its world goes anywhere: what play ended, and who is a player.
+    struct Choices: Equatable {
+        var changed: [WorldEntry] = []
+        var changedHidden = 0
+        var players: [VisualEntry] = []
+    }
+
+    static func choices(in s: StoryMeta, store: StoryStore) -> Choices {
+        let (named, hidden) = UniverseRules.changedInPlay(store.world(for: s), base: store.baseCanon(for: s)?.world)
+        let keys = players(of: s, store: store).keys
+        return Choices(changed: named, changedHidden: hidden,
+                       players: store.visualGuide(for: s).entries.filter { keys.contains($0.key) && $0.photo == nil })
+    }
+
+    /// What a share or a starting point of this story begins with: the last one's words and limits.
+    static func options(for s: StoryMeta, store: StoryStore) -> ExportOptions {
+        let u = store.universe(s.universeID)
+        var o = ExportOptions(title: u?.name ?? s.title)
+        if let last = u.flatMap({ store.libraryInfo(for: $0) }) {
+            o.blurb = last.manifest.blurb
+            o.penName = last.manifest.penName
+            o.tone = last.manifest.tone
+            o.ceiling = last.manifest.ceiling
+            if last.own { o.license = last.manifest.license }
+        }
+        return o
+    }
+
     /// Packs a story's universe, as it stands in the story. A story that started in an era already holds that era's
     /// changes, so the file has no timeline: with one, they would be made twice. Throws when there's nothing to
     /// share yet.
     static func export(story s: StoryMeta, store: StoryStore, options o: ExportOptions, voices access: VoiceAccess = .none) throws -> Export {
-        let players = playerKeys(story: s, store: store)
-        let world = store.world(for: s)
-        let split = UniverseRules.split(world, base: store.baseCanon(for: s)?.world, mode: o.secrets, changed: o.changed, leaveOut: o.leaveOutEntries)
-        let hidden = Hidden(world)
-        let looks = exportGuide(store.visualGuide(for: s), players: players, readyMade: o.readyMade, pictures: o.pictures,
-                                sealed: split.sealed, hidden: hidden)
-        guard !split.world.entries.isEmpty || !split.sealed.isEmpty || !looks.guide.entries.isEmpty else {
+        let c = try contents(of: s, store: store, options: o, voices: access)
+        let (files, m) = try read(c, of: s, store: store, options: o, voices: access)
+        return Export(data: ZipStore.write(files), manifest: m, leftOut: c.leftOut)
+    }
+
+    /// What goes in and what stays behind, worked out without reading a picture or a clip.
+    struct Contents {
+        var part: OpenPart
+        /// The pictures that are there, by their names in the art folder.
+        var pictures: [String]
+        /// One of `pictures`, so it never shows anything left out.
+        var cover: String?
+        var cast: [String: VoiceProfile]
+        var leftOut: [LeftOut]
+    }
+
+    static func contents(of s: StoryMeta, store: StoryStore, options o: ExportOptions, voices access: VoiceAccess = .none) throws -> Contents {
+        let part = openPart(world: store.world(for: s), base: store.baseCanon(for: s)?.world, looks: store.visualGuide(for: s),
+                            players: players(of: s, store: store), options: o)
+        guard !part.world.entries.isEmpty || !part.sealed.isEmpty || !part.guide.entries.isEmpty else {
             throw DMError(message: "This story has no world to share yet. Play a little first, or describe the world in session zero.")
         }
 
-        var files: [String: Data] = [:]
-        var leftOut = looks.leftOut
-        var art = looks.files
-        // World entries' own pictures (cards), when their group is on.
-        var openWorld = split.world
-        for i in openWorld.entries.indices {
-            if let p = openWorld.entries[i].picture, o.pictures.contains(group(of: openWorld.entries[i])) { art.insert(p) }
-            else { openWorld.entries[i].picture = nil }
-        }
         let artDir = store.artDir(s)
-        var pictureCount = 0
-        for name in art.sorted() {
+        let pictures = part.pictures.compactMap { name -> String? in
             guard let safe = ZipStore.safePath(name), !safe.contains("/"), UniversePackage.isPicture(safe),
-                  let d = try? Data(contentsOf: artDir.appendingPathComponent(safe)) else { continue }
-            files[UniversePackage.artFolder + safe] = d
-            pictureCount += 1
-        }
-        // The cover is a picture that goes in the file anyway, so it never shows anything left out above.
-        if let c = o.cover ?? CoverRules.place(looks.guide.entries, has: { files[UniversePackage.artFolder + $0] != nil }), let d = files[UniversePackage.artFolder + c] {
-            files[UniversePackage.coverPath] = d
-        }
+                  FileManager.default.fileExists(atPath: artDir.appendingPathComponent(safe).path) else { return nil }
+            return safe
+        }.sorted()
+        let there = Set(pictures)
+        let cover = (o.cover ?? CoverRules.place(part.guide.entries, has: { there.contains($0) })).flatMap { there.contains($0) ? $0 : nil }
 
-        // Voices: the cast of the characters that go, the narrator, and designed voices' clips. Never recorded ones.
-        let keptKeys = Set(looks.guide.entries.map(\.key))
+        // Voices: the cast of the characters that go, and the narrator. Never recorded ones.
+        var leftOut = part.leftOut
+        let keptKeys = Set(part.guide.entries.map(\.key))
         var cast: [String: VoiceProfile] = [:]
         let names = Dictionary(store.visualGuide(for: s).entries.map { ($0.key, $0.name) }, uniquingKeysWith: { a, _ in a })
-        for (key, p) in store.voices(for: s) where keptKeys.contains(key)
-            || (!names.keys.contains(key) && !hidden.holds(key: key, name: key.replacingOccurrences(of: "-", with: " "))) {
+        for (key, p) in store.voices(for: s).sorted(by: { $0.key < $1.key }) where keptKeys.contains(key)
+            || (!names.keys.contains(key) && !part.hidden.holds(key: key, name: key.replacingOccurrences(of: "-", with: " "))) {
             if p.engine == .custom && access.isRecorded(p.voice) {
                 leftOut.append(LeftOut(name: names[key] ?? key, reason: .recordedVoice))
                 continue
             }
             cast[key] = p
-            if p.engine == .custom, let d = access.designed(p.voice), let id = ZipStore.safePath(p.voice), !id.contains("/") {
+        }
+        return Contents(part: part, pictures: pictures, cover: cover, cast: cast, leftOut: leftOut)
+    }
+
+    /// The files of a universe, with their manifest. With `namesOnly` its pictures are empty and its clips are missing:
+    /// enough to tell what would be in it, without reading them.
+    static func read(_ c: Contents, of s: StoryMeta, store: StoryStore, options o: ExportOptions, voices access: VoiceAccess = .none,
+                     namesOnly: Bool = false) throws -> (files: [String: Data], manifest: UniverseManifest) {
+        let part = c.part, openWorld = part.world, hidden = part.hidden
+        var files: [String: Data] = [:]
+        var pictureCount = 0
+        for name in c.pictures {
+            guard let d = namesOnly ? Data() : try? Data(contentsOf: store.artDir(s).appendingPathComponent(name)) else { continue }
+            files[UniversePackage.artFolder + name] = d
+            pictureCount += 1
+        }
+        if let cover = c.cover, let d = files[UniversePackage.artFolder + cover] { files[UniversePackage.coverPath] = d }
+        // Designed voices take their clips along.
+        for p in c.cast.values where p.engine == .custom && !namesOnly {
+            if let d = access.designed(p.voice), let id = ZipStore.safePath(p.voice), !id.contains("/") {
                 files[UniversePackage.voiceClipFolder + id + ".wav"] = d.clip
                 files[UniversePackage.voiceClipFolder + id + ".json"] = d.info
             }
@@ -260,18 +376,19 @@ enum UniverseLibrary {
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
         files[UniversePackage.worldPath] = try encoder.encode(openWorld)
-        files[UniversePackage.guidePath] = try encoder.encode(looks.guide)
-        files[UniversePackage.voicesPath] = try encoder.encode(cast)
+        files[UniversePackage.guidePath] = try encoder.encode(part.guide)
+        files[UniversePackage.voicesPath] = try encoder.encode(c.cast)
 
         // The universe bible: the part the players may read, or all of it sealed with the other secrets.
         var sealedBible: String? = nil
         if let u = store.universe(s.universeID) {
-            let bible = store.universeBible(u)
+            let bible = store.universeNotes(u, for: s)
             let open = StoryText.playerView(of: bible).trimmingCharacters(in: .whitespacesAndNewlines)
             if !open.isEmpty { files[UniversePackage.biblePath] = Data(open.utf8) }
             if o.secrets == .sealed, bible != open { sealedBible = bible }
         }
-        let terms = store.pronunciations(for: s).filter { $0.scope != .everywhere && !WorldRules.givesAway($0.term, hidden.names, shown: hidden.shown) }
+        let own = store.pronunciations(for: s)
+        let terms = (own + Pronunciation.uncovered(store.seedPronunciations(for: s), by: own)).filter { $0.scope != .everywhere && !WorldRules.givesAway($0.term, hidden.names, shown: hidden.shown) }
             .map { p -> Pronunciation in var p = p; p.scope = .universe; return p }
         if !terms.isEmpty { files[UniversePackage.pronunciationsPath] = try encoder.encode(terms) }
 
@@ -292,29 +409,29 @@ enum UniverseLibrary {
         m.license = o.license
         m.secrets = o.secrets
         m.tone = o.tone
-        m.ceiling = o.ceiling ?? previous?.manifest.ceiling
-        m.fanSources = UniverseRules.fanSources(looks.guide.entries.map { $0.card?.source })
+        m.ceiling = o.ceiling ?? store.universe(s.universeID).flatMap { store.ceiling(of: $0) }
+        m.fanSources = UniverseRules.fanSources(part.guide.entries.map { $0.card?.source })
         m.pictureGroups = UniverseManifest.PictureGroup.allCases.filter { o.pictures.contains($0) }
         m.madeWith = o.appVersion
 
-        if o.secrets == .sealed && (!split.sealed.isEmpty || sealedBible != nil || !looks.secret.isEmpty) {
-            let plain = try encoder.encode(UniversePackage.Sealed(entries: split.sealed, bible: sealedBible,
-                                                                  looks: looks.secret.isEmpty ? nil : looks.secret))
+        if o.secrets == .sealed && (!part.sealed.isEmpty || sealedBible != nil || !part.secret.isEmpty) {
+            let plain = try encoder.encode(UniversePackage.Sealed(entries: part.sealed, bible: sealedBible,
+                                                                  looks: part.secret.isEmpty ? nil : part.secret))
             files[UniversePackage.sealedPath] = UniversePackage.seal(plain, id: m.id)
         }
 
         let entries = openWorld.entries
         m.counts = .init(entries: entries.count,
-                         people: looks.guide.entries.filter { $0.kind == "character" }.count,
-                         kinds: looks.guide.entries.filter { $0.kind == KindRules.kind }.count,
-                         places: looks.guide.entries.filter { $0.kind == "place" }.count + entries.filter { [.place, .settlement].contains($0.kind) }.count,
-                         designs: looks.guide.entries.filter { $0.kind == SharedDesignRules.kind }.count,
-                         pictures: pictureCount, voices: cast.count, sealed: split.sealed.count)
-        m.highlights = highlights(world: openWorld, guide: looks.guide)
+                         people: part.guide.entries.filter { $0.kind == "character" }.count,
+                         kinds: part.guide.entries.filter { $0.kind == KindRules.kind }.count,
+                         places: part.guide.entries.filter { $0.kind == "place" }.count + entries.filter { [.place, .settlement].contains($0.kind) }.count,
+                         designs: part.guide.entries.filter { $0.kind == SharedDesignRules.kind }.count,
+                         pictures: pictureCount, voices: c.cast.count, sealed: part.sealed.count)
+        m.highlights = highlights(world: openWorld, guide: part.guide)
         m.formatVersion = UniversePackage.format(for: files)
         m.files = UniversePackage.list(files)
         files[UniversePackage.manifestPath] = try encoder.encode(m)
-        return Export(data: ZipStore.write(files), manifest: m, leftOut: leftOut)
+        return (files, m)
     }
 
     /// Packs a universe written directly (a curated one) rather than taken from a story. The timeline is open to
@@ -432,12 +549,18 @@ enum UniverseLibrary {
         var universe: UniverseMeta
         /// True when it replaced an older version of a universe already here.
         var updated: Bool
-        var outcomes: [String: UniverseRules.Outcome] = [:]
     }
 
-    /// Makes an opened universe one of this phone's universes, or updates the copy already here.
-    @discardableResult
-    static func install(_ o: Opened, store: StoryStore, curated: Bool = false) throws -> Installed {
+    /// What new stories take from an opened universe, checked.
+    struct Taken {
+        var world: World
+        var guide: VisualGuide
+        var timeline: UniverseTimeline
+        var notes: String
+        var pronunciations: [Pronunciation]
+    }
+
+    static func taken(from o: Opened) throws -> Taken {
         let m = o.manifest
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
@@ -453,6 +576,7 @@ enum UniverseLibrary {
             var e = e
             e.photo = nil
             e.look = UniversePackage.capped(e.look)
+            e.fromElsewhere()
             return safePictures(e, art: art)
         }
         guide.entries = guide.entries.prefix(UniversePackage.maxEntries).map(cleaned)
@@ -485,26 +609,68 @@ enum UniverseLibrary {
             return e
         }
 
-        let existing = store.universes().first { store.libraryInfo(for: $0)?.manifest.id == m.id }
-        if let u = existing, let have = store.libraryInfo(for: u) {
-            guard m.version >= have.manifest.version else {
-                throw DMError(message: "You already have a newer version of \(have.manifest.title) (version \(have.manifest.version)).")
-            }
-            // Three-way: what was first imported, the copy here, and the new version.
-            let base = store.load(World.self, store.seedDir(u).appendingPathComponent("base-world.json")) ?? World()
-            let mine = store.load(World.self, store.seedDir(u).appendingPathComponent("world.json")) ?? World()
-            let index = { (w: World) in Dictionary(w.entries.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }) }
-            let outcomes = UniverseRules.compare(base: index(base), mine: index(mine), theirs: index(world))
-            let merged = UniverseRules.merge(mine: index(mine), theirs: index(world), outcomes: outcomes)
-            let order = world.entries.map(\.id) + mine.entries.map(\.id).filter { merged[$0] != nil && index(world)[$0] == nil }
-            var mergedWorld = World(entries: order.compactMap { merged[$0] })
-            mergedWorld.entries = mergedWorld.entries.reduce(into: [WorldEntry]()) { acc, e in if !acc.contains(where: { $0.id == e.id }) { acc.append(e) } }
-            try plant(o, world: mergedWorld, base: world, guide: guide, timeline: timeline, sealedBible: sealedBible, into: u, store: store, curated: curated, own: have.own)
-            return Installed(universe: u, updated: true, outcomes: outcomes)
+        let notes = UniversePackage.capped(sealedBible ?? o.files[UniversePackage.biblePath].map { String(decoding: $0, as: UTF8.self) } ?? "", 200_000)
+        return Taken(world: world, guide: guide, timeline: timeline, notes: notes, pronunciations: pronunciations(in: o, decoder))
+    }
+
+    /// Makes an opened universe one of this phone's universes, or updates the copy already here. An update replaces the
+    /// universe's seed and nothing else: no story, and nothing written while playing. `step` is called after every
+    /// change on disk.
+    @discardableResult
+    static func install(_ o: Opened, store: StoryStore, curated: Bool = false, step: () -> Void = {}) throws -> Installed {
+        let m = o.manifest, taken = try Self.taken(from: o)
+        var info = LibraryInfo(manifest: m, curated: curated, own: false, installed: Date())
+        func build(_ seed: URL) throws {
+            try writeSeed(o, taken: taken, info: info, into: seed, store: store, step: step)
         }
-        let u = store.createUniverse(name: LibraryRules.cleanName(m.title) ?? "Shared universe")
-        try plant(o, world: world, base: world, guide: guide, timeline: timeline, sealedBible: sealedBible, into: u, store: store, curated: curated, own: false)
+
+        if let u = store.universe(ofFile: m.id) {
+            let origin = store.origin(of: u)
+            if origin.map({ $0.id != m.id }) ?? (store.libraryInfo(for: u)?.own == true) {
+                throw DMError(message: "This is the universe you shared from here. It's already on this phone.")
+            }
+            if let have = origin?.version ?? store.libraryInfo(for: u)?.manifest.version, m.version < have {
+                throw DMError(message: "You already have a newer update of \(store.libraryInfo(for: u)?.manifest.title ?? u.name) (update \(have)).")
+            }
+            // A limit once given stays.
+            info.manifest.ceiling = m.ceiling ?? store.ceiling(of: u)
+            try store.replaceSeed(of: u, step: step, build: build)
+            return Installed(universe: u, updated: true)
+        }
+        let u = try store.createUniverse(name: LibraryRules.cleanName(m.title) ?? "Shared universe", step: step) { folder in
+            try build(folder.appendingPathComponent("seed", isDirectory: true))
+            try store.keep(info, folder.appendingPathComponent("library.json"))
+            step()
+            for name in ["universe-bible.md", "notes-began.md"] {
+                try Data(taken.notes.utf8).write(to: folder.appendingPathComponent(name), options: .atomic)
+                step()
+            }
+        }
         return Installed(universe: u, updated: false)
+    }
+
+    /// Sorts out a ready-made universe that an older build put here (StoryStore.takeOver).
+    static func takeOver(_ o: Opened, store: StoryStore, step: () -> Void = {}) {
+        guard store.universe(ofFile: o.manifest.id).map({ store.beganNotes($0) == nil }) == true else { return }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        guard let notes = notes(in: o) else { return }
+        try? store.takeOver(o.manifest, notes: notes, pronunciations: pronunciations(in: o, decoder), step: step)     // else next time
+    }
+
+    /// The storyteller's notes in a file; nil when its sealed part can't be read.
+    private static func notes(in o: Opened) -> String? {
+        var text = o.files[UniversePackage.biblePath].map { String(decoding: $0, as: UTF8.self) } ?? ""
+        if let s = o.files[UniversePackage.sealedPath] {
+            guard let sealed = try? JSONDecoder().decode(UniversePackage.Sealed.self, from: UniversePackage.unseal(s, id: o.manifest.id)) else { return nil }
+            text = sealed.bible ?? text
+        }
+        return UniversePackage.capped(text, 200_000)
+    }
+
+    private static func pronunciations(in o: Opened, _ decoder: JSONDecoder) -> [Pronunciation] {
+        let all = o.files[UniversePackage.pronunciationsPath].flatMap { try? decoder.decode([Pronunciation].self, from: $0) } ?? []
+        return Array(all.prefix(2_000))
     }
 
     /// The plain picture names in a file's art folder.
@@ -545,54 +711,53 @@ enum UniverseLibrary {
         return e
     }
 
-    private static func plant(_ o: Opened, world: World, base: World, guide: VisualGuide, timeline: UniverseTimeline, sealedBible: String?,
-                              into u: UniverseMeta, store: StoryStore, curated: Bool, own: Bool) throws {
+    /// Writes a whole seed into an empty folder.
+    static func writeSeed(_ o: Opened, taken: Taken, info: LibraryInfo, into seed: URL, store: StoryStore, step: () -> Void) throws {
         let fm = FileManager.default
-        let seed = store.seedDir(u)
-        let art = seed.appendingPathComponent("art", isDirectory: true)
-        // A new version replaces the old seed's pictures: nothing superseded is left behind.
-        try? fm.removeItem(at: art)
-        try fm.createDirectory(at: art, withIntermediateDirectories: true)
+        func put(_ data: Data, _ path: String) throws {
+            let url = seed.appendingPathComponent(path)
+            try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try data.write(to: url, options: .atomic)
+            step()
+        }
         for (path, data) in o.files where path.hasPrefix(UniversePackage.artFolder) {
             guard let name = safePicture(String(path.dropFirst(UniversePackage.artFolder.count)), art: nil) else { continue }
-            try data.write(to: art.appendingPathComponent(name), options: .atomic)
+            try put(data, "art/" + name)
         }
-        let clips = seed.appendingPathComponent("voices", isDirectory: true)
-        try? fm.removeItem(at: clips)
         for (path, data) in o.files where path.hasPrefix(UniversePackage.voiceClipFolder) {
-            try fm.createDirectory(at: clips, withIntermediateDirectories: true)
             let name = String(path.dropFirst(UniversePackage.voiceClipFolder.count))
             guard !name.contains("/"), !name.contains(".."), !name.hasPrefix("."), ZipStore.safePath(name) != nil else { continue }
-            try data.write(to: clips.appendingPathComponent(name), options: .atomic)
+            try put(data, "voices/" + name)
         }
-        if let c = o.cover { try c.write(to: seed.appendingPathComponent("cover.jpg"), options: .atomic) }
-        store.store(world, seed.appendingPathComponent("world.json"))
-        store.store(base, seed.appendingPathComponent("base-world.json"))
-        store.store(guide, seed.appendingPathComponent("looks.json"))
-        // A version without eras leaves none of the last one's behind.
-        if timeline.eras.isEmpty { try? fm.removeItem(at: store.timelineURL(u)) } else { store.store(timeline, store.timelineURL(u)) }
+        if let cover = o.cover { try put(cover, "cover.jpg") }
+        if !NotesSections.isEmpty(taken.notes) { try put(Data(taken.notes.utf8), "notes.md") }
+        func keep<T: Encodable>(_ value: T, _ name: String) throws {
+            try store.keep(value, seed.appendingPathComponent(name))
+            step()
+        }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        let voices = o.files[UniversePackage.voicesPath].flatMap { try? decoder.decode([String: VoiceProfile].self, from: $0) } ?? [:]
-        store.store(voices, seed.appendingPathComponent("voices.json"))
-        if let d = o.files[UniversePackage.pronunciationsPath], let terms = try? decoder.decode([Pronunciation].self, from: d) {
-            store.store(Array(terms.prefix(2_000)), store.dir(u).appendingPathComponent("pronunciations.json"))
-        }
-        let open = o.files[UniversePackage.biblePath].map { String(decoding: $0, as: UTF8.self) } ?? ""
-        let bible = sealedBible ?? open
-        if !bible.isEmpty { store.saveUniverseBible(UniversePackage.capped(bible, 200_000), for: u) }
-        store.saveLibraryInfo(LibraryInfo(manifest: o.manifest, curated: curated, own: own, installed: Date()), for: u)
+        try keep(o.files[UniversePackage.voicesPath].flatMap { try? decoder.decode([String: VoiceProfile].self, from: $0) } ?? [:], "voices.json")
+        try keep(taken.pronunciations, "pronunciations.json")
+        if !taken.timeline.eras.isEmpty { try keep(taken.timeline, "timeline.json") }
+        try keep(taken.world, "world.json")
+        try keep(taken.guide, "looks.json")
+        try keep(info, "info.json")
     }
 }
 
-/// Where a universe on this phone came from, kept as library.json in its folder.
+/// Which file a universe on this phone came from, or was shared as (Engine/UniverseSeed.swift).
 struct LibraryInfo: Codable, Hashable {
     var manifest: UniverseManifest
     /// Bundled with the app (ours), not from a file someone sent.
     var curated = false
-    /// Made on this phone: exporting again moves it up a version instead of starting someone's own version.
+    /// Made on this phone: exporting again makes its next update instead of starting someone's own universe.
     var own = false
     var installed = Date()
+    /// Only in a seed that was saved from a story here (Engine/StartingPoint.swift).
+    var start: StartingPoint? = nil
+    /// True when only starting points were saved so far, and nothing was ever shared from here.
+    var unshared: Bool? = nil
 }
 
 extension StoryStore {
@@ -600,27 +765,22 @@ extension StoryStore {
 
     func timelineURL(_ u: UniverseMeta) -> URL { seedDir(u).appendingPathComponent("timeline.json") }
 
-    /// The universe's eras; none for a universe with one time only, or one made on this phone.
+    /// The universe's eras; none for a universe with one time only, and for one made on this phone.
     func timeline(for u: UniverseMeta) -> UniverseTimeline { load(UniverseTimeline.self, timelineURL(u)) ?? UniverseTimeline() }
 
-    func libraryInfo(for u: UniverseMeta) -> LibraryInfo? {
-        load(LibraryInfo.self, dir(u).appendingPathComponent("library.json"))
-    }
-
-    func saveLibraryInfo(_ info: LibraryInfo, for u: UniverseMeta) {
-        store(info, dir(u).appendingPathComponent("library.json"))
-    }
-
-    /// Marks a universe as made here after its first export, so the next export is version 2 of the same one.
+    /// Marks a universe as shared from here, so the next export is update 2 of the same one. Its seed, when it has one,
+    /// stays as it was and so does the seed's number: no story hears of an update.
     func markExported(_ m: UniverseManifest, from s: StoryMeta) {
         guard let u = universe(s.universeID) else { return }
         let info = libraryInfo(for: u)
         guard info == nil || info?.own == true || info?.manifest.id != m.id else { return }
-        saveLibraryInfo(LibraryInfo(manifest: m, curated: false, own: true, installed: info?.installed ?? Date()), for: u)
+        // Kept by an older build in the file the share now goes into.
+        if hasSeed(u), let file = received(u) { store(file, seedInfoURL(u)) }
+        store(LibraryInfo(manifest: m, curated: false, own: true, installed: info?.installed ?? Date()), libraryURL(u))
     }
 
     /// The universe's limit the DM keeps on every turn, when it has one (a kids-only universe).
     func ceilingRule(for s: StoryMeta) -> String? {
-        universe(s.universeID).flatMap { libraryInfo(for: $0)?.manifest.ceiling?.dmRule }
+        universe(s.universeID).flatMap { ceiling(of: $0)?.dmRule }
     }
 }

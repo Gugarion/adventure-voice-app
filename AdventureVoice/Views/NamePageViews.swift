@@ -16,19 +16,24 @@ struct NamePageView: View {
     @ObservedObject var session: GameSession
     let target: NamePageTarget
     var mine = false                          // opened from My character: the player on this phone
+    let open: (CodexPage) -> Void             // the picture it's seen in, on the window's stack (CodexStack)
     @State private var draft: PartyPlayer?    // the Player section's edits, saved when the page closes
     @State private var original: PartyPlayer? // the player as the page opened, to save only what changed
     @State private var editingLook: VisualEntry?
+    @State private var editingFact: BodyPage.Row?
+    @State private var bodyChanged = false    // their sheet may show the old body: painting again is offered
+    @State private var makingDesign = false
     @State private var editingArc = false
     @State private var confirmRemove = false
     @State private var redrawAsked = false
     @Environment(\.windows) private var windows
     @Environment(\.dismiss) private var dismiss
 
-    init(session: GameSession, target: NamePageTarget, mine: Bool = false) {
+    init(session: GameSession, target: NamePageTarget, mine: Bool = false, open: @escaping (CodexPage) -> Void) {
         _session = ObservedObject(wrappedValue: session)
         self.target = target
         self.mine = mine
+        self.open = open
         let player = Self.resolve(session, target).player
         _draft = State(initialValue: player)
         _original = State(initialValue: player)
@@ -39,10 +44,13 @@ struct NamePageView: View {
         var entry: WorldEntry?
         var seen: WorldRules.Seen?
         var look: VisualEntry?
+        var designs: [VisualEntry] = []        // the shared designs it shows
+        var otherDesigns: [VisualEntry] = []   // the ones it could show too
         var players: [PartyPlayer] = []
         var player: PartyPlayer?               // the one whose Player section shows
         var hidden = false                     // opened on an entry hidden from the host
         var name = ""
+        var world: [WorldRules.Seen] = []      // the host's view it was joined from, for its ties and pictures
     }
 
     static func resolve(_ session: GameSession, _ target: NamePageTarget) -> Page {
@@ -52,6 +60,7 @@ struct NamePageView: View {
         let looks = Codex.visibleLooks(session.visualGuide.entries, hidden: unseen,
                                        withheld: WorldRules.withheldNames(session.world, shown: view.flatMap { [$0.name] + $0.aliases }))
         var page = Page()
+        page.world = view
         switch target {
         case .name(let id):
             if id.hasPrefix("guide:") {
@@ -78,6 +87,8 @@ struct NamePageView: View {
             }
         }
         if case .name = target, page.entry == nil, page.look == nil { page.hidden = true }    // gone, or hidden
+        page.designs = session.visualGuide.pageDesigns(look: page.look, entry: page.entry, among: looks)
+        page.otherDesigns = looks.filter { d in d.kind == SharedDesignRules.kind && !page.designs.contains { $0.key == d.key } }
         let names = (page.entry?.names ?? []) + [page.look?.name, page.player?.character].compactMap { $0 }
         page.players = NamePages.players(key: page.look?.key, names: names, in: session.party.players)
         if let p = page.player, !page.players.contains(where: { $0.id == p.id }) { page.players.insert(p, at: 0) }
@@ -89,19 +100,29 @@ struct NamePageView: View {
 
     var body: some View {
         let page = Self.resolve(session, target)
+        let known = session.pageView(page.world)
+        let ties = NameTies.known(known)
         Form {
             if page.hidden {
                 Text("This entry is hidden from you.").foregroundStyle(.secondary)
             } else {
                 pictureSection(page)
-                knownSection(page)
+                knownSection(page, status: page.seen.flatMap { NameTies.status(of: $0.id, in: ties) })
                 if let s = page.seen, let secret = s.secret, !secret.isEmpty {
                     Section("Only the DM knows") {
                         Text(secret)
                         Button("Hide this again", systemImage: "eye.slash") { session.hideFromHost(s.id) }
                     }
                 }
+                if let s = page.seen { NameTiesSection(groups: NameTies.groups(for: s.id, in: ties)) }
                 lookSection(page)
+                if let key = page.look?.key { bodySection(key) }
+                designsSection(page)
+                if let key = page.look?.key {
+                    SeenInSection(chapters: session.seenIn(key, in: known), picture: { session.imageURL(file: $0) }) {
+                        open(.picture(chapter: $0.chapter, turn: $0.turn))
+                    }
+                }
                 photoSection(page)
                 paintingSection(page)
                 if let look = page.look, look.kind == "place" { PlaceViewsSection(session: session, key: look.key) }
@@ -121,9 +142,19 @@ struct NamePageView: View {
         }
         .navigationTitle(page.hidden ? Codex.hiddenName : page.name.isEmpty ? "New character" : page.name)
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear(perform: refresh)
         .onDisappear(perform: save)
         // The sections' windows and questions open from here, the page's root (WindowHost says why).
         .window(item: $editingLook) { LookEditor(session: session, entry: $0) }
+        .window(item: $editingFact) { row in
+            BodyFactSheet(row: row) { value in
+                guard let key = page.look?.key else { return nil }
+                let problem = session.setBody(row.key, to: value, for: key)
+                if problem == nil, row.key != "weight" { bodyChanged = true }      // no picture shows a weight
+                return problem
+            }
+        }
+        .window(isPresented: $makingDesign) { NewDesignSheet(session: session, forKey: page.entry?.id) }
         .window(isPresented: $editingArc) {
             if let p = draft {
                 ArcCardEditor(character: p.character, others: session.arcOthers(for: p.id),
@@ -153,7 +184,7 @@ struct NamePageView: View {
         }
     }
 
-    @ViewBuilder private func knownSection(_ page: Page) -> some View {
+    @ViewBuilder private func knownSection(_ page: Page, status: String?) -> some View {
         // A player with no character yet has only the Player section.
         let playedBy = page.players.filter { !$0.character.isEmpty }
         if !playedBy.isEmpty || page.seen != nil {
@@ -162,6 +193,7 @@ struct NamePageView: View {
                     LabeledContent("Played by", value: playedBy.map(\.name).joined(separator: ", "))
                 }
                 if let s = page.seen {
+                    if let status { Text(status).font(.subheadline).foregroundStyle(.secondary) }
                     if s.claim { ClaimMark() }
                     if !s.text.isEmpty { Text(s.text) }
                     if DMDescribe.isThin(s.text), let e = page.entry { describeRow(e) }
@@ -203,6 +235,68 @@ struct NamePageView: View {
                 Text("Look")
             }
         }
+    }
+
+    @ViewBuilder private func bodySection(_ key: String) -> some View {
+        let rows = session.visualGuide.bodyRows(key, now: session.storyNow)
+        if !rows.isEmpty {
+            let sheet = bodyChanged && session.canMakeSheets && session.visualGuide.entry(key)?.sheet == true
+                && !session.paintingSheets.contains(key) && session.sheetDrafts[key] == nil
+            BodySection(rows: rows, edit: { editingFact = $0 },
+                        use: { if session.useSuggestedBody(for: [key]) { bodyChanged = true } },
+                        confirmAge: { if session.confirmAge(for: key) { bodyChanged = true } },
+                        paintAgain: sheet ? {
+                            if session.phoneHoldsPictures { return windows.explainHeld(.pictures) }
+                            session.repaintSheet(key)
+                            bodyChanged = false
+                        } : nil)
+        }
+    }
+
+    /// What it shares with others: the banner it flies, the uniform it wears, how it's built. A name with a look gets
+    /// its designs in the look's window, which also says where on it they show; a house or a realm has only this page.
+    @ViewBuilder private func designsSection(_ page: Page) -> some View {
+        let group = page.look == nil && page.entry?.kind.givesDesigns == true
+        let fromPeople = page.designs.contains { takeOff($0, page).isEmpty }
+        if !page.designs.isEmpty || group {
+            Section {
+                ForEach(page.designs) { d in
+                    let actions = takeOff(d, page)
+                    Button { editingLook = d } label: {
+                        HStack {
+                            LabeledContent(SharedDesignRules.Form(d.form).pageLabel(flies: group || page.look?.kind == "place"), value: d.name)
+                            if !actions.isEmpty { RowActionsButton(name: d.name, actions: actions) }
+                        }
+                    }
+                    .rowActions(d.name, actions, button: false)
+                }
+                if group {
+                    Menu {
+                        ForEach(page.otherDesigns) { d in
+                            Button(d.name) { if let id = page.entry?.id { session.setDesign(d.key, for: id) } }
+                        }
+                        Button("New design...", systemImage: "plus") { makingDesign = true }
+                    } label: {
+                        // The whole row opens the menu, not just the words.
+                        Label("Add a design", systemImage: "seal").frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                    }
+                }
+            } header: {
+                Text("Shared designs")
+            } footer: {
+                Text(group ? "A sigil, uniform, pattern or building style. Everyone and everything that belongs to \(page.name) is painted with it."
+                           : fromPeople ? "Painted the same on everything that shows them. One that a whole people shows comes off on that people's page."
+                           : "Painted the same on everything that shows them.")
+            }
+        }
+    }
+
+    /// A design from its people comes off in that people's look, not here.
+    private func takeOff(_ d: VisualEntry, _ page: Page) -> [RowAction] {
+        guard let key = page.look?.key ?? page.entry?.id,
+              page.look?.shares?.contains(where: { $0.key == d.key }) == true
+                || page.entry.map({ WorldRules.showsDesign(d.key, on: $0) }) == true else { return [] }
+        return [RowAction(title: "Take it off", systemImage: "minus.circle") { session.removeDesign(d.key, from: key) }]
     }
 
     /// The one place a character's photo is set: on its look once there is one, else waiting with the player.
@@ -268,45 +362,120 @@ struct NamePageView: View {
         }
     }
 
-    /// The Player section's edits go back to the party when the page closes: only the fields changed here, so
-    /// what a joined phone or the DM changed while the page was open stays (just reading a page changes nothing).
+    /// Back from a page this one led to: what changed meanwhile shows. Edits were saved when that page opened.
+    private func refresh() {
+        guard let id = original?.id, draft == original else { return }
+        draft = session.party.player(id)
+        original = draft
+    }
+
+    /// The Player section's edits go back to the party when the page closes or another opens on top: only the fields
+    /// changed here, so what a joined phone or the DM changed while the page was open stays (just reading a page
+    /// changes nothing).
     private func save() {
         guard let draft, let original, draft != original, session.party.player(draft.id) != nil else { return }
+        self.original = draft
         if draft.present != original.present { session.setPresent(draft.id, draft.present) }
         guard var p = session.party.player(draft.id) else { return }
-        func take<T: Equatable>(_ path: WritableKeyPath<PartyPlayer, T>) {
-            if draft[keyPath: path] != original[keyPath: path] { p[keyPath: path] = draft[keyPath: path] }
-        }
-        take(\.name); take(\.character); take(\.characterKey); take(\.autopilot); take(\.dials)
-        take(\.hardLines); take(\.profile); take(\.aboutMe); take(\.face); take(\.faceOfPlayer); take(\.myFace)
+        p.takeEdits(from: original, to: draft)
         guard p != session.party.player(draft.id) else { return }
         session.updatePlayer(p)
     }
 
-    /// The small line under a look: its kind and the designs it shows, or who shows a design.
+    /// The small line under a look: the people it's one of, or what a design is.
     static func kindLine(_ e: VisualEntry, in guide: VisualGuide) -> String? {
-        if e.kind == SharedDesignRules.kind {
-            let users = guide.users(of: e.key).map(\.name)
-            let form = SharedDesignRules.Form(e.form).label
-            return users.isEmpty ? form : form + " · Shown by " + users.joined(separator: ", ")
-        }
-        let parts = [guide.kind(of: e).map { "One of the \($0.name)" },
-                     guide.designUses(e).isEmpty ? nil : "Shows " + guide.designUses(e).map(\.design.name).joined(separator: ", ")]
-        let line = parts.compactMap { $0 }.joined(separator: " · ")
-        return line.isEmpty ? nil : line
+        if e.kind == SharedDesignRules.kind { return SharedDesignRules.Form(e.form).label }
+        return guide.kind(of: e).map { "One of the \($0.name)" }
     }
 }
 
-/// A name's page in its own window: a name tapped in the story, My character, Characters and places.
+/// The names this one is tied to, under plain labels; each opens its own page. Only names the reader can see are here
+/// (NameTies), and with none there's no section.
+struct NameTiesSection: View {
+    let groups: [NameTies.Group]
+
+    var body: some View {
+        if !groups.isEmpty {
+            Section("Ties") {
+                ForEach(groups) { g in
+                    ForEach(g.names) { n in
+                        NavigationLink(value: CodexPage.card(n.id)) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                if n == g.names.first { Text(g.label).font(.caption).foregroundStyle(.secondary) }
+                                Text(n.name)
+                            }
+                        }
+                        .accessibilityLabel("\(g.label): \(n.name)")
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The pictures a name is seen in, the latest first, in one row that scrolls sideways: a main character can have a
+/// hundred of them, and the page goes on below. Each opens with the words it was painted for.
+struct SeenInSection: View {
+    let chapters: [ChapterPages.SeenIn]
+    let picture: (String) -> URL
+    let open: (ChapterPages.Turn) -> Void
+    @ScaledMetric(relativeTo: .caption) private var scaled: CGFloat = 128
+    @ScaledMetric(relativeTo: .caption) private var line: CGFloat = 18
+
+    private struct Shot: Identifiable {
+        let scene: ChapterPages.Scene
+        let label: String
+        var id: ChapterPages.Turn { scene.turn }
+    }
+
+    private var shots: [Shot] {
+        chapters.reversed().flatMap { c in c.scenes.indices.reversed().map { Shot(scene: c.scenes[$0], label: c.label(of: $0)) } }
+    }
+
+    var body: some View {
+        let width = min(scaled, 240)
+        if !chapters.isEmpty {
+            Section("Seen in") {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(alignment: .top, spacing: 12) {
+                        ForEach(shots) { s in
+                            Button { open(s.scene.turn) } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    // Hidden from VoiceOver: the button's own label says it, and readable it would give
+                                    // the button the picture's identifier (HomeCard).
+                                    StoredImage(url: picture(s.scene.file), corner: 8)
+                                        .frame(width: width, height: width * 0.75)
+                                        .accessibilityHidden(true)
+                                    Text("Chapter \(s.scene.turn.chapter)").font(.caption).foregroundStyle(.secondary)
+                                        .lineLimit(1).minimumScaleFactor(0.7)
+                                }
+                                .frame(width: width, alignment: .leading)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(s.label)
+                        }
+                    }
+                    .padding(.horizontal)
+                }
+                .accessibilityIdentifier("sidewaysRow")        // the layout check knows its pictures go on past the edge
+                .frame(height: width * 0.75 + 4 + line)        // a lazy row in a form has no height of its own
+                .padding(.vertical, 10)
+                .listRowInsets(EdgeInsets())
+            }
+        }
+    }
+}
+
+/// A name's page in its own window: a name tapped in the story.
 struct NamePageWindow: View {
     @ObservedObject var session: GameSession
     let target: NamePageTarget
-    var mine = false
     @Environment(\.dismiss) private var dismiss
+    @State private var path: [CodexPage] = []
 
     var body: some View {
-        NavigationStack {
-            NamePageView(session: session, target: target, mine: mine)
+        CodexStack(session: session, path: $path) {
+            NamePageView(session: session, target: target) { path.append($0) }
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
         .onAppear { session.ensureHost() }
@@ -437,6 +606,8 @@ struct PlayerSections: View {
 struct GuestNamePage: View {
     @ObservedObject var guest: TableGuest
     let id: String?
+    /// Opens another of the story's pages in the same window.
+    let open: (CodexPage) -> Void
     @Environment(\.windows) private var windows
     @State private var editingArc = false
     @State private var picked: Data?                 // a photo chosen and not yet sent: the player is asked first
@@ -452,6 +623,7 @@ struct GuestNamePage: View {
         let me = guest.state?.you
         let own = me.map { me in card.map { NamePages.isOwn($0, character: me.character) } ?? (id == nil) } ?? false
         let name = card?.name ?? me.map { $0.character.isEmpty ? "My character" : $0.character } ?? ""
+        let ties = NameTies.known(guest.world)
         Form {
             if id != nil, card == nil {
                 Text("This entry isn't here any more.").foregroundStyle(.secondary)
@@ -468,12 +640,21 @@ struct GuestNamePage: View {
                     Section {
                         if !playedBy.isEmpty { LabeledContent("Played by", value: playedBy.joined(separator: ", ")) }
                         if let card {
+                            if let status = NameTies.status(of: card.id, in: ties) {
+                                Text(status).font(.subheadline).foregroundStyle(.secondary)
+                            }
                             if card.isClaim { ClaimMark() }
                             if !card.text.isEmpty { Text(card.text) }
                             if let aliases = card.aliases, !aliases.isEmpty {
                                 Text("Also called " + aliases.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary)
                             }
                         }
+                    }
+                }
+                if let card {
+                    NameTiesSection(groups: NameTies.groups(for: card.id, in: ties))
+                    SeenInSection(chapters: guest.seenIn(card.id), picture: guest.pictureFile) {
+                        open(.picture(chapter: $0.chapter, turn: $0.turn))
                     }
                 }
                 if own, let me {
@@ -564,7 +745,7 @@ struct GuestNamePage: View {
                 }
             }
             NavigationLink { GuestLimits(guest: guest, player: me) } label: {
-                Label("Limits and autopilot", systemImage: "slider.horizontal.3").oneLine()
+                Label("Limits and autopilot", systemImage: "slider.horizontal.3").rowLabel()
             }
             Button(here ? "Step away" : "I'm back", systemImage: "figure.walk") { guest.send(.present(!here)) }
         } header: {
@@ -604,7 +785,7 @@ struct GuestNamePage: View {
     /// Its own picture, or its character's or place's reference picture, once it has arrived from the host.
     private func pictureURL(_ c: WorldCard) -> URL? {
         guard let state = guest.state, let story = state.storyID else { return nil }
-        let match = state.pictures.first { $0.key == TablePictures.worldKey(c.id) } ?? state.pictures.first { $0.key == c.id }
+        let match = state.pictures.first { $0.key == TableWire.worldKey(c.id) } ?? state.pictures.first { $0.key == c.id }
         guard let p = match, TablePictures.has(p.id, story: story) else { return nil }
         return TablePictures.url(p.id, story: story)
     }
@@ -616,10 +797,11 @@ struct GuestNamePageWindow: View {
     @ObservedObject var guest: TableGuest
     let id: String?
     @Environment(\.dismiss) private var dismiss
+    @State private var path: [CodexPage] = []
 
     var body: some View {
-        NavigationStack {
-            GuestNamePage(guest: guest, id: id)
+        GuestCodexStack(guest: guest, path: $path) {
+            GuestNamePage(guest: guest, id: id) { path.append($0) }
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
     }

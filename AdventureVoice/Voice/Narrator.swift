@@ -67,6 +67,8 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     /// on this phone. Not set: the key itself is said.
     var optionsHeader: ((String) -> String?)?
     private var skippingOptions = false        // inside another player's options block, on a joined phone
+    private var optionOwner = OptionOwner()
+    private var heard = HeardChoices()        // the choices read this turn: a list written twice is read once
     /// Short, readable messages, such as "Downloading the Kokoro voice".
     var onNotice: ((String) -> Void)?
     /// Party mode: a shared screen in the room reads the story, so this phone says nothing (SharedScreen). Turns
@@ -136,6 +138,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     private let synth = AVSpeechSynthesizer()
     private let player = NeuralAudioPlayer()
     private var buffer = ""
+    private var asides = AsideFilter()
     private var speaker: String?       // nil = narrator
     private var mood: String?
     /// After a speaker tag: true when their words are in quotes (then only the quoted words are theirs and
@@ -207,6 +210,8 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
 
     func beginTurn() {
         buffer = ""
+        asides = AsideFilter()
+        heard = HeardChoices()
         speaker = nil
         mood = nil
         quoteMode = nil
@@ -236,60 +241,48 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     }
 
     func feed(_ delta: String) {
-        guard !muted else { return }
-        buffer += delta
-        while let r = buffer.range(of: "[[") {
-            let after = buffer[r.upperBound...]
-            if let close = after.range(of: "]]"),
-               let key = TurnParser.optionsMarker("[[" + String(after[..<close.lowerBound]) + "]]") {
-                // One player's options: read what came before, then say whose they are.
-                let rest = String(after[close.upperBound...])
-                buffer = String(buffer[..<r.lowerBound])
+        let told = asides.feed(delta)       // a question to one player is never read to the table
+        guard !muted else { return }        // (one that starts while muted may end when it isn't)
+        buffer += told
+        readBuffer()
+    }
+
+    /// Reads what has come in, up to brackets that aren't finished yet.
+    private func readBuffer() {
+        while true {
+            switch SpokenMarkers.next(in: buffer) {
+            case .tell:
+                flush(all: false)
+                return
+            case .wait(let before, let rest):
+                buffer = before
+                flush(all: false)
+                buffer += rest
+                return
+            case .goOn(let text):
+                buffer = text
+            case .options(let key, let before, let rest):
+                buffer = before
                 flush(all: true)
                 startOptions(for: key)
                 buffer = rest
                 atLineStart = true
-                continue
-            }
-            if let close = after.range(of: "]]"), isSilentMarker("[[" + String(after[..<close.lowerBound]) + "]]") {
-                buffer = String(buffer[..<r.lowerBound]) + String(after[close.upperBound...])   // never spoken
-                continue
-            }
-            if let close = after.range(of: "]]"), TogetherRules.reconcileMarker("[[" + String(after[..<close.lowerBound]) + "]]") != nil {
-                // A clash between two moves: the line after the marker is read as story.
-                buffer = String(buffer[..<r.lowerBound]) + String(after[close.upperBound...])
-                continue
-            }
-            if let close = after.range(of: "]]"), YourCallRules.marker("[[" + String(after[..<close.lowerBound]) + "]]") != nil {
-                // A check-in: read it out, with its alternatives, so a player listening hears the question.
-                let rest = String(after[close.upperBound...])
-                buffer = String(buffer[..<r.lowerBound])
+            case .yourCall(let before, let rest):
+                buffer = before
                 flush(all: true)
                 buffer = "Your call." + rest
-                continue
-            }
-            let start = after.drop { $0 == " " }.lowercased()
-            let markers = ["options", "your call", "snap", "reconcile", "clock", "interviews"]
-            if after.range(of: "]]") == nil,
-               markers.contains(where: { $0.hasPrefix(String(start.prefix($0.count))) || start.hasPrefix($0) }) {
-                flush(all: false)                       // might be an options or check-in marker: wait for the rest
+            case .end(let before):
+                buffer = before
+                muted = true
+                flush(all: true)
                 return
             }
-            // The scene line is never spoken.
-            buffer = String(buffer[..<r.lowerBound])
-            muted = true
-            flush(all: true)
-            return
         }
-        flush(all: false)
-    }
-
-    /// Markers the app reads but nobody hears: a Snap, a story clock, the start of the interviews.
-    private func isSilentMarker(_ m: String) -> Bool {
-        TurnParser.isSnapMarker(m) || TogetherRules.clockMarker(m) != nil || LobbyRules.isInterviewsMarker(m)
     }
 
     private func startOptions(for key: String) {
+        optionOwner.beginBlock()
+        heard = HeardChoices()              // two players may have the same option
         let name: String? = optionsHeader.map { $0(key) } ?? key.capitalized
         skippingOptions = name == nil || !readOptions
         guard let name, readOptions else { return }
@@ -298,6 +291,11 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     }
 
     func finishTurn() {
+        let told = asides.finish()
+        if !muted {
+            buffer += told
+            readBuffer()
+        }
         if let r = buffer.range(of: "[[") { buffer = String(buffer[..<r.lowerBound]) }   // an unfinished marker
         flush(all: true)
         turnClosed = true
@@ -308,10 +306,19 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
 
     /// Speak a whole block of text at once (used by "repeat").
     func speakAll(_ text: String) {
+        // A turn may still be coming in, and be in the middle of a sentence, a marker, a question, its scene line,
+        // somebody's line or a player's options: it goes on from there.
+        let unread = buffer
         stop()
+        let (question, hidden) = (asides, muted)
+        let line = (speaker, mood, quoteMode, inQuote, atLineStart)
+        let (skipping, owner, said) = (skippingOptions, optionOwner, heard)
         beginTurn()
         feed(text)
         finishTurn()
+        (buffer, asides, muted) = (unread, question, hidden)
+        (speaker, mood, quoteMode, inQuote, atLineStart) = line
+        (skippingOptions, optionOwner, heard) = (skipping, owner, said)
     }
 
     /// Plays one line in a given voice, downloading its model first if needed (used by voice settings).
@@ -348,7 +355,8 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         queue.removeAll()
         ready.removeAll()
         pendingTiming.removeAll()
-        buffer = ""
+        // The rest of a marker or a question may still come in, so an unfinished one stays (as `asides` does).
+        buffer = buffer.range(of: "[[").map { String(buffer[$0.lowerBound...]) } ?? ""
         producing = false
         playing = false
         preparing = nil
@@ -382,9 +390,10 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
                 // or a speaker tag inside it, so no part of it goes to another voice, or is skipped with one.
                 let end = buffer.firstIndex(of: "\n")
                 let line = String(buffer[..<(end ?? buffer.endIndex)])
-                if end == nil && !all && line.count < 600 && OptionLine.mayBeOption(line) { return }   // wait for the rest
-                if OptionLine.match(line) != nil {
-                    enqueueOption(line)
+                if end == nil && !all && line.count < 600 && (OptionLine.mayBeOption(line) || ChoiceList.mayBeMark(line) || heard.isInNote(line)) { return }   // wait for the rest
+                let isOption = OptionLine.match(line) != nil || heard.goesOn(line), isRepeat = heard.isRepeat(line)
+                if isOption || isRepeat {
+                    if !isRepeat { enqueueOption(line) }
                     buffer = end.map { String(buffer[buffer.index(after: $0)...]) } ?? ""
                     speaker = nil; mood = nil; quoteMode = nil; inQuote = false
                     if let id = lastAddedID { paragraphEnds.insert(id) }
@@ -458,7 +467,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     private func enqueue(_ raw: String) {
         guard !Self.speakable(raw).isEmpty else { return }
         let option = Self.isOptionLine(raw)
-        if option && (!readOptions || skippingOptions) { return }        // they still show on screen
+        if option && (!readOptions || isSkipped(raw)) { return }        // they still show on screen
         guard !option, let key = speaker, let character = resolveVoice?(key) else {
             add(raw, profile: narratorProfile, mood: option ? nil : mood, narrator: true, pause: option ? 0.35 : 0)
             return
@@ -493,15 +502,23 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
 
     private static let quoteMarks: Set<Character> = ["\"", "\u{201C}"]
 
+    /// Whether an option is another player's. The table's own, written after such a block, are read.
+    private func isSkipped(_ line: String) -> Bool {
+        guard skippingOptions else { return false }
+        guard let m = OptionLine.match(line) else { return true }       // a choice after C, in the same list
+        if !optionOwner.isOwn(m.letter) { skippingOptions = false }
+        return skippingOptions
+    }
+
     /// A whole option line: "B. Hide in the crates.", in the narrator's voice, a short breath before it.
     private func enqueueOption(_ line: String) {
-        guard readOptions, !skippingOptions, let spoken = OptionLine.spoken(line) else { return }   // still shown on screen
+        guard readOptions, !isSkipped(line), let spoken = OptionLine.spoken(line) ?? ChoiceList.spoken(line) else { return }   // still shown on screen
         add(spoken, profile: narratorProfile, mood: nil, narrator: true, pause: 0.35, option: true)
     }
 
     private func add(_ raw: String, profile: VoiceProfile, mood: String?, narrator: Bool, pause: Double, option: Bool = false) {
         let text = NarrationRules.clean(Self.speakable(raw))
-        guard text.contains(where: { $0.isLetter || $0.isNumber }) else { return }
+        guard text.contains(where: { $0.isLetter || $0.isNumber }), Self.hasVoice(profile, narrator: narrator) else { return }
         var p = profile, m = mood
         if narrator {
             // The narrator keeps one voice: a mood only nudges the pace a little, never the timbre.
@@ -513,6 +530,13 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         lastAddedID = seg.id
         queue.append(seg)
         pump()
+    }
+
+    /// Whether there is a voice to read this in at all. One still being made, deleted, or never found (nobody of
+    /// their gender) skips only its own lines: trying them would count as the whole engine failing for the turn.
+    private static func hasVoice(_ p: VoiceProfile, narrator: Bool) -> Bool {
+        if p.engine == .custom { return !p.isWaiting && CustomVoices.voice(p.voice) != nil }
+        return narrator || !p.voice.isEmpty
     }
 
     /// A gentle pace change for the narrator's mood, within about 6 percent.
@@ -800,6 +824,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     /// Loads a character's (or the narrator's) neural voice ahead of their first line, without pushing other
     /// voices out of memory. If it can't fit, that voice's lines are skipped for the turn.
     private func warm(_ profile: VoiceProfile) {
+        guard Self.hasVoice(profile, narrator: false) else { return }
         let p = locked(Segment(text: "", profile: profile, mood: nil, pause: 0)).profile
         let engine = p.engine
         guard engine.isNeural, !TTSHost.isDisabled(engine), ThisPhone.mayRun(.neuralVoices), let repo = repos[engine], TTSHost.wasDownloaded(repo),

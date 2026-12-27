@@ -4,10 +4,10 @@ import Foundation
 
 extension GameSession {
     /// What goes to the DM for players on their own time; their moves are in the party.
-    static let ownTimeRound = "The players on their own time have moved."
+    nonisolated static let ownTimeRound = "The players on their own time have moved."
 
     /// Messages that aren't a player's own words, so they aren't given back in the text box when undone.
-    static func isHiddenMove(_ text: String) -> Bool {
+    nonisolated static func isHiddenMove(_ text: String) -> Bool {
         ["[[", "Begin Chapter", "Moves this round:", "Plans for ", "Montage lines for ", "Reconciliation", ownTimeRound,
          "Everyone has reacted."]
             .contains { text.hasPrefix($0) }
@@ -38,9 +38,11 @@ extension GameSession {
         }
         let bible = store.bible(for: story)
         let universe = store.universe(story.universeID).map { store.universeBible($0) }
+        let base = store.universe(story.universeID).flatMap { store.baseNotes(for: story, in: $0) }
         let point = RestorePoint(label: label, move: Self.isHiddenMove(text) ? nil : text, speakerID: speaker?.id, actors: actors,
                                  sent: text, story: meta, messageCount: count, lastMessage: last,
                                  bible: RewindRules.digest(bible), universeBible: universe.map { RewindRules.digest($0) },
+                                 baseNotes: base.map { RewindRules.digest($0) },
                                  party: party, guide: visualGuide, world: world, pronunciations: pronunciations,
                                  illustrations: illustrations, hostNotes: notes,
                                  typedNotes: typedNotes.filter(notes.contains), words: words)
@@ -151,14 +153,16 @@ extension GameSession {
         meta.title = story.title                    // the player's own settings for the story stay
         meta.narratorVoice = story.narratorVoice
         meta.universeID = story.universeID
-        let universe = found.universeBible ?? store.universe(story.universeID).map { store.universeBible($0) }
+        let gone = rewindList.drop { $0.id != id }.map(\.id)
+        let universe = store.universe(story.universeID).map { store.universeBible($0, without: gone, for: story) }
         restore(TurnSnapshot(story: meta, bible: found.bible, universeBible: universe, guide: point.guide, world: point.worldToRestore ?? world,
-                             pronunciations: point.pronunciations,
+                             pronunciations: Pronunciation.steppedBack(to: point.pronunciations, from: pronunciations),
                              frameworkNotes: try? String(contentsOf: store.frameworkNotesURL, encoding: .utf8),
                              // The table rules and theme are the table's settings, not the story's state: they stay as
                              // they are now. (Left out, a step back used to delete them.)
                              tableRules: store.tableRules(for: story), tableTheme: store.tableTheme(for: story)))
-        steppedBack(to: point.created)              // an Update from universe after this point is forgotten
+        // An Update from universe after this point is forgotten.
+        steppedBack(to: point.created, notes: point.story.universeID == story.universeID ? store.baseNotes(at: point, for: story) : nil)
         store.saveMessages(Array(chapterMessages.prefix(point.messageCount)), for: story, chapter: story.chapter)
         store.removeChapters(after: story.chapter, for: story)
         // Pictures made after this point are unlinked, not deleted; Free up space removes them later. A turn whose
@@ -269,7 +273,8 @@ extension GameSession {
                     updateParty { $0.choice = vote }
                     let roster = party
                     let turns = Dictionary(party.players.map { ($0.id, $0.turns) }, uniquingKeysWith: { a, _ in a })
-                    let result = vote.result(name: { roster.player($0)?.name ?? "A player" }, turns: turns, current: party.activeID)
+                    let result = vote.result(name: { roster.name(of: $0, in: vote) }, turns: turns, current: party.activeID,
+                                             gone: point.party.gone(from: vote))
                     let chapter = story.chapter, at = messages.count
                     clears = { $0.keepResult(result, chapter: chapter, message: at) }
                     after = { [weak self] in

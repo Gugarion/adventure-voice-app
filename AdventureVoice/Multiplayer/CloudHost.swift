@@ -8,6 +8,7 @@ import Foundation
 ///   <story id>/moves/<phone>-<n>.json  written by players' phones, signed and sealed so only the host's phone
 ///                                      can open it, read and removed by the host
 ///   <story id>/images, <story id>/voices  the table's pictures and voice clips, put there by the host
+///   <story id>/chapters/<n>-<mark>.json   the finished chapters' pages, put there by the host (CloudRules.chapterFile)
 
 struct SharedTable: Codable {
     var state: TableState
@@ -15,6 +16,7 @@ struct SharedTable: Codable {
     var deadline: Date?
     var updated = Date()
     var hostKey: String? = nil          // the host phone's public key: players' phones seal their moves for it and open their own file with it
+    var chapters: [String]? = nil       // the finished chapters' pages that are up, by file name (CloudRules.chapterFile)
     var removed: [String]? = nil        // phones the host took off the table
 }
 
@@ -76,9 +78,12 @@ final class CloudHost: ObservableObject {
     private var loop: Task<Void, Never>?
     private var writeScheduled = false
     private var checking = false
+    private var sharedChapters: Set<String>?        // chapters' pages already in the table's chapters
+    private var madeChapters: [Int: (mark: TableChapter, file: String)] = [:]      // the pages looked at since it was shared
     private var sharedPictures: Set<String>?        // pictures already in the table's images
     private var sharedVoices: Set<String>?          // voice clips already in the table's voices
     private var voiceShareTries = FetchTries(retryAfter: 60, maxTries: .max)   // clips that couldn't be made wait a minute
+    private var chapterShareTries = FetchTries(retryAfter: 60, maxTries: .max) // and so do pages that couldn't be made or written
     private var toldUnreadable = false, toldJoiner = false
 
     var isConnected: Bool { iCloud != nil }
@@ -105,6 +110,9 @@ final class CloudHost: ObservableObject {
         loop = nil
         sharedPictures = nil
         sharedVoices = nil
+        sharedChapters = nil
+        madeChapters = [:]
+        chapterShareTries.reset()
         iCloud = nil
         name = nil
     }
@@ -150,6 +158,7 @@ final class CloudHost: ObservableObject {
                                 claims: claims, deadline: s.party.onOwnTime.isEmpty ? nil : s.party.deadline)
         table.hostKey = hostKey
         table.removed = s.party.removedPhones.isEmpty ? nil : s.party.removedPhones
+        table.chapters = sharedChapters?.sorted()
         guard let data = TableCodec.encode(table) else { return }
         // Each player's own file first: a phone that reads the new turn finds its own options for it already there.
         for p in s.party.players {
@@ -167,6 +176,7 @@ final class CloudHost: ObservableObject {
         await CloudTables.shared.sendNudges(table, story: story)
         await CloudTables.shared.sendPrivateNudges(Self.unread(s.party.players), phones: Set(claims.keys), story: story)
         await sharePictures(table.state.pictures, iCloud: iCloud, story: story, session: s)
+        await shareChapters(iCloud: iCloud, story: story, session: s)
         await shareVoices(table.state.voices?.clips ?? [], iCloud: iCloud, story: story, session: s)
         problem = nil
     }
@@ -199,7 +209,7 @@ final class CloudHost: ObservableObject {
         var shared = sharedPictures ?? []
         var sent = 0
         for p in pictures where !shared.contains(p.id) && sent < 3 {
-            guard let jpeg = s.tablePictureData(p.id), let data = TableCodec.encode(SharedPicture(jpeg: jpeg)) else { continue }
+            guard let jpeg = await s.tablePictureData(p.id), let data = TableCodec.encode(SharedPicture(jpeg: jpeg)) else { continue }
             await iCloud.write("\(story)/images/\(p.id).json", data)
             shared.insert(p.id)
             sent += 1
@@ -210,6 +220,35 @@ final class CloudHost: ObservableObject {
             shared.remove(old)
         }
         sharedPictures = shared
+    }
+
+    /// Puts the finished chapters' pages in iCloud, two at a time, and removes the ones that a page made since, or a
+    /// story that stepped back, has left behind. The table is written again to name them.
+    private func shareChapters(iCloud: any TableDrop, story: String, session s: GameSession) async {
+        var shared = sharedChapters ?? []
+        if sharedChapters == nil { shared = Set(await iCloud.list("\(story)/chapters")) }
+        // Everyone at the table can read them, so they say what the whole table knows.
+        let cards = s.worldCards(for: nil), marks = s.chapterMarks(cards: cards)
+        var made = madeChapters.filter { marks[$0.key] == $0.value.mark }
+        for due in chapterShareTries.next(from: marks.keys.filter { made[$0] == nil }.sorted().map { "\($0)" }, limit: 2) {
+            guard let n = Int(due), let mark = marks[n], let page = await s.tableChapter(n, cards: cards), let data = TableCodec.encode(page) else { continue }
+            let file = CloudRules.chapterFile(n, data)
+            if !shared.contains(file) {
+                guard await iCloud.write("\(story)/chapters/\(file)", data) else { continue }
+                shared.insert(file)
+            }
+            made[n] = (mark, file)
+            chapterShareTries.done(due)
+        }
+        for old in CloudRules.staleChapters(shared, finished: Set(marks.keys), made: made.mapValues { $0.file }) {
+            await iCloud.remove("\(story)/chapters/\(old)")
+            shared.remove(old)
+        }
+        guard self.iCloud != nil, story == self.story else { return }         // another story was opened meanwhile
+        let changed = shared != sharedChapters ?? []
+        sharedChapters = shared
+        madeChapters = made
+        if changed { storyChanged() }
     }
 
     private func pickUpMoves() async {
@@ -299,7 +338,7 @@ extension GameSession {
                 party.notes.append(live ? "\(p.name) is now playing live from their own phone."
                                         : "\(p.name) now plays on their own time from their phone. Their moves arrive between turns.")
             }
-            if live { setPresent(id, true) }
+            if live { setPresent(id, true) } else { stopAwaiting(id) }
             presenceArrived(id)
         case .newPlayer(let name):
             let n = name.trimmingCharacters(in: .whitespaces)
@@ -467,6 +506,7 @@ extension TableGuest {
         // Files can take a little while to reach iCloud, so keep asking for longer than nearby.
         voiceTries = FetchTries(retryAfter: 15, maxTries: 40)
         pictureTries = FetchTries(retryAfter: 15, maxTries: 40)
+        chapterTries = FetchTries(retryAfter: 15, maxTries: 40)
         iCloud = d
         cloudLive = live
         if live { StayActive.shared.hold("guest") }
@@ -535,7 +575,8 @@ extension TableGuest {
             s.corrections = state?.corrections
         }
         if !cloudLive { s.busy = false }        // moves on own time are collected, never refused
-        applyState(s)
+        cloudChapters = table.chapters ?? []
+        applyState(s, updated: table.updated)
         // The host's voices this phone doesn't have yet, two at a time. One the host hasn't put in iCloud
         // yet is tried again later, so it never holds up the others.
         for id in voiceTries.next(from: missingVoices, limit: 2) {
@@ -547,7 +588,13 @@ extension TableGuest {
         for id in pictureTries.next(from: missingPictures.map(\.id), limit: 3) {
             let data = await iCloud.read("\(story)/images/\(id).json")
             guard here == visit else { return }
-            if let pic = TableCodec.decode(SharedPicture.self, data) { keepPicture(id, jpeg: pic.jpeg) }
+            if let pic = TableCodec.decode(SharedPicture.self, data) { keepPicture(id, jpeg: pic.jpeg, updated: table.updated) }
+        }
+        // And finished chapters' pages, so they can be read while the host is away.
+        for file in chapterTries.next(from: missingChapterFiles, limit: 2) {
+            let data = await iCloud.read("\(story)/chapters/\(file)")
+            guard here == visit else { return }
+            if let c = TableCodec.decode(TableChapter.self, data) { keepChapter(c, file: file, updated: table.updated) }
         }
     }
 

@@ -4,21 +4,13 @@ import XCTest
 @testable import AdventureCore
 #endif
 
-/// Sheets and plates with writing in them are painted again, twice at most.
+/// What counts as writing in a sheet or a plate.
 final class TextCheckRulesTests: XCTestCase {
     func testWhatCountsAsWriting() {
         XCTAssertTrue(TextCheckRules.hasWriting([(text: "INN", confidence: 0.9)]))
         XCTAssertFalse(TextCheckRules.hasWriting([(text: "INN", confidence: 0.3)]))      // a weak guess at a texture
         XCTAssertFalse(TextCheckRules.hasWriting([(text: "I-|", confidence: 0.95)]))     // too few letters
         XCTAssertFalse(TextCheckRules.hasWriting([]))
-    }
-
-    func testRepaintTwiceThenKeepASheetOrDropAPlate() {
-        XCTAssertEqual(TextCheckRules.outcome(writing: false, done: 0, plate: true), .keep)
-        XCTAssertEqual(TextCheckRules.outcome(writing: true, done: 0, plate: false), .repaint)
-        XCTAssertEqual(TextCheckRules.outcome(writing: true, done: 1, plate: true), .repaint)
-        XCTAssertEqual(TextCheckRules.outcome(writing: true, done: 2, plate: true), .drop)
-        XCTAssertEqual(TextCheckRules.outcome(writing: true, done: 2, plate: false), .keep)
     }
 
     func testAUniverseWithPlatesIsFormatTwo() {

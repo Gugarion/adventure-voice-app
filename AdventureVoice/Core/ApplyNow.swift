@@ -48,14 +48,16 @@ enum ApplyNow {
         var note: String
         var options: [TurnOption]
         var playerOptions: [PlayerOptions]
+        /// What it says to the host about the app: never part of the note, which every phone shows.
+        var hostNotes: [String] = []
 
         /// The answer came with a full set of options, so the ones on screen are replaced.
-        var replacesChoices: Bool { options.count == 3 || !playerOptions.isEmpty }
+        var replacesChoices: Bool { options.count >= 3 || !playerOptions.isEmpty }
     }
 
     /// Reads the DM's answer: its note, and the options it gave, if any (read exactly as a turn's are).
     static func reply(_ text: String) -> Reply {
-        let parsed = TurnParser.parse(text)
+        let parsed = TurnParser.parse(text, onlyLettered: true)
         let lines = parsed.body.components(separatedBy: "\n")
             .filter { OptionLine.match($0) == nil }                         // a broken set (A and B only) isn't a note
             .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "[] ").union(.whitespaces)) }
@@ -65,45 +67,78 @@ enum ApplyNow {
             let cut = note.prefix(maxNoteLength - 3)
             note = (cut.lastIndex(of: " ").map { String(cut[..<$0]) } ?? String(cut)) + "..."
         }
-        return Reply(note: note, options: parsed.options, playerOptions: parsed.playerOptions)
+        return Reply(note: note, options: parsed.options, playerOptions: parsed.playerOptions, hostNotes: parsed.hostNotes)
     }
 
     /// A turn's text after the answer: with its options replaced by the answer's when it gave a full set,
     /// otherwise unchanged. The story text, speaker tags and scene line stay as they were. A check-in keeps its own
-    /// two answers (the DM is told to leave it alone).
+    /// two answers, and so does a turn that holds only a question (the DM is told to leave them alone).
     static func turnText(_ turn: String, answeredBy replyText: String) -> String {
-        let r = reply(replyText)
-        guard r.replacesChoices, TurnParser.parse(turn).yourCall == nil else { return turn }
-        return withoutChoices(turn).trimmingCharacters(in: .whitespacesAndNewlines) + "\n\n" + choiceLines(r)
-    }
-
-    /// A turn's text without the lines TurnParser makes into options: the last clean A) B) C) run of shared options
-    /// and every player's [[options: key]] block. Lettered lines it keeps in the story text stay.
-    static func withoutChoices(_ text: String) -> String {
-        let original = text.components(separatedBy: "\n")
-        // Read as the parser reads it (it only takes out brackets, so the lines stay where they are).
-        let read = TurnParser.withoutOutOfCharacterBrackets(text).components(separatedBy: "\n")
-        guard read.count == original.count else { return text }
-        var drop = Set<Int>()
-        var shared: [(index: Int, letter: String)] = []
-        var inBlocks = false, inCall = false
-        for (i, tagged) in read.enumerated() {
-            let line = StoryText.stripTags(tagged).trimmingCharacters(in: .whitespaces)
-            if TurnParser.optionsMarker(line) != nil { inBlocks = true; drop.insert(i); continue }
-            if YourCallRules.marker(line) != nil { inCall = true; continue }
-            if line.hasPrefix("[[") { continue }                             // the scene line and the app's other markers
-            guard let m = OptionLine.match(line) else { continue }
-            if inCall { continue }
-            if inBlocks { drop.insert(i) } else { shared.append((i, m.letter)) }
-        }
-        if shared.count >= 3 {
-            for start in stride(from: shared.count - 3, through: 0, by: -1)
-            where shared[start..<start + 3].map(\.letter) == ["A", "B", "C"] {
-                for s in shared[start..<start + 3] { drop.insert(s.index) }
-                break
+        let r = reply(replyText), now = TurnParser.parse(turn)
+        let onlyAsks = !now.questions.isEmpty && now.options.isEmpty && now.playerOptions.isEmpty
+        guard r.replacesChoices, now.yourCall == nil, !onlyAsks else { return turn }
+        let kept = withoutChoices(turn).trimmingCharacters(in: .whitespacesAndNewlines)
+        let last = kept + "\n\n" + choiceLines(r)
+        if TurnParser.parse(last).questions == now.questions { return last }
+        // Below a question without answers they'd be read as its answers: they go before the first question.
+        var told = "", asks = ""
+        for piece in TurnAsides(kept).pieces {
+            switch piece {
+            case .ask(let s, _): asks += s
+            case .story(let s), .moment(let s), .hostNote(let s): if asks.isEmpty { told += s } else { asks += s }
             }
         }
-        return original.enumerated().filter { !drop.contains($0.offset) }.map(\.element).joined(separator: "\n")
+        return told.trimmingCharacters(in: .whitespacesAndNewlines) + "\n\n" + choiceLines(r) + "\n\n" + asks
+    }
+
+    /// A turn's text without the lines TurnParser makes into options: the shared ones, also where they are said twice
+    /// (ChoiceList), and every player's [[options: key]] block. Lists it keeps in the story text stay, and so do the
+    /// moment line, a note to the host and a question with its answers.
+    static func withoutChoices(_ text: String) -> String { withoutChoices(text, onlyClosing: false) }
+
+    /// The same for the first part of a turn that goes on: only the shared choices it ends with.
+    static func withoutClosingChoices(_ text: String) -> String { withoutChoices(text, onlyClosing: true) }
+
+    private static func withoutChoices(_ text: String, onlyClosing: Bool) -> String {
+        let original = text.components(separatedBy: "\n")
+        // Read as the parser reads it (the lines stay where they are).
+        let asides = TurnAsides(TurnParser.withoutOutOfCharacterBrackets(text)), read = asides.lines
+        guard read.count == original.count else { return text }
+        var drop = Set<Int>()
+        var listed: [(index: Int, line: ChoiceList.Line)] = []
+        var owner = OptionOwner(), inCall = false, separate = !asides.questions.isEmpty
+        for (i, told) in read.enumerated() {
+            if told.isOnlyAside {
+                if told.isHostNote { listed.append((i, .note)) }
+                continue
+            }
+            let line = StoryText.stripTags(told.text).trimmingCharacters(in: .whitespaces)
+            if TurnParser.optionsMarker(line) != nil {
+                owner.beginBlock()
+                separate = true
+                if !onlyClosing { drop.insert(i) }
+                continue
+            }
+            if YourCallRules.marker(line) != nil { inCall = true; separate = true; continue }
+            if TogetherRules.reconcileMarker(line) != nil { separate = true; continue }
+            if line.hasPrefix("[[") { continue }                             // the scene line and the app's other markers
+            if let m = OptionLine.match(line) {
+                if inCall { continue }
+                if owner.isOwn(m.letter) {
+                    if !onlyClosing { drop.insert(i) }
+                    continue
+                }
+            }
+            listed.append((i, .told(line)))
+        }
+        let choices = ChoiceList.read(listed.map(\.line), separate: separate)
+        if !onlyClosing || choices.closing {
+            for i in choices.chosen + Array(choices.repeated) { drop.insert(listed[i].index) }
+        }
+        return original.indices.compactMap { i in
+            guard drop.contains(i) else { return original[i] }
+            return read[i].aside.isEmpty ? nil : read[i].aside       // on an option's own line
+        }.joined(separator: "\n")
     }
 
     /// The answer's options written back as a turn writes them: the shared ones first, then each player's block.

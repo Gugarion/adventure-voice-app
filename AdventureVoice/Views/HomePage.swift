@@ -4,7 +4,10 @@ import SwiftUI
 struct HomeActions {
     var open: (StoryMeta) -> Void = { _ in }
     var story: (StoryMeta) -> [RowAction] = { _ in [] }
-    var all: (UUID?) -> Void = { _ in }            // every story, from the top or from this universe
+    var chapter: (Int) -> Void = { _ in }          // a chapter of the story on top
+    var all: () -> Void = {}                       // every story
+    var universe: (UniverseMeta) -> Void = { _ in }
+    var universes: () -> Void = {}                 // every universe
     var newStory: () -> Void = {}
     var join: () -> Void = {}
     var addKey: () -> Void = {}
@@ -140,15 +143,9 @@ struct HomePage: View {
             title("The story so far")
             cards {
                 ForEach(shelf.chapters) { c in
-                    VStack(alignment: .leading, spacing: 6) {
-                        CoverPicture(url: c.cover, viewable: true, description: "Chapter \(c.number)")
-                            .frame(height: Self.pictureHeight)
-                        Text("Chapter \(c.number)").font(.subheadline.bold()).foregroundStyle(.theme(.text))
-                        if !c.finished {
-                            Text("Its cover comes when you finish it").font(.caption).foregroundStyle(.theme(.quietText))
-                        }
-                    }
-                    .frame(width: sideways ? Self.cardWidth : nil, alignment: .leading)
+                    HomeCard(cover: c.cover, title: "Chapter \(c.number)",
+                             line: c.finished ? nil : "Its cover comes when you finish it",
+                             width: sideways ? Self.cardWidth : nil) { actions.chapter(c.number) }
                 }
             }
         }
@@ -165,18 +162,24 @@ struct HomePage: View {
                         .rowActions(s.story.title, menu, button: false)
                 }
             }
-            Button("All stories") { actions.all(nil) }.pill().padding(.horizontal)
+            Button("All stories", action: actions.all).pill().padding(.horizontal)
         }
     }
 
     private var universes: some View {
         VStack(alignment: .leading, spacing: 12) {
-            title("Your universes")
+            ButtonRow {
+                Text("Your universes").font(.title3.bold()).foregroundStyle(.theme(.text))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityAddTraits(.isHeader)
+                Button("See all", action: actions.universes).pill().accessibilityLabel("See all universes")
+            }
+            .padding(.horizontal)
             cards {
                 ForEach(shelf.universes) { u in
                     let count = LibraryRules.count(stories: u.stories)
                     HomeCard(cover: u.cover, title: u.universe.name, line: u.shared ? "\(count), shared with you" : count,
-                             width: sideways ? Self.cardWidth : nil) { actions.all(u.id) }
+                             width: sideways ? Self.cardWidth : nil) { actions.universe(u.universe) }
                 }
             }
         }
@@ -187,22 +190,9 @@ struct HomePage: View {
             title("Ready to play")
             VStack(alignment: .leading, spacing: 10) {
                 ForEach(ready) { r in
-                    Button { r.kind == .universe ? actions.curated(r.id) : actions.install(r.id) } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(r.title).font(.headline).foregroundStyle(.theme(.text))
-                            if !r.blurb.isEmpty {
-                                Text(r.blurb).font(.subheadline).foregroundStyle(.theme(.quietText)).lineLimit(3)
-                            }
-                            Text(r.kind == .universe ? "See this universe" : "Add this story")
-                                .font(.subheadline.bold()).foregroundStyle(.theme(.accent))
-                        }
-                        .multilineTextAlignment(.leading)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(14)
-                        .background(.theme(.card), in: RoundedRectangle(cornerRadius: 12))
-                        .contentShape(Rectangle())
+                    OfferCard(title: r.title, blurb: r.blurb, does: r.kind == .universe ? "See this universe" : "Add this story") {
+                        r.kind == .universe ? actions.curated(r.id) : actions.install(r.id)
                     }
-                    .buttonStyle(.plain)
                 }
             }
             .padding(.horizontal)
@@ -216,13 +206,60 @@ struct HomePage: View {
             Button("New story", systemImage: "sparkles", action: actions.newStory).pill()
             Button("Join friends", systemImage: "person.3", action: actions.join).pill()
         }
-        .controlSize(.large)
-        .padding(.horizontal)
-        .padding(.vertical, 8)
-        .frame(maxWidth: .infinity)
-        .background(.bar)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("homeBar")
+        .modifier(BottomBar())
+    }
+}
+
+/// Something that comes with the app, all of it one button. `does` says what a tap does.
+struct OfferCard: View {
+    let title: String
+    let blurb: String
+    let does: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.headline).foregroundStyle(.theme(.text))
+                if !blurb.isEmpty { Text(blurb).font(.subheadline).foregroundStyle(.theme(.quietText)).lineLimit(3) }
+                Text(does).font(.subheadline.bold()).foregroundStyle(.theme(.accent))
+            }
+            .multilineTextAlignment(.leading)
+            .modifier(OnCard())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// The buttons that stay at the bottom of Home, the universe list and a universe's page.
+struct BottomBar: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .controlSize(.large)
+            .padding(.horizontal)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity)
+            .background(.bar)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("homeBar")
+    }
+}
+
+/// A picture across the top of a page, up behind the bar and fading into the page.
+struct LargeCover: View {
+    let url: URL?
+    let width: CGFloat
+    let height: CGFloat
+    let bar: CGFloat
+    let description: String
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        let edge = SceneStageRules.edge(theme.type)
+        CoverPicture(url: url, corner: 0, description: description)
+            .frame(width: width, height: height)
+            .overlay { StageShade(bars: bar, edge: edge, height: height, soft: 24) }
+            .modifier(StageEdge(edge: edge, bars: bar, soft: 24))
     }
 }
 
@@ -235,12 +272,13 @@ private struct HomeHero: View {
     let height: CGFloat
     let bar: CGFloat
     let actions: HomeActions
-    @Environment(\.theme) private var theme
 
     var body: some View {
         let menu = actions.story(card.story)
         VStack(alignment: .leading, spacing: 10) {
-            picture
+            LargeCover(url: card.cover, width: width, height: height, bar: bar, description: "The latest picture of \(card.story.title)")
+                .contentShape(Rectangle())
+                .onTapGesture { actions.open(card.story) }
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .top, spacing: 8) {
                     Text(card.story.title).font(.title.bold()).foregroundStyle(.theme(.text))
@@ -257,26 +295,15 @@ private struct HomeHero: View {
             .padding(.horizontal)
         }
     }
-
-    private var picture: some View {
-        CoverPicture(url: card.cover, corner: 0, description: "The latest picture of \(card.story.title)")
-            .frame(width: width, height: height)
-            .overlay { StageShade(bars: bar, edge: edge, height: height, soft: 24) }
-            .modifier(StageEdge(edge: edge, bars: bar, soft: 24))
-            .contentShape(Rectangle())
-            .onTapGesture { actions.open(card.story) }
-    }
-
-    private var edge: SceneStageRules.Edge { SceneStageRules.edge(theme.type) }
 }
 
-/// A story's or a universe's card: its picture with the words underneath, all of it one button, and "..." beside the
-/// words when there are actions.
+/// A story's, a chapter's or a universe's card: its picture with the words underneath, all of it one button, and "..."
+/// beside the words when there are actions.
 private struct HomeCard: View {
     let cover: URL?
     let title: String
-    let line: String
-    var news = false                // its universe has a newer version
+    let line: String?
+    var news = false                // its universe has a newer update
     let width: CGFloat?
     var menu: [RowAction] = []
     let open: () -> Void
@@ -284,20 +311,8 @@ private struct HomeCard: View {
 
     var body: some View {
         Button(action: open) {
-            VStack(alignment: .leading, spacing: 6) {
-                // Decoration: the words below say it all. Left readable, the whole button would take on the picture's
-                // identifier, and the layout check would say it covers its own title.
-                CoverPicture(url: cover).frame(height: HomePage.pictureHeight).accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.headline).foregroundStyle(.theme(.text)).lineLimit(3)
-                    if news { UniverseNewsLabel() }
-                    Text(line).font(.caption).foregroundStyle(.theme(.quietText))
-                }
-                .multilineTextAlignment(.leading)
-                .padding(.trailing, menu.isEmpty ? 0 : max(44, dots))
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .topLeading)
-            }
-            .contentShape(Rectangle())
+            CardFace(cover: cover, title: title, line: line, news: news, room: menu.isEmpty ? 0 : max(44, dots))
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .frame(width: width)
@@ -307,7 +322,42 @@ private struct HomeCard: View {
     }
 }
 
-/// A newer version of the story's universe is waiting; nothing changes until the host updates from the story menu.
+/// A card's picture with its words underneath. `room` is what a button beside the words needs.
+struct CardFace: View {
+    let cover: URL?
+    let title: String
+    let line: String?
+    var news = false
+    var room: CGFloat = 0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            // Decoration: the words below say it all. Left readable, a whole button would take on the picture's
+            // identifier, and the layout check would say it covers its own title.
+            CoverPicture(url: cover).frame(height: HomePage.pictureHeight).accessibilityHidden(true)
+            CardWords(title: title, line: line, news: news)
+                .padding(.trailing, room)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .topLeading)
+        }
+    }
+}
+
+struct CardWords: View {
+    let title: String
+    let line: String?
+    var news = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.headline).foregroundStyle(.theme(.text)).lineLimit(3)
+            if news { UniverseNewsLabel() }
+            if let line { Text(line).font(.caption).foregroundStyle(.theme(.quietText)) }
+        }
+        .multilineTextAlignment(.leading)
+    }
+}
+
+/// A newer update of the story's universe is waiting; nothing changes until the host updates from the story menu.
 struct UniverseNewsLabel: View {
     var body: some View {
         Label("Universe update", systemImage: "arrow.down.circle").labelStyle(.snug).font(.caption).foregroundStyle(.theme(.accent))
@@ -318,12 +368,11 @@ struct UniverseNewsLabel: View {
 struct CoverPicture: View {
     let url: URL?
     var corner: CGFloat = 12
-    var viewable = false
     var description: String? = nil
 
     var body: some View {
         if let url {
-            StoredImage(url: url, viewable: viewable, description: description, corner: corner)
+            StoredImage(url: url, description: description, corner: corner)
         } else {
             ZStack {
                 Rectangle().fill(.theme(.card))

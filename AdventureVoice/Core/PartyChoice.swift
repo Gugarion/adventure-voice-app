@@ -101,7 +101,8 @@ struct ChoiceOption: Codable, Hashable, Identifiable {
 /// may give a private Meanwhile move. It closes when everyone has voted, when the host goes on without the
 /// rest, or when the host's optional time limit runs out. Plain rules here, so they're under test.
 /// In a Spotlight (`decider` set) the decision is that player's: everyone else's votes are leans (advice),
-/// they can commit one Help or Hinder line, and it closes as soon as the spotlight player picks.
+/// they can commit one Help or Hinder line, and it closes as soon as the spotlight player picks, or isn't here
+/// to pick any more.
 struct PartyChoice: Codable, Hashable {
     static let dmPicks = "dm"
     static let quickReactions = FaceExpression.allCases.map(\.emoji)     // each shows as the player's own drawn face at a table
@@ -116,9 +117,36 @@ struct PartyChoice: Codable, Hashable {
     var writing: [UUID] = []                // players writing an option right now
     var started = Date()
     var ends: Date? = nil                   // the host's time limit, if one is set
-    var hidden = false                      // who voted shows, not what, until it closes
+    var hidden = false                      // who voted shows, not what, nor anyone's emoji, until it closes
     var decider: UUID? = nil                // Spotlight: the player whose call it is
+    var deciderLeft: Left? = nil            // that player's names, once they left the table (they're out of the party)
     var assists: [String: Assist] = [:]     // Spotlight: player id -> their Help or Hinder line
+
+    /// How a player who left the table is named when their call closes.
+    struct Left: Codable, Hashable {
+        var name: String
+        var label: String
+    }
+
+    /// Whose call it is, as the cards name them, also once they left the table.
+    func callName(_ name: (UUID) -> String) -> String? { decider.map { deciderLeft?.name ?? name($0) } }
+
+    /// Why a call goes on without its player, who hadn't chosen.
+    enum Gone: CaseIterable {
+        case away, left
+
+        /// What everyone reads.
+        func line(_ who: String) -> String {
+            "\(who) \(self == .away ? "stepped away" : "left the table") before choosing."
+        }
+        /// What the DM does about it.
+        func forDM(_ who: String) -> String {
+            switch self {
+            case .away: "If it can wait, hold it for \(who) (held_decisions); if not, \(who)'s autopilot wishes decide."
+            case .left: "\(who)'s autopilot wishes decide."
+            }
+        }
+    }
 
     static func start(turn: Int, options: [TurnOption], voters: [UUID], limitMinutes: Int?, hidden: Bool,
                       decider: UUID? = nil, now: Date = Date()) -> PartyChoice {
@@ -248,15 +276,16 @@ struct PartyChoice: Codable, Hashable {
 
     /// Players who are still expected to vote: those here when it opened who are still here.
     func voting(here: Set<UUID>) -> [UUID] { voters.filter { here.contains($0) } }
-    /// Who the round waits on: in a Spotlight, only its player (even while they're away); otherwise everyone here.
+    /// Who the round waits on: in a Spotlight, only its player; otherwise everyone who votes. Nobody is waited on
+    /// while they aren't here.
     func waitingOn(here: Set<UUID>) -> [UUID] {
-        if let d = decider { return votes[d.uuidString] == nil ? [d] : [] }
+        if let d = decider { return votes[d.uuidString] == nil && here.contains(d) ? [d] : [] }
         return voting(here: here).filter { votes[$0.uuidString] == nil }
     }
-    /// Everyone still here has voted, or the spotlight player has picked.
+    /// Everyone still here has voted, or the spotlight player has picked or isn't here to. Never while nobody is here.
     func isComplete(here: Set<UUID>) -> Bool {
-        if let d = decider { return votes[d.uuidString] != nil }
-        return !voting(here: here).isEmpty && waitingOn(here: here).isEmpty
+        guard decider == nil ? !voting(here: here).isEmpty : !here.isEmpty else { return false }
+        return waitingOn(here: here).isEmpty
     }
     func timeUp(now: Date = Date()) -> Bool { ends.map { $0 <= now } ?? false }
 
@@ -328,19 +357,27 @@ struct PartyChoice: Codable, Hashable {
         return out
     }
 
-    /// What another phone may see: only its own Meanwhile move and, with hidden votes, who voted but not what.
+    /// What one player may see: only their own Meanwhile move and, with hidden votes, who voted but not what, and
+    /// only their own emoji (an emoji on an option says as much as a vote). Nil: what everyone may see.
     func visible(to player: UUID?) -> PartyChoice {
         var c = self
         let mine = player?.uuidString
         c.meanwhile = c.meanwhile.filter { $0.key == mine }
         c.assists = c.assists.filter { $0.key == mine }      // committed lines show when the DM plays them
-        if hidden { c.votes = Dictionary(uniqueKeysWithValues: votes.map { ($0.key, $0.key == mine ? $0.value : "?") }) }
+        if hidden {
+            c.votes = Dictionary(uniqueKeysWithValues: votes.map { ($0.key, $0.key == mine ? $0.value : "?") })
+            c.reactions = reactions.compactMapValues { taps in
+                let own = mine.map { id in taps.filter { $0.hasPrefix(id + "|") } } ?? []
+                return own.isEmpty ? nil : own
+            }
+        }
         return c
     }
 
     /// The round's result for the DM: what the party attempts, how everyone who wanted something else goes
-    /// along, every Meanwhile move to weave in, and the table's reactions as mood only.
-    func message(name: (UUID) -> String, turns: [UUID: Int], current: UUID? = nil) -> String {
+    /// along, every Meanwhile move to weave in, and the table's reactions as mood only. `gone`: the call's player
+    /// isn't here to make it, so nobody's pick goes ahead.
+    func message(name: (UUID) -> String, turns: [UUID: Int], current: UUID? = nil, gone: Gone? = nil) -> String {
         func label(_ id: String) -> String {
             guard let o = option(id) else { return "letting you pick" }
             return "\(o.letter)) \(o.text)" + (o.author.map { " (\(name($0))'s idea)" } ?? "")
@@ -348,7 +385,9 @@ struct PartyChoice: Codable, Hashable {
         var lines = ["[[party choice]] " + (decider.map { "It was \(name($0))'s call (Spotlight), with the table weighing in." } ?? "The table voted.")]
         let t = voteCounts()
         if let d = decider {
-            if let pick = votes[d.uuidString] {
+            if let gone {
+                lines.append(gone.line(name(d)) + " " + gone.forDM(name(d)))
+            } else if let pick = votes[d.uuidString] {
                 lines.append(pick == Self.dmPicks ? "\(name(d)) lets you pick." : "\(name(d)) chose \(label(pick)).")
             } else if let w = winner(turns: turns, current: current) {
                 lines.append("\(name(d)) didn't decide in time, so go with the table's leaning: \(label(w)).")
@@ -437,5 +476,24 @@ struct PartyChoice: Codable, Hashable {
         }
         if let o = options.first(where: { $0.text.lowercased() == pick.lowercased() }) { return .vote(o.id) }
         return .add(t)
+    }
+}
+
+extension Party {
+    /// Why this round's call goes on without its player: they hadn't chosen and aren't here. Nil for a vote, for a
+    /// call that was made, and while its player is here.
+    func gone(from c: PartyChoice) -> PartyChoice.Gone? {
+        guard let d = c.decider, c.votes[d.uuidString] == nil else { return nil }
+        guard let p = player(d) else { return .left }
+        return p.present ? nil : .away
+    }
+
+    /// A player's name in a round that closes, also of a call's player who left the table.
+    func name(of id: UUID, in c: PartyChoice) -> String {
+        player(id)?.name ?? (id == c.decider ? c.deciderLeft?.name : nil) ?? "A player"
+    }
+    /// The same with their character, for the DM.
+    func label(of id: UUID, in c: PartyChoice) -> String {
+        player(id)?.label ?? (id == c.decider ? c.deciderLeft?.label : nil) ?? "A player"
     }
 }

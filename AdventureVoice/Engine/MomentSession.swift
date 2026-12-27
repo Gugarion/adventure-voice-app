@@ -3,10 +3,12 @@ import Foundation
 // MARK: Snap moments and Confessionals
 
 extension GameSession {
-    /// A Snap: the latest DM turn is a split-second moment for one player, so only they answer.
+    /// A Snap: the latest DM turn is a split-second moment for one player, so only they answer. One who isn't here
+    /// holds nobody back (unless they just aren't back yet since the story was opened).
     var snapPlayer: UUID? {
         guard party.isMultiplayer, let last = entries.last, last.role == .dm, last.parsed?.snap == true else { return nil }
-        return party.spotlightID ?? party.active?.id
+        guard let p = party.player(party.spotlightID) ?? party.active, p.present || isAwaited(p.id) else { return nil }
+        return p.id
     }
 
     /// "What is Mara really thinking?" Told to the DM alone, never shown to the table; it feeds the
@@ -101,11 +103,20 @@ extension GameSession {
         updateParty { $0.mood[id.uuidString] = list }
     }
 
-    /// The Crawl for the chapter that just ended.
-    var crawlAwards: [String] {
-        let roster = party
-        let log = SessionZero.chapterEvents(store.events(for: story), chapter: story.chapter, state: sessionZero)   // not the setup's votes
-        return Crawl.awards(log, chapter: story.chapter) { id in roster.player(id)?.name }
+    /// The highlights of the chapter on the Play screen, for the card at its end here and on joined phones. They're
+    /// asked for with every change on screen, so the log is read again only when it or the players changed.
+    var chapterHighlights: [String] {
+        let from = HighlightsSource(chapter: story.chapter, log: logVersion, players: party.players.map { [$0.id.uuidString, $0.name] })
+        if let last = lastHighlights, last.from == from { return last.lines }
+        let lines = ChapterPages.highlights(story.chapter, party: party, log: store.events(for: story), zero: sessionZero)
+        lastHighlights = (from, lines)
+        return lines
+    }
+
+    struct HighlightsSource: Equatable {
+        let chapter: Int
+        let log: Int
+        let players: [[String]]
     }
 }
 

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// "Update from universe", from the story menu on the host's phone: what a newer version of the story's universe
+/// "Update from universe", from the story menu on the host's phone: what a newer update of the story's universe
 /// would bring in, and the host's choice where the story and the universe both changed something. Nothing
 /// changes until Update; one Undo lasts until the next turn (Engine/StoryPlanting.swift).
 struct UniverseUpdateView: View {
@@ -46,10 +46,12 @@ struct UniverseUpdateList: View {
                     } footer: {
                         Text("Only what the universe changed comes in. What changed in this story stays, and nothing made in play is taken away.")
                     }
-                    if update.plan.isEmpty {
+                    if let same = StartingPointRules.sameNames(update.plan.sameNames.count) { Section { Text(same) } }
+                    if update.isEmpty {
                         Section { Text("This story already has everything from \(update.universe).") }
                     } else {
                         changes(update.plan)
+                        if update.notesAreNewer { Section { Text("The storyteller's notes are newer too.") } }
                         Section {
                             Button("Update", systemImage: "arrow.down.circle") { apply(useTheirs); useTheirs = [] }
                                 .pill(prominent: true)
@@ -80,13 +82,13 @@ struct UniverseUpdateList: View {
     }
 
     private var nothingToUpdate: String {
-        eraGone ? "The universe's new version no longer has the era this story takes place in. The story keeps everything it has."
+        eraGone ? "The universe's newest update no longer has the era this story takes place in. The story keeps everything it has."
                 : "This story wasn't started from a shared universe."
     }
 
     @ViewBuilder private func changes(_ plan: CanonRules.Plan) -> some View {
-        rows("New in the universe", plan.added, note: "These come into the story.")
-        rows("Changed in the universe", plan.changed, note: "The universe's version comes in. Where play has got to stays.")
+        CanonChangeRows(title: "New in the universe", items: plan.added, note: "These come into the story.")
+        CanonChangeRows(title: "Changed in the universe", items: plan.changed, note: "The universe's version comes in. Where play has got to stays.")
         if plan.conflicts.contains(where: { !$0.hidden }) {
             Section {
                 ForEach(plan.conflicts.filter { !$0.hidden }) { c in
@@ -101,7 +103,7 @@ struct UniverseUpdateList: View {
                 Text("The story keeps its own version unless you switch on \u{201C}Use the universe's\u{201D} for it.")
             }
         }
-        rows("No longer in the universe", plan.removed, note: "These stay in the story.")
+        CanonChangeRows(title: "No longer in the universe", items: plan.removed, note: "These stay in the story.")
         if plan.hiddenCount > 0 {
             Section {
                 Text(plan.hiddenCount == 1 ? "Plus 1 entry you haven't discovered yet."
@@ -109,19 +111,6 @@ struct UniverseUpdateList: View {
                     .foregroundStyle(.secondary)
             } footer: {
                 Text("They're not named here, so the story keeps its secrets. Where one changed in both, the story's version stays.")
-            }
-        }
-    }
-
-    @ViewBuilder private func rows(_ title: String, _ items: [CanonRules.Change], note: String) -> some View {
-        let shown = items.filter { !$0.hidden }
-        if !shown.isEmpty {
-            Section {
-                ForEach(shown) { c in Label(c.name ?? "", systemImage: Self.icon(c.area)) }
-            } header: {
-                Text(title)
-            } footer: {
-                Text(note)
             }
         }
     }
@@ -135,10 +124,13 @@ struct UniverseUpdateList: View {
     }
 
     static func versions(_ u: GameSession.UniverseUpdate) -> String {
-        switch (u.from, u.to) {
-        case let (from?, to?) where from == to: "\(u.universe), version \(to)."
-        case let (from?, to?): "\(u.universe): this story has version \(from), the universe is at version \(to)."
-        case let (nil, to?): "\(u.universe), version \(to). This story was started before versions were kept, so every difference is yours to choose."
+        if u.ownWorld {
+            return "\(u.universe): this story has a world of its own. What it doesn't have yet comes in, and where the two differ it's yours to choose."
+        }
+        return switch (u.from, u.to) {
+        case let (from?, to?) where from == to: "\(u.universe), update \(to)."
+        case let (from?, to?): "\(u.universe): this story has update \(from), the universe is at update \(to)."
+        case let (nil, to?): "\(u.universe), update \(to). This story was started before updates were counted, so every difference is yours to choose."
         default: "\(u.universe)."
         }
     }

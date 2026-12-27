@@ -28,7 +28,7 @@ struct TurnText: View, Equatable {
     }
 }
 
-private struct TurnBlocks: View {
+struct TurnBlocks: View {
     let blocks: [SpeechLines.Block]
     let names: [String: String]
     let sheets: [String: URL]

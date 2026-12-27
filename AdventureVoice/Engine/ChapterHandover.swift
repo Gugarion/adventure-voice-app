@@ -28,12 +28,13 @@ enum ChapterHandover {
                 inTurn = false
                 continue
             }
-            let text = m.parts.enumerated().compactMap { j, part -> String? in
+            let parts = m.parts.enumerated().compactMap { j, part -> String? in
                 guard case .text(let t) = part, !SessionZero.isSetup(message: i, part: j, in: setup) else { return nil }
                 return t
-            }.joined(separator: "\n")
+            }
+            let text = parts.dropFirst().reduce(parts.first ?? "") { ChoiceList.joined($0, $1) }
             guard !applying, !text.isEmpty else { continue }
-            if inTurn { told[told.count - 1] += "\n" + text } else { told.append(text) }
+            if inTurn { told[told.count - 1] = ChoiceList.joined(told[told.count - 1], text) } else { told.append(text) }
             inTurn = true
         }
         let last = told.filter { !isOutOfCharacter($0) }.suffix(turns)
@@ -48,12 +49,20 @@ enum ChapterHandover {
         return TurnParser.withoutOutOfCharacterBrackets(t) == String(t.dropFirst().dropLast())
     }
 
-    /// A turn as the DM wrote it, without its options and markers. What a clash or a check-in tells stays.
+    /// A turn as the DM wrote it, without its options and markers. What a clash or a check-in tells stays, and so
+    /// does a question to a player, without its answers.
     private static func storyText(_ turn: String) -> String {
         var kept: [String] = []
         var inCall = false
-        for raw in ApplyNow.withoutChoices(turn).components(separatedBy: "\n") {
-            let line = StoryText.stripTags(raw).trimmingCharacters(in: .whitespaces)
+        for told in TurnAsides(ApplyNow.withoutChoices(turn)).lines {
+            defer {
+                if let question = told.question, !question.text.isEmpty {
+                    let who = question.players.joined(separator: ", ")
+                    kept.append(question.isPrivate ? "(Asked \(who) in private: \(question.text))" : question.text)
+                }
+            }
+            if told.isOnlyAside { continue }
+            let line = StoryText.stripTags(told.text).trimmingCharacters(in: .whitespaces)
             if let call = YourCallRules.marker(line) {
                 inCall = true
                 if !call.text.isEmpty { kept.append(call.text) }
@@ -66,7 +75,7 @@ enum ChapterHandover {
                         || TurnParser.parseScene(line) != nil {
                 continue
             } else {
-                kept.append(raw)
+                kept.append(told.text)
             }
         }
         return kept.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)

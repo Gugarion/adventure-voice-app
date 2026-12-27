@@ -140,6 +140,30 @@ final class PartyChoiceTests: XCTestCase {
         XCTAssertEqual(open.visible(to: kit).votes[ana.uuidString], "C")
     }
 
+    func testEmojiWaitUntilAHiddenVoteCloses() {
+        var c = round(hidden: true)
+        c.apply(.react(option: "A", emoji: "😂"), by: kit)
+        c.apply(.react(option: "B", emoji: "😠"), by: sam)
+        XCTAssertEqual(c.visible(to: ana).reactions, [:], "an emoji says as much as a vote")
+        XCTAssertEqual(c.visible(to: nil).reactions, [:])
+        XCTAssertEqual(Set(c.reactions.keys), ["A", "B"], "they're kept for when it closes")
+    }
+
+    func testYourOwnEmojiShowDuringAHiddenVote() {
+        var c = round(hidden: true)
+        c.apply(.react(option: "A", emoji: "😂"), by: kit)
+        c.apply(.react(option: "A", emoji: "😠"), by: sam)
+        c.apply(.react(option: "B", emoji: "😠"), by: sam)
+        XCTAssertEqual(c.visible(to: kit).reactions, ["A": ["\(kit.uuidString)|😂"]])
+    }
+
+    func testEmojiShowAtOnceInAnOpenVote() {
+        var c = round()
+        c.apply(.react(option: "A", emoji: "😂"), by: kit)
+        XCTAssertEqual(c.visible(to: sam).reactions, c.reactions)
+        XCTAssertFalse(c.reactions.isEmpty)
+    }
+
     func testMessageForTheDM() {
         var c = round()
         c.apply(.add("Bribe the guard"), by: ana)

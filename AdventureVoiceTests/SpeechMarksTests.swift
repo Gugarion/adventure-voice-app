@@ -51,6 +51,16 @@ final class SpeechMarksTests: XCTestCase {
         XCTAssertEqual(laidOut(text), [TurnParser.parse(text).body])
     }
 
+    /// Name and face, a line, one line of narration, and the same name and face again: they show once until someone
+    /// else speaks.
+    func testTheNameShowsOnceWithNarrationBetween() {
+        let long = "The bell in the tower strikes again and again until the whole square has gone quiet and turned to look."
+        let t = TurnParser.parse("{mira} \"The gate is shut.\"\n\n\(long)\n\n{mira} \"I shut it.\"\n\n\(long)\n\n{tomas} \"Why?\"\n\n{mira} \"Listen.\"")
+        let b = SpeechLines.blocks(t.body, marks: t.speech)
+        XCTAssertEqual(b.map(\.speaker), ["mira", nil, "mira", nil, "tomas", "mira"])
+        XCTAssertEqual(b.map(\.showsSpeaker), [true, false, false, false, true, true])
+    }
+
     func testTheNameShowsOnceForLinesInARow() {
         let t = TurnParser.parse("{mira} \"One.\"\n{mira} \"Two.\"\n{tomas} \"Three.\"\n\nThey wait.\n\nAnd wait.")
         let b = SpeechLines.blocks(t.body, marks: t.speech)

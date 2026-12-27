@@ -73,7 +73,7 @@ struct PlayView: View {
         let reactions = options.isEmpty ? [:] : session.optionReactions.filter { $0.key.hasPrefix("\(entry.id):") }
         let players = reactions.isEmpty ? [] : session.party.players
         let passage = entry.parsed?.body ?? entry.text, speech = entry.parsed?.speech ?? []
-        return PastTurnView(id: entry.id, text: passage, speech: speech, notes: entry.notes,
+        return PastTurnView(id: entry.id, text: passage, speech: speech, notes: entry.hostSees,
                             identifier: entry.dmTurn.map { "storyTurn\($0)" } ?? "",
                             names: speech.isEmpty ? [:] : names, sheets: speech.isEmpty ? [:] : sheets, links: links,
                             narrator: session.phoneNarrator, options: options, reply: reply, revised: session.isRetouched(entry),
@@ -215,6 +215,9 @@ struct PlayView: View {
                                           invite: { showInvite = true }, start: { session.startFromLobby() })
                                     .tourSpot(.invite, active: !session.party.isMultiplayer)   // else it's in the players' row
                             }
+                            if session.story.chapter > 1 {
+                                PreviouslyRow(chapter: session.story.chapter - 1) { codexAt = .chapter(session.story.chapter - 1, picture: nil) }
+                            }
                             // Session zero isn't part of Chapter 1: once the story begins it folds away under its own heading.
                             let setup = GameSession.setupEntries(session.entries)
                             if !setup.isEmpty {
@@ -232,14 +235,9 @@ struct PlayView: View {
                             } else if session.phase == .thinking {
                                 ProgressView("The DM is thinking...").id("live")
                             }
-                            if session.awaitingNextChapter && session.phase != .thinking && session.party.isMultiplayer {
-                                CrawlCard(chapter: session.story.chapter, awards: session.crawlAwards)
-                            }
-                            if session.awaitingNextChapter && session.phase == .idle {
-                                Button("Begin Chapter \(session.story.chapter + 1)") { session.beginNextChapter() }
-                                    .pill(prominent: true)
-                                    .frame(maxWidth: .infinity)
-                            }
+                            // The whole of it once the turn is in: the last lines may still be read aloud, and beginning
+                            // the next chapter stops them.
+                            if session.awaitingNextChapter && !session.turnRunning { chapterEnd }
                             Color.clear.frame(height: 1).id("bottom")
                         }
                         .padding()
@@ -457,7 +455,7 @@ struct PlayView: View {
             StorySync.openStory = session.story.id
             session.closed = false
             session.start()
-            if session.inLobby || tableOpen { startHostTour() }
+            if session.inLobby || tableOpen { startHostTour() } else { askForVoiceMakerOnce() }
         }
         // The host's tour, the first time this phone hosts friends (GuidedTours).
         .onChange(of: session.inLobby || tableOpen) { _, hosting in if hosting { startHostTour() } }
@@ -471,6 +469,7 @@ struct PlayView: View {
             session.stopAll()
             session.phoneTable.close()
             session.phoneCloud.disconnect()
+            CustomVoices.sweep()
             TableActivityController.shared.end()
             StorySync.openStory = nil
             Task { await StorySync.shared.sync() }
@@ -553,19 +552,25 @@ struct PlayView: View {
     }
 
     /// Nobody can join the tutorial story: the menu's Invite and Players say so instead.
-    /// Opens what a tapped notice names. A scene's picture opens at its turn in this chapter, or on its own when
-    /// it's from an earlier one; anything gone since opens the list it was in.
+    private var chapterEnd: some View {
+        let n = session.story.chapter
+        let done = session.chapterRows.last { $0.number == n }
+        return ChapterEndCard(chapter: n, cover: done?.cover.map { session.imageURL(file: $0) }, pictures: done?.pictures ?? 0,
+                              choices: session.choicesMade, highlights: session.chapterHighlights, lookBack: { codexAt = .chapter(n, picture: nil) },
+                              begin: { session.beginNextChapter() })
+    }
+
+    /// Opens what a tapped notice names. A scene's picture opens at its turn in this chapter, or on its page in the
+    /// Codex when it's from an earlier one; anything gone since opens the list it was in.
     private func open(_ link: NoticeLink) {
         switch link {
         case .scene(let chapter, let turn):
             if chapter == session.story.chapter, let e = session.entries.first(where: { $0.dmTurn == turn && $0.role == .dm }) {
                 if e.setup { setupOpen = true }
                 scrollTarget = e.id
-            } else if let p = RepaintRules.current(session.pictures(chapter: chapter, turn: turn)),
-                      let image = UIImage(contentsOfFile: session.imageURL(p).path) {
-                windows.show { PictureViewer(image: image) }
             } else {
-                windows.show { MemoriesView(session: session) }
+                let there = RepaintRules.current(session.pictures(chapter: chapter, turn: turn)) != nil
+                codexAt = .chapter(chapter, picture: there ? turn : nil)
             }
         case .look(let key):
             if let e = session.hostLooks.first(where: { $0.key == key }) { lookShown = e } else { windows.show { LookChecksView(session: session) } }
@@ -634,6 +639,12 @@ struct PlayView: View {
     }
 
     /// The one-time question about anonymous stats, at the end of a chapter, if this phone hasn't answered yet.
+    /// "Voice library" used to give new characters other voices, so whoever had chosen it is asked once.
+    private func askForVoiceMakerOnce() {
+        guard session.settings.characterEngine == .custom, VoiceMakerDownload.mayAskOnce else { return }
+        windows.withVoiceMaker { [weak session] in session?.platform.makeVoices() }
+    }
+
     private func askAboutStats() {
         guard !statsAsked, PhoneStats.model.consent == .notAsked else { return }
         statsAsked = true
@@ -697,7 +708,7 @@ private struct EntryView: View {
                 .equatable()
                 .tourSpot(.story, active: isLatest)
                 .passageMenu(passage, ask: { ask(passage) }, revise: revise, pictures: pictures(entry))
-            DMNoteLines(notes: entry.notes)
+            DMNoteLines(notes: entry.hostSees)
             if !(isLatest && session.streaming) {
                 TurnActionsMenu(ask: { ask(passage) }, copy: { UIPasteboard.general.string = passage }, revise: revise,
                                 pictures: pictures(entry),
@@ -736,7 +747,7 @@ private struct EntryView: View {
                              answer: { session.answerCall($0, by: call.player.id) }, goOn: { session.goOnWithCall() })
             }
             let options = session.options(for: entry)
-            if let c = session.party.choice, c.turn == entry.id {
+            if let c = session.choiceShownHere, c.turn == entry.id {
                 PartyChoiceCard(choice: c, me: session.choiceVoter,
                                 names: Dictionary(session.party.players.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }),
                                 busy: session.isBusy, canGoOn: true, face: { session.faceRecipe(player: $0) },

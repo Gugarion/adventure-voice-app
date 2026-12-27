@@ -39,6 +39,28 @@ final class LeakTests: XCTestCase {
         for marker in ["SECRETWORD", "HIDDENPLACE", "HIDDENTEXT"] { XCTAssertFalse(kit.contains(marker), marker) }
     }
 
+    /// A name's page reads its ties from the reader's own list: a private one shows from neither end, nor does a
+    /// status only one character learned, or a name the reader hasn't met.
+    func testTiesShowOnlyWhatTheReaderKnows() {
+        var w = world()
+        w.entries[2].links = [WorldLink(rel: .locatedIn, to: "cellar")]
+        func ties(_ viewer: WorldRules.Viewer) -> [NameTies.Known] { NameTies.known(WorldRules.view(w, for: viewer, openWorld: false)) }
+        for viewer in [WorldRules.Viewer.player(character: "mira"), .host(character: "mira", spoilers: []), .host(character: nil, spoilers: [])] {
+            let list = ties(viewer)
+            XCTAssertEqual(NameTies.groups(for: "mask", in: list).map(\.label), ["Enemies"], "\(viewer)")
+            XCTAssertEqual(NameTies.groups(for: "crown", in: list), [], "nor from the other end")
+            XCTAssertEqual(NameTies.groups(for: "bram", in: list).flatMap(\.names).map(\.id), ["mask"], "nothing about the cellar")
+            XCTAssertNil(NameTies.status(of: "mask", in: list))
+        }
+        let kit = ties(.player(character: "kit"))
+        XCTAssertEqual(NameTies.groups(for: "mask", in: kit).map(\.label), ["Serves", "Enemies"])
+        XCTAssertEqual(NameTies.groups(for: "crown", in: kit).flatMap(\.names).map(\.id), ["mask"])
+        XCTAssertEqual(NameTies.status(of: "mask", in: kit), "Dead")
+        // A joined phone reads the same from its cards.
+        let cards = NameTies.known(WorldWire.cards(w, for: .player(character: "mira"), openWorld: false))
+        XCTAssertEqual(NameTies.groups(for: "mask", in: cards).map(\.label), ["Enemies"])
+    }
+
     func testAnOpenWorldStillKeepsSecretsAndPrivateParts() throws {
         let t = try text(world(), .player(character: "mira"), open: true)
         for marker in ["SECRETWORD", "KITVERSION", "TRUENAME", "dead", "serves"] { XCTAssertFalse(t.contains(marker), marker) }
@@ -236,6 +258,12 @@ final class LeakTests: XCTestCase {
         XCTAssertEqual(TurnParser.spoken("[[options: kit]]\nA) Run\nB) Hide\n{bram} Hurry.\n[[ shot: wide | scene: a hall ]]", keys: ["mira"]), "{bram} Hurry.",
                        "what everyone sees after the options is read to everyone")
         XCTAssertEqual(TurnParser.spoken("Rain.\nA) Run\nB) Hide\nC) Wait", keys: []), "Rain.\nA) Run\nB) Hide\nC) Wait")
+        // Options for the whole table after one player's: read to everyone who sees them, and only to them.
+        let both = "Rain.\n[[options: kit]]\nA) KITRUN\nB) KITHIDE\nA) Swim\nB) Float\nC) Dive"
+        XCTAssertEqual(TurnParser.spoken(both, keys: ["mira"]), "Rain.\nA) Swim\nB) Float\nC) Dive")
+        XCTAssertEqual(TurnParser.spoken(both, keys: ["kit"]), "Rain.\n[[options: kit]]\nA) KITRUN\nB) KITHIDE")
+        XCTAssertEqual(TurnParser.parse(both).options(for: ["mira"]).map(\.text), ["Swim", "Float", "Dive"], "as on screen")
+        XCTAssertEqual(TurnParser.parse(both).options(for: ["kit"]).map(\.text), ["KITRUN", "KITHIDE"])
     }
 
     func testAUniversesOpenGuideHoldsNoHiddenLook() {
@@ -258,5 +286,70 @@ final class LeakTests: XCTestCase {
         // A player's character shared on purpose goes, whether or not the record calls it shown.
         let own = UniverseLibrary.exportGuide(guide, players: ["cellar"], readyMade: ["cellar"], pictures: [], hidden: hidden)
         XCTAssertTrue(own.guide.entries.contains { $0.key == "cellar" })
+    }
+    // MARK: Chapter pages
+
+    func testAChapterPageHoldsOnlyWhatThePlayersRead() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("leaks-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = StoryStore(root: folder.appendingPathComponent("Stories"))
+        var s = store.createStory(title: "The Mill Road", bible: """
+            # The Mill Road
+
+            Kit walks the road.
+
+            ## Chapter log
+            ### Chapter 1
+            - Kit leaves the mill.
+
+            ## DM Vault
+            ### Chapter 1
+            - VAULTWORD runs the mill.
+            """)
+        s.chapter = 2
+        store.save(s)
+        let turn = """
+            The mill burns. {mask}\u{201C}Run,\u{201D}{narrator} says the rider.
+
+            [[options: kit]]
+            A) KITONLY
+            B) Hide
+            C) Shout
+
+            A) Run
+            B) Hide
+            C) Shout
+
+            [[scene: SCENEWORD at the mill | cast: mask, CASTWORD | place: HIDDENPLACE]]
+            """
+        store.saveMessages([.table("Begin Chapter 1"), DMMessage(.dm, [.text(turn)]),
+                            .table("[[secret from Ana]] Kit does this in secret: SECRETMOVE"), DMMessage(.dm, [.text("The bridge holds.")]),
+                            .table("Go on."), DMMessage(.dm, [.text("PRIVATETURN, for one player.\n\nA) PRIVATEOPTION\nB) Hide\nC) Shout")]),
+                            .table("A) PRIVATEOPTION"), DMMessage(.dm, [.text("It is done.")])], for: s, chapter: 1)
+        var kit = PartyPlayer(name: "Ana", character: "Kit")
+        kit.inbox = [PrivateBeat(text: "PRIVATEBEAT")]
+        var party = Party()
+        party.players = [PartyPlayer(name: "Bo", character: "Bram"), kit]       // the host's Bram never learned the rider's true name
+        store.saveParty(party, for: s)
+        store.saveWorld(world(), for: s)
+        store.saveVisualGuide(VisualGuide(style: "", entries: [VisualEntry(key: "mask", kind: "character", name: "TRUENAME", look: "a scar")]), for: s)
+        for f in ["mill.jpg", "bridge.jpg", "private.jpg"] { try Data([1]).write(to: store.artDir(s).appendingPathComponent(f)) }
+        store.saveIllustrations([
+            Illustration(chapter: 1, turn: 0, scene: "SCENEWORD", cast: ["CASTWORD"], place: "HIDDENPLACE", file: "mill.jpg", backend: "test", chosen: true),
+            Illustration(chapter: 1, turn: 1, scene: "SCENEWORD", cast: [], place: nil, file: "bridge.jpg", backend: "test", chosen: true),
+            Illustration(chapter: 1, turn: 2, scene: "SCENEWORD", cast: [], place: nil, file: "private.jpg", backend: "test", chosen: true),
+        ], for: s)
+
+        let found = ChapterPages.fromFiles(1, of: s, store: store, maySee: { $0.turn != 2 })
+        let page = try XCTUnwrap(found.page)
+        XCTAssertEqual(page.scenes.map(\.file), ["mill.jpg", "bridge.jpg"])
+        XCTAssertEqual(page.scenes[1].words?.body, "The bridge holds.", "a secret move leaves no gap in the turns")
+        XCTAssertEqual(page.happened, ["Kit leaves the mill."])
+        XCTAssertEqual(page.choices, [])
+        XCTAssertTrue(try XCTUnwrap(page.scenes[0].words).body.hasPrefix("The mill burns."))
+        let all = String(describing: found) + page.scenes.compactMap(\.caption).joined()
+        for marker in ["SCENEWORD", "CASTWORD", "HIDDENPLACE", "KITONLY", "SECRETMOVE", "PRIVATEBEAT", "VAULTWORD", "PRIVATETURN", "PRIVATEOPTION", "private.jpg", "TRUENAME", "SECRETWORD"] {
+            XCTAssertFalse(all.contains(marker), "the page tells \(marker)")
+        }
     }
 }

@@ -11,6 +11,7 @@ extension GameSession {
     func illustrate(_ entry: Entry) {
         guard let turn = entry.dmTurn, let scene = entry.parsed?.scene else { return }
         let chapter = story.chapter
+        if settings.backendKind != .off, !allowsPicture(scene, turn: turn, chapter: chapter) { return }
         switch settings.backendKind {
         case .off:
             return
@@ -36,7 +37,7 @@ extension GameSession {
     /// The visual guide entries in view: the focus people, the rest of the cast in the DM's order (most important
     /// first), then the place.
     func sceneEntries(_ scene: SceneLine) -> [VisualEntry] {
-        let focus = SceneShotRules.focus(scene)
+        let focus = SceneShotRules.focus(scene, onPC: true)
         return (focus + scene.cast.filter { !focus.contains($0) } + [scene.place].compactMap { $0 })
             .compactMap { visualGuide.entry($0) }
             .filter { $0.kind != SharedDesignRules.kind }     // a design shows on the entries that use it
@@ -48,15 +49,24 @@ extension GameSession {
     func scenePrompt(_ scene: SceneLine, turn: Int, chapter: Int? = nil) -> ImagePrompt {
         let chapter = chapter ?? story.chapter
         let moment = StoryMoment(chapter: chapter, turn: turn)
-        let inView = sceneEntries(scene).map { e in (key: e.key, look: inViewLook(e, at: moment)) }
+        let entries = sceneEntries(scene)
+        var inView = entries.map { e in (key: e.key, look: inViewLook(e, at: moment)) }
+        // Adults are called adults and described as adults, whatever the scene line says (AdultLooks).
+        let people = zip(entries, inView).filter { $0.0.kind == "character" }.map { person($0.0, look: $0.1.look.look, at: moment) }
+        let told = AdultLooks.scene(scene.scene, people: people)
+        for i in inView.indices {
+            guard let p = people.first(where: { $0.key == inView[i].key }) else { continue }
+            inView[i].look.look = AdultLooks.look(p.look, facts: p.facts, calledChild: told.calledChildren.contains(p.key))
+        }
         // A stable seed per story keeps the web generator's look steady for a first picture. A repaint gets a
         // fresh one: only one earlier picture is kept now, so counting them would give the same seed every time.
         let storySeed = story.id.uuidString.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) % 900_000_000 }
         let repaint = !pictures(chapter: chapter, turn: turn).isEmpty
-        var prompt = ImagePrompt(scene: scene.scene, style: visualGuide.style,
+        var prompt = ImagePrompt(scene: told.text, style: visualGuide.style,
                                  looks: inView.map { ($0.look.name, $0.look.look) },
                                  references: [], seed: repaint ? Int.random(in: 1..<900_000_000) : storySeed + 1)
-        let focus = SceneShotRules.focus(scene)
+        let qwen = phoneSettings.backend is QwenEditBackend
+        let focus = SceneShotRules.focus(scene, onPC: qwen)
         prompt.shot = SceneShotRules.shot(scene.shot)
         let others = inView.filter { $0.key != scene.place && !focus.contains($0.key) }
         prompt.background = SceneShotRules.describesEveryone(scene) ? [] : others.map { $0.look.name }
@@ -64,39 +74,57 @@ extension GameSession {
         prompt.crowds = crowdLines(scene)
         // The PC's edit model gets each person's front view, not the whole sheet, which it painted two or three
         // times (SheetCropRules); the phone keeps whole sheets. A place's picture is never cut.
-        let qwen = phoneSettings.backend is QwenEditBackend
         func picture(_ e: (key: String, look: InViewLook)) -> CGImage? {
             guard let file = e.look.era.referenceImage, let image = ImageFiles.cgImage(at: store.imageURL(file, story: story)) else { return nil }
             return qwen && e.look.era.figureSheet ? ImageFiles.frontView(image) : image
         }
         // A wide shot that names one of the place's views is painted from that spot: the view is picture 1, the
-        // focus people after it (record §9, step 3c P1). Without one the place sheet goes last, as before.
-        var viewed: String? = nil
-        if prompt.shot == .wide, let key = scene.place, let place = visualGuide.entry(key),
+        // focus people after it (record §9, step 3c P1). Without one, or with too many people for
+        // it (SceneShotRules.mostInView), the place sheet goes last.
+        func show(_ image: CGImage, _ shown: [(key: String, look: InViewLook)]) {
+            prompt.references.append(image)
+            prompt.referenceShares.append(shown.count)
+            prompt.referenceLooks += shown.map { ($0.look.name, $0.look.look) }
+            prompt.referenceKeys += shown.map(\.key)
+        }
+        if SceneShotRules.usesView(SceneShotRules.shot(scene.shot), people: focus.count), let key = scene.place, let place = visualGuide.entry(key),
            let v = PlateRules.view(scene.view, of: place), let image = ImageFiles.cgImage(at: store.imageURL(v.file, story: story)),
            let look = inView.first(where: { $0.key == key }) {
-            prompt.references.append(image)
-            prompt.referenceLooks.append((look.look.name, look.look.look))
-            prompt.referenceKeys.append(key)
+            show(image, [look])
             prompt.fromView = true
-            viewed = key
         }
-        for e in inView where prompt.references.count < 3 && e.key != viewed && (focus.contains(e.key) || e.key == scene.place) {
-            guard let image = picture(e) else { continue }
-            prompt.references.append(image)
-            prompt.referenceLooks.append((e.look.name, e.look.look))
-            prompt.referenceKeys.append(e.key)
+        // The focus people, several to a picture when there are more than two (SceneShotRules.shares).
+        var fronts: [(entry: (key: String, look: InViewLook), image: CGImage)] = []
+        for e in inView where e.key != scene.place && focus.contains(e.key) {
+            if let image = picture(e) { fronts.append((entry: e, image: image)) }
         }
-        // A third person in focus is added on the PC in a second pass, when the scene gives them their own
-        // sentence; otherwise they are left to the scene's words as before.
-        if qwen, let key = SceneShotRules.third(scene), let e = inView.first(where: { $0.key == key }),
-           let parts = SceneShotRules.split(scene.scene, third: key), let image = picture(e) {
-            prompt.scene = parts.first + " " + SceneShotRules.roomForOneMore
-            prompt.background.removeAll { $0 == e.look.name }
-            prompt.secondPass = .init(reference: image, name: e.look.name, look: e.look.look, key: key, then: parts.then,
-                                       whole: scene.scene)
+        for n in SceneShotRules.shares(people: fronts.count) {
+            let these = fronts.prefix(n)
+            fronts.removeFirst(n)
+            guard let image = ImageFiles.sideBySide(these.map { $0.image }) else { continue }
+            show(image, these.map { $0.entry })
+        }
+        if !prompt.fromView, let e = inView.first(where: { $0.key == scene.place }), let image = picture(e) { show(image, [e]) }
+        let left = inView.filter { prompt.background.contains($0.look.name) }.map(\.key)
+        prompt.bystanders = prompt.shot == .closeUp ? [] : people.filter { left.contains($0.key) }.compactMap {
+            AdultLooks.bystander($0, words: told.words[$0.key], calledChild: told.calledChildren.contains($0.key))
         }
         return prompt
+    }
+
+    /// Whether this scene may have a picture at all (IntimateSceneRules); when not, a notice says there's none.
+    private func allowsPicture(_ scene: SceneLine, turn: Int, chapter: Int) -> Bool {
+        let moment = StoryMoment(chapter: chapter, turn: turn)
+        let people = sceneEntries(scene).filter { $0.kind == "character" }.map { person($0, look: inViewLook($0, at: moment).look, at: moment) }
+        let named = (scene.focus + scene.cast).map { visualGuide.entry($0)?.key ?? $0 }
+        if IntimateSceneRules.allowsPicture(scene.scene, people: people, named: named, place: scene.place) { return true }
+        notice = "This scene gets no picture."
+        return false
+    }
+
+    /// What the story knows of a character, for AdultLooks.
+    private func person(_ e: VisualEntry, look: String, at m: StoryMoment?) -> AdultLooks.Person {
+        visualGuide.person(e, look: look, at: m)
     }
 
     /// Unnamed members of a kind may be in a scene whenever the scene names the kind: each is painted different
@@ -137,14 +165,16 @@ extension GameSession {
         let anchor = PlateRules.sceneReference(e.referenceImage, of: e).flatMap { ImageFiles.cgImage(at: store.imageURL($0, story: story)) }
         var p = ImagePrompt(scene: e.name, style: visualGuide.style, looks: [], references: [], seed: 0,
                             kind: figure ? .characterSheet : .placeSheet)
-        let r = visualGuide.resolved(e, at: layer.start)
+        let r = visualGuide.resolved(e, at: layer.start, without: ["weight"])
         switch layer.paint {
         case .onTop: return nil
         case .replace:
             p.layerSheet = .form
             p.looks = [(e.name, r.look)]
         case .swap:
-            p.layerSheet = .swap(LayerSheetRules.changes(layer.sets ?? [:]))
+            let changes = LayerSheetRules.changes(layer.sets ?? [:])
+            guard !changes.isEmpty else { return nil }
+            p.layerSheet = .swap(changes)
             p.looks = [(e.name, visualGuide.pictureLook(e, at: layer.start, world: world))]
             p.references = anchor.map { [$0] } ?? []
         case .restated:
@@ -158,11 +188,10 @@ extension GameSession {
     /// Paints a change's own sheet.
     func queueLayerSheet(_ key: String, layer: String) {
         guard !artJobs.contains(where: { $0.key == key && $0.layer == layer && $0.promptID == nil }) else { return }
+        forgetFailedSheet(key, layer: layer)
         var job = PendingArt(key: key)
         job.layer = layer
-        let at = artJobs.firstIndex { $0.key == nil && $0.promptID == nil && artTasks[$0.id] == nil } ?? artJobs.endIndex
-        artJobs.insert(job, at: at)
-        artChanged()
+        insertBeforeScenes(job)
     }
 
     /// Keeps a change's sheet on its layer, replacing (and deleting) the one it had.
@@ -187,13 +216,16 @@ extension GameSession {
     }
 
     func queueSheet(_ key: String) {
-        guard !artJobs.contains(where: { $0.key == key && $0.promptID == nil && $0.draft != true && $0.plate == nil }) else { return }
+        guard !artJobs.contains(where: { $0.key == key && $0.layer == nil && $0.promptID == nil && $0.draft != true && $0.plate == nil })
+        else { return }
+        forgetFailedSheet(key, layer: nil)
         insertBeforeScenes(PendingArt(key: key, look: visualGuide.entry(key)?.look))
     }
 
     /// A plate for an entry (Core/PlateRules.swift). Plates are PC work: the caller asks only on the PC.
     func queuePlate(_ key: String, role: Plate.Role) {
         guard !artJobs.contains(where: { $0.key == key && $0.plate == role && $0.promptID == nil }) else { return }
+        if role == .turnaround { forgetFailedSheet(key, layer: nil) }       // it's the creature's sheet
         var job = PendingArt(key: key, look: visualGuide.entry(key)?.look)
         job.plate = role
         insertBeforeScenes(job)
@@ -250,16 +282,18 @@ extension GameSession {
     }
 
     func pumpArt() {
+        guard phoneSettings.backend != nil else { return }      // nothing paints: the jobs wait, instead of starting over and over
         let limit = onPC ? 8 : 1                     // the web generator gets one at a time
         // A draft isn't used until kept; a plate isn't a scene's reference, except a creature's turnaround (its sheet).
         let sheetKeys = Set(artJobs.filter { $0.draft != true && ($0.plate == nil || $0.plate == .turnaround) }.compactMap(\.key))
         for job in artJobs where artTasks[job.id] == nil && !stalled.contains(job.id) {
             guard artTasks.count < limit else { return }
-            // A scene that hasn't gone yet waits for the sheets it will use: its focus people's (a third one's on
-            // the PC) and its place's.
-            let third = phoneSettings.backend is QwenEditBackend ? SceneShotRules.third(job.sceneLine) : nil
+            // The painter and the check don't fit on the PC's graphics card together.
+            if !sheetsBeingChecked.isEmpty, job.promptID == nil, onPC { continue }
+            // A scene that hasn't gone yet waits for the sheets it will use: its focus people's and its place's.
+            let focus = SceneShotRules.focus(job.sceneLine, onPC: phoneSettings.backend is QwenEditBackend)
             if job.key == nil, job.world == nil, job.promptID == nil,
-               !sheetKeys.isDisjoint(with: SceneShotRules.focus(job.sceneLine) + [third, job.place].compactMap { $0 }) { continue }
+               !sheetKeys.isDisjoint(with: focus + [job.place].compactMap { $0 }) { continue }
             let id = job.id
             artTasks[id] = Task { [weak self] in
                 await self?.runArt(job)
@@ -269,21 +303,29 @@ extension GameSession {
         }
     }
 
-    func runArt(_ job: PendingArt) async {
+    func runArt(_ asked: PendingArt) async {
         guard let backend = phoneSettings.backend else { return }
+        let job = asked.promptID == nil ? notePaintedFrom(asked) : asked
+        // Only the PC edits a sheet set aside for its background, and only while the sheet's words are the same.
+        if job.repaints == nil || !(backend is QwenEditBackend) { rejectedSheets[job.id] = nil }
         // Asked for before the phone stopped painting: let go quietly, like a picture the PC lost.
         if backend is PhonePainter, phoneHoldsPictures { finishArt(job.id); return }
+        // Checked again: a repaint, one from before the rule, or one the PC already has.
+        if job.key == nil, job.world == nil, !allowsPicture(job.sceneLine, turn: job.turn ?? 0, chapter: job.chapter ?? story.chapter) {
+            cancelArt(job)
+            return
+        }
         do {
             if let promptID = job.promptID {
                 // Sent to the PC earlier: collect it.
                 if let image = try await collect(promptID, tag: job.tag) {
-                    if await repaintedForWriting(image, job: job) { return }
+                    if await setAside(image, job: job, by: "PC") { return }
                     attach(image, to: job, by: "PC")
                     mirror(image, job: job, prompt: nil, backend: backend, by: "PC")
                     // A new sheet to compare says so itself (keepDraft).
                     if Date().timeIntervalSince(job.created) > 120, job.draft != true {
                         let link = PictureNotice.link(world: job.world, key: job.key, chapter: job.chapter, turn: job.turn)
-                        let name = job.world.flatMap { world.entry($0)?.name } ?? job.key.flatMap { visualGuide.entry($0)?.name }
+                        let name = job.world.flatMap { world.entry($0)?.name } ?? job.key.flatMap { sheetName($0) }
                         tell(PictureNotice.lateFromPC(link, name: name), opens: link)
                     }
                 } else {
@@ -294,7 +336,14 @@ extension GameSession {
             var prompt: ImagePrompt
             if let entryID = job.world {
                 guard let e = world.entry(entryID) else { finishArt(job.id); return }
+                guard allowsLorePicture(e) else { finishArt(job.id); return }
                 prompt = lorePrompt(e)
+            } else if let key = job.key, let rejected = rejectedSheets[job.id] {
+                guard canMakeSheets, let e = visualGuide.entry(key),
+                      job.layer == nil || e.layers?.contains(where: { $0.id == job.layer }) == true else { finishArt(job.id); return }
+                prompt = ImagePrompt(scene: e.name, style: visualGuide.style, looks: [], references: [rejected], seed: 0, kind: .characterSheet)
+                prompt.words = PictureCheckRules.mendPrompt
+                prompt.size = SheetFixRules.size(width: rejected.width, height: rejected.height, pixels: 1280 * 832)
             } else if let key = job.key, job.fix != nil {
                 guard canMakeSheets, let e = visualGuide.entry(key), let fix = fixPrompt(job, entry: e) else { finishArt(job.id); return }
                 prompt = fix
@@ -319,7 +368,7 @@ extension GameSession {
                 let photo = e.kind == "character" ? characterPhoto(e) : nil
                 let kind = photo == nil ? visualGuide.kind(of: e) : nil
                 let figure = e.kind == "character" || e.kind == KindRules.kind
-                prompt = ImagePrompt(scene: e.name, style: visualGuide.style, looks: [(e.name, visualGuide.pictureLook(e, world: world))],
+                prompt = ImagePrompt(scene: e.name, style: visualGuide.style, looks: [(e.name, visualGuide.pictureLook(e, world: world, ownSheet: true, fromPhoto: photo != nil))],
                                      references: photo.map { [$0] } ?? [], seed: 0,
                                      kind: figure ? .characterSheet : .placeSheet)
                 if let k = kind {
@@ -338,16 +387,22 @@ extension GameSession {
             } else {
                 prompt = scenePrompt(job.sceneLine, turn: job.turn ?? 0, chapter: job.chapter)
             }
+            if prompt.kind == .characterSheet, let key = job.key, let e = visualGuide.entry(key), e.kind == "character", let l = prompt.looks.first {
+                let start = e.layers?.first { $0.id == job.layer }?.start ?? e.firstMet ?? StoryMoment(chapter: 1)
+                let who = person(e, look: l.look, at: start)
+                prompt.facts = who.facts
+                if !AdultLooks.isKnownAdult(who) { prompt.keepBodyPlain() }
+            }
             prompt.jobTag = job.tag
-            // Painted again for writing: a new seed (the PC picks its own each time; the phone uses this one).
-            if let n = job.textRepaints, n > 0 { prompt.seed = prompt.seed &+ n &* 104_729 }
+            // Painted again after a failed check: a new seed (the PC picks its own each time; the phone uses this one).
+            if let n = job.repaints, n > 0 { prompt.seed = prompt.seed &+ n &* 104_729 }
             let jobID = job.id
             prompt.onQueued = { [weak self] promptID in
                 Task { @MainActor in self?.sentToPC(jobID, promptID: promptID) }
             }
             let fallback = job.key == nil       // the web generator can't draw from a picture
             let (image, by) = try await draw(prompt, with: backend, fallback: fallback)
-            if await repaintedForWriting(image, job: job) { return }
+            if await setAside(image, job: job, by: by) { return }
             attach(image, to: job, by: by)
             mirror(image, job: job, prompt: prompt, backend: backend, by: by)
         } catch {
@@ -425,6 +480,7 @@ extension GameSession {
 
     func finishArt(_ id: UUID) {
         artJobs.removeAll { $0.id == id }
+        rejectedSheets[id] = nil
         stalled.remove(id)
         artChanged()
     }
@@ -565,23 +621,102 @@ extension GameSession {
 
     var paintingStyle: String { visualGuide.style.isEmpty ? ImagePrompt.defaultStyle : visualGuide.style }
 
-    /// Sheets and plates are read for writing; one with writing in it is painted again with a new seed, twice at
-    /// most (TextCheckRules). True when this picture was set aside: the job went back in the queue, or a plate
-    /// that kept its writing was dropped.
-    func repaintedForWriting(_ image: CGImage, job: PendingArt) async -> Bool {
-        guard job.key != nil, job.fix == nil, job.draft != true else { return false }
-        let done = job.textRepaints ?? 0
-        let outcome = TextCheckRules.outcome(writing: await TextCheck.hasWriting(image), done: done, plate: job.plate != nil)
-        guard outcome != .keep, artJobs.contains(where: { $0.id == job.id }) else { return false }
-        finishArt(job.id)
-        if outcome == .repaint {
-            var again = PendingArt(key: job.key, look: job.look)
-            again.layer = job.layer
-            again.plate = job.plate
-            again.textRepaints = done + 1
-            insertBeforeScenes(again)
+    /// Sheets and plates are checked before they're used (PictureCheckRules): one that fails gets two more tries at
+    /// most, each checked the same way. True when this picture was set aside: the job starts over, a plate was
+    /// dropped, a sheet was given up, or the job was cancelled during the check.
+    func setAside(_ image: CGImage, job: PendingArt, by painter: String) async -> Bool {
+        guard let key = job.key, job.fix == nil, job.draft != true else { return false }
+        let writing = await TextCheck.hasWriting(image)
+        let uneven = checksBackground(job, by: painter)
+            ? await Task.detached(priority: .utility) { PictureCheckRules.hasUnevenBackground(image) }.value
+            : false
+        guard let now = artJobs.first(where: { $0.id == job.id }) else { return true }
+        let first = rejectedSheets[job.id]
+        // Only a sheet that would be kept is looked at for faults, and not the last try, which stays either way: the
+        // check takes the PC's graphics card for a while.
+        let faulty = (now.repaints ?? 0) < PictureCheckRules.repaints && sheetFate(now, writing: writing, uneven: uneven, mended: first != nil) == .keep
+            ? await hasFaults(job, by: painter) : false
+        guard let i = artJobs.firstIndex(where: { $0.id == job.id }) else { return true }
+        switch sheetFate(artJobs[i], writing: writing, uneven: uneven, faulty: faulty, mended: first != nil) {
+        case .keep:
+            return false
+        case .again(let next):
+            replaceJob(at: i, with: next)
+        case .edit(let next):
+            // Always the first sheet that was set aside, so one edit isn't made on top of another.
+            rejectedSheets[next.id] = first ?? image
+            replaceJob(at: i, with: next)
+        case .drop:
+            finishArt(job.id)
+        case .giveUp:
+            noteFailedSheet(key, layer: job.layer)
+            if let notice = failedSheetNotice(key, layer: job.layer) { tell(notice, opens: .look(key)) }
+            finishArt(job.id)
         }
         return true
+    }
+
+    /// In its own place in the queue, so a scene waiting for this sheet keeps waiting.
+    private func replaceJob(at i: Int, with next: PendingArt) {
+        rejectedSheets[artJobs[i].id] = nil
+        stalled.remove(artJobs[i].id)
+        artJobs[i] = next
+        artChanged()
+    }
+
+    /// The background is checked on what the PC paints on a plain one: characters' sheets and creatures' turnarounds.
+    /// A change edited from a scene the host picked as the look's picture keeps that scene's background.
+    private func checksBackground(_ job: PendingArt, by painter: String) -> Bool {
+        phoneSettings.checkSheets && isFigureSheet(job, by: painter)
+    }
+
+    /// Has the PC's vision model look at the sheet, when that's switched on. A sheet it couldn't look at passes.
+    private func hasFaults(_ job: PendingArt, by painter: String) async -> Bool {
+        guard phoneSettings.checkFaults, isFigureSheet(job, by: painter), let e = job.key.flatMap({ visualGuide.entry($0) }) else { return false }
+        let layer = e.layers?.first { $0.id == job.layer }
+        // Someone turned into something else isn't held to the words for who they were.
+        let look = visualGuide.resolved(e, at: layer?.start).look
+        let wants = layer?.paint == .replace ? [:]
+            : SheetCheckRules.wants(look: visualGuide.pictureLook(e, at: layer?.start, world: world),
+                                    facts: person(e, look: look, at: layer?.start ?? e.firstMet).facts)
+        sheetsBeingChecked.insert(job.id)
+        defer {
+            sheetsBeingChecked.remove(job.id)
+            if sheetsBeingChecked.isEmpty { pumpArt() }
+        }
+        // Switched off or cancelled meanwhile, nobody waits for the answer and nothing is done with it.
+        let id = job.id
+        let wanted: @MainActor () -> Bool = { [weak self] in
+            guard let self else { return false }
+            return self.phoneSettings.checkFaults && self.artJobs.contains { $0.id == id }
+        }
+        let found = await PCHelper.checkSheet(tag: job.tag, wants: wants, near: phoneSettings.comfyBaseURL, wanted: wanted)
+        return wanted() && found?.isEmpty == false
+    }
+
+    private func isFigureSheet(_ job: PendingArt, by painter: String) -> Bool {
+        guard painter == "PC", let e = job.key.flatMap({ visualGuide.entry($0) }) else { return false }
+        let kind = e.kind
+        if e.sheet != true, e.layers?.first(where: { $0.id == job.layer })?.paint == .swap { return false }
+        return (kind == "character" || kind == KindRules.kind) && (job.plate == nil || job.plate == .turnaround)
+    }
+
+    /// A sheet that failed the check, as long as the check applies: the PC paints, and it's switched on.
+    func sheetFailed(_ key: String, layer: String? = nil) -> Bool {
+        canMakeSheets && onPC && phoneSettings.checkSheets && failedSheet(key, layer: layer) != nil
+    }
+
+    /// What a look's row says when its own sheet failed the check, or the sheet of one of its changes.
+    func failedSheetNote(_ e: VisualEntry) -> String? {
+        if sheetFailed(e.key) { return "Its sheet didn't come out right" }
+        return e.layers?.first { $0.secret != true && sheetFailed(e.key, layer: $0.id) }
+            .map { "Its sheet for \($0.label) didn't come out right" }
+    }
+
+    /// The host asks for a failed sheet once more, checked like the first time.
+    func paintAgain(_ key: String, layer: String? = nil) {
+        guard canMakeSheets else { return }
+        if let layer { queueLayerSheet(key, layer: layer) } else { makeSheet(for: key) }
     }
 
     /// Saves a plate on its entry, in place of the one it had in that role (deleted). A people's line-up becomes
@@ -622,6 +757,14 @@ extension GameSession {
             if visualGuide.entries[i].look == look { staleSheets.remove(key) }
         }
         store.saveVisualGuide(visualGuide, for: story)
+        if role == .turnaround { repaintChanges(of: key) }
+    }
+
+    /// The anchor's sheet is a new picture: the changes whose sheets were edited from the old one are painted again.
+    /// Each keeps its old sheet until its new one is there (keepLayerSheet).
+    func repaintChanges(of key: String) {
+        guard canMakeSheets, phoneSettings.autoSheets, let e = visualGuide.entry(key) else { return }
+        for id in LayerSheetRules.followTheAnchor(e.layers ?? [], now: storyNow) { queueLayerSheet(key, layer: id) }
     }
 
     /// Characters without a reference picture get a sheet, once, when the PC draws the pictures.
@@ -631,14 +774,15 @@ extension GameSession {
         guard canMakeSheets, phoneSettings.autoSheets else { return }
         let figures = visualGuide.entries.filter { $0.kind == "character" || $0.kind == KindRules.kind }
         for key in figures.map(\.key) {
-            guard let e = visualGuide.entry(key), !sheetsTried.contains(key) else { continue }
+            guard let e = visualGuide.entry(key), !sheetsTried.contains(key), !sheetFailed(key) else { continue }
             // On the PC a people gets its line-up when it has none painted from its look now, unless the host
             // picked its picture (a "kind-" file). A creature's turnaround is its sheet: painted like one, when it
-            // has none or its look changed (a sheet the host already has is kept).
+            // has none (a line-up from when it was filed as a people isn't one) or its look changed (a sheet the
+            // host already has is kept).
             if paintsPlates, e.kind == KindRules.kind, let role = PlateRules.autoRole(for: e, guide: visualGuide.entries, world: world) {
                 let wanted = role == .lineup
                     ? PlateRules.usable(.lineup, of: e) == nil && !(e.referenceImage?.hasPrefix(Self.kindPicturePrefix) ?? false)
-                    : e.referenceImage == nil || staleSheets.contains(key)
+                    : PlateRules.sceneReference(e.referenceImage, of: e) == nil || staleSheets.contains(key)
                 guard wanted else { continue }
                 sheetsTried.insert(key)
                 queuePlate(key, role: role)
@@ -662,6 +806,8 @@ extension GameSession {
         for e in visualGuide.entries where e.referenceImage != nil || e.kind == "character" {
             for l in e.layers ?? [] where l.sheet == nil && l.paint != .onTop && l.secret != true && !sheetsTried.contains(e.key + "#" + l.id) {
                 if l.paint != .replace, e.referenceImage == nil { continue }
+                if l.paint == .swap, LayerSheetRules.changes(l.sets ?? [:]).isEmpty { continue }      // only a weight
+                if sheetFailed(e.key, layer: l.id) { continue }
                 sheetsTried.insert(e.key + "#" + l.id)
                 queueLayerSheet(e.key, layer: l.id)
             }
@@ -681,6 +827,7 @@ extension GameSession {
         visualGuide.entries[i].sheet = true
         if visualGuide.entries[i].look == look { staleSheets.remove(key) }
         store.saveVisualGuide(visualGuide, for: story)
+        repaintChanges(of: key)
     }
 
     /// Called when Apple's Image Playground sheet hands back a picture.
@@ -709,10 +856,6 @@ extension GameSession {
         addScenePicture(Illustration(chapter: chapter, turn: turn, scene: scene.scene, cast: scene.cast,
                                      place: scene.place, shot: scene.shot, focus: scene.focus, view: scene.view,
                                      file: file, backend: backend), redraw: redraw)
-    }
-
-    func pictures(chapter: Int, turn: Int) -> [Illustration] {
-        illustrations.filter { $0.chapter == chapter && $0.turn == turn }
     }
 
     /// Makes a picture the reference for a character, place or vehicle, so later scenes match it.

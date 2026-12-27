@@ -137,13 +137,16 @@ extension GameSession {
         let name = visualGuide.entries[i].name
         let lookChanged = !look.isEmpty && look != visualGuide.entries[i].look
         if lookChanged {
-            visualGuide.entries[i].look = look
+            let old = visualGuide.entries[i]
+            visualGuide.entries[i].setAnchor(look)
+            _ = visualGuide.entries[i].settleBody(after: old, clock: visualGuide.clock)
             addHostNote("The host fixed \(name)'s look: \(look). It's saved: don't send it again with save_looks.")
         }
         sheetDrafts[key] = nil
         saveSheetDrafts()
         store.saveVisualGuide(visualGuide, for: story)
         if lookChanged { repaintMembers(of: key) }   // members are painted from the kind's look, not its sheet
+        repaintChanges(of: key)
         offerRedraw(key: key)
     }
 

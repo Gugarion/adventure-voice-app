@@ -20,6 +20,7 @@ final class LayoutGalleryUITests: XCTestCase {
     func testPictures() throws { try check("pictures") }
     func testTalk() throws { try check("talk") }
     func testVote() throws { try check("vote") }
+    func testVoteHidden() throws { try check("voteHidden") }
     func testSummary() throws { try check("summary") }
     func testMoments() throws { try check("moments") }
     func testLobby() throws { try check("lobby") }
@@ -33,6 +34,12 @@ final class LayoutGalleryUITests: XCTestCase {
     func testSheetFix() throws { try check("sheetFix") }
     func testNamePage() throws { try check("namePage") }
     func testNamePageGuest() throws { try check("namePageGuest") }
+    func testBodyFacts() throws { try check("bodyFacts") }
+    func testBodyFactEdit() throws { try check("bodyFactEdit") }
+    func testBodyHeight() throws { try check("bodyHeight") }
+    func testBodyWeight() throws { try check("bodyWeight") }
+    func testBodySuggestions() throws { try check("bodySuggestions") }
+    func testGroupPage() throws { try check("groupPage") }
     func testPlaceViews() throws { try check("placeViews") }
     func testTableRules() throws { try check("tableRules") }
     func testTableRulesGuest() throws { try check("tableRulesGuest") }
@@ -40,15 +47,32 @@ final class LayoutGalleryUITests: XCTestCase {
     func testCodex() throws { try check("codex") }
     func testCodexGuest() throws { try check("codexGuest") }
     func testStorySoFar() throws { try check("storySoFar") }
+    func testChapterPage() throws { try check("chapterPage") }
+    func testChapterPageThin() throws { try check("chapterPageThin") }
+    func testChapterPageNoPictures() throws { try check("chapterPageNoPictures") }
+    func testChapterPageGuest() throws { try check("chapterPageGuest") }
+    func testChapterNotHere() throws { try check("chapterNotHere") }
+    func testCodexGuestOlderHost() throws { try check("codexGuestOlderHost") }
+    func testChapterPicture() throws { try check("chapterPicture") }
+    func testChapterEnd() throws { try check("chapterEnd") }
+    func testChapterEndSolo() throws { try check("chapterEndSolo") }
     func testPrivacy() throws { try check("privacy") }
     func testStatsQuestion() throws { try check("statsQuestion") }
     func testSharedScreen() throws { try check("sharedScreen") }
+    func testVoices() throws { try check("voices") }
+    func testVoiceWaiting() throws { try check("voiceWaiting") }
     func testThemes() throws { try check("themes") }
     func testThemeEditor() throws { try check("themeEditor") }
     func testStoryTheme() throws { try check("storyTheme") }
     func testHome() throws { try check("home") }
     func testHomeFirst() throws { try check("homeFirst") }
     func testHomeAll() throws { try check("homeAll") }
+    func testUniversePage() throws { try check("universePage") }
+    func testUniverseSeed() throws { try check("universeSeed") }
+    func testUniverses() throws { try check("universes") }
+    func testUniversesNone() throws { try check("universesNone") }
+    func testUniversePagePlain() throws { try check("universePagePlain") }
+    func testUniversePageNew() throws { try check("universePageNew") }
     func testHomeInParchment() throws { try check("home", theme: "parchment") }
     func testTours() throws { try check("tours") }
     func testWelcome() throws { try check("welcome") }
@@ -124,12 +148,12 @@ final class LayoutGalleryUITests: XCTestCase {
             let short = size.replacingOccurrences(of: "UICTContentSizeCategory", with: "") + (theme.map { "-" + $0 } ?? "")
             if pictures(app).firstMatch.exists {
                 Thread.sleep(forTimeInterval: 1)                // a picture's pixels arrive just after its place does
-            } else if screen == "placeViews" || screen == "home" {
+            } else if screen == "placeViews" || screen == "home" || screen == "universePage" {
                 XCTFail("\(screen) at \(short): no pictures found, so the picture check would check nothing")
             }
             if screen.hasPrefix("play") { checkJump(app, where: "\(screen) at \(short)") }
             var last: Data?, named = false, ended = false
-            for page in 1...(screen.hasPrefix("home") || screen == "settings" ? 12 : 6) {     // these run down the page at the largest sizes
+            for page in 1...(screen.hasPrefix("home") || screen.hasPrefix("universePage") || screen == "universes" || screen == "universeSeed" || screen == "settings" ? 12 : 6) {     // these run down the page at the largest sizes
                 let shot = XCUIScreen.main.screenshot()
                 let png = shot.pngRepresentation
                 if png == last { ended = true; break }          // scrolled to the end
@@ -209,6 +233,12 @@ final class LayoutGalleryUITests: XCTestCase {
     /// button of its own, whose frame can be rounded a point off the outer one.
     private func holds(_ outer: CGRect, _ inner: CGRect) -> Bool { outer.insetBy(dx: -1.5, dy: -1.5).contains(inner) }
 
+    /// A button with one line of words and a picture (a finished chapter's card on Home): the line is reported as big as
+    /// the whole button, so its real place isn't known, and the picture inside isn't covering it.
+    private func isWholeButton(_ text: CGRect, around picture: CGRect, _ app: XCUIApplication) -> Bool {
+        holds(text, picture) && app.buttons.allElementsBoundByIndex.contains { $0.exists && holds($0.frame, text) && holds(text, $0.frame) }
+    }
+
     /// No picture (StoredImage, found by its identifier) covers any text or runs off the side of the screen.
     private func checkPictures(_ app: XCUIApplication, where place: String) {
         let screen = app.windows.firstMatch.frame
@@ -222,14 +252,14 @@ final class LayoutGalleryUITests: XCTestCase {
             .filter { !$0.1.isNull && !$0.1.isEmpty && $0.1.intersects(screen) }
         guard !pictures.isEmpty else { return }
         let texts = app.staticTexts.allElementsBoundByIndex.filter(\.exists)
-            .map { ($0.label, $0.frame) }.filter { !$0.1.isEmpty && $0.1.intersects(screen) }
+            .map { ($0.label, $0.frame, $0.identifier == "pictureCard") }.filter { !$0.1.isEmpty && $0.1.intersects(screen) }
         for (picture, p) in pictures {
             if p.minX < screen.minX - 1 || (p.maxX > screen.maxX + 1 && !goesOn(p, in: rows)) {
                 XCTFail("\(place): picture \"\(picture)\" \(box(p)) runs off the screen")
             }
-            for (text, t) in texts {
+            for (text, t, isCard) in texts where !(isCard && holds(t, p)) {
                 let overlap = p.intersection(t)
-                if !overlap.isNull, overlap.width > 2, overlap.height > 2 {
+                if !overlap.isNull, overlap.width > 2, overlap.height > 2, !isWholeButton(t, around: p, app) {
                     XCTFail("\(place): picture \"\(picture)\" \(box(p)) covers \"\(text.prefix(40))\" \(box(t))")
                 }
             }
@@ -247,7 +277,7 @@ final class LayoutGalleryUITests: XCTestCase {
         rows.contains { $0.minY - 1 <= f.minY && f.maxY <= $0.maxY + 1 && f.minX > $0.minX + 100 }
     }
 
-    /// Where Home's New story and Join friends begin: what scrolled under them is out of sight.
+    /// Where the buttons that stay at the bottom of Home or a universe's page begin: what scrolled under them is out of sight.
     private func homeFloor(_ app: XCUIApplication, _ screen: CGRect) -> CGFloat {
         let bar = app.descendants(matching: .any)["homeBar"].firstMatch
         return bar.exists ? bar.frame.minY : screen.maxY
@@ -276,7 +306,7 @@ final class LayoutGalleryUITests: XCTestCase {
             : stage.exists && typeBox.exists ? typeBox.frame.minY - 16 : screen.maxY
         let rows = sidewaysRows(app)
         let homeFloor = self.homeFloor(app, screen)
-        let atBottom = Set(["New story", "Join friends"])
+        let atBottom = Set(["New story", "Join friends", "Start a story here", "Make a universe"])
         let barButtons = Set(barFrames.map { "\($0)" })
         let shown = app.buttons.allElementsBoundByIndex.compactMap { b -> (String, CGRect)? in
             guard b.exists else { return nil }

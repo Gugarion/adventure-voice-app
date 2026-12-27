@@ -111,6 +111,16 @@ struct WorldEntry: Codable, Identifiable, Hashable {
     var isRetired: Bool { status == .retired }
 }
 
+extension WorldEntry.Kind {
+    /// Groups and places: what they fly, wear or are built in shows on everyone and everything that's part of them.
+    var givesDesigns: Bool {
+        switch self {
+        case .land, .realm, .house, .faction, .settlement, .place, .people: true
+        default: false
+        }
+    }
+}
+
 /// A named link from one entry to another.
 struct WorldLink: Codable, Hashable {
     var rel: Relation

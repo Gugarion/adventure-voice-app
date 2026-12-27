@@ -46,6 +46,20 @@ final class PlayerOptionsTests: XCTestCase {
         XCTAssertEqual(t.options(for: ["mira"]).count, 3)              // shared options for everyone
     }
 
+    /// A set for everyone after one player's block: read as one list, the table would see that player's options as text.
+    func testSharedOptionsAfterABlockAreNotThatPlayers() {
+        let text = "Go.\n[[options: mira]]\nA) Cut the rope\nB) Hide\n\nA) Run\nB) Wait\nC) Shout"
+        let t = TurnParser.parse(text)
+        XCTAssertEqual(t.body, "Go.")
+        XCTAssertEqual(t.options(for: ["mira"]).map(\.text), ["Cut the rope", "Hide"])
+        XCTAssertEqual(t.options(for: ["edric"]).map(\.text), ["Run", "Wait", "Shout"])
+        XCTAssertEqual(ApplyNow.withoutChoices(text).trimmingCharacters(in: .whitespacesAndNewlines), "Go.")
+        // The next block starts afresh.
+        let two = TurnParser.parse("Go.\n[[options: mira]]\nA) Cut\nB) Hide\n[[options: edric]]\nA) Run\nB) Wait")
+        XCTAssertEqual(two.playerOptions.map(\.key), ["mira", "edric"])
+        XCTAssertTrue(two.options.isEmpty)
+    }
+
     func testBrokenBlockIsShownAsText() {
         let t = TurnParser.parse("Go.\n[[options: mira]]\nB) Only one")
         XCTAssertTrue(t.playerOptions.isEmpty)

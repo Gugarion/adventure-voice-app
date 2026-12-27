@@ -61,6 +61,11 @@ final class AppSettings: ObservableObject {
     @Published var comfyPreset: ComfyPreset { didSet { d.set(comfyPreset.rawValue, forKey: "comfyPreset") } }
     /// Draw characters' reference sheets on the PC by themselves, once each.
     @Published var autoSheets: Bool { didSet { d.set(autoSheets, forKey: "autoSheets") } }
+    /// Paint a character sheet from the PC again when its background isn't plain (PictureCheckRules).
+    @Published var checkSheets: Bool { didSet { d.set(checkSheets, forKey: "checkSheets") } }
+    /// Have a vision model on the PC look at each new character sheet for faults (SheetCheckRules). Off until the player
+    /// turns it on: it takes about a minute a sheet, and a model they have to install.
+    @Published var checkFaults: Bool { didSet { d.set(checkFaults, forKey: "checkFaults") } }
     /// When the PC can't be reached, draw with the free web generator instead of skipping the picture.
     @Published var comfyFallbackWeb: Bool { didSet { d.set(comfyFallbackWeb, forKey: "comfyFallbackWeb") } }
     /// Where anonymous stats are sent once the player chose to share them (Settings > Privacy). Empty, the default:
@@ -88,7 +93,7 @@ final class AppSettings: ObservableObject {
         askModel = d.string(forKey: "askModel") ?? "claude-haiku-5-5"
         voiceID = d.string(forKey: "voiceID") ?? (Narrator.bestDefaultVoice()?.identifier ?? "")
         speechRate = d.object(forKey: "speechRate") as? Double ?? Double(AVSpeechUtteranceDefaultSpeechRate)
-        narratorProfile = d.data(forKey: "narratorProfile").flatMap { try? JSONDecoder().decode(VoiceProfile.self, from: $0) }
+        narratorProfile = Self.savedNarrator
             ?? (fresh ? VoiceProfile(engine: .apple, voice: d.string(forKey: "voiceID") ?? (Narrator.bestDefaultVoice()?.identifier ?? ""))
                       : VoiceProfile(engine: .kokoro, voice: VoiceCatalog.defaultVoice(for: .kokoro)))
         characterEngine = TTSEngine(rawValue: d.string(forKey: "characterEngine") ?? "") ?? (fresh ? .apple : .kokoro)
@@ -109,6 +114,8 @@ final class AppSettings: ObservableObject {
         comfyWorkflow = d.string(forKey: "comfyWorkflow") ?? ""
         comfyPreset = ComfyPreset(rawValue: d.string(forKey: "comfyPreset") ?? "") ?? .qwenEdit
         autoSheets = d.object(forKey: "autoSheets") as? Bool ?? true
+        checkSheets = d.object(forKey: "checkSheets") as? Bool ?? true
+        checkFaults = d.bool(forKey: "checkFaults")
         comfyFallbackWeb = d.bool(forKey: "comfyFallbackWeb")
         statsAddress = d.string(forKey: Self.statsAddressKey) ?? ""
         // A joined phone's "go quiet" voice command turns hands-free off; keep this switch the same.
@@ -127,6 +134,11 @@ final class AppSettings: ObservableObject {
 
     var askClient: ClaudeClient {
         ClaudeClient(apiKey: apiKey, model: askModel, effort: "low", fastMode: false)
+    }
+
+    /// The default narrator, readable from anywhere.
+    nonisolated static var savedNarrator: VoiceProfile? {
+        UserDefaults.standard.data(forKey: "narratorProfile").flatMap { try? JSONDecoder().decode(VoiceProfile.self, from: $0) }
     }
 
     /// The saved model names, readable from anywhere (screens opened from a story don't carry the settings).

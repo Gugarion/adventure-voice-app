@@ -9,10 +9,13 @@ import Foundation
 /// `standing` (ContextBuilder.standing: the table rules) goes with every request of the turn, after the turn's
 /// opening message (the last of `messages` as given), and is never added to the conversation it returns.
 /// The instructions and the tools are the same in every request of the turn, whoever joins meanwhile.
+/// A finished turn that `lacksChoices` gets one more request for them (MissingChoices).
 @MainActor
 struct TurnEngine {
     var provider: DMProvider
     var maxRounds = 5
+    /// The longest a finished turn waits for the choices it lacks.
+    var choicesWait: TimeInterval = 30
 
     static let refusal = "[The story engine declined that turn. Try putting it another way.]"
     static let noNarration = "The DM didn't write that turn. Try again."
@@ -23,13 +26,15 @@ struct TurnEngine {
     /// - `runTool`: runs one tool call (call, ids with invalid input, reply cut off) and gives its result.
     /// - `onMessages`: the conversation each time it grows, so it can be saved after a tool round.
     /// - `onToolRound`: called after each round of tool results is added.
+    /// - `lacksChoices`: whether the turn, as told, should have ended with choices and didn't.
     func run(instructions: DMInstructions, messages start: [DMMessage], tools: [DMToolSpec], requireNarration: Bool = false,
              standing: [DMPart] = [],
              onText: @escaping @MainActor (String) -> Void,
              onReply: (DMReply) -> Void = { _ in },
              runTool: (DMToolCall, Set<String>, Bool) -> DMToolResult,
              onMessages: ([DMMessage]) -> Void = { _ in },
-             onToolRound: () -> Void = {}) async throws -> [DMMessage] {
+             onToolRound: () -> Void = {},
+             lacksChoices: (String) -> Bool = { _ in false }) async throws -> [DMMessage] {
         var messages = start
         var rounds = 0
         let turnStart = start.isEmpty ? nil : start.count - 1
@@ -57,7 +62,34 @@ struct TurnEngine {
         if requireNarration && !Self.hasNarration(Array(messages.dropFirst(start.count))) {
             throw DMError(message: Self.noNarration)
         }
+        let told = messages.dropFirst(start.count).filter { $0.role == .dm }.flatMap(\.texts).reduce("") {
+            $0.isEmpty ? $1 : ChoiceList.joined($0, $1)
+        }
+        if let end = messages.last, end.role == .dm, lacksChoices(told) {
+            let request = DMRequest(instructions: instructions, messages: ContextBuilder.history(messages + [.table(MissingChoices.ask)]),
+                                    tools: tools, toolsAllowed: false, standing: standing, turnStart: turnStart)
+            let answer = await choices(request)
+            try Task.checkCancellation()
+            if let answer, let added = MissingChoices.addition(from: answer, to: told) {
+                messages[messages.count - 1].parts.append(.text(added))
+                onText(added)
+                onMessages(messages)
+            }
+        }
         return messages
+    }
+
+    /// The storyteller's answer to being asked for the choices, or nil: the turn is told, so nothing that goes wrong
+    /// here may undo it or keep the table waiting.
+    private func choices(_ request: DMRequest) async -> String? {
+        let call = Task { try await provider.stream(request) { _ in } }
+        let timer = Task {
+            try await Task.sleep(nanoseconds: UInt64(choicesWait * 1_000_000_000))
+            call.cancel()
+        }
+        defer { timer.cancel() }
+        let reply = try? await withTaskCancellationHandler { try await call.value } onCancel: { call.cancel() }
+        return reply.flatMap { $0.stop == .refused ? nil : $0.text }
     }
 
     /// Whether the DM wrote anything the players read in these new messages.

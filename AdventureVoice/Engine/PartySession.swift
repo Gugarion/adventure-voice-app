@@ -147,14 +147,6 @@ extension GameSession {
         linkCharacters()                            // their character's story-guide entry, for their reaction faces
     }
 
-    /// The story's player character: their name from the bible and, if they have one, their visual guide key.
-    var mainCharacter: (name: String, key: String)? {
-        guard let name = StoryStore.mainCharacter(in: store.bible(for: story)) else { return nil }
-        let first = name.split(separator: " ").first.map(String.init)?.lowercased() ?? ""
-        let entry = visualGuide.entries.first { $0.kind == "character" && ($0.name.lowercased() == name.lowercased() || $0.key == first) }
-        return (entry?.name ?? name, entry?.key ?? "")
-    }
-
     static var hostName: String {
         get { UserDefaults.standard.string(forKey: "table.hostName") ?? "Me" }
         set { UserDefaults.standard.set(newValue, forKey: "table.hostName") }
@@ -224,6 +216,8 @@ extension GameSession {
         keepParty { party in
             party.players.removeAll { $0.id == id }
             if party.activeID == id { party.activeID = party.present.first?.id }
+            if party.spotlightID == id { party.spotlightID = nil }
+            if party.choice?.decider == id { party.choice?.deciderLeft = .init(name: p.name, label: p.label) }
             let unheard = party.dropArrival(of: p.name)
             if !unheard, opened, !party.players.isEmpty {    // in a story gone solo, soloNotes sends it
                 party.notes.append(Party.goodbye(p))
@@ -462,12 +456,24 @@ extension GameSession {
     /// The story is open again: what was waiting when it closed waits on, for the players who aren't back yet too.
     /// Closing it marked the joined phones away. "Go on" is there meanwhile.
     func resumeWaiting() {
-        awaited = Set(party.players.filter { !$0.present }.map(\.id))
+        awaitThoseAway()
         if !declarations.isEmpty, !party.isMultiplayer || !(party.mode.collectsMoves || pendingReconcile != nil || !clashAnswers.isEmpty) {
             clearDeclarations()
         }
         resumePartyChoice()
         resumeInterviews()
+        settleWaiting()
+    }
+
+    /// As the story opens: everyone who isn't here yet may still come back. Someone on their own time plays between
+    /// turns, so nothing waits for them.
+    func awaitThoseAway() {
+        awaited = Set(party.players.filter { !$0.present && !$0.ownTime }.map(\.id))
+    }
+
+    /// They play between turns from now on, or take a break from it: nothing at the table waits for them.
+    func stopAwaiting(_ id: UUID) {
+        awaited.remove(id)
         settleWaiting()
     }
 
@@ -722,9 +728,12 @@ extension GameSession {
         return nil
     }
 
+    /// What the transcript shows when someone asked to skip a moment.
+    nonisolated static let skippedMoment = "Someone asked to skip this moment."
+
     /// What the transcript shows for a player message: a secret move leaves no line, a skip names no one.
     nonisolated static func publicView(of text: String) -> String {
-        if text.hasPrefix("[[skip]]") { return "Someone asked to skip this moment." }
+        if text.hasPrefix("[[skip]]") { return skippedMoment }
         if text.hasPrefix("[[party choice]]") { return PartyChoice.publicSummary(text) }
         if text.hasPrefix("[[your call]]") { return YourCallRules.publicView(text) }
         if text.hasPrefix("[[secret from ") { return "" }      // nothing: that there was one is a secret too

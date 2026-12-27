@@ -30,6 +30,9 @@ enum VoiceAnchors {
         return UUID(uuid: (b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]))
     }
 
+    /// Voices that couldn't be locked between turns: not tried there again until the app starts anew.
+    @MainActor static var failed: Set<String> = []
+
     static func exists(_ p: VoiceProfile) -> Bool { CustomVoices.voice(id(p).uuidString) != nil }
 
     /// Throws the locked clip away, so the next line makes a new take of this voice.

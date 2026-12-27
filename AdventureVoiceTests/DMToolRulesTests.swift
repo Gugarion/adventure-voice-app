@@ -13,26 +13,26 @@ final class DMToolRulesTests: XCTestCase {
 
     func testWorldPatchesMapOneToOneAndSkipBadEntries() throws {
         let input: JSON = ["entries": [
-            ["id": " House-Wren ", "kind": "house", "name": "House Wren", "known": "Boat builders.", "secret": "Broke.",
+            ["id": " House-Lark ", "kind": "house", "name": "House Lark", "known": "Boat builders.", "secret": "Broke.",
              "knownBy": [["character": "Mira", "version": "Rich, she thinks."]], "addLinks": [["rel": "sworn to", "to": "queen"]],
-             "look": "a blue wren", "form": "emblem"],
+             "look": "a blue lark", "form": "emblem"],
             ["id": "bad", "kind": "spaceship"],
             ["id": "queen", "status": "dead", "confirm": true],
         ]]
         let read = try XCTUnwrap(DMToolRules.worldPatches(input))
-        XCTAssertEqual(read.patches.map(\.id), ["house-wren", "queen"])
+        XCTAssertEqual(read.patches.map(\.id), ["house-lark", "queen"])
         XCTAssertEqual(read.problems.count, 1)
-        let wren = read.patches[0]
-        XCTAssertEqual(wren.kind, .house)
-        XCTAssertEqual(wren.secret, "Broke.")
-        XCTAssertEqual(wren.addLinks, [WorldLink(rel: .swornTo, to: "queen")])
-        XCTAssertNil(wren.look)                    // looks stay with the visual guide
-        XCTAssertNil(wren.form)
+        let lark = read.patches[0]
+        XCTAssertEqual(lark.kind, .house)
+        XCTAssertEqual(lark.secret, "Broke.")
+        XCTAssertEqual(lark.addLinks, [WorldLink(rel: .swornTo, to: "queen")])
+        XCTAssertNil(lark.look)                    // looks stay with the visual guide
+        XCTAssertNil(lark.form)
         XCTAssertEqual(read.patches[1].status, .dead)
         XCTAssertEqual(read.patches[1].confirm, true)
         XCTAssertNil(DMToolRules.worldPatches([:]))
         // Known-by names reach the id each character goes by.
-        let fixed = DMToolRules.canonicalKnowers([wren], characters: ["mira": "mira-fen"])
+        let fixed = DMToolRules.canonicalKnowers([lark], characters: ["mira": "mira-fen"])
         XCTAssertEqual(fixed[0].knownBy?.first?.character, "mira-fen")
         XCTAssertEqual(DMToolRules.canonicalKnowers([WorldRules.Patch(id: "x", knownBy: [.init(character: "Old Tam")])], characters: [:])[0]
                         .knownBy?.first?.character, "old-tam")

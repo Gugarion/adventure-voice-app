@@ -114,6 +114,26 @@ final class ContextBuilderTests: XCTestCase {
         XCTAssertFalse(ChapterHandover.isOutOfCharacter("[[scene: a road | cast: kit]]"))
     }
 
+    func testTheHandOverKeepsAQuestionWithoutItsAnswers() {
+        let turn = """
+            The door gives.
+            [[ask: pip]] Who taught you that knock?
+            A) My sister
+            B) Nobody
+            [[ask: kit, mira | private | otherwise: you keep it]] Do you say what you saw?
+            A) Say it
+            B) Keep it
+            [[moment: choice]]
+            A) Go in
+            B) Go back
+            C) Wait
+            [[scene: a cellar door | cast: kit, pip | place: cellar]]
+            """
+        let scene = ChapterHandover.lastScene(of: [DMMessage.table("Begin Chapter 2."), DMMessage(.dm, [.text(turn)])])
+        XCTAssertEqual(scene.texts, ["The door gives.\nWho taught you that knock?\n(Asked kit, mira in private: Do you say what you saw?)"])
+        XCTAssertEqual(scene.place, "cellar")
+    }
+
     func testTheHandoverLeavesOutSessionZero() {
         let messages = [
             DMMessage.table("Begin Chapter 1."), DMMessage(.dm, [.text("What kind of story?")]),

@@ -34,7 +34,7 @@ struct MyVoicesView: View {
                             HStack {
                                 Text(v.name).font(.headline)
                                 Spacer()
-                                Text(v.kind == .designed ? "Designed" : "Recorded").font(.caption).foregroundStyle(.secondary)
+                                Text(v.madeFor != nil ? "Made for a story" : v.kind == .designed ? "Designed" : "Recorded").font(.caption).foregroundStyle(.secondary)
                                 RowActionsButton(name: v.name, actions: actions(v))
                             }
                             if !v.description.isEmpty {
@@ -102,7 +102,7 @@ struct MyVoicesView: View {
                 refresh()
             }
         } message: {
-            Text("Characters using it go back to a built-in voice.")
+            Text("Lines of characters using it are shown but not read until you give them another voice.")
         }
     }
 
@@ -112,6 +112,12 @@ struct MyVoicesView: View {
     private func actions(_ v: CustomVoice) -> [RowAction] {
         var out = [RowAction(title: "Rename", systemImage: "pencil") { newName = v.name; renaming = v }]
         if v.kind == .designed { out.append(RowAction(title: "Re-roll", systemImage: "dice") { rerolling = v }) }
+        if v.madeFor != nil {          // otherwise it goes with the last story that uses it
+            out.append(RowAction(title: "Keep in my voices", systemImage: "tray.and.arrow.down") {
+                try? CustomVoices.save(v.untied)
+                refresh()
+            })
+        }
         out.append(.removeAsked("Delete") { pendingDelete = v })
         return out
     }
@@ -129,6 +135,8 @@ struct VoiceDesignerView: View {
     var onKeep: (CustomVoice) -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.windows) private var windows
+    @ObservedObject private var maker = VoiceMakerDownload.shared
     @State private var name: String
     @State private var description: String
     @State private var line = "Here is how I sound. The road ahead is long, so stay close and keep your wits about you."
@@ -165,7 +173,7 @@ struct VoiceDesignerView: View {
             }
             Section {
                 Button(working ? "Designing..." : audio == nil ? "Make a sample" : "Re-roll",
-                       systemImage: audio == nil ? "wand.and.stars" : "dice") { make() }
+                       systemImage: audio == nil ? "wand.and.stars" : "dice") { windows.withVoiceMaker { make() } }
                     .disabled(working || description.trimmingCharacters(in: .whitespaces).isEmpty || line.isEmpty)
                 if working { ProgressView() }
                 VoiceDownloadBars()
@@ -174,9 +182,9 @@ struct VoiceDesignerView: View {
                     Button("Keep this voice", systemImage: "checkmark.circle.fill") { keep() }
                         .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
-                if let error { Text(error).font(.caption).foregroundStyle(.theme(.alert)) }
+                if let error = error ?? maker.problem { Text(error).font(.caption).foregroundStyle(.theme(.alert)) }
             } footer: {
-                Text("The designer is a large model (about 2 GB, downloaded once). Other voices are closed while it works, and it's freed when you leave this screen.")
+                Text("The designer is a large model (about 2.3 GB, downloaded once). Other voices are closed while it works, and it's freed when you leave this screen.")
             }
         }
         .navigationTitle(existing == nil ? "Design a voice" : "Re-roll \(existing!.name)")
@@ -216,7 +224,7 @@ struct VoiceDesignerView: View {
         v.name = name.trimmingCharacters(in: .whitespaces)
         v.description = description
         v.transcript = line
-        v.female = VoiceDesignerView.guessFemale(description)
+        v.female = VoiceCasting.sex(voice: description, look: "").map { $0 == .female }
         do {
             try CustomVoices.save(v, samples: audio.samples, sampleRate: audio.sampleRate)
             onKeep(v)
@@ -224,13 +232,6 @@ struct VoiceDesignerView: View {
         } catch {
             self.error = "Couldn't save the voice: \(error.localizedDescription)"
         }
-    }
-
-    static func guessFemale(_ d: String) -> Bool? {
-        let t = " " + d.lowercased() + " "
-        if [" female", "woman", " girl", " she ", "lady"].contains(where: { t.contains($0) }) { return true }
-        if [" male", " man ", " boy", " he ", "gentleman"].contains(where: { t.contains($0) }) { return false }
-        return nil
     }
 }
 

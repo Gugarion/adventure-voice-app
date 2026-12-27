@@ -16,16 +16,33 @@ extension GameSession {
         addArt(job)
     }
 
+    /// Whether a world entry may have a picture at all, by the same rule as a scene; when not, a notice says there's none.
+    func allowsLorePicture(_ w: WorldEntry) -> Bool {
+        let people = visualGuide.entry(w.id).flatMap { e in
+            e.kind == "character" ? [visualGuide.person(e, look: visualGuide.pictureLook(e, world: world), at: storyNow)] : nil
+        } ?? []
+        if IntimateSceneRules.allowsPicture(w.known.isEmpty ? w.name : w.known, people: people) { return true }
+        notice = "This entry gets no picture."
+        return false
+    }
+
     /// The picture of a world entry from what the players know of it (never its secret), with its visual guide
     /// look and reference picture when it has one.
     func lorePrompt(_ w: WorldEntry) -> ImagePrompt {
         var prompt = ImagePrompt(scene: w.known.isEmpty ? w.name : w.known, style: visualGuide.style,
                                  looks: [], references: [], seed: Int.random(in: 1..<900_000_000))
         if let e = visualGuide.entry(w.id) {
-            prompt.looks = [(e.name, e.look)]
+            var look = visualGuide.pictureLook(e, world: world)
+            if e.kind == "character" {
+                let p = visualGuide.person(e, look: look, at: storyNow)
+                let told = AdultLooks.scene(prompt.scene, people: [p])
+                prompt.scene = told.text
+                look = AdultLooks.look(look, facts: p.facts, calledChild: told.calledChildren.contains(p.key))
+            }
+            prompt.looks = [(e.name, look)]
             if let file = e.referenceImage, let image = ImageFiles.cgImage(at: store.imageURL(file, story: story)) {
                 prompt.references = [image]
-                prompt.referenceLooks = [(e.name, e.look)]
+                prompt.referenceLooks = [(e.name, look)]
             }
         }
         return prompt

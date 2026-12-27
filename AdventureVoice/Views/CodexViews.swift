@@ -10,13 +10,27 @@ enum CodexPage: Hashable {
     case shelf(Codex.Shelf)
     case hidden
     case card(String)       // a name's page: a world entry's id, or "guide:<key>" for a look
-    case designs            // the host's shared designs
+    case player(UUID)       // a player's page, from the Players list
+    case chapter(Int)
+    case picture(chapter: Int, turn: Int)       // a picture with the words it was painted for
 }
 
-/// Where the Codex opens: its contents, or straight at Story so far (from a notice about a correction).
-enum CodexStart: String, Identifiable {
+/// Where the Codex opens: its contents, straight at Story so far (from a notice about a correction), or at a chapter
+/// or one of its pictures (from a notice about a scene).
+enum CodexStart: Hashable, Identifiable {
     case contents, storySoFar
-    var id: String { rawValue }
+    case chapter(Int, picture: Int?)
+    var id: Self { self }
+
+    var path: [CodexPage] {
+        switch self {
+        case .contents: return []
+        case .storySoFar: return [.storySoFar]
+        case .chapter(let n, let turn):
+            guard let turn else { return [.chapter(n)] }
+            return [.chapter(n), .picture(chapter: n, turn: turn)]
+        }
+    }
 }
 
 extension Codex.Shelf {
@@ -43,6 +57,9 @@ struct CodexList: View {
     /// The DM's answer (or that it's coming), once asked.
     var answer: AnyView? = nil
     var reveal: (Codex.Hidden) -> Void = { _ in }
+    /// The story's chapters, and where a cover is kept.
+    var chapters: [ChapterPages.Row] = []
+    var picture: (String) -> URL? = { _ in nil }
     /// Pictures, looks and pronunciations: different on the host's phone and a joined one.
     var more: AnyView = AnyView(EmptyView())
 
@@ -66,6 +83,13 @@ struct CodexList: View {
         Section {
             NavigationLink(value: CodexPage.storySoFar) {
                 Label("Story so far", systemImage: "text.book.closed").oneLine()
+            }
+        }
+        if !chapters.isEmpty {
+            Section("Chapters") {
+                ForEach(chapters) { c in
+                    NavigationLink(value: CodexPage.chapter(c.number)) { ChapterRow(row: c, cover: c.cover.flatMap(picture)) }
+                }
             }
         }
         Section("Names") {
@@ -114,7 +138,7 @@ struct CodexItems: View {
     var body: some View {
         ForEach(items) { i in
             NavigationLink(value: CodexPage.card(i.id)) {
-                WorldRow(name: i.name, text: i.about, claim: i.claim, unlocked: i.unlocked)
+                WorldRow(name: i.name, text: i.about, claim: i.claim, unlocked: i.unlocked, status: i.status)
             }
         }
     }
@@ -163,6 +187,63 @@ struct CodexShelfPage: View {
 
 // MARK: The host's phone
 
+/// The stack a window on the host's phone opens the story's pages in. A name's page leads to the names it's tied to
+/// and the pictures it's seen in, so every window that shows one can open them all. `lists`: the Codex's own lists.
+struct CodexStack<Root: View, Lists: View>: View {
+    @ObservedObject var session: GameSession
+    @Binding var path: [CodexPage]
+    @ViewBuilder let root: () -> Root
+    @ViewBuilder let lists: (CodexPage) -> Lists
+    @State private var readings = ChapterReadings()
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            root()
+                .navigationDestination(for: CodexPage.self) { page in
+                    switch page {
+                    case .card(let id): NamePageView(session: session, target: .name(id)) { path.append($0) }
+                    case .player(let id): NamePageView(session: session, target: .player(id)) { path.append($0) }
+                    case .chapter(let n): chapter(n)
+                    case .picture(let n, let turn): picture(chapter: n, turn: turn)
+                    case .storySoFar, .shelf, .hidden: lists(page)
+                    }
+                }
+        }
+    }
+
+    private func chapter(_ n: Int) -> some View {
+        ChapterReader(session: session, chapter: n, readings: $readings) { page, complete, names in
+            ChapterPageView(page: page, complete: complete, picture: { session.imageURL(file: $0) }, links: names.links) {
+                path.append(.picture(chapter: n, turn: $0.turn))
+            }
+        }
+        .environment(\.openURL, openName)
+    }
+
+    private func picture(chapter n: Int, turn: Int) -> some View {
+        ChapterReader(session: session, chapter: n, readings: $readings) { page, _, names in
+            ChapterPictureView(page: page, start: .init(chapter: n, turn: turn), names: names.speakers, sheets: names.sheets,
+                               links: names.links, picture: { session.imageURL(file: $0) })
+        }
+        .environment(\.openURL, openName)
+    }
+
+    /// A name in a chapter's words opens its page.
+    private var openName: OpenURLAction {
+        OpenURLAction { url in
+            guard let id = GameSession.loreID(url) else { return .systemAction }
+            path.append(.card(id))
+            return .handled
+        }
+    }
+}
+
+extension CodexStack where Lists == EmptyView {
+    init(session: GameSession, path: Binding<[CodexPage]>, @ViewBuilder root: @escaping () -> Root) {
+        self.init(session: session, path: path, root: root, lists: { _ in EmptyView() })
+    }
+}
+
 /// The Codex on the host's phone (or in a story with one player).
 struct CodexView: View {
     @ObservedObject var session: GameSession
@@ -176,25 +257,23 @@ struct CodexView: View {
 
     var body: some View {
         let contents = session.codex
-        NavigationStack(path: $path) {
+        CodexStack(session: session, path: $path) {
             CodexList(contents: contents, search: $search, lookUp: lookUp, answer: answerRow, reveal: ask,
-                      more: AnyView(more))
+                      chapters: session.chapterRows, picture: { session.imageURL(file: $0) }, more: AnyView(more))
                 .navigationTitle("Codex")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { Button("Done") { dismiss() } }
-                .navigationDestination(for: CodexPage.self) { page in
-                    switch page {
-                    case .storySoFar: storySoFar
-                    case .shelf(let s):
-                        CodexShelfPage(title: s.title, items: contents.shelves.first { $0.shelf == s }?.items ?? [])
-                    case .hidden:
-                        CodexShelfPage(title: "Hidden from you", hidden: contents.hidden, reveal: ask)
-                    case .card(let id): NamePageView(session: session, target: .name(id))
-                    case .designs: DesignsView(session: session)
-                    }
-                }
+        } lists: { page in
+            switch page {
+            case .storySoFar: storySoFar
+            case .shelf(let s):
+                CodexShelfPage(title: s.title, items: contents.shelves.first { $0.shelf == s }?.items ?? [])
+            case .hidden:
+                CodexShelfPage(title: "Hidden from you", hidden: contents.hidden, reveal: ask)
+            case .card, .player, .chapter, .picture: EmptyView()        // the stack's own
+            }
         }
-        .onAppear { if start == .storySoFar && path.isEmpty { path = [.storySoFar] } }
+        .onAppear { if path.isEmpty { path = start.path } }
         .onChange(of: path) { old, new in
             if new.count > old.count, new.last == .storySoFar { PhoneStats.used(.storySoFar) }
         }
@@ -220,31 +299,32 @@ struct CodexView: View {
         Section("Pictures") {
             if !session.artJobs.isEmpty {
                 Button { windows.show { PaintQueueView(session: session) } } label: {
-                    Label("Painting now", systemImage: "paintbrush").oneLine()
+                    Label("Painting now", systemImage: "paintbrush").rowLabel()
                 }
                 .badge(session.artJobs.count)
             }
-            Button { windows.show { MemoriesView(session: session) } } label: {
-                Label("Scenes", systemImage: "photo.stack").oneLine()
-            }
             Button { windows.show { CodexSheetsView(session: session) } } label: {
-                Label("Characters and places", systemImage: "person.crop.rectangle.stack").oneLine()
+                Label("Characters and places", systemImage: "person.crop.rectangle.stack").rowLabel()
             }
             Button { windows.show { StyleEditor(session: session) } } label: {
-                Label("Art style", systemImage: "paintpalette").oneLine()
+                Label("Art style", systemImage: "paintpalette").rowLabel()
             }
             .disabled(session.visualGuide.style.isEmpty)
             Button { windows.show { LookChecksView(session: session) } } label: {
-                Label("Check every look", systemImage: "lightbulb").oneLine()
+                Label("Check every look", systemImage: "lightbulb").rowLabel()
             }
             .badge(session.hostLooks.filter { session.lookTip($0.key) != nil }.count)
+            // Looked up when it's opened: reading every look anew each time this list is drawn would be slow.
+            Button {
+                let suggested = session.bodySuggestions
+                windows.show { BodySuggestionsSheet(people: suggested) { session.useSuggestedBody(for: $0) } }
+            } label: {
+                Label("Body suggestions", systemImage: "figure.stand").rowLabel()
+            }
         }
         Section {
-            NavigationLink(value: CodexPage.designs) {
-                Label("Designs", systemImage: "seal").oneLine()
-            }
             Button { windows.show { PronunciationsView(session: session) } } label: {
-                Label("Pronunciations", systemImage: "character.bubble").oneLine()
+                Label("Pronunciations", systemImage: "character.bubble").rowLabel()
             }
         }
     }
@@ -279,12 +359,13 @@ struct CodexView: View {
 struct CodexSheetsView: View {
     @ObservedObject var session: GameSession
     @Environment(\.dismiss) private var dismiss
+    @State private var path: [CodexPage] = []
 
     var body: some View {
         let looks = session.hostLooks
         let sheets = Codex.sheets(guide: looks, hidden: [])
         let plates = Codex.plates(guide: looks, hidden: [])
-        NavigationStack {
+        CodexStack(session: session, path: $path) {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 16) {
                     if sheets.isEmpty && plates.isEmpty { Text("Pictures of characters and places collect here as they're painted.").foregroundStyle(.secondary) }
@@ -294,7 +375,7 @@ struct CodexSheetsView: View {
                                 StoredImage(url: StoryStore.shared.imageURL(file, story: session.story), fit: true, viewable: true,
                                             description: e.name).frame(height: 200)
                                 // The name opens its page; the picture opens full size.
-                                NavigationLink(value: "guide:" + e.key) {
+                                NavigationLink(value: CodexPage.card("guide:" + e.key)) {
                                     Label(e.name, systemImage: "chevron.right").labelStyle(.titleAndIcon).font(.headline).oneLine()
                                 }
                             }
@@ -305,7 +386,7 @@ struct CodexSheetsView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             StoredImage(url: StoryStore.shared.imageURL(item.plate.file, story: session.story), fit: true, viewable: true,
                                         description: item.look.name).frame(height: 200)
-                            NavigationLink(value: "guide:" + item.look.key) {
+                            NavigationLink(value: CodexPage.card("guide:" + item.look.key)) {
                                 Label("\(item.look.name): \(item.plate.label ?? PlateRules.label(item.plate.role))", systemImage: "chevron.right")
                                     .labelStyle(.titleAndIcon).font(.headline).oneLine()
                             }
@@ -317,7 +398,6 @@ struct CodexSheetsView: View {
             .navigationTitle("Characters and places")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
-            .navigationDestination(for: String.self) { NamePageView(session: session, target: .name($0)) }
         }
     }
 }
@@ -329,6 +409,7 @@ struct CodexSheetsView: View {
 /// shows it to the host, passes it to the DM, and shows it back here until it has gone.
 struct GuestCodexView: View {
     @ObservedObject var guest: TableGuest
+    var start: CodexStart = .contents
     @Environment(\.dismiss) private var dismiss
     @Environment(\.windows) private var windows
     @State private var path: [CodexPage] = []
@@ -337,22 +418,22 @@ struct GuestCodexView: View {
 
     var body: some View {
         let contents = Codex.guest(cards: guest.world)
-        NavigationStack(path: $path) {
-            CodexList(contents: contents, search: $search, lookUp: lookUp, answer: answerRow, more: AnyView(more))
+        GuestCodexStack(guest: guest, path: $path) {
+            CodexList(contents: contents, search: $search, lookUp: lookUp, answer: answerRow,
+                      chapters: guest.chapterRows, picture: guest.coverFile, more: AnyView(more))
                 .navigationTitle("Codex")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { Button("Done") { dismiss() } }
-                .navigationDestination(for: CodexPage.self) { page in
-                    switch page {
-                    case .storySoFar: storySoFar
-                    case .shelf(let s):
-                        CodexShelfPage(title: s.title, items: contents.shelves.first { $0.shelf == s }?.items ?? [])
-                    case .hidden: CodexShelfPage(title: "Hidden from you")
-                    case .card(let id): GuestNamePage(guest: guest, id: id)
-                    case .designs: EmptyView()          // host only
-                    }
-                }
+        } lists: { page in
+            switch page {
+            case .storySoFar: storySoFar
+            case .shelf(let s):
+                CodexShelfPage(title: s.title, items: contents.shelves.first { $0.shelf == s }?.items ?? [])
+            case .hidden: CodexShelfPage(title: "Hidden from you")
+            case .card, .player, .chapter, .picture: EmptyView()        // the stack's own
+            }
         }
+        .onAppear { if path.isEmpty { path = start.path } }
         .onChange(of: path) { old, new in
             if new.count > old.count, new.last == .storySoFar { PhoneStats.used(.storySoFar) }
         }
@@ -379,17 +460,19 @@ struct GuestCodexView: View {
     @ViewBuilder private var more: some View {
         if let story = guest.state?.storyID {
             Section("Pictures") {
-                Button { windows.show { GuestPictureList(guest: guest, story: story, sheets: false) } } label: {
-                    Label("Scenes", systemImage: "photo.stack").oneLine()
+                Button { windows.show { GuestPictureList(guest: guest, story: story) } } label: {
+                    Label("Characters and places", systemImage: "person.crop.rectangle.stack").rowLabel()
                 }
-                Button { windows.show { GuestPictureList(guest: guest, story: story, sheets: true) } } label: {
-                    Label("Characters and places", systemImage: "person.crop.rectangle.stack").oneLine()
+                if !guest.earlierPictures.isEmpty {
+                    Button { windows.show { GuestPictureList(guest: guest, story: story, earlier: true) } } label: {
+                        Label("Earlier pictures", systemImage: "photo.stack").rowLabel()
+                    }
                 }
             }
         }
         Section {
             Button { windows.show { GuestPronunciationsView(guest: guest) } } label: {
-                Label("Pronunciations", systemImage: "character.bubble").oneLine()
+                Label("Pronunciations", systemImage: "character.bubble").rowLabel()
             }
         }
     }
@@ -409,16 +492,16 @@ struct GuestCodexView: View {
     }
 }
 
-/// The pictures that came from the host's phone: the scenes, newest first, or the characters' and places' sheets.
+/// The pictures that came from the host's phone: the characters' and places' sheets, or the scenes from before hosts
+/// said which chapter a picture belongs to, by date. The others are on their chapters' pages.
 struct GuestPictureList: View {
     @ObservedObject var guest: TableGuest
     let story: UUID
-    let sheets: Bool
+    var earlier = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        let all = TablePictures.saved(story)
-        let shown = sheets ? all.filter { $0.key != nil } : all.filter { $0.key == nil }.sorted { $0.saved > $1.saved }
+        let shown = earlier ? guest.earlierPictures : TablePictures.saved(story).filter { !$0.isScene }
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 16) {
@@ -426,16 +509,20 @@ struct GuestPictureList: View {
                     ForEach(shown) { p in
                         VStack(alignment: .leading, spacing: 4) {
                             StoredImage(url: TablePictures.url(p.id, story: story), fit: true, viewable: true,
-                                        description: sheets ? p.name : p.caption).frame(height: sheets ? 200 : 240)
-                            if sheets, let n = p.name { Text(n).font(.headline) }
-                            if !sheets, let c = p.caption { Text(c).font(.caption).foregroundStyle(.secondary).lineLimit(3) }
+                                        description: earlier ? p.caption : p.name).frame(height: earlier ? 240 : 200)
+                            if earlier {
+                                Text(p.saved, format: .dateTime.day().month(.wide).year()).font(.headline)
+                                if let c = p.caption { Text(c).font(.caption).foregroundStyle(.secondary).lineLimit(3) }
+                            } else if let n = p.name {
+                                Text(n).font(.headline)
+                            }
                         }
                     }
                 }
                 .padding()
                 .id(guest.pictureTick)
             }
-            .navigationTitle(sheets ? "Characters and places" : "Scenes")
+            .navigationTitle(earlier ? "Earlier pictures" : "Characters and places")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
         }
