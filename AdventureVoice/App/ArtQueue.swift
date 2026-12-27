@@ -278,6 +278,8 @@ extension GameSession {
             artJobs = saved.filter { Date().timeIntervalSince($0.created) < 86_400 }
         }
         stalled = []
+        // Ones still talking to an address that's no longer set stop, and go to the new one.
+        for (id, address) in artAddresses where address != phoneSettings.comfyBaseURL { artTasks[id]?.cancel() }
         artChanged()
     }
 
@@ -295,9 +297,11 @@ extension GameSession {
             if job.key == nil, job.world == nil, job.promptID == nil,
                !sheetKeys.isDisjoint(with: focus + [job.place].compactMap { $0 }) { continue }
             let id = job.id
+            if onPC { artAddresses[id] = phoneSettings.comfyBaseURL }
             artTasks[id] = Task { [weak self] in
                 await self?.runArt(job)
                 self?.artTasks[id] = nil
+                self?.artAddresses[id] = nil
                 self?.pumpArt()
             }
         }
@@ -305,6 +309,7 @@ extension GameSession {
 
     func runArt(_ asked: PendingArt) async {
         guard let backend = phoneSettings.backend else { return }
+        let address = phoneSettings.comfyBaseURL, startedOnPC = onPC
         let job = asked.promptID == nil ? notePaintedFrom(asked) : asked
         // Only the PC edits a sheet set aside for its background, and only while the sheet's words are the same.
         if job.repaints == nil || !(backend is QwenEditBackend) { rejectedSheets[job.id] = nil }
@@ -328,6 +333,8 @@ extension GameSession {
                         let name = job.world.flatMap { world.entry($0)?.name } ?? job.key.flatMap { sheetName($0) }
                         tell(PictureNotice.lateFromPC(link, name: name), opens: link)
                     }
+                } else if PCReachRules.startsOver(sentTo: job.sentTo, onPC: onPC, now: phoneSettings.comfyBaseURL) {
+                    forgetSent(job.id)
                 } else {
                     finishArt(job.id)            // the PC no longer has it
                 }
@@ -398,7 +405,7 @@ extension GameSession {
             if let n = job.repaints, n > 0 { prompt.seed = prompt.seed &+ n &* 104_729 }
             let jobID = job.id
             prompt.onQueued = { [weak self] promptID in
-                Task { @MainActor in self?.sentToPC(jobID, promptID: promptID) }
+                Task { @MainActor in self?.sentToPC(jobID, promptID: promptID, at: address) }
             }
             let fallback = job.key == nil       // the web generator can't draw from a picture
             let (image, by) = try await draw(prompt, with: backend, fallback: fallback)
@@ -407,14 +414,17 @@ extension GameSession {
             mirror(image, job: job, prompt: prompt, backend: backend, by: by)
         } catch {
             guard artJobs.contains(where: { $0.id == job.id }) else { return }     // cancelled meanwhile
+            guard phoneSettings.backend != nil else { return }      // painting was turned off meanwhile: it waits
             let sent = artJobs.first { $0.id == job.id }?.promptID != nil
-            if PCReachRules.keepsWaiting(onPC: onPC, error: error) || (sent && error is CancellationError) {
-                // Not sent yet: it waits for the PC (never another painter, never a smaller picture).
-                // Sent already: the PC has it, so it's collected once the phone can reach the PC again.
+            switch PCReachRules.afterFailure(error, sent: sent, startedOnPC: startedOnPC, onPC: onPC,
+                                             moved: address != phoneSettings.comfyBaseURL) {
+            case .tryAgain: break            // the queue takes it up again as soon as this ends
+            case .startOver: forgetSent(job.id)
+            case .wait:
                 if PCReachRules.isUnreachable(error) { pcUnreachable = true }
                 stalled.insert(job.id)
                 retryStalledSoon()
-            } else {
+            case .drop:
                 recordPicture(job, backend: nil, image: nil, outcome: StatsOutcome.of(error))
                 finishArt(job.id)
                 var what = job.key == nil ? "that scene" : job.fix != nil ? "that sheet fix" : "a reference sheet"
@@ -444,12 +454,22 @@ extension GameSession {
         }
     }
 
-    func sentToPC(_ id: UUID, promptID: String) {
+    func sentToPC(_ id: UUID, promptID: String, at address: URL?) {
         pcUnreachable = false
         guard let i = artJobs.firstIndex(where: { $0.id == id }) else { return }
         artJobs[i].promptID = promptID
+        artJobs[i].sentTo = PCReachRules.mark(address)
         if artJobs[i].sent == nil { artJobs[i].sent = Date() }
         if let d = try? JSONEncoder().encode(artJobs) { try? d.write(to: pendingURL, options: .atomic) }
+    }
+
+    /// Back to waiting its turn, as if it was never sent (its task ends now, and the queue takes it up again).
+    private func forgetSent(_ id: UUID) {
+        guard let i = artJobs.firstIndex(where: { $0.id == id }) else { return }
+        artJobs[i].promptID = nil
+        artJobs[i].sent = nil
+        artJobs[i].sentTo = nil
+        artChanged()
     }
 
     func attach(_ image: CGImage, to job: PendingArt, by: String) {
