@@ -133,7 +133,7 @@ final class LibraryPagesTests: XCTestCase {
     }
 
     func testAfterwardsItSaysWhatHappened() {
-        let e = entry(), here = UUID()
+        let e = entry(), here = e.id
         XCTAssertEqual(step(e, .same, .added(here, updated: true), current: e), .added(here, update: 2))
         XCTAssertEqual(step(e, .same, .added(here, updated: false), current: e), .added(here, update: nil))
         // Deleted again since.

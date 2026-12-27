@@ -215,7 +215,8 @@ struct UniversePageView: View {
             Label("Update \(number) is available", systemImage: "arrow.down.circle").labelStyle(.snug)
                 .font(.headline).foregroundStyle(.theme(.text))
             if !news.isEmpty { Text(news.joined(separator: " \u{00B7} ")).font(.subheadline).foregroundStyle(.theme(.text)) }
-            Button(i.source == .app ? "See this update" : "Download update \(number)", action: seeNewer).pill(wraps: true)
+            Button(i.source == .app ? "See this update" : "Download update \(number)", action: seeNewer)
+                .pill(wraps: true)       // cut off at the largest text sizes otherwise
             Text("Your stories stay as they are. Each story's menu has \u{201C}Update from universe\u{201D}.")
                 .font(.subheadline).foregroundStyle(.theme(.quietText))
         }
