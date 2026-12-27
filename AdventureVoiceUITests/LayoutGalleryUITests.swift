@@ -41,6 +41,7 @@ final class LayoutGalleryUITests: XCTestCase {
     func testBodySuggestions() throws { try check("bodySuggestions") }
     func testGroupPage() throws { try check("groupPage") }
     func testPlaceViews() throws { try check("placeViews") }
+    func testJoinList() throws { try check("joinList") }
     func testTableRules() throws { try check("tableRules") }
     func testTableRulesGuest() throws { try check("tableRulesGuest") }
     func testTableRulesWizard() throws { try check("tableRulesWizard") }

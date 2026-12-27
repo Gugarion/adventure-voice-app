@@ -9,6 +9,38 @@ enum TableWire {
     static let version = 15                    // 3: planning rounds; 4: undo with objections; 6: character photos; 7: iCloud only; 8: undo asks the players it affects; 9: Party choice, Your call, arc cards; 10: reaction faces drawn from recipes; 11: a reaction face of the player themself; 12: reactions on options outside a vote; 13: the world record instead of the lore glossary, table rules, corrections, the display role, fate results, the Story so far page instead of the story notes; 14: moves over iCloud are sealed for the host; 15: finished chapters' pages
     static let mismatch = "The phones at this table have different versions of Adventure Together. Update every phone to the latest build so nothing goes missing."
 
+    /// The oldest version that still plays at a table with this one. Raise it only when an older phone or host would
+    /// go wrong instead of missing something; what an older one can ignore raises only `version`.
+    static let oldestThatPlays = 1
+    static let versionKey = "version"          // beside "story" in what a nearby table tells phones before they join
+    static let phoneTooOld = "This table needs the newest Adventure Together. Update this phone to play."
+    static let hostTooOld = "The host's app is older than yours. Ask them to update it."
+
+    /// Whether a phone or a host on this version plays at a table with this one (nil: it doesn't say, so it's old).
+    static func canPlay(_ version: Int?, floor: Int = oldestThatPlays) -> Bool { (version ?? 1) >= floor }
+
+    /// What the host is told, once, about a phone that's too old. `player`: the one it plays, if any.
+    static func oldPhoneLine(player: String?, phone: String, live: Bool) -> String {
+        guard let player else { return "\(phone) needs the newest Adventure Together to join." }
+        return live ? "\(player)'s phone needs the update; \(player)'s character is on autopilot until then."
+                    : "\(player)'s phone needs the update; \(player)'s moves can't arrive until then."
+    }
+
+    /// What a phone says when it asks to join: its version, and its token when it has had a seat. A host that doesn't
+    /// tell its own version only knows the bare token.
+    static func joinContext(token: String?, host: Int?) -> Data? {
+        guard host != nil else { return token.map { Data($0.utf8) } }
+        return Data("\(version)|\(token ?? "")".utf8)
+    }
+
+    /// Reads it on the host. No version: a phone from before they were told.
+    static func readJoinContext(_ data: Data?) -> (version: Int?, token: String?) {
+        guard let text = data.flatMap({ String(data: $0, encoding: .utf8) }), !text.isEmpty else { return (nil, nil) }
+        guard let bar = text.firstIndex(of: "|"), let version = Int(text[..<bar]) else { return (nil, text) }
+        let token = String(text[text.index(after: bar)...])
+        return (version, token.isEmpty ? nil : token)
+    }
+
     /// Whether a host on this version opens sealed moves. An older one would throw them away, so they wait on the
     /// player's phone until it's updated; they are never sent unsealed.
     static func hostOpensMoves(_ hostVersion: Int?) -> Bool { (hostVersion ?? 1) >= 14 }
@@ -208,6 +240,30 @@ enum TableMessage: Codable {
     case correct(String)                         // "That's not right" on the Story so far page, for the DM's next turn
     case display                                 // this device joins as the room's shared screen, with no player
     case leave
+
+    private static func lines(_ texts: String...) -> String {
+        texts.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+
+    /// What the player wrote in it, so it can go back to them when it isn't used.
+    var words: String? {
+        let text: String
+        switch self {
+        case .say(let t), .secret(let t), .confess(let t), .interview(let t), .pronounce(let t), .correct(let t): text = t
+        case .ask(let q, _): text = q
+        case .characterLook(let t, _): text = t
+        case .retouch(_, let fix, _): text = fix
+        case .choice(.add(let t)), .choice(.meanwhile(let t)), .choice(.assist(_, let t)): text = t
+        case .limits(_, let hard, let autopilot): text = Self.lines(hard, autopilot)
+        case .arc(let card): text = card.map { Self.lines($0.want, $0.flaw, $0.line, $0.bonds.values.sorted().joined(separator: "\n")) } ?? ""
+        case .faceSource(_, let about): text = about
+        // One by one, so a new message has to say which it is.
+        case .state, .notice, .picture, .chapter, .voiceClip, .claim, .newPlayer, .react, .skip, .skipVote, .wantPictures, .wantChapter,
+             .wantVoices, .readInbox, .present, .objectUndo, .agreeUndo, .characterPhoto, .choice, .mood, .reactOption, .proposeStyle,
+             .styleVote, .face, .takeBack, .wantPicture, .display, .leave: return nil
+        }
+        return text.isEmpty ? nil : text
+    }
 }
 
 /// A picture the host's phone shares with everyone at the table: a scene's picture, or the reference

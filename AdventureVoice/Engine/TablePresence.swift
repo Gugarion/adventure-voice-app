@@ -8,6 +8,7 @@ final class TablePresence {
     var rules: PresenceNotices?
     var notices: [TableNotice] = []
     var ticking: Task<Void, Never>?
+    var toldTooOld: Set<String> = []        // phones the host has heard are too old, by player or by name
 }
 
 extension GameSession {
@@ -67,6 +68,17 @@ extension GameSession {
         presence.notices = PresenceNotices.recent(presence.notices + [TableNotice(player: id, text: text)], now: Date())
         notice = text                       // shown on the host's screen, which also sends it to the other phones
         if handsFreeActive, !narrator.isSpeaking, !listener.isListening { narrator.sayBrief(text) }
+    }
+
+    /// A phone too old for this table asked to join, or sent something: it isn't let in, nobody waits for its player,
+    /// and the host hears it once. `live`: not on their own time, when nobody was waiting for them here.
+    func phoneTooOld(_ id: UUID?, name: String, live: Bool) {
+        let p = party.player(id)
+        if live, let p, !table.hasPhone(p.id) {
+            if p.present { setPresent(p.id, false) } else { stopAwaiting(p.id) }
+        }
+        guard presence.toldTooOld.insert(p?.id.uuidString ?? name).inserted else { return }
+        notice = TableWire.oldPhoneLine(player: p?.name, phone: name, live: live)
     }
 
     // MARK: Removing a phone

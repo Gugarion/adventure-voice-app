@@ -178,12 +178,7 @@ struct JoinTableView: View {
                         }
                     }
                     ForEach(guest.found) { f in
-                        Button { guest.join(f) } label: {
-                            VStack(alignment: .leading) {
-                                Text(f.peer.displayName).font(.headline)
-                                if !f.story.isEmpty { Text(f.story).font(.caption).foregroundStyle(.secondary) }
-                            }
-                        }
+                        FoundTableRow(name: f.peer.displayName, story: f.story, hostTooOld: f.hostTooOld) { guest.join(f) }
                     }
                 } else if joinAsScreen {
                     Button("Look for tables nearby") { lookNearby() }
@@ -1181,4 +1176,31 @@ private func oneShotTitle(move: String?, montage: Bool, span: String?) -> String
     if let move { return montage ? "Your line: \(move)" : "Your plan: \(move)" }
     if montage { return "Montage" + (span.map { ": one line, what does your character do over \($0)?" } ?? ": one line, what does your character do?") }
     return "Plan together" + (span.map { ": what will you do over \($0)?" } ?? ": what will you do next?")
+}
+
+/// A table found nearby: tapped to join, or, when the host's app is too old for this phone, with what to do about it.
+struct FoundTableRow: View {
+    var name: String
+    var story: String
+    var hostTooOld: Bool
+    var join: () -> Void
+
+    var body: some View {
+        if hostTooOld {
+            VStack(alignment: .leading, spacing: 4) {
+                title
+                Text(TableWire.hostTooOld).font(.caption).foregroundStyle(.theme(.alert))
+            }
+            .accessibilityElement(children: .combine)
+        } else {
+            Button(action: join) { title }
+        }
+    }
+
+    private var title: some View {
+        VStack(alignment: .leading) {
+            Text(name).font(.headline)
+            if !story.isEmpty { Text(story).font(.caption).foregroundStyle(.secondary) }
+        }
+    }
 }

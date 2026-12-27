@@ -42,6 +42,7 @@ struct LayoutGallery: View {
         case bodySuggestions              // everyone's suggestions at once
         case groupPage                    // a house's page: no look, but the designs its people share
         case placeViews                   // a place's views on its page
+        case joinList                     // tables found nearby, one with a host whose app is too old
         case lookWindows, rowWindows      // the window tests (WindowStaysOpenUITests), not the layout pictures
     }
 
@@ -122,6 +123,13 @@ struct LayoutGallery: View {
                 NavigationStack {
                     CharacterVoiceEditor(session: Self.voicesSample,
                                          speaker: .init(key: "mira", name: "Mira of the Lantern Road", description: "low and dry, a little hoarse"))
+                }
+            } else if screen == .joinList {
+                Form {
+                    Section("Tables nearby") {
+                        FoundTableRow(name: "Anastasia's table", story: "The Lantern Road", hostTooOld: false) {}
+                        FoundTableRow(name: "Ben's table", story: "The Clockmaker's Last Winter in the Drowned Quarter", hostTooOld: true) {}
+                    }
                 }
             } else if screen == .playJoined {
                 NavigationStack {
@@ -471,7 +479,7 @@ struct LayoutGallery: View {
             // A guided tour's card: a first step (no Back), a step waiting for the player and the
             // longest step, with an outlined spot under them.
             ForEach(Self.tourCards, id: \.self) { run in TourCard(run: run) }
-        case .play, .playNoPicture, .playGroup, .playSpeakers, .playJoined, .longChapter, .voices, .voiceWaiting, .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .namePage, .namePageGuest, .bodyFacts, .bodyFactEdit, .bodyHeight, .bodyWeight, .bodySuggestions, .groupPage, .placeViews, .lookWindows, .rowWindows, .tableRules, .tableRulesGuest, .tableRulesWizard, .codex, .codexGuest, .storySoFar,
+        case .play, .playNoPicture, .playGroup, .playSpeakers, .playJoined, .longChapter, .voices, .voiceWaiting, .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .namePage, .namePageGuest, .bodyFacts, .bodyFactEdit, .bodyHeight, .bodyWeight, .bodySuggestions, .groupPage, .placeViews, .joinList, .lookWindows, .rowWindows, .tableRules, .tableRulesGuest, .tableRulesWizard, .codex, .codexGuest, .storySoFar,
              .privacy, .statsQuestion, .sharedScreen, .themes, .themeEditor, .storyTheme, .home, .homeFirst, .homeAll, .universePage, .universePagePlain, .universePageNew, .universeSeed, .universes, .universesNone, .welcome, .chapterPage, .chapterPageThin, .chapterPageNoPictures, .chapterPageGuest, .chapterNotHere, .codexGuestOlderHost, .chapterPicture, .chapterEnd, .chapterEndSolo, .universe, .universeBeside, .universeUpdate, .universeEraGone, .eraPicker, .rowActions,
              .browse, .browseEmpty, .browseOffline, .browseTooOld, .libraryPage, .libraryDownloading, .libraryRefused, .universePageUpdate:
             EmptyView()

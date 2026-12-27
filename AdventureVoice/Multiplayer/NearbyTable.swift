@@ -37,6 +37,8 @@ final class TableHost: NSObject, ObservableObject {
     private var awayTimers: [UUID: Task<Void, Never>] = [:]
     private var foreground: NSObjectProtocol?
     fileprivate var toldMismatch: Set<MCPeerID> = []
+    /// Phones too old for this table: let in once, only to be told so.
+    fileprivate var tooOld: Set<MCPeerID> = []
     /// The world cards each phone has (id -> revision), so a state carries only the cards that changed.
     private var worldSent: [MCPeerID: [String: Int]] = [:]
     /// Each shared screen's token, so it comes straight back after a dropped connection (kept while the table is
@@ -138,7 +140,8 @@ final class TableHost: NSObject, ObservableObject {
         let me = MCPeerID(displayName: String("\(host)'s table".prefix(60)))
         let mc = MCSession(peer: me, securityIdentity: nil, encryptionPreference: .required)
         mc.delegate = self
-        let adv = MCNearbyServiceAdvertiser(peer: me, discoveryInfo: ["story": String(s.story.title.prefix(60))],
+        let adv = MCNearbyServiceAdvertiser(peer: me, discoveryInfo: ["story": String(s.story.title.prefix(60)),
+                                                                          TableWire.versionKey: String(TableWire.version)],
                                             serviceType: TableWire.service)
         adv.delegate = self
         adv.startAdvertisingPeer()
@@ -166,6 +169,7 @@ final class TableHost: NSObject, ObservableObject {
         screenTokens = []
         screenTokenByPhone = [:]
         rejoiningScreens = []
+        tooOld = []
         updateSound()
         StayActive.shared.release("host")
     }
@@ -222,6 +226,15 @@ final class TableHost: NSObject, ObservableObject {
     // MARK: Messages from phones
 
     private func received(_ m: TableMessage, from peer: MCPeerID) {
+        if tooOld.contains(peer) {
+            // Its own screen puts the words back in the box on these texts.
+            switch m {
+            case .say: send(.notice(TableMoveRules.busy), to: peer)
+            case .secret: send(.notice(TableMoveRules.secretBusy), to: peer)
+            default: break
+            }
+            return
+        }
         guard let s = session, let i = phones.firstIndex(where: { $0.peer == peer }) else { return }
         let pid = phones[i].playerID
         func tell(_ text: String) { send(.notice(text), to: peer) }
@@ -297,7 +310,25 @@ final class TableHost: NSObject, ObservableObject {
         storyChanged()
     }
 
+    /// A phone below the floor gets one notice and no seat. When it asks again it's turned down at once.
+    fileprivate func turnDown(_ peer: MCPeerID, token: String?, answer: (Bool, MCSession?) -> Void) {
+        let first = tooOld.insert(peer).inserted
+        if first, let s = session {
+            let id = token.flatMap { tokens[$0] }
+            s.phoneTooOld(id, name: peer.displayName, live: s.party.player(id)?.ownTime != true)
+        }
+        answer(first, first ? mc : nil)
+    }
+
     private func connected(_ peer: MCPeerID) {
+        if tooOld.contains(peer) {
+            send(.notice(TableWire.phoneTooOld), to: peer)
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                self?.mc?.cancelConnectPeer(peer)
+            }
+            return
+        }
         if !phones.contains(where: { $0.peer == peer }) { phones.append(Phone(peer: peer)) }
         worldSent[peer] = nil                      // a phone (re)joining gets every card
         if rejoiningScreens.remove(peer) != nil, let i = phones.firstIndex(where: { $0.peer == peer }) {
@@ -338,9 +369,13 @@ final class TableHost: NSObject, ObservableObject {
 extension TableHost: MCNearbyServiceAdvertiserDelegate, MCSessionDelegate {
     nonisolated func advertiser(_ advertiser: MCNearbyServiceAdvertiser, didReceiveInvitationFromPeer peerID: MCPeerID,
                                 withContext context: Data?, invitationHandler: @escaping (Bool, MCSession?) -> Void) {
-        let token = context.flatMap { String(data: $0, encoding: .utf8) }
+        let (version, token) = TableWire.readJoinContext(context)
         Task { @MainActor in
             guard let mc = self.mc else { invitationHandler(false, nil); return }
+            guard TableWire.canPlay(version) else {
+                self.turnDown(peerID, token: token, answer: invitationHandler)
+                return
+            }
             if let token, let id = self.tokens[token] {
                 self.rejoining[peerID] = id          // a phone that was already seated, coming back
                 invitationHandler(true, mc)
@@ -379,7 +414,7 @@ extension TableHost: MCNearbyServiceAdvertiserDelegate, MCSessionDelegate {
         guard let m = TableWire.decode(data) else {
             // A phone on another build sent something this one can't read: tell that phone once.
             Task { @MainActor in
-                guard !self.toldMismatch.contains(peerID) else { return }
+                guard !self.toldMismatch.contains(peerID), !self.tooOld.contains(peerID) else { return }
                 self.toldMismatch.insert(peerID)
                 self.send(.notice(TableWire.mismatch), to: peerID)
             }
@@ -401,6 +436,8 @@ final class TableGuest: NSObject, ObservableObject {
     struct Found: Identifiable, Hashable {
         let peer: MCPeerID
         let story: String
+        let version: Int?                // the host's TableWire.version (nil: from before hosts told it)
+        var hostTooOld: Bool { !TableWire.canPlay(version) }
         var id: String { peer.displayName + "\(peer.hash)" }
     }
     enum Status: Equatable { case idle, browsing, asking(String), rejoining(String), connected, ended(String) }
@@ -449,6 +486,7 @@ final class TableGuest: NSObject, ObservableObject {
     private var mc: MCSession?
     private var browser: MCNearbyServiceBrowser?
     private var host: MCPeerID?
+    private var hostVersions: [MCPeerID: Int] = [:]      // as each found table tells it, kept while it's out of sight
     /// The host's name and this phone's token, to come straight back after a dropped connection.
     private var rejoin: (host: String, token: String)?
     private var rejoinDeadline: Task<Void, Never>?
@@ -532,8 +570,23 @@ final class TableGuest: NSObject, ObservableObject {
 
     fileprivate func foundAgain(_ peer: MCPeerID) {
         guard reconnecting, let rejoin, peer.displayName == rejoin.host, let mc, let browser else { return }
+        guard TableWire.canPlay(hostVersions[peer]) else { endForVersion(TableWire.hostTooOld); return }
         host = peer
-        browser.invitePeer(peer, to: mc, withContext: Data(rejoin.token.utf8), timeout: 30)
+        browser.invitePeer(peer, to: mc, withContext: TableWire.joinContext(token: rejoin.token, host: hostVersions[peer]), timeout: 30)
+    }
+
+    /// This phone and the host's can't play together until one of them is updated: it stops looking and says which.
+    private func endForVersion(_ why: String) {
+        keepHeard(talk.takeWords())           // while the table's state still says what they were for
+        talk.stop()
+        narrator.stop()
+        rejoin = nil
+        rejoinDeadline?.cancel()
+        reconnecting = false
+        state = nil
+        status = .ended(why)
+        browser?.stopBrowsingForPeers()
+        mc?.disconnect()
     }
 
     /// Shows a new table state, with a banner when the DM answered while this app was in the background.
@@ -634,12 +687,12 @@ final class TableGuest: NSObject, ObservableObject {
     }
 
     func join(_ f: Found) {
-        guard let mc, let browser else { return }
+        guard let mc, let browser, !f.hostTooOld else { return }
         host = f.peer
         status = .asking(f.peer.displayName)
         // A phone that has had a seat at this host's table comes straight in, without asking again.
         let token = Self.savedToken(forHost: f.peer.displayName)
-        browser.invitePeer(f.peer, to: mc, withContext: token.map { Data($0.utf8) }, timeout: 90)
+        browser.invitePeer(f.peer, to: mc, withContext: TableWire.joinContext(token: token, host: f.version), timeout: 90)
     }
 
     /// From a turn alert: looks for the host's table nearby and takes this phone's seat again with its token.
@@ -724,6 +777,7 @@ final class TableGuest: NSObject, ObservableObject {
     /// Something the host's phone says. When it's that the DM was busy, the move it refused comes back to be sent
     /// again: to the text box, or to the Secret move screen.
     private func hostSays(_ text: String) {
+        if text == TableWire.phoneTooOld { endForVersion(text); return }
         notice = text
         guard text == TableMoveRules.secretBusy || text == TableMoveRules.busy,
               let i = sentMoves.lastIndex(where: { $0.secret == (text == TableMoveRules.secretBusy) }) else { return }
@@ -764,6 +818,7 @@ final class TableGuest: NSObject, ObservableObject {
         mc = nil
         host = nil
         found = []
+        hostVersions = [:]
         state = nil
         world = []
         status = .idle
@@ -796,9 +851,11 @@ final class TableGuest: NSObject, ObservableObject {
 
 extension TableGuest: MCNearbyServiceBrowserDelegate, MCSessionDelegate {
     nonisolated func browser(_ browser: MCNearbyServiceBrowser, foundPeer peerID: MCPeerID, withDiscoveryInfo info: [String: String]?) {
-        let story = info?["story"] ?? ""
+        let story = info?["story"] ?? "", version = info?[TableWire.versionKey].flatMap { Int($0) }
         Task { @MainActor in
-            if !self.found.contains(where: { $0.peer == peerID }) { self.found.append(Found(peer: peerID, story: story)) }
+            self.hostVersions[peerID] = version
+            let table = Found(peer: peerID, story: story, version: version)
+            if let i = self.found.firstIndex(where: { $0.peer == peerID }) { self.found[i] = table } else { self.found.append(table) }
             self.foundAgain(peerID)
         }
     }
