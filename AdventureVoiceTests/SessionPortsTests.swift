@@ -5459,6 +5459,13 @@ extension SessionPortsTests {
         XCTAssertNil(session.party.player(joined.id)?.deviceID, "leaving counts from any build")
     }
 
+    func testAPhotoFromAPhoneTooOldIsAskedForAgain() {
+        let (session, _, _, joined) = busyTable(0)
+        let old = SharedMove(phone: "kit-phone", name: "Kit", message: .characterPhoto(Data([1, 2])))
+        XCTAssertTrue(session.applyRemoteMove(old, live: true, floor: 16))
+        XCTAssertEqual(session.party.player(joined.id)?.inbox.last?.text.contains("your photo didn't arrive"), true)
+    }
+
     func testAPhoneTooOldOnItsOwnTimeKeepsItsPlace() {
         let (session, _, _, joined) = busyTable(0)
         session.updateParty { p in p.update(joined.id) { $0.ownTime = true } }

@@ -226,6 +226,15 @@ final class TableHost: NSObject, ObservableObject {
     // MARK: Messages from phones
 
     private func received(_ m: TableMessage, from peer: MCPeerID) {
+        if tooOld.contains(peer) {
+            // Its own screen puts the words back in the box on these texts.
+            switch m {
+            case .say: send(.notice(TableMoveRules.busy), to: peer)
+            case .secret: send(.notice(TableMoveRules.secretBusy), to: peer)
+            default: break
+            }
+            return
+        }
         guard let s = session, let i = phones.firstIndex(where: { $0.peer == peer }) else { return }
         let pid = phones[i].playerID
         func tell(_ text: String) { send(.notice(text), to: peer) }
@@ -303,8 +312,11 @@ final class TableHost: NSObject, ObservableObject {
 
     /// A phone below the floor gets one notice and no seat. When it asks again it's turned down at once.
     fileprivate func turnDown(_ peer: MCPeerID, token: String?, answer: (Bool, MCSession?) -> Void) {
-        session?.phoneTooOld(token.flatMap { tokens[$0] }, name: peer.displayName, live: true)
         let first = tooOld.insert(peer).inserted
+        if first, let s = session {
+            let id = token.flatMap { tokens[$0] }
+            s.phoneTooOld(id, name: peer.displayName, live: s.party.player(id)?.ownTime != true)
+        }
         answer(first, first ? mc : nil)
     }
 
@@ -565,6 +577,9 @@ final class TableGuest: NSObject, ObservableObject {
 
     /// This phone and the host's can't play together until one of them is updated: it stops looking and says which.
     private func endForVersion(_ why: String) {
+        keepHeard(talk.takeWords())           // while the table's state still says what they were for
+        talk.stop()
+        narrator.stop()
         rejoin = nil
         rejoinDeadline?.cancel()
         reconnecting = false
@@ -839,7 +854,8 @@ extension TableGuest: MCNearbyServiceBrowserDelegate, MCSessionDelegate {
         let story = info?["story"] ?? "", version = info?[TableWire.versionKey].flatMap { Int($0) }
         Task { @MainActor in
             self.hostVersions[peerID] = version
-            if !self.found.contains(where: { $0.peer == peerID }) { self.found.append(Found(peer: peerID, story: story, version: version)) }
+            let table = Found(peer: peerID, story: story, version: version)
+            if let i = self.found.firstIndex(where: { $0.peer == peerID }) { self.found[i] = table } else { self.found.append(table) }
             self.foundAgain(peerID)
         }
     }

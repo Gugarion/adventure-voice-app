@@ -241,6 +241,10 @@ enum TableMessage: Codable {
     case display                                 // this device joins as the room's shared screen, with no player
     case leave
 
+    private static func lines(_ texts: String...) -> String {
+        texts.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+
     /// What the player wrote in it, so it can go back to them when it isn't used.
     var words: String? {
         let text: String
@@ -250,7 +254,13 @@ enum TableMessage: Codable {
         case .characterLook(let t, _): text = t
         case .retouch(_, let fix, _): text = fix
         case .choice(.add(let t)), .choice(.meanwhile(let t)), .choice(.assist(_, let t)): text = t
-        default: return nil
+        case .limits(_, let hard, let autopilot): text = Self.lines(hard, autopilot)
+        case .arc(let card): text = card.map { Self.lines($0.want, $0.flaw, $0.line, $0.bonds.values.sorted().joined(separator: "\n")) } ?? ""
+        case .faceSource(_, let about): text = about
+        // One by one, so a new message has to say which it is.
+        case .state, .notice, .picture, .chapter, .voiceClip, .claim, .newPlayer, .react, .skip, .skipVote, .wantPictures, .wantChapter,
+             .wantVoices, .readInbox, .present, .objectUndo, .agreeUndo, .characterPhoto, .choice, .mood, .reactOption, .proposeStyle,
+             .styleVote, .face, .takeBack, .wantPicture, .display, .leave: return nil
         }
         return text.isEmpty ? nil : text
     }

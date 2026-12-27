@@ -331,6 +331,9 @@ extension GameSession {
             guard case .leave = m.message else {
                 if let mine, let words = m.message.words {
                     giveBack(words, to: mine.id, "This phone needed the newest Adventure Together, so the story doesn't have this. Send it again if it still fits:")
+                } else if let mine, case .characterPhoto = m.message {
+                    let beat = PrivateBeat(text: "This phone needed the newest Adventure Together, so your photo didn't arrive. Please send it again.")
+                    keepParty { $0.update(mine.id) { $0.inbox.append(beat) } }
                 }
                 phoneTooOld(mine?.id, name: m.name, live: live)
                 return true
@@ -534,12 +537,13 @@ extension TableGuest {
 
     /// The host's app is too old to play with, so this phone says so and sends nothing: what waits in the outbox stays
     /// there until they've updated. Only, at a live table, that this player isn't here, so nobody waits for them (on
-    /// their own time that would mean taking a break).
+    /// their own time that would mean taking a break), and not while something waits: the host reads this phone's files
+    /// in the order they were made, so what waits would come after a newer one and count as a copy.
     private func leaveOldHost(_ table: SharedTable, story: String, iCloud: any TableDrop) {
         let live = cloudLive
         stop()
         status = .ended(TableWire.hostTooOld)
-        guard live, table.claims[TableCodec.phoneID] != nil, TableWire.hostOpensMoves(table.state.version),
+        guard live, Self.savedOutbox(story).box.unwritten.isEmpty, table.claims[TableCodec.phoneID] != nil, TableWire.hostOpensMoves(table.state.version),
               let key = table.hostKey, TableSeal.isHostKey(key) else { return }
         let away = SharedMove(phone: TableCodec.phoneID, name: Self.savedName.isEmpty ? "Player" : Self.savedName,
                               message: .present(false), ownTime: false, version: TableWire.version)

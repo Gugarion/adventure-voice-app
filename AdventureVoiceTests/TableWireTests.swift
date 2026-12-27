@@ -79,6 +79,18 @@ final class TableWireTests: XCTestCase {
         XCTAssertEqual(read.pictures, [TablePicture(id: "p9", entry: 7)])
     }
 
+    /// Typed words go back to their player when a message can't be used, whichever message held them.
+    func testEveryMessageWithTypedWordsHandsThemBack() {
+        let bond = UUID().uuidString
+        XCTAssertEqual(TableMessage.limits(dials: ["gore": 1], hardLines: "No spiders", autopilot: " Keeps back ").words, "No spiders\nKeeps back")
+        XCTAssertEqual(TableMessage.arc(ArcCard(want: "Home", line: "Never steals", bonds: [bond: "Owes her"])).words, "Home\nNever steals\nOwes her")
+        XCTAssertEqual(TableMessage.faceSource(ofPlayer: true, about: "Curly hair").words, "Curly hair")
+        XCTAssertEqual(TableMessage.choice(.add("Swim")).words, "Swim")
+        XCTAssertNil(TableMessage.limits(dials: ["gore": 1], hardLines: "", autopilot: "").words)
+        XCTAssertNil(TableMessage.arc(nil).words)
+        XCTAssertNil(TableMessage.skip.words)
+    }
+
     /// A very long chapter's page still fits in one record at a table in iCloud: 150 turns, a third of them pictured.
     func testALongChaptersPageStaysSmall() throws {
         let words = (0..<150).map { "word\($0 % 9)" }.joined(separator: " ")
