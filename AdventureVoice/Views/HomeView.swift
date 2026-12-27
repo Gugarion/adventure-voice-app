@@ -177,7 +177,7 @@ struct HomeView: View {
         }
     }
 
-    private func lookForUpdates() { library.lookForUpdates(firstStart: welcome, playing: !path.isEmpty) }
+    private func lookForUpdates() { library.lookForUpdates(firstStart: welcome) { !path.isEmpty || joiningTable || showTutorial } }
 
     private func askUniverseName() { renameText = ""; makingUniverse = true }
 
@@ -211,7 +211,7 @@ struct HomeView: View {
                                      open: { if path.count == 1 { path.append($0) } },         // as on Home: one page per tap
                                      browse: { if path.count == 1 { path.append(BrowseUniverses()) } }, make: askUniverseName)
                 }
-                .navigationDestination(for: BrowseUniverses.self) { _ in BrowseView(library: library, see: see) }
+                .navigationDestination(for: BrowseUniverses.self) { _ in BrowseView(library: library, list: library.catalog, see: see) }
                 .navigationDestination(for: UniverseMeta.self) { universePage($0) }
         }
         .alert("Make a universe", isPresented: $makingUniverse) {

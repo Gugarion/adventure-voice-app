@@ -14,10 +14,14 @@ final class LibraryOnPhone: ObservableObject {
     let download: CatalogDownload?
     /// What Browse shows, read again by `read()`.
     @Published private(set) var items: [LibraryPages.Item] = []
+    /// What the pages of the universes here say, by the universe's id on this phone.
+    @Published private var updates: [UUID: LibraryPages.Item] = [:]
+    @Published private var notes: [UUID: String] = [:]
 
     private var inApp: [UniverseManifest]?
     private var watching: Set<AnyCancellable> = []
     private var background: BackgroundTime?
+    private var willRead = false, isLooking = false
     let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
 
     private init() {
@@ -35,7 +39,7 @@ final class LibraryOnPhone: ObservableObject {
         }
         // It says that something is about to change, so what it is now is read a moment later. The download's progress
         // isn't passed on: only its own window follows it, not everything behind it.
-        catalog.objectWillChange.sink { [weak self] in Task { @MainActor in self?.read() } }.store(in: &watching)
+        catalog.objectWillChange.sink { [weak self] in self?.readSoon() }.store(in: &watching)
         download?.$phase.sink { [weak self] phase in self?.moved(to: phase) }.store(in: &watching)
     }
 
@@ -46,25 +50,44 @@ final class LibraryOnPhone: ObservableObject {
     /// Reads again what's on the phone. The universes inside the app are opened only the first time.
     func read() {
         if inApp == nil { inApp = CuratedUniverses.bundled().map(\.manifest) }
-        let blocked = LibraryVerdicts.blocked, version = appVersion
+        let blocked = LibraryVerdicts.blocked, version = appVersion, store = StoryStore.shared, keys = OfficialKeys.current
+        // Which files the universes here came from, read once: most of a long list isn't here.
+        let here = store.universes().map { u in (universe: u, origin: store.origin(of: u)?.id, file: store.libraryInfo(for: u)?.manifest.id) }
+        let known = Set(here.flatMap { [$0.origin, $0.file].compactMap { $0 } })
         let new = LibraryPages.items(catalog: catalog.catalog, inApp: (inApp ?? []).filter { !blocked.contains($0.id) }, appVersion: version,
-                                     online: isOnline && catalog.trouble != .unreachable) {
-            UniverseLibrary.plan(id: $0, version: $1, ours: true, store: .shared, keys: .current)
+                                     online: isOnline && catalog.trouble != .unreachable) { id, number in
+            guard known.contains(id) else { return UniverseLibrary.Plan(kind: .add, id: id) }
+            return UniverseLibrary.plan(id: id, version: number, ours: true, store: store, keys: keys)
         }
-        if new != items { items = new } else { objectWillChange.send() }
+        let waiting = Dictionary(new.filter { $0.update != nil }.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let ids = Set((inApp ?? []).map(\.id))
+        var newUpdates: [UUID: LibraryPages.Item] = [:], newNotes: [UUID: String] = [:]
+        for h in here {
+            guard let origin = h.origin else { continue }
+            newUpdates[h.universe.id] = waiting[origin]
+            newNotes[h.universe.id] = LibraryPages.note(origin: origin, official: store.isOfficial(h.universe, keys: keys), catalog: catalog.catalog,
+                                                        inApp: ids, blocked: blocked)
+        }
+        // Home follows this: it's only told when something is different.
+        if new != items { items = new }
+        if newUpdates != updates { updates = newUpdates }
+        if newNotes != notes { notes = newNotes }
+    }
+
+    /// The list says several times in a row that it changes: one read does for them all.
+    private func readSoon() {
+        guard !willRead else { return }
+        willRead = true
+        Task {
+            willRead = false
+            read()
+        }
     }
 
     /// The update waiting for a universe on this phone.
-    func update(for u: UniverseMeta) -> LibraryPages.Item? {
-        guard items.contains(where: { $0.update != nil }), let origin = StoryStore.shared.origin(of: u)?.id else { return nil }
-        return items.first { $0.id == origin && $0.update != nil }
-    }
-
-    func note(for u: UniverseMeta) -> String? {
-        let store = StoryStore.shared
-        return LibraryPages.note(origin: store.origin(of: u)?.id, official: store.isOfficial(u), catalog: catalog.catalog,
-                                 inApp: Set((inApp ?? []).map(\.id)), blocked: LibraryVerdicts.blocked)
-    }
+    func update(for u: UniverseMeta) -> LibraryPages.Item? { updates[u.id] }
+    /// It was taken out of the library.
+    func note(for u: UniverseMeta) -> String? { notes[u.id] }
 
     func step(for e: UniverseCatalog.Entry) -> LibraryPages.Step {
         LibraryPages.step(e, plan: UniverseLibrary.plan(for: e, store: .shared), phase: download?.phase ?? .idle, current: download?.entry,
@@ -74,14 +97,23 @@ final class LibraryOnPhone: ObservableObject {
     // MARK: The daily look
 
     /// Asks our site for the newest list at most once a day, when one of our universes is here and nothing is being played.
-    func lookForUpdates(firstStart: Bool, playing: Bool) {
-        guard isOnline else { return }
+    func lookForUpdates(firstStart: Bool, playing: @escaping () -> Bool) {
+        guard isOnline, !isLooking else { return }
+        isLooking = true
+        Task {
+            for _ in 0..<10 where !DataSaver.isKnown { try? await Task.sleep(nanoseconds: 500_000_000) }
+            if DataSaver.isKnown { await look(firstStart: firstStart, playing: playing()) }
+            isLooking = false
+        }
+    }
+
+    private func look(firstStart: Bool, playing: Bool) async {
         let store = StoryStore.shared
         let on = UserDefaults.standard.object(forKey: Self.looksKey) as? Bool ?? true
         let moment = CatalogStore.Moment(switchedOn: on, hasOneOfOurs: on && store.universes().contains { store.isOfficial($0) },
                                          firstStart: firstStart, lowData: DataSaver.isLowData, turnUnderWay: playing)
         guard catalog.isDue(moment) else { return }
-        Task { await catalog.refresh() }
+        await catalog.refresh()
     }
 
     // MARK: The download

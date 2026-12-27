@@ -9,7 +9,7 @@ final class DataSaver {
 
     private let monitor = NWPathMonitor()
     private let lock = NSLock()
-    private var expensive = false, lowData = false, connected = true
+    private var expensive = false, lowData = false, connected = true, known = false
 
     private init() {
         monitor.pathUpdateHandler = { [weak self] path in
@@ -18,6 +18,7 @@ final class DataSaver {
             self.expensive = path.isExpensive
             self.lowData = path.isConstrained
             self.connected = path.status == .satisfied
+            self.known = true
             self.lock.unlock()
         }
         monitor.start(queue: DispatchQueue(label: "data-saver", qos: .utility))
@@ -28,6 +29,8 @@ final class DataSaver {
     /// The phone is in Low Data Mode here.
     static var isLowData: Bool { shared.read(\.lowData) }
     static var isConnected: Bool { shared.read(\.connected) }
+    /// The phone has said what connection it has: just after the app starts it hasn't.
+    static var isKnown: Bool { shared.read(\.known) }
 
     private func read(_ value: KeyPath<DataSaver, Bool>) -> Bool {
         lock.lock()

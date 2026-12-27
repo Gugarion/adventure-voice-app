@@ -71,6 +71,7 @@ final class LibraryPagesTests: XCTestCase {
         XCTAssertNil(items([entry(files: [file(lowestApp: "9.0")])], .update)[0].update)
         XCTAssertNil(items([entry()], .add)[0].update)
         XCTAssertNil(items([entry()], .same)[0].update)
+        XCTAssertNil(items([entry()], .makeOfficial)[0].update, "its window says first what that does")
     }
 
     private func items(_ e: [UniverseCatalog.Entry], _ kind: Plan.Kind) -> [LibraryPages.Item] { items(e, [], online: true, kind) }

@@ -3,12 +3,12 @@ import SwiftUI
 /// Browse universes: finished ones from our website, with the ones that come with the app.
 struct BrowseView: View {
     @ObservedObject var library: LibraryOnPhone
+    @ObservedObject var list: CatalogStore
     var see: (LibraryPages.Item) -> Void
 
     var body: some View {
-        let list = library.catalog
         BrowsePage(items: library.items, trouble: list.trouble, day: list.checked?.formatted(.dateTime.day().month(.wide)),
-                   hasList: list.catalog != nil, asking: list.isAsking, online: library.isOnline, cover: { await Self.cover(of: $0, list) },
+                   hasList: list.catalog != nil, checked: list.checked, asking: list.isAsking, online: library.isOnline, cover: { await Self.cover(of: $0, list) },
                    see: see, again: { Task { await list.refresh() } })
             .refreshable { await list.refresh() }
             .task {
@@ -35,6 +35,8 @@ struct BrowsePage: View {
     var trouble: CatalogStore.Trouble? = nil
     var day: String? = nil
     var hasList = false
+    /// Covers that couldn't be fetched are tried again after this changes.
+    var checked: Date? = nil
     var asking = false
     var online = true
     var cover: (LibraryPages.Item) async -> UIImage? = { _ in nil }
@@ -75,7 +77,7 @@ struct BrowsePage: View {
     private func card(_ i: LibraryPages.Item) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             // Decoration, as in the universe list: the words below say it all.
-            LibraryCover(key: i, load: { await cover(i) }).frame(height: 170).accessibilityHidden(true).padding(.bottom, 4)
+            LibraryCover(key: .init(item: i, checked: checked), load: { await cover(i) }).frame(height: 170).accessibilityHidden(true).padding(.bottom, 4)
             Text(i.title).font(.headline).foregroundStyle(.theme(.text))
             if !i.line.isEmpty { Text(i.line).font(.subheadline).foregroundStyle(.theme(.text)).lineLimit(3) }
             Text(i.status).font(.caption).foregroundStyle(.theme(.quietText))
@@ -88,7 +90,8 @@ struct BrowsePage: View {
 
 /// A cover that has to be fetched or unpacked first: the theme's emblem stands there until then, or when there is none.
 private struct LibraryCover: View {
-    let key: LibraryPages.Item
+    struct Key: Equatable { var item: LibraryPages.Item; var checked: Date? }
+    let key: Key
     let load: () async -> UIImage?
     @State private var image: UIImage?
 

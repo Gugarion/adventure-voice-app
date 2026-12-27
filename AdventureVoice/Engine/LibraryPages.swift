@@ -48,7 +48,8 @@ enum LibraryPages {
              status: status(p, m.version, bytes: nil, inApp: true), source: .app, update: isUpdate(p) ? m.version : nil, whatsNew: m.whatsNew)
     }
 
-    private static func isUpdate(_ p: UniverseLibrary.Plan) -> Bool { p.kind == .update || p.kind == .makeOfficial }
+    /// A copy from a person isn't one: making it ours is asked in its window, with what that means.
+    private static func isUpdate(_ p: UniverseLibrary.Plan) -> Bool { p.kind == .update }
 
     private static func status(_ p: UniverseLibrary.Plan, _ update: Int, bytes: Int?, inApp: Bool) -> String {
         let fits = inApp || bytes != nil
