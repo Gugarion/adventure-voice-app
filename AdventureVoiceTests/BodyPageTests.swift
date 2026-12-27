@@ -221,7 +221,7 @@ final class BodyPageTests: XCTestCase {
         g.entries[0].kind = "place"
         XCTAssertTrue(g.bodyRows("odile", now: now).isEmpty)
         let raven = guide("a raven with glossy black feathers")
-        XCTAssertEqual(raven.bodyRows("odile", now: now).map(\.key), ["age", "height", "build", "skin"])
+        XCTAssertEqual(raven.bodyRows("odile", now: now).map(\.key), ["age", "height", "weight", "build", "skin"])
         XCTAssertFalse(raven.bodyRows("odile", now: now).contains { $0.canConfirm })
     }
 }

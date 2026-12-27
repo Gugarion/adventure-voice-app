@@ -165,14 +165,16 @@ extension GameSession {
         let anchor = PlateRules.sceneReference(e.referenceImage, of: e).flatMap { ImageFiles.cgImage(at: store.imageURL($0, story: story)) }
         var p = ImagePrompt(scene: e.name, style: visualGuide.style, looks: [], references: [], seed: 0,
                             kind: figure ? .characterSheet : .placeSheet)
-        let r = visualGuide.resolved(e, at: layer.start)
+        let r = visualGuide.resolved(e, at: layer.start, without: ["weight"])
         switch layer.paint {
         case .onTop: return nil
         case .replace:
             p.layerSheet = .form
             p.looks = [(e.name, r.look)]
         case .swap:
-            p.layerSheet = .swap(LayerSheetRules.changes(layer.sets ?? [:]))
+            let changes = LayerSheetRules.changes(layer.sets ?? [:])
+            guard !changes.isEmpty else { return nil }
+            p.layerSheet = .swap(changes)
             p.looks = [(e.name, visualGuide.pictureLook(e, at: layer.start, world: world))]
             p.references = anchor.map { [$0] } ?? []
         case .restated:
@@ -804,6 +806,7 @@ extension GameSession {
         for e in visualGuide.entries where e.referenceImage != nil || e.kind == "character" {
             for l in e.layers ?? [] where l.sheet == nil && l.paint != .onTop && l.secret != true && !sheetsTried.contains(e.key + "#" + l.id) {
                 if l.paint != .replace, e.referenceImage == nil { continue }
+                if l.paint == .swap, LayerSheetRules.changes(l.sets ?? [:]).isEmpty { continue }      // only a weight
                 if sheetFailed(e.key, layer: l.id) { continue }
                 sheetsTried.insert(e.key + "#" + l.id)
                 queueLayerSheet(e.key, layer: l.id)

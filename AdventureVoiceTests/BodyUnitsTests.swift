@@ -70,11 +70,36 @@ final class BodyUnitsTests: XCTestCase {
         for w in ["12 kg", "16 lb", "82 kg", "180 lb"] {
             XCTAssertNil(g.stateBody([LookTrait(key: "weight", text: w)], for: "odile"))
             XCTAssertEqual(g.bodyRows("odile", now: now).first { $0.key == "weight" }?.value, w)
-            XCTAssertTrue(g.entries[0].look.contains("weight: \(w)"), g.entries[0].look)
+            XCTAssertTrue(g.entries[0].look.contains("Weight: \(w)"), g.entries[0].look)
             XCTAssertEqual(g.pictureLook(g.entries[0], at: now), before)
             XCTAssertEqual(AdultLooks.facts(look: g.entries[0].look), AdultLooks.facts(look: "34 years old. Woman. Lean build. Red hair."),
                            "a weight is no age and no size")
         }
+    }
+
+    func testAnEditedLookKeepsOneWeightAndPaintsNone() {
+        var g = guide("", ["age": "34 years old", "gender": "woman", "build": "lean build", "hair": "red hair"])
+        XCTAssertNil(g.stateBody([LookTrait(key: "weight", text: "82 kg")], for: "odile"))
+        let old = g.entries[0]
+        // The look editor saves plain words: once as they were, once with other hair, once with another weight.
+        for (text, weight) in [(old.look, "82 kg"), (old.look.replacingOccurrences(of: "ed hair", with: "ed braid"), "82 kg"),
+                               (old.look.replacingOccurrences(of: "82", with: "90"), "90 kg"), ("A lean woman of 34 with red hair", "82 kg")] {
+            var e = old
+            e.setAnchor(text)
+            _ = e.settleBody(after: old, clock: nil)
+            g.entries[0] = e
+            XCTAssertEqual(g.bodyRows("odile", now: now).first { $0.key == "weight" }?.value, weight, text)
+            XCTAssertEqual(e.look.components(separatedBy: " kg").count, 2, e.look)
+            XCTAssertFalse(g.pictureLook(e, at: now).contains("kg"), g.pictureLook(e, at: now))
+        }
+    }
+
+    func testAWeightAloneIsNoReasonToPaint() {
+        XCTAssertEqual(BodyFacts.unweighed("34 years old. Weight: 82 kg. Lean build."), "34 years old. Lean build.")
+        XCTAssertEqual(BodyFacts.unweighed("Red hair, weight: 180 lb"), "Red hair")
+        XCTAssertEqual(BodyFacts.unweighed("A lean man with a 20 kg hammer"), "A lean man with a 20 kg hammer")
+        XCTAssertEqual(LayerSheetRules.changes(["weight": "120 kg"]), [])
+        XCTAssertEqual(LayerSheetRules.changes(["weight": "120 kg", "hair": "grey hair"]), ["hair: grey hair"])
     }
 
     func testAWeightWithoutAnAgeIsNoAge() {

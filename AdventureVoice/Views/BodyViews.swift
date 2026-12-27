@@ -87,7 +87,10 @@ private struct MeasureSection: View {
                 number(isHeight ? "Centimetres" : imperial ? "Pounds" : "Kilograms", $first)
             }
         } footer: {
-            if let value = row.value, BodyUnits.fields(row.key, value, imperial: imperial) == nil { Text("Now: \(value)") }
+            VStack(alignment: .leading, spacing: 4) {
+                if let value = row.value, BodyUnits.fields(row.key, value, imperial: imperial) == nil { Text("Now: \(value)") }
+                if text.isEmpty { Text(BodyFacts.hint(row.key)) }
+            }
         }
         .onAppear(perform: fill)
         // The same value in the other unit; nothing is saved differently until a number is typed.

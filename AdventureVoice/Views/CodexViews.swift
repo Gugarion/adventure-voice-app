@@ -314,12 +314,12 @@ struct CodexView: View {
                 Label("Check every look", systemImage: "lightbulb").rowLabel()
             }
             .badge(session.hostLooks.filter { session.lookTip($0.key) != nil }.count)
-            let suggested = session.bodySuggestions
-            if !suggested.isEmpty {
-                Button { windows.show { BodySuggestionsSheet(people: suggested) { session.useSuggestedBody(for: $0) } } } label: {
-                    Label("Body suggestions", systemImage: "figure.stand").rowLabel()
-                }
-                .badge(suggested.count)
+            // Looked up when it's opened: reading every look anew each time this list is drawn would be slow.
+            Button {
+                let suggested = session.bodySuggestions
+                windows.show { BodySuggestionsSheet(people: suggested) { session.useSuggestedBody(for: $0) } }
+            } label: {
+                Label("Body suggestions", systemImage: "figure.stand").rowLabel()
             }
         }
         Section {

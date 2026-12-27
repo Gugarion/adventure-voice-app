@@ -533,9 +533,9 @@ enum LayerSheetRules {
         return "The same \(character ? "character sheet" : "reference painting") as picture 1, with only these changes: \(list). Everything else stays exactly as in picture 1: \(keep)."
     }
 
-    /// The changes a swap layer makes, as phrases for the edit ("eyes: amber wolf eyes").
+    /// The changes a swap layer makes, as phrases for the edit ("eyes: amber wolf eyes"). A weight isn't painted.
     static func changes(_ sets: [String: String]) -> [String] {
-        sets.sorted { $0.key < $1.key }.map { k, v in k == "look" ? v : "\(k): \(trimmed(v))" }
+        sets.filter { $0.key.lowercased() != "weight" }.sorted { $0.key < $1.key }.map { k, v in k == "look" ? v : "\(k): \(trimmed(v))" }
     }
 
     private static func trimmed(_ s: String) -> String {

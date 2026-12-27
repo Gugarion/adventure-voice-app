@@ -230,7 +230,7 @@ struct VisualGuide: Codable, Hashable {
         let k = kind(of: e)
         let r = resolved(e, at: m, viewer: viewer, without: Set(fromPhoto ? e.guessed ?? [] : []).union(e.kind == "character" ? ["weight"] : []))
         let own = e.kind == KindRules.kind ? KindRules.ownSheetLook(r.look, kindName: e.name)   // the kind's own sheet
-            : e.kind == "character" ? BodyFacts.spoken(r.look) : r.look
+            : e.kind == "character" ? BodyFacts.spoken(BodyFacts.unweighed(r.look)) : r.look
         let withKind = r.replacedBy == nil ? (k.map { KindRules.look(own, kindName: $0.name, kindLook: $0.look) } ?? own) : own
         var lines: [String] = []
         if designs, r.showsDesigns {
