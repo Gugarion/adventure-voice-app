@@ -5424,4 +5424,55 @@ extension SessionPortsTests {
         XCTAssertNotEqual(session.chapterMarks(cards: []), before)
         XCTAssertEqual(session.chapterMarks(cards: [])[1]?.page.scenes.map(\.file), ["again", "p3"])
     }
+
+    // MARK: A phone too old for the table
+
+    func testAStoryJustOpenedDoesntWaitForAPhoneTurnedAway() async {
+        let (first, client, host, joined) = busyTable(1)
+        first.updateParty { $0.mode = .encounter }
+        first.declare(host.id, "I light a lamp")
+        first.closed = true
+        first.setPresent(joined.id, false)
+        let session = reopened(first)
+        session.resumeWaiting()
+        XCTAssertEqual(session.awaitedMovers.map(\.id), [joined.id])
+        session.phoneTooOld(joined.id, name: "Kit", live: true)
+        XCTAssertEqual(session.notice, "Kit's phone needs the update; Kit's character is on autopilot until then.")
+        XCTAssertTrue(session.awaitedMovers.isEmpty)
+        await session.turnTask?.value
+        XCTAssertEqual(client.requests.count, 1)
+        session.notice = nil
+        session.phoneTooOld(joined.id, name: "Kit", live: true)
+        XCTAssertNil(session.notice, "the host hears it once")
+    }
+
+    func testAMoveFromAPhoneTooOldGoesBackToItsPlayer() {
+        let (session, client, _, joined) = busyTable(0)
+        session.updateParty { $0.mode = .encounter }
+        let old = SharedMove(phone: "kit-phone", name: "Kit", message: .say("I bar the door"))
+        XCTAssertTrue(session.applyRemoteMove(old, live: true, floor: 16), "taken, so it isn't read again")
+        XCTAssertNil(session.declarations[joined.id])
+        XCTAssertTrue(client.requests.isEmpty)
+        XCTAssertEqual(session.party.player(joined.id)?.present, false, "nobody waits for them")
+        XCTAssertEqual(session.party.player(joined.id)?.inbox.last?.holds("I bar the door"), true)
+        XCTAssertTrue(session.applyRemoteMove(SharedMove(phone: "kit-phone", name: "Kit", message: .leave), live: true, floor: 16))
+        XCTAssertNil(session.party.player(joined.id)?.deviceID, "leaving counts from any build")
+    }
+
+    func testAPhoneTooOldOnItsOwnTimeKeepsItsPlace() {
+        let (session, _, _, joined) = busyTable(0)
+        session.updateParty { p in p.update(joined.id) { $0.ownTime = true } }
+        let old = SharedMove(phone: "kit-phone", name: "Kit", message: .say("I bar the door"), ownTime: true)
+        XCTAssertTrue(session.applyRemoteMove(old, live: false, floor: 16))
+        XCTAssertNil(session.party.ownTimeMoves[joined.id.uuidString])
+        XCTAssertEqual(session.party.player(joined.id)?.ownTime, true)
+        XCTAssertEqual(session.notice, "Kit's phone needs the update; Kit's moves can't arrive until then.")
+    }
+
+    func testTodaysPhonesStillPlay() {
+        let (session, _, _, joined) = busyTable(0)
+        session.updateParty { $0.mode = .encounter }
+        XCTAssertTrue(session.applyRemoteMove(SharedMove(phone: "kit-phone", name: "Kit", message: .say("I bar the door")), live: true))
+        XCTAssertEqual(session.declarations[joined.id], "I bar the door")
+    }
 }

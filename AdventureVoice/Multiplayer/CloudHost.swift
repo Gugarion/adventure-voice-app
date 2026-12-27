@@ -39,6 +39,7 @@ struct SharedMove: Codable {
     var name: String
     var message: TableMessage
     var ownTime: Bool? = nil            // the player chose to play on their own time
+    var version: Int? = nil             // the phone's TableWire.version when this was written (nil: from before phones told it)
 }
 
 struct CloudTableFound: Identifiable, Hashable {
@@ -321,10 +322,20 @@ extension GameSession {
 
     /// A move a player made on their own phone over iCloud. Returns false when it has to wait (the DM is
     /// busy), so it's kept and tried again.
-    func applyRemoteMove(_ m: SharedMove, live: Bool) -> Bool {
+    func applyRemoteMove(_ m: SharedMove, live: Bool, floor: Int = TableWire.oldestThatPlays) -> Bool {
         if closed || outdated { return false }
         if party.removedPhones.contains(m.phone) { return true }      // the host took this phone off the table
         let mine = party.players.first { $0.deviceID == m.phone }
+        if !TableWire.canPlay(m.version, floor: floor) {
+            // Not used: it may be from before either phone was updated. Leaving is as true as ever.
+            guard case .leave = m.message else {
+                if let mine, let words = m.message.words {
+                    giveBack(words, to: mine.id, "This phone needed the newest Adventure Together, so the story doesn't have this. Send it again if it still fits:")
+                }
+                phoneTooOld(mine?.id, name: m.name, live: live)
+                return true
+            }
+        }
         switch m.message {
         case .claim(let id):
             let elsewhere = party.player(id).map { $0.deviceID != nil && $0.deviceID != m.phone } ?? false
@@ -515,9 +526,26 @@ extension TableGuest {
             let t = TableCodec.decode(SharedTable.self, await d.read("\(story)/table.json"))
             guard here == visit else { return }          // cancelled, or another table opened meanwhile
             guard let t else { status = .ended(RejoinRules.hostClosed); return }
+            guard TableWire.canPlay(t.state.version) else { leaveOldHost(t, story: story, iCloud: d); return }
             takeHostKey(t)
             join(CloudTableFound(story: story, title: t.state.title))
         }
+    }
+
+    /// The host's app is too old to play with, so this phone says so and sends nothing: what waits in the outbox stays
+    /// there until they've updated. Only, at a live table, that this player isn't here, so nobody waits for them (on
+    /// their own time that would mean taking a break).
+    private func leaveOldHost(_ table: SharedTable, story: String, iCloud: any TableDrop) {
+        let live = cloudLive
+        stop()
+        status = .ended(TableWire.hostTooOld)
+        guard live, table.claims[TableCodec.phoneID] != nil, TableWire.hostOpensMoves(table.state.version),
+              let key = table.hostKey, TableSeal.isHostKey(key) else { return }
+        let away = SharedMove(phone: TableCodec.phoneID, name: Self.savedName.isEmpty ? "Player" : Self.savedName,
+                              message: .present(false), ownTime: false, version: TableWire.version)
+        let path = "\(story)/moves/\(CloudRules.moveFile(phone: away.phone, at: Date()))"
+        guard let body = TableCodec.encode(away), let sealed = TableIdentity.sealMove(body, path: path, to: key) else { return }
+        Task { _ = await iCloud.write(path, sealed) }
     }
 
     func join(_ f: CloudTableFound) {
@@ -548,6 +576,7 @@ extension TableGuest {
             return
         }
         if table.removed?.contains(TableCodec.phoneID) == true { wasRemoved(); return }
+        guard TableWire.canPlay(table.state.version) else { leaveOldHost(table, story: story, iCloud: iCloud); return }
         takeHostKey(table)
         hostAway = cloudLive && RejoinRules.hostAway(updated: table.updated, now: Date())
         var s = table.state
@@ -602,6 +631,7 @@ extension TableGuest {
     func sendThroughCloud(_ m: TableMessage, iCloud: any TableDrop, story: String) -> Bool {
         var move = SharedMove(phone: TableCodec.phoneID, name: Self.savedName.isEmpty ? "Player" : Self.savedName, message: m)
         move.ownTime = !cloudLive
+        move.version = TableWire.version
         guard let body = TableCodec.encode(move) else { return false }
         var choice: ChoiceAction?
         if case .choice(let a) = m { choice = a }

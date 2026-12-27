@@ -115,4 +115,43 @@ final class TableWireTests: XCTestCase {
         let row = try JSONDecoder().decode(ChapterPages.Row.self, from: Data(#"{"number": 2, "now": false, "pictures": 4}"#.utf8))
         XCTAssertEqual(row, ChapterPages.Row(number: 2, now: false, pictures: 4))
     }
+
+    // MARK: Phones on different builds
+
+    func testAPhoneTellsItsVersionWithItsToken() {
+        let seated = TableWire.readJoinContext(TableWire.joinContext(token: "screen-AB-12", host: 15))
+        XCTAssertEqual(seated.version, TableWire.version)
+        XCTAssertEqual(seated.token, "screen-AB-12")
+        let new = TableWire.readJoinContext(TableWire.joinContext(token: nil, host: 15))
+        XCTAssertEqual(new.version, TableWire.version)
+        XCTAssertNil(new.token)
+    }
+
+    /// A host from before versions were told knows only the bare token, and phones from then send only that.
+    func testTheBareTokenStillWorksBothWays() {
+        XCTAssertEqual(TableWire.joinContext(token: "AB-12", host: nil), Data("AB-12".utf8))
+        XCTAssertNil(TableWire.joinContext(token: nil, host: nil))
+        let old = TableWire.readJoinContext(Data("AB-12".utf8))
+        XCTAssertNil(old.version)
+        XCTAssertEqual(old.token, "AB-12")
+        let none = TableWire.readJoinContext(nil)
+        XCTAssertNil(none.version)
+        XCTAssertNil(none.token)
+    }
+
+    func testOnlyWhatIsBelowTheFloorIsTurnedAway() {
+        XCTAssertTrue(TableWire.canPlay(nil), "today's builds don't say, and still play")
+        XCTAssertTrue(TableWire.canPlay(TableWire.version))
+        XCTAssertFalse(TableWire.canPlay(nil, floor: 16))
+        XCTAssertFalse(TableWire.canPlay(15, floor: 16))
+        XCTAssertTrue(TableWire.canPlay(16, floor: 16))
+        XCTAssertTrue(TableWire.canPlay(17, floor: 16), "a newer one decides for itself")
+    }
+
+    func testWhatAPlayerWroteCanGoBackToThem() {
+        XCTAssertEqual(TableMessage.say("I wave").words, "I wave")
+        XCTAssertEqual(TableMessage.choice(.meanwhile("I keep watch")).words, "I keep watch")
+        XCTAssertNil(TableMessage.choice(.meanwhile("")).words)
+        XCTAssertNil(TableMessage.present(true).words)
+    }
 }
