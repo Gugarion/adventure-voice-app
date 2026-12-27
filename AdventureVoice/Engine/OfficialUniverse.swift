@@ -31,8 +31,18 @@ extension UniverseLibrary {
             }
         }
         var plan = Self.plan(updating: found, to: o.manifest.version, id: id, beside: false, store: store)
-        if ours, plan.kind == .update || plan.kind == .same, let u = found, !store.isOfficial(u, keys: keys) { plan.kind = .makeOfficial }
+        // Whatever number the other one has: anybody can write a high one in a file, and that mustn't keep ours out.
+        if ours, let u = found, !store.isOfficial(u, keys: keys) { plan.kind = .makeOfficial }
         return plan
+    }
+
+    /// True for a universe inside the app that this phone can still get something from: it isn't here, it's newer, or
+    /// the copy here lost our mark (a restored backup) or never had it.
+    static func isOffered(_ o: Opened, store: StoryStore, keys: OfficialKeys = .current) -> Bool {
+        switch plan(for: o, store: store, curated: true, keys: keys).kind {
+        case .add, .update, .makeOfficial: return true
+        case .same, .older, .yours: return false
+        }
     }
 
     private static func plan(updating u: UniverseMeta?, to version: Int, id: UUID, beside: Bool, store: StoryStore) -> Plan {

@@ -46,11 +46,24 @@ enum OfficialSeal {
 
     // MARK: Our name
 
+    /// Letters of other alphabets, and digits, that look like the ones in our name.
+    private static let lookalikes: [Unicode.Scalar: Unicode.Scalar] = [
+        "\u{0430}": "a", "\u{03B1}": "a", "\u{0501}": "d", "\u{0435}": "e", "\u{03B5}": "e", "\u{0433}": "r",
+        "\u{04BB}": "h", "\u{043D}": "h", "\u{03B7}": "n", "\u{0578}": "n", "\u{043E}": "o", "\u{03BF}": "o",
+        "\u{0585}": "o", "\u{0442}": "t", "\u{03C4}": "t", "\u{03C5}": "u", "\u{057D}": "u", "\u{03BD}": "v",
+        "\u{0475}": "v", "\u{0456}": "i", "\u{03B9}": "i", "\u{0131}": "i", "\u{0441}": "c", "\u{03F2}": "c",
+        "\u{0261}": "g", "0": "o", "1": "i", "3": "e", "4": "a",
+    ]
+
     /// True for a pen name that says it's us, however it's written.
     static func isOurName(_ pen: String?) -> Bool {
         guard let pen else { return false }
-        let plain = String(pen.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
-            .filter { $0.isLetter || $0.isNumber })
+        // By scalar: an invisible joiner is part of the letter before it, and would hide that letter from us.
+        var plain = ""
+        for s in pen.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil).unicodeScalars
+        where s.properties.isAlphabetic || s.properties.numericType != nil {
+            plain.unicodeScalars.append(lookalikes[s] ?? s)
+        }
         return plain.contains("adventuretogether") || plain == "official"
     }
 

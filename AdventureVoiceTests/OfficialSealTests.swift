@@ -90,10 +90,11 @@ final class OfficialSealTests: XCTestCase {
     }
 
     func testOurNameIsKnownHoweverItsWritten() {
-        for pen in ["Adventure Together", "adventure together", "ADVENTURE_TOGETHER!", "Ádventure Tögether", "Adventure Together Team", " Official "] {
+        for pen in ["Adventure Together", "adventure together", "ADVENTURE_TOGETHER!", "Ádventure Tögether", "Adventure Together Team", " Official ",
+                    "\u{0410}dventure T\u{043E}gether", "Adven\u{200D}ture Together", "Adventure T0gether", "Off\u{0456}cial"] {
             XCTAssertTrue(OfficialSeal.isOurName(pen), pen)
         }
-        for pen in [nil, "", "Vale Maker", "Adventure Club", "An Official Nobody"] { XCTAssertFalse(OfficialSeal.isOurName(pen), pen ?? "none") }
+        for pen in [nil, "", "\u{0412}\u{0435}\u{0440}\u{0430}", "Vale Maker", "Adventure Club", "An Official Nobody"] { XCTAssertFalse(OfficialSeal.isOurName(pen), pen ?? "none") }
     }
 
     func testAChangedSignedFileDoesntOpen() throws {
@@ -129,6 +130,58 @@ final class OfficialSealTests: XCTestCase {
         XCTAssertEqual(try add(file(2, signedBy: main)).id, u.id)
         XCTAssertTrue(store.isOfficial(u, keys: keys))
         XCTAssertEqual(store.universes().count, 1)
+    }
+
+    func testAHighNumberDoesntKeepOursOut() throws {
+        let u = try add(file(999_999, mill: "Theirs."))
+        XCTAssertEqual(try plan(file(1, signedBy: main)).kind, .makeOfficial)
+        XCTAssertEqual(try add(file(1, signedBy: main)).id, u.id)
+        XCTAssertTrue(store.isOfficial(u, keys: keys))
+        XCTAssertEqual(mill(u), "A mill.")
+        XCTAssertEqual(store.seedNumber(u), 1)
+        XCTAssertEqual(try plan(file(2, signedBy: main)).kind, .update)
+        XCTAssertTrue(try plan(file(999_999)).beside, "from now on it's kept apart")
+    }
+
+    func testOursTakesItsOwnTitleBack() throws {
+        func titled(_ title: String, _ key: Key?) throws -> Data {
+            var m = UniverseManifest(title: title)
+            m.id = id
+            let plain = try UniverseLibrary.pack(m, world: World(), guide: VisualGuide())
+            guard let key else { return plain }
+            var files = try ZipStore.read(plain)
+            files[OfficialSeal.path] = try signature(try XCTUnwrap(files[UniversePackage.manifestPath]), by: key)
+            return ZipStore.write(files)
+        }
+        try add(titled("Not Hollow Fen", nil))
+        XCTAssertEqual(try add(titled("Hollow Fen", main)).name, "Hollow Fen")
+        XCTAssertEqual(store.universes().map(\.name), ["Hollow Fen"])
+
+        store = StoryStore(root: folder.appendingPathComponent("named/Stories"))
+        var u = try add(titled("Not Hollow Fen", nil))
+        u.name = "Our Fen"
+        store.save(u)
+        try add(titled("Hollow Fen", main))
+        XCTAssertEqual(store.universes().map(\.name), ["Our Fen"], "the player's own name stays")
+    }
+
+    func testWhatTheAppBringsIsOfferedUntilItsHere() throws {
+        func offered(_ version: Int) throws -> Bool {
+            UniverseLibrary.isOffered(try UniverseLibrary.open(file(version), keys: keys), store: store, keys: keys)
+        }
+        XCTAssertTrue(try offered(1))
+        let u = try add(file(2), curated: true)
+        XCTAssertFalse(try offered(2))
+        XCTAssertFalse(try offered(1))
+        XCTAssertTrue(try offered(3))
+        // A restored backup has it without our mark: the same number brings the mark back.
+        for url in [store.seedInfoURL(u), store.libraryURL(u)] {
+            try XCTUnwrap(UniverseLibrary.withoutOurMark(url.path, Data(contentsOf: url))).write(to: url)
+        }
+        XCTAssertTrue(try offered(2))
+        try add(file(2), curated: true)
+        XCTAssertTrue(store.isOfficial(u, keys: keys))
+        XCTAssertFalse(try offered(2))
     }
 
     func testUnsignedUpdatesAPersonsCopy() throws {

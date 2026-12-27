@@ -644,7 +644,17 @@ enum UniverseLibrary {
             }
             // A limit once given stays.
             info.manifest.ceiling = m.ceiling ?? store.ceiling(of: u)
+            let before = store.received(u)?.manifest.title
             try store.replaceSeed(of: u, step: step, build: build)
+            // A person's title doesn't stay on ours, unless the player chose the name.
+            if plan.kind == .makeOfficial, let before, u.name == LibraryRules.cleanName(before),
+               let title = LibraryRules.cleanName(m.title), title != u.name {
+                var renamed = u
+                renamed.name = title
+                store.save(renamed)
+                step()
+                return Installed(universe: renamed, updated: true)
+            }
             return Installed(universe: u, updated: true)
         }
         let u = try store.createUniverse(name: LibraryRules.cleanName(m.title) ?? "Shared universe", step: step) { folder in

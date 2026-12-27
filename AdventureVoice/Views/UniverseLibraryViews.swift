@@ -56,12 +56,11 @@ enum CuratedUniverses {
             .sorted { $0.manifest.title < $1.manifest.title }
     }
 
-    /// Bundled universes not on this phone yet, or newer than the copy here.
+    /// The bundled universes this phone can still add or update.
     static func offered(store: StoryStore = .shared) -> [UniverseLibrary.Opened] {
-        let have = Dictionary(store.universes().compactMap { u in store.origin(of: u).map { ($0.id, $0.version) } }, uniquingKeysWith: max)
         let ours = bundled()
         for o in ours { UniverseLibrary.takeOver(o, store: store) }
-        return ours.filter { o in (have[o.manifest.id] ?? 0) < o.manifest.version }
+        return ours.filter { UniverseLibrary.isOffered($0, store: store) }
     }
 }
 
@@ -92,6 +91,13 @@ struct UniversePreviewView: View {
         if item.official { return "Adventure Together" }
         return OfficialSeal.isOurName(m.penName) ? "Not named" : m.penName ?? "Not named"
     }
+    /// What it was made from. Our name stands there only when the file is ours.
+    private var ancestors: String {
+        m.basedOn.map { a in
+            guard let pen = a.penName, item.official || !OfficialSeal.isOurName(pen) else { return a.title }
+            return "\(a.title) by \(pen)"
+        }.joined(separator: ", ")
+    }
 
     var body: some View {
         NavigationStack {
@@ -109,7 +115,7 @@ struct UniversePreviewView: View {
                     LabeledContent("Update", value: "\(m.version)")
                     LabeledContent("License", value: m.license.label)
                     if !m.basedOn.isEmpty {
-                        LabeledContent("Based on", value: m.basedOn.map { $0.title + ($0.penName.map { " by \($0)" } ?? "") }.joined(separator: ", "))
+                        LabeledContent("Based on", value: ancestors)
                     }
                     if let w = m.whatsNew, !w.isEmpty { LabeledContent("What's new", value: w) }
                 }
@@ -168,7 +174,7 @@ struct UniversePreviewView: View {
         case .add: Button("Add to my universes", systemImage: "square.and.arrow.down") { install() }
         case .update: Button("Get update \(m.version)", systemImage: "square.and.arrow.down") { install() }
         case .makeOfficial:
-            Text("You have this one from a person. Adding it makes it the official one. Your stories in it stay.")
+            Text("The copy you have isn't the official one. Adding this makes it official. Your stories in it stay.")
             Button("Add the official one", systemImage: "square.and.arrow.down") { install() }
         case .same, .older: Text("You already have this universe (update \(plan.have ?? m.version)).").foregroundStyle(.secondary)
         case .yours: Text("You made this one, so it stays as it is.").foregroundStyle(.secondary)
