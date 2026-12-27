@@ -1202,5 +1202,7 @@ struct FoundTableRow: View {
             Text(name).font(.headline)
             if !story.isEmpty { Text(story).font(.caption).foregroundStyle(.secondary) }
         }
+        // Without this the list row gives a long story name one line and cuts it off.
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
