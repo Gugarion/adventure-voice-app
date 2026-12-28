@@ -481,7 +481,11 @@ extension GameSession {
             do { try keepLorePicture(image, for: entryID) }
             catch { self.error = "Couldn't save that picture: \(error.localizedDescription)" }
         } else if job.draft == true || paintsOverApproved(job) {
-            if let key = job.key, job.draft != true { staleSheets.remove(key) }
+            if let key = job.key, job.draft != true {
+                // The new sheet the host still has to compare stays. This one is painted again once that's settled.
+                guard sheetDrafts[key] == nil else { sheetsTried.remove(key); return }
+                staleSheets.remove(key)
+            }
             do { try keepDraft(image, job: job) }
             catch { self.error = "Couldn't save that reference sheet: \(error.localizedDescription)" }
         } else if let key = job.key, let role = job.plate {
@@ -503,7 +507,7 @@ extension GameSession {
     private func paintsOverApproved(_ job: PendingArt) -> Bool {
         guard let key = job.key, job.layer == nil, job.plate == nil || job.plate == .turnaround,
               let e = visualGuide.entry(key) else { return false }
-        return PictureMarks.guards(e.referenceImage, of: e)
+        return PictureMarks.replacesApproved(e, plate: job.plate)
     }
 
     func finishArt(_ id: UUID) {
@@ -811,13 +815,14 @@ extension GameSession {
                 let wanted = role == .lineup
                     ? PlateRules.usable(.lineup, of: e) == nil && !PictureMarks.guards(PlateRules.plate(.lineup, of: e)?.file, of: e)
                         && !PictureMarks.guards(e.referenceImage, of: e) && !(e.referenceImage?.hasPrefix(Self.kindPicturePrefix) ?? false)
-                    : PlateRules.sceneReference(e.referenceImage, of: e) == nil || staleSheets.contains(key)
-                guard wanted else { continue }
+                    : PictureMarks.wantsTurnaround(e, stale: staleSheets.contains(key))
+                guard wanted, role == .lineup || sheetDrafts[key] == nil || !PictureMarks.replacesApproved(e, plate: role) else { continue }
                 sheetsTried.insert(key)
                 queuePlate(key, role: role)
                 continue
             }
-            guard e.referenceImage == nil || staleSheets.contains(key) else { continue }
+            guard e.referenceImage == nil || staleSheets.contains(key),
+                  sheetDrafts[key] == nil || !PictureMarks.replacesApproved(e) else { continue }
             sheetsTried.insert(key)
             makeSheet(for: key)
         }

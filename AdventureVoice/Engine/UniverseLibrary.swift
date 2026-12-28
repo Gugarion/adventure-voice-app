@@ -153,7 +153,7 @@ enum UniverseLibrary {
 
     /// The visual guide as it goes into a universe, the art files it points at, and what was left out.
     static func exportGuide(_ g: VisualGuide, players: Set<String>, readyMade: Set<String>,
-                            pictures: Set<UniverseManifest.PictureGroup>, sealed: [WorldEntry] = [],
+                            pictures: Set<UniverseManifest.PictureGroup>, sealed: [WorldEntry] = [], open: Set<String> = [],
                             hidden: Hidden = Hidden()) -> (guide: VisualGuide, files: Set<String>, leftOut: [LeftOut], secret: [VisualEntry]) {
         var out = VisualGuide(style: UniversePackage.capped(g.style), entries: [], clock: g.clock)
         var files = Set<String>()
@@ -180,9 +180,10 @@ enum UniverseLibrary {
             e.layers = e.layers?.filter { $0.world == true && $0.secret != true }
             if e.layers?.isEmpty == true { e.layers = nil }
             // Only plates painted from the look as it goes (a stale one would teach the wrong look), and none for a
-            // sealed entry: it stays words until a story reveals it.
+            // sealed entry: it stays words until a story reveals it. One in the `open` part is known already, and only
+            // its secret is sealed.
             e.plates = e.plates?.filter { $0.lookHash == PlateRules.lookHash(e.look) && $0.draft != true }
-            if NamePages.entry(for: e, in: World(entries: sealed)) != nil { e.plates = nil }
+            if NamePages.entry(for: e, in: World(entries: sealed.filter { !open.contains($0.id) })) != nil { e.plates = nil }
             if e.plates?.isEmpty == true { e.plates = nil }
             // A look the story hasn't shown goes with the secrets, as words: a picture would lie open in the file.
             if !players.contains(e.key), hidden.holds(key: e.key, name: e.name, design: e.kind == SharedDesignRules.kind) {
@@ -254,7 +255,8 @@ enum UniverseLibrary {
         let split = UniverseRules.split(world, base: base, mode: o.secrets, changed: o.changed,
                                         leaveOut: o.leaveOutEntries.union(own.map(\.id)))
         let hidden = Hidden(world)
-        let kept = exportGuide(looks, players: players.keys, readyMade: o.readyMade, pictures: o.pictures, sealed: split.sealed, hidden: hidden)
+        let kept = exportGuide(looks, players: players.keys, readyMade: o.readyMade, pictures: o.pictures, sealed: split.sealed,
+                               open: Set(split.world.entries.map(\.id)), hidden: hidden)
         var pictures = kept.files
         // World entries' own pictures (cards), when their group is on. One that belongs to a look that stays behind, or
         // shows someone drawn from a photo, stays with it.
@@ -330,7 +332,10 @@ enum UniverseLibrary {
     }
 
     static func contents(of s: StoryMeta, store: StoryStore, options o: ExportOptions, voices access: VoiceAccess = .none) throws -> Contents {
-        let part = openPart(world: store.world(for: s), base: store.baseCanon(for: s)?.world, looks: store.visualGuide(for: s),
+        // With what was approved on the universe's page, too.
+        let looks = store.visualGuide(for: s)
+        let part = openPart(world: store.world(for: s), base: store.baseCanon(for: s)?.world,
+                            looks: store.universe(s.universeID).map { store.ownMarks(in: looks, from: s, of: $0) } ?? looks,
                             players: players(of: s, store: store), options: o)
         guard !part.world.entries.isEmpty || !part.sealed.isEmpty || !part.guide.entries.isEmpty else {
             throw DMError(message: "This story has no world to share yet. Play a little first, or describe the world in session zero.")

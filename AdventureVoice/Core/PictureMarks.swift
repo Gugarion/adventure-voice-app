@@ -64,6 +64,16 @@ enum PictureMarks {
     /// shown beside it, and the host chooses.
     static func guards(_ file: String?, of e: VisualEntry) -> Bool { mark(on: file, of: e) != nil }
 
+    /// A new sheet, or a new turnaround (`plate`), would take the place of an approved picture.
+    static func replacesApproved(_ e: VisualEntry, plate: Plate.Role? = nil) -> Bool {
+        guards(e.referenceImage, of: e) || guards(plate.flatMap { PlateRules.plate($0, of: e) }?.file, of: e)
+    }
+
+    /// A creature needs its turnaround painted unasked: it has no sheet a scene can use, or its look changed.
+    static func wantsTurnaround(_ e: VisualEntry, stale: Bool) -> Bool {
+        stale || (PlateRules.sceneReference(e.referenceImage, of: e) == nil && !replacesApproved(e, plate: .turnaround))
+    }
+
     /// The facts that must be settled first. A `seed` marks every age it states, so there an age alone doesn't count.
     static func unsettled(_ e: VisualEntry, seed: Bool) -> [String] {
         guard e.kind == "character" else { return [] }

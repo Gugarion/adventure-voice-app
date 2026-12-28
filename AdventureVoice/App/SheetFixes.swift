@@ -155,6 +155,7 @@ extension GameSession {
         guard let d = sheetDrafts[key] else { return }
         deleteDraftFiles(d, keepFile: false)
         sheetDrafts[key] = nil
+        if staleSheets.contains(key) { sheetsTried.remove(key) }      // its look changed while this one waited
         saveSheetDrafts()
     }
 

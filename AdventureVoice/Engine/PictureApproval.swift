@@ -31,7 +31,7 @@ extension StoryStore {
         return out
     }
 
-    /// Before an update from a file takes the seed's place: the pictures the player approved go into the prepared
+    /// Before an update or a new starting point takes the seed's place: the pictures the player approved go into the prepared
     /// folder, where the look they were approved for is still the same.
     func keepApproved(of u: UniverseMeta, in new: URL) throws {
         finishSeedSwap(u)

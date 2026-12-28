@@ -198,7 +198,8 @@ final class PictureMarksTests: XCTestCase {
         XCTAssertNotEqual(e.referenceImage, "sheet-a.png")
         XCTAssertEqual(e.referenceImage?.hasPrefix("sheet-"), true)
         XCTAssertEqual(seedArt(u, e.referenceImage), 1, "the one the player approved")
-        XCTAssertEqual(e.approved?.map(\.file), [e.referenceImage])
+        XCTAssertEqual(e.approved?.count, 1)
+        XCTAssertEqual(e.approved?.first?.file, e.referenceImage)
         XCTAssertEqual(seedArt(u, "sheet-a.png"), 2)
     }
 
@@ -252,6 +253,79 @@ final class PictureMarksTests: XCTestCase {
         store.saveVisualGuide(g, for: s)
         try save()
         XCTAssertEqual(try seeded().approved?.first?.yours, true, "approved on the page, not in the story")
+    }
+
+    private func saveStart(_ s: StoryMeta) throws {
+        var o = UniverseLibrary.options(for: s, store: store)
+        o.secrets = .sealed
+        try store.saveStartingPoint(from: s, options: o)
+    }
+
+    func testANewStartingPointKeepsThePictureApprovedInTheOldOne() throws {
+        let u = store.createUniverse(name: "Fen"), s = played(in: u)
+        try saveStart(s)
+        try approve(u)
+        XCTAssertNil(store.visualGuide(for: s).entry("grukk")?.approved)
+        // The story paints another sheet of the same look.
+        var g = store.visualGuide(for: s)
+        let i = try XCTUnwrap(g.entries.firstIndex { $0.key == "grukk" })
+        g.entries[i].referenceImage = "sheet-h.png"
+        store.saveVisualGuide(g, for: s)
+        try Data([137, 80, 78, 71, 8]).write(to: store.artDir(s).appendingPathComponent("sheet-h.png"))
+        try saveStart(s)
+        let e = try XCTUnwrap(store.universeCanon(u, era: nil)?.looks.entry("grukk"))
+        XCTAssertEqual(e.referenceImage, "sheet-g.png")
+        XCTAssertEqual(e.approved?.first?.yours, true)
+        XCTAssertEqual(seedArt(u, "sheet-g.png"), 7)
+    }
+
+    func testASharedFileHasWhatWasApprovedOnThePage() throws {
+        let u = store.createUniverse(name: "Fen"), s = played(in: u)
+        try saveStart(s)
+        try approve(u)
+        let part = try UniverseLibrary.contents(of: s, store: store, options: UniverseLibrary.options(for: s, store: store)).part
+        let marks = part.guide.entry("grukk")?.approved
+        XCTAssertEqual(marks?.map(\.file), ["sheet-g.png"])
+        XCTAssertNil(marks?.first?.yours)
+    }
+
+    func testAKnownPlaceWithASecretKeepsItsViewsInAFile() {
+        var mill = entry("mill", "old mill", file: "sheet-m.png", kind: "place")
+        mill.plates = [plate(.view, "v1.jpg", "old mill", label: "from the ford")]
+        PictureMarks.set(true, "v1.jpg", of: &mill, lookHash: PlateRules.lookHash(mill.look))
+        func part(known: Bool) -> UniverseLibrary.OpenPart {
+            var o = UniverseLibrary.ExportOptions(title: "Fen")
+            o.secrets = .sealed
+            o.pictures = [.places]
+            let world = World(entries: [WorldEntry(id: "mill", kind: .place, name: "Mill", known: "A mill.", secret: "It hides a cellar.", common: known)])
+            return UniverseLibrary.openPart(world: world, base: nil, looks: VisualGuide(entries: [mill]), players: .init(), options: o)
+        }
+        XCTAssertEqual(part(known: true).guide.entry("mill")?.approved?.map(\.file), ["v1.jpg"])
+        XCTAssertTrue(part(known: true).pictures.contains("v1.jpg"))
+        XCTAssertNil(part(known: false).guide.entry("mill"))
+        XCTAssertFalse(part(known: false).pictures.contains("v1.jpg"))
+    }
+
+    // MARK: Painting unasked
+
+    func testNothingUnaskedTakesTheApprovedPicturesPlace() {
+        XCTAssertTrue(PictureMarks.replacesApproved(entry(approved: true)))
+        XCTAssertFalse(PictureMarks.replacesApproved(entry()))
+        var beast = entry("gnarl", "horned beast", file: "scene.png", kind: KindRules.kind)
+        beast.plates = [plate(.turnaround, "plate-t.png", "horned beast")]
+        XCTAssertFalse(PictureMarks.replacesApproved(beast, plate: .turnaround))
+        PictureMarks.set(true, "plate-t.png", of: &beast, lookHash: PlateRules.lookHash(beast.look))
+        XCTAssertTrue(PictureMarks.replacesApproved(beast, plate: .turnaround), "approved, though a scene is the reference now")
+        XCTAssertFalse(PictureMarks.replacesApproved(beast))
+    }
+
+    func testAnApprovedLineupIsNotPaintedAgainEverySession() {
+        var e = entry("kith", "scaled folk", file: "plate-1.png", kind: KindRules.kind)
+        e.plates = [plate(.lineup, "plate-1.png", "scaled folk")]
+        XCTAssertTrue(PictureMarks.wantsTurnaround(e, stale: false))
+        PictureMarks.set(true, "plate-1.png", of: &e, lookHash: PlateRules.lookHash(e.look))
+        XCTAssertFalse(PictureMarks.wantsTurnaround(e, stale: false))
+        XCTAssertTrue(PictureMarks.wantsTurnaround(e, stale: true))
     }
 
     func testAPictureLeftOutTakesItsMarkAlong() {

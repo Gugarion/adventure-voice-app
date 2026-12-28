@@ -68,6 +68,7 @@ extension StoryStore {
         keepOrigins(of: s, in: u)
         try replaceSeed(of: u, step: step) { seed in
             try UniverseLibrary.writeSeed(opened, taken: taken, info: info, into: seed, store: self, step: step)
+            try keepApproved(of: u, in: seed)
         }
         // The story has all of it: from now on it's compared with the starting point like the stories that begin there.
         guard let canon = universeCanon(u, era: nil), var p = planting(for: s) else { return }
