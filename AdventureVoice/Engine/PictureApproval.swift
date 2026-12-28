@@ -27,7 +27,14 @@ extension StoryStore {
     func ownMarks(in guide: VisualGuide, from s: StoryMeta, of u: UniverseMeta) -> VisualGuide {
         let story = visualGuide(for: s), old = universeCanon(u, era: nil)?.looks
         var out = guide
-        out.entries = guide.entries.map { PictureMarks.ownMarks(in: $0, story: story.entry($0.key), old: old?.entry($0.key)) }
+        let mine = artDir(s), theirs = seedDir(u).appendingPathComponent("art", isDirectory: true)
+        func differs(_ file: String) -> Bool {
+            let name = Self.plainFileName(file)
+            return !FileManager.default.contentsEqual(atPath: mine.appendingPathComponent(name).path, andPath: theirs.appendingPathComponent(name).path)
+        }
+        out.entries = guide.entries.map {
+            PictureMarks.ownMarks(in: $0, story: story.entry($0.key), old: old?.entry($0.key), differs: differs)
+        }
         return out
     }
 

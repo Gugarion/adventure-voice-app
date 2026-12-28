@@ -140,5 +140,7 @@ struct SheetDraft: Codable, Hashable, Identifiable {
     var changes: [String] = []          // what the player asked, in order; empty for a repaint from scratch
     var look: String                    // the look to save with it
     var lookBefore: String              // the look when it was asked for, to notice a change meanwhile
+    /// The sheet is due to be painted again (its look or the style changed while this one waited): once it's settled.
+    var repaintAfter: Bool? = nil
     var id: String { key }
 }

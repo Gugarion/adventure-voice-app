@@ -155,11 +155,14 @@ enum PictureMarks {
 
     /// Which marks in a new starting point are the player's own. The story says so, except about a picture the old
     /// starting point had with the same look: there the universe's page is where it was approved, or taken back.
-    static func ownMarks(in e: VisualEntry, story: VisualEntry?, old: VisualEntry?) -> VisualEntry {
+    /// `differs` says whether the old one had another picture under that name.
+    static func ownMarks(in e: VisualEntry, story: VisualEntry?, old: VisualEntry?,
+                         differs: (String) -> Bool = { _ in false }) -> VisualEntry {
         var e = e
         let was = old.flatMap { $0.look == e.look ? $0 : nil }
         for p in pictures(of: e) where isCurrent(p, of: e) {
-            let known = was.map { o in pictures(of: o).contains { $0.file == p.file } } ?? false
+            guard was.flatMap({ mark(on: p.file, of: $0) }) != nil || story.flatMap({ mark(on: p.file, of: $0) }) != nil else { continue }
+            let known = (was.map { o in pictures(of: o).contains { $0.file == p.file } } ?? false) && !differs(p.file)
             guard let from = known ? was : story else { continue }
             if let m = own(from, for: e).first(where: { $0.file == p.file }) {
                 e.approved = (e.approved ?? []).filter { $0.file != p.file } + [m]

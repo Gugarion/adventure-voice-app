@@ -289,6 +289,21 @@ final class PictureMarksTests: XCTestCase {
         XCTAssertNil(marks?.first?.yours)
     }
 
+    func testAnotherPictureOfThatNameInTheStoryIsNotApproved() throws {
+        let u = store.createUniverse(name: "Fen"), s = played(in: u)
+        try saveStart(s)
+        try approve(u)
+        try Data([137, 80, 78, 71, 9]).write(to: store.artDir(s).appendingPathComponent("sheet-g.png"))
+        let part = try UniverseLibrary.contents(of: s, store: store, options: UniverseLibrary.options(for: s, store: store)).part
+        XCTAssertEqual(part.guide.entry("grukk")?.referenceImage, "sheet-g.png")
+        XCTAssertNil(part.guide.entry("grukk")?.approved)
+    }
+
+    func testAWaitingSheetFromBeforeOpens() throws {
+        let old = Data(#"{"key":"orla","file":"draft-a.png","base":"sheet-a.png","changes":[],"look":"red coat","lookBefore":"red coat"}"#.utf8)
+        XCTAssertNil(try JSONDecoder().decode(SheetDraft.self, from: old).repaintAfter)
+    }
+
     func testAKnownPlaceWithASecretKeepsItsViewsInAFile() {
         var mill = entry("mill", "old mill", file: "sheet-m.png", kind: "place")
         mill.plates = [plate(.view, "v1.jpg", "old mill", label: "from the ford")]

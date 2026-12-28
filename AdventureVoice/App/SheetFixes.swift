@@ -110,9 +110,19 @@ extension GameSession {
             if old.base != base, old.base != old.file { deleteDraftFile(old.base) }
         }
         sheetDrafts[key] = SheetDraft(key: key, file: file, base: base, edit: job.fix, changes: job.changes ?? [],
-                                      look: job.newLook ?? e.look, lookBefore: e.look)
+                                      look: job.newLook ?? e.look, lookBefore: e.look,
+                                      repaintAfter: job.fix == nil ? nil : sheetDrafts[key]?.repaintAfter)
         saveSheetDrafts()
         tell("A new sheet for \(e.name) is ready to compare in the Codex's Looks.", opens: .look(key))
+    }
+
+    /// A sheet painted unasked would take the place of the new one the host still has to compare: it's painted once
+    /// that's settled, also after a restart.
+    func repaintAfterDraft(_ key: String) {
+        guard sheetDrafts[key] != nil else { return }
+        staleSheets.remove(key)
+        sheetDrafts[key]?.repaintAfter = true
+        saveSheetDrafts()
     }
 
     /// The host keeps the new sheet: it's used from now on, the old one is deleted, and the look is saved with
@@ -148,15 +158,16 @@ extension GameSession {
         if lookChanged { repaintMembers(of: key) }   // members are painted from the kind's look, not its sheet
         repaintChanges(of: key)
         offerRedraw(key: key)
+        if d.repaintAfter == true { repaintSheet(key) }
     }
 
-    /// The host keeps the old sheet: the draft goes.
-    func discardDraft(_ key: String) {
+    /// The host keeps the old sheet: the draft goes. `repaint` is off when a fix follows at once.
+    func discardDraft(_ key: String, repaint: Bool = true) {
         guard let d = sheetDrafts[key] else { return }
         deleteDraftFiles(d, keepFile: false)
         sheetDrafts[key] = nil
-        if staleSheets.contains(key) { sheetsTried.remove(key) }      // its look changed while this one waited
         saveSheetDrafts()
+        if repaint, d.repaintAfter == true { repaintSheet(key) }
     }
 
     /// A shared design's look changed from `was`: every painted sheet that shows it gets the new design by a fix,
@@ -173,7 +184,7 @@ extension GameSession {
             guard let use = visualGuide.designUses(u).first(where: { $0.design.key == designKey }),
                   let fallback = SheetFixRules.designEdit(look: d.look, form: form, on: use.on, entryKind: u.kind),
                   let file = u.referenceImage else { continue }
-            if sheetDrafts[u.key] != nil { discardDraft(u.key) }
+            if sheetDrafts[u.key] != nil { discardDraft(u.key, repaint: false) }
             let request = SheetFixRules.designRequest(was: was, now: d.look, form: form, on: use.on, entryKind: u.kind)
             let character = u.kind == "character" || u.kind == KindRules.kind
             fixingSheets.insert(u.key)
