@@ -13,18 +13,18 @@ struct UniversePicturesScreen: View {
     @State private var reads = 0
     @State private var problem: String?
 
-    private var page: some View { UniversePicturesView(name: universe.name, pack: pack, approve: approve) }
-
     var body: some View {
-        page
-            .task(id: reads) {
-                let u = universe, mine = stories
-                let read = await Task.detached(priority: .userInitiated) { UniverseShelf.read(u, stories: mine, store: .shared).pack }.value
-                if !Task.isCancelled { pack = read ?? UniverseShelf.Pack(items: []) }
-            }
-            .alert("That didn't work", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
-                Button("OK", role: .cancel) {}
-            } message: { Text(problem ?? "") }
+        ZStack {
+            UniversePicturesView(name: universe.name, pack: pack, approve: approve)
+        }
+        .task(id: reads) {
+            let u = universe, mine = stories
+            let read = await Task.detached(priority: .userInitiated) { UniverseShelf.read(u, stories: mine, store: .shared).pack }.value
+            if !Task.isCancelled { pack = read ?? UniverseShelf.Pack(items: []) }
+        }
+        .alert("That didn't work", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(problem ?? "") }
     }
 
     private func approve(_ item: PictureMarks.Item, _ on: Bool) {
@@ -104,7 +104,7 @@ struct UniversePicturesView: View {
                             .accessibilityLabel("Approve \(i.name), \(i.label ?? "picture")")
                     }
                     if i.state != .waiting {
-                        Button("Take back approval", systemImage: "arrow.uturn.backward") { approve(i, false) }.pill()
+                        Button("Take back", systemImage: "arrow.uturn.backward") { approve(i, false) }.pill()
                             .accessibilityLabel("Take back approval of \(i.name), \(i.label ?? "picture")")
                     }
                 }
