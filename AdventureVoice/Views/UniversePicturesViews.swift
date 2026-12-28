@@ -13,8 +13,10 @@ struct UniversePicturesScreen: View {
     @State private var reads = 0
     @State private var problem: String?
 
+    private var page: some View { UniversePicturesView(name: universe.name, pack: pack, approve: approve) }
+
     var body: some View {
-        UniversePicturesView(name: universe.name, pack: pack, approve: approve)
+        page
             .task(id: reads) {
                 let u = universe, mine = stories
                 let read = await Task.detached(priority: .userInitiated) { UniverseShelf.read(u, stories: mine, store: .shared).pack }.value

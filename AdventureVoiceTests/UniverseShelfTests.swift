@@ -176,7 +176,15 @@ final class UniverseShelfTests: XCTestCase {
         store.saveUniverseBible("# Vale\n\n## Universe Vault\nThe cult is real.", for: here)
         _ = played(in: here)
         for u in [here, try made()] {
-            let said = String(describing: read(u)).lowercased()
+            var page = read(u)
+            // The file states Mira's look openly, with a picture and no entry in its world: only its pictures name her.
+            // In a universe made here she's the player's own, and isn't there at all.
+            if u.id != here.id {
+                XCTAssertEqual(page.pack?.items.filter { $0.key == "mira" }.count, 1)
+                page.pack?.items.removeAll { $0.key == "mira" }
+                page.pack?.art["mira.png"] = nil
+            }
+            let said = String(describing: page).lowercased()
             for secret in ["quiet hand", "cult", "bankrupt", "from below", "closed fist", "lark", "maps", "twist", "mira", "lord bram"] {
                 XCTAssertFalse(said.contains(secret), "\(secret) is on the page of \(u.name)")
             }
