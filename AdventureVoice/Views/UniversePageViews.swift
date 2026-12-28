@@ -173,7 +173,7 @@ struct UniversePageView: View {
                         }
                         if !stories.isEmpty || !page.isBare { storyList }
                         if !gone, let new = page.newStories { newStories(new) }
-                        if page.hasLooks { pictures }
+                        if page.hasLooks || (page.pack != nil && !gone) { pictures(page) }
                     }
                 }
                 .frame(width: frame.size.width, alignment: .leading)
@@ -335,12 +335,27 @@ struct UniversePageView: View {
         }
     }
 
-    private var pictures: some View {
+    private func pictures(_ page: UniverseShelf) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             title("Pictures")
-            words("Characters, peoples, creatures, emblems and the art style stay the same from picture to picture. "
-                  + "A place looks the same when it's seen from one of its kept views; from a new angle it keeps its style and "
-                  + "main buildings, but the exact layout is approximate.")
+            if let pack = page.pack, !gone {
+                NavigationLink(value: UniversePictures(universe: universe)) {
+                    HStack(spacing: 12) {
+                        Text(PictureMarks.line(pack.items)).font(.headline).foregroundStyle(.theme(.text))
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right").foregroundStyle(.theme(.quietText)).accessibilityHidden(true)
+                    }
+                    .multilineTextAlignment(.leading)
+                    .modifier(OnCard())
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal)
+            }
+            if page.hasLooks {
+                words("Characters, peoples, creatures, emblems and the art style stay the same from picture to picture. "
+                      + "A place looks the same when it's seen from one of its kept views; from a new angle it keeps its style and "
+                      + "main buildings, but the exact layout is approximate.")
+            }
         }
     }
 

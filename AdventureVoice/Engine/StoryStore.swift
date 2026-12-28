@@ -73,6 +73,8 @@ struct VisualEntry: Codable, Identifiable, Hashable {
     var ageHidden: Bool? = nil
     /// The story once had them as a child and a correction took that away: no confirmation makes an adult's age count.
     var wasChild: Bool? = nil
+    /// The pictures the host approved, each for the look it had then (Core/PictureMarks.swift).
+    var approved: [PictureMark]? = nil
     var id: String { key }
 
     /// How this looks at a moment (Core/Dossier.swift): its anchor with the layers in effect then, and the

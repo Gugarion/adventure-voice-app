@@ -213,6 +213,10 @@ struct HomeView: View {
                 }
                 .navigationDestination(for: BrowseUniverses.self) { _ in BrowseView(library: library, list: library.catalog, see: see) }
                 .navigationDestination(for: UniverseMeta.self) { universePage($0) }
+                .navigationDestination(for: UniversePictures.self) { p in
+                    UniversePicturesScreen(universe: p.universe,
+                                           stories: model.shelf.stories.map(\.story).filter { $0.universeID == p.universe.id })
+                }
         }
         .alert("Make a universe", isPresented: $makingUniverse) {
             TextField("Name", text: $renameText)

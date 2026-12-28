@@ -40,6 +40,7 @@ extension VisualEntry: DMChangeable {
         e.sheet = nil
         e.photo = nil
         e.plates = nil
+        e.approved = nil
         e.layers = layers?.map { layer in
             var l = layer
             l.sheet = nil
@@ -56,6 +57,7 @@ extension VisualEntry: DMChangeable {
         if now.sheet != left.sheet { out.sheet = now.sheet }
         if now.photo != left.photo { out.photo = now.photo }
         if now.plates != left.plates { out.plates = now.plates }
+        if now.approved != left.approved { out.approved = now.approved }
         out.layers = layers?.map { layer in
             var l = layer
             let painted = now.layers?.first { $0.id == layer.id }?.sheet

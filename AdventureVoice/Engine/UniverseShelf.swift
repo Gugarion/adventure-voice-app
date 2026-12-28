@@ -34,8 +34,17 @@ struct UniverseShelf: Equatable {
     var fromLatest = false
     /// Its seed has looks, which new stories paint from.
     var hasLooks = false
+    /// Its pictures and which are approved; nil when its world has nothing to picture.
+    var pack: Pack? = nil
     /// How new stories begin, in a universe made here; nil where there's nothing to say or choose.
     var newStories: NewStories? = nil
+
+    struct Pack: Equatable {
+        var items: [PictureMarks.Item]
+        /// Where they are kept: this story, or nil for the universe's seed.
+        var story: StoryMeta? = nil
+        var art: [String: URL] = [:]     // by file name
+    }
 
     struct NewStories: Equatable {
         /// Nil before a starting point is saved: new stories have the universe's notes only.
@@ -91,6 +100,11 @@ struct UniverseShelf: Equatable {
             return cards.isEmpty ? nil : Section(section: section, cards: cards.map {
                 Card(id: $0.id, name: $0.name, line: $0.line, picture: $0.picture.map(source.picture))
             })
+        }
+        let items = PictureMarks.items(shown: part.guide.entries, looks: source.looks, seed: source.story == nil, has: there)
+        if !items.isEmpty {
+            out.pack = Pack(items: items, story: source.story,
+                            art: Dictionary(items.compactMap(\.file).map { ($0, source.picture($0)) }, uniquingKeysWith: { a, _ in a }))
         }
         if let story = source.story {
             out.takenFrom = story.title

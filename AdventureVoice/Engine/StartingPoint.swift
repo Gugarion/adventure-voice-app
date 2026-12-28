@@ -60,6 +60,7 @@ extension StoryStore {
         let contents = try UniverseLibrary.contents(of: s, store: self, options: o, voices: voices)
         let opened = try UniverseLibrary.open(files: UniverseLibrary.read(contents, of: s, store: self, options: o, voices: voices).files)
         var taken = try UniverseLibrary.taken(from: opened)
+        taken.guide = ownMarks(in: taken.guide, from: s, of: u)
         taken.notes = ""
         taken.pronunciations = []
         let info = LibraryInfo(manifest: opened.manifest, own: true, installed: libraryInfo(for: u)?.installed ?? Date(),

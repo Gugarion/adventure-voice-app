@@ -80,6 +80,7 @@ final class LayoutGalleryUITests: XCTestCase {
     func testLibraryDownloading() throws { try check("libraryDownloading") }
     func testLibraryRefused() throws { try check("libraryRefused") }
     func testUniversePageUpdate() throws { try check("universePageUpdate") }
+    func testUniversePagePictures() throws { try check("universePagePictures") }
     func testUniversePagePlain() throws { try check("universePagePlain") }
     func testUniversePageNew() throws { try check("universePageNew") }
     func testHomeInParchment() throws { try check("home", theme: "parchment") }

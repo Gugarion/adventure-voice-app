@@ -23,6 +23,7 @@ struct LayoutGallery: View {
         case browse, browseEmpty, browseOffline, browseTooOld       // the library: a card of every kind, and its notices
         case libraryPage, libraryDownloading, libraryRefused        // one universe of it, and its download
         case universePageUpdate           // a universe's page with an update to download
+        case universePagePictures         // its pictures, approved and not
         case tours, welcome
         case universe                     // a shared universe's page, before it's added
         case universeBeside               // the same, for a file that uses the id of one of ours
@@ -295,6 +296,8 @@ struct LayoutGallery: View {
                     AllStoriesView(shelf: Self.shelf, message: "Backup saved.", story: { _ in Self.storyRowActions })
                         .navigationDestination(for: StoryMeta.self) { Text($0.title) }
                 }
+            } else if screen == .universePagePictures {
+                NavigationStack { UniversePicturesView(name: "The Lantern Road Country", pack: Self.picturePack) }
             } else if screen == .universePage || screen == .universePagePlain || screen == .universePageNew || screen == .universePageUpdate {
                 NavigationStack {
                     Self.universePage(screen)
@@ -481,7 +484,7 @@ struct LayoutGallery: View {
             ForEach(Self.tourCards, id: \.self) { run in TourCard(run: run) }
         case .play, .playNoPicture, .playGroup, .playSpeakers, .playJoined, .longChapter, .voices, .voiceWaiting, .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .namePage, .namePageGuest, .bodyFacts, .bodyFactEdit, .bodyHeight, .bodyWeight, .bodySuggestions, .groupPage, .placeViews, .joinList, .lookWindows, .rowWindows, .tableRules, .tableRulesGuest, .tableRulesWizard, .codex, .codexGuest, .storySoFar,
              .privacy, .statsQuestion, .sharedScreen, .themes, .themeEditor, .storyTheme, .home, .homeFirst, .homeAll, .universePage, .universePagePlain, .universePageNew, .universeSeed, .universes, .universesNone, .welcome, .chapterPage, .chapterPageThin, .chapterPageNoPictures, .chapterPageGuest, .chapterNotHere, .codexGuestOlderHost, .chapterPicture, .chapterEnd, .chapterEndSolo, .universe, .universeBeside, .universeUpdate, .universeEraGone, .eraPicker, .rowActions,
-             .browse, .browseEmpty, .browseOffline, .browseTooOld, .libraryPage, .libraryDownloading, .libraryRefused, .universePageUpdate:
+             .browse, .browseEmpty, .browseOffline, .browseTooOld, .libraryPage, .libraryDownloading, .libraryRefused, .universePageUpdate, .universePagePictures:
             EmptyView()
         }
     }
@@ -525,6 +528,26 @@ struct LayoutGallery: View {
         return shelf
     }()
 
+    /// A picture in every state, and one that is still missing.
+    private static let picturePack: UniverseShelf.Pack = {
+        func item(_ name: String, _ group: UniverseManifest.PictureGroup, _ picture: Sample?, _ state: PictureMarks.State,
+                  label: String? = nil, unsettled: [String] = [], canApprove: Bool = true) -> PictureMarks.Item {
+            PictureMarks.Item(key: name, name: name, group: group, file: picture?.rawValue, label: label, state: state,
+                              unsettled: unsettled, canApprove: canApprove && unsettled.isEmpty)
+        }
+        var story = StoryMeta(title: "The Long Winter Beneath the Salt Gate")
+        story.chapter = 4
+        let kinds: [Sample] = [.sheet, .tall, .square, .scene]
+        return UniverseShelf.Pack(items: [
+            item("Maren Oake", .characters, .sheet, .approved),
+            item("Tobias Underwharf-Fennimore", .characters, .tall, .waiting, unsettled: ["height", "weight", "build", "skin"]),
+            item("The Lamplighters of the Upper Road", .kinds, .sheet, .lookChanged, label: "Line-up", canApprove: false),
+            item("Salt herons", .kinds, nil, .missing),
+            item("The Salt Gate", .places, .scene, .waiting),
+            item("The Salt Gate", .places, .square, .lookChanged, label: "From the breakwater at low tide"),
+        ], story: story, art: Dictionary(kinds.map { ($0.rawValue, sample($0)) }, uniquingKeysWith: { a, _ in a }))
+    }()
+
     /// A universe's page: one with a file, pictures and a waiting update; one made here, without pictures; and one just made.
     private static func universePage(_ screen: Screen) -> UniversePageView {
         func card(_ name: String, _ line: String?, _ picture: Sample? = nil) -> UniverseShelf.Card {
@@ -550,6 +573,7 @@ struct LayoutGallery: View {
             page.sections = [.init(section: .people, cards: people), .init(section: .places, cards: places)]
             page.hidden = 4
             page.hasLooks = true
+            page.pack = picturePack
             let taken = screen == .universePage         // out of the library, or with an update in it
             return UniversePageView(card: road, stories: stories(road), page: page, newer: taken ? nil : libraryItems[1],
                                     note: taken ? LibraryVerdicts.blockedNotice + " It stays on this iPhone, but can't be shared." : nil,
@@ -560,6 +584,7 @@ struct LayoutGallery: View {
             page.takenFrom = "Tide"
             page.fromLatest = true
             page.newStories = .init(canSave: true)
+            page.pack = picturePack
             return UniversePageView(card: harbour, stories: stories(harbour), page: page, story: { _ in storyRowActions })
         default:
             return UniversePageView(card: HomeShelf.Universe(universe: UniverseMeta(name: "The Country Behind the Clockmaker's Door")),

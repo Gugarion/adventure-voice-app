@@ -480,7 +480,8 @@ extension GameSession {
         if let entryID = job.world {
             do { try keepLorePicture(image, for: entryID) }
             catch { self.error = "Couldn't save that picture: \(error.localizedDescription)" }
-        } else if job.draft == true {
+        } else if job.draft == true || paintsOverApproved(job) {
+            if let key = job.key, job.draft != true { staleSheets.remove(key) }
             do { try keepDraft(image, job: job) }
             catch { self.error = "Couldn't save that reference sheet: \(error.localizedDescription)" }
         } else if let key = job.key, let role = job.plate {
@@ -496,6 +497,13 @@ extension GameSession {
             do { try keepPicture(image, chapter: chapter, turn: turn, scene: job.sceneLine, backend: by, redraw: job.redraw == true) }
             catch { self.error = "Couldn't save that picture: \(error.localizedDescription)" }
         }
+    }
+
+    /// A sheet nobody asked for by hand doesn't take the place of one the host approved: it's shown beside it.
+    private func paintsOverApproved(_ job: PendingArt) -> Bool {
+        guard let key = job.key, job.layer == nil, job.plate == nil || job.plate == .turnaround,
+              let e = visualGuide.entry(key) else { return false }
+        return PictureMarks.guards(e.referenceImage, of: e)
     }
 
     func finishArt(_ id: UUID) {
@@ -801,7 +809,8 @@ extension GameSession {
             // host already has is kept).
             if paintsPlates, e.kind == KindRules.kind, let role = PlateRules.autoRole(for: e, guide: visualGuide.entries, world: world) {
                 let wanted = role == .lineup
-                    ? PlateRules.usable(.lineup, of: e) == nil && !(e.referenceImage?.hasPrefix(Self.kindPicturePrefix) ?? false)
+                    ? PlateRules.usable(.lineup, of: e) == nil && !PictureMarks.guards(PlateRules.plate(.lineup, of: e)?.file, of: e)
+                        && !PictureMarks.guards(e.referenceImage, of: e) && !(e.referenceImage?.hasPrefix(Self.kindPicturePrefix) ?? false)
                     : PlateRules.sceneReference(e.referenceImage, of: e) == nil || staleSheets.contains(key)
                 guard wanted else { continue }
                 sheetsTried.insert(key)
@@ -817,7 +826,8 @@ extension GameSession {
             let used = Set(visualGuide.entries.filter { $0.kind == "place" }.flatMap { ($0.shares ?? []).map(\.key) })
             for e in visualGuide.entries where used.contains(e.key) && !sheetsTried.contains(e.key + "#plate") {
                 guard PlateRules.autoRole(for: e, guide: visualGuide.entries, world: world) == .architecture,
-                      PlateRules.usable(.architecture, of: e) == nil else { continue }
+                      PlateRules.usable(.architecture, of: e) == nil,
+                      !PictureMarks.guards(PlateRules.plate(.architecture, of: e)?.file, of: e) else { continue }
                 sheetsTried.insert(e.key + "#plate")
                 queuePlate(e.key, role: .architecture)
             }

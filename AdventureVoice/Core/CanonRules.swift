@@ -136,6 +136,7 @@ enum CanonRules {
         e.face = nil
         e.ageHidden = nil
         e.wasChild = nil
+        e.approved = nil
         e.dropChest()
         e.dropGuessed()
         e.layers = canonLayers(e.layers)
@@ -169,7 +170,7 @@ enum CanonRules {
     }
 
     /// The universe's version of a look with this story's own parts kept: first met, reaction faces, a player's
-    /// photo and the changes begun in play.
+    /// photo, the changes begun in play and the pictures the player approved.
     static func adopt(_ theirs: VisualEntry, keeping mine: VisualEntry?, clock: StoryClock?) -> VisualEntry {
         guard let mine else { return theirs }
         var e = theirs
@@ -180,7 +181,7 @@ enum CanonRules {
         let own = (mine.layers ?? []).filter { $0.world != true }
         let layers = (canonLayers(theirs.layers) ?? []) + own
         e.layers = layers.isEmpty ? nil : layers
-        return e
+        return PictureMarks.keepOwn(of: mine, in: e)
     }
 
     // MARK: Planning

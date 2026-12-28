@@ -146,7 +146,7 @@ jobs:
             testPlaySpeakers testPlayJoined testLongChapter testPlayInParchment testPlayInStarlight"
           PART_3="testVote testVoteInParchment testSettings testNamePage testPlaceViews testStoryTheme testThemes
             testThemesInStarlight testFaceEditor testBrowse testBrowseEmpty testBrowseOffline testBrowseTooOld
-            testLibraryPage testLibraryDownloading testLibraryRefused testUniverseBeside"
+            testLibraryPage testLibraryDownloading testLibraryRefused testUniverseBeside testUniversePagePictures"
           case "$PART" in
             1) PICK=-only-testing; LIST="$PART_1" ;;
             2) PICK=-only-testing; LIST="$PART_2" ;;

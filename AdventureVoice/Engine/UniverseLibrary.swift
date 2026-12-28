@@ -168,6 +168,7 @@ enum UniverseLibrary {
                 leftOut.append(LeftOut(name: e.name, reason: .player))
                 continue
             }
+            let whole = e
             e.photo = nil
             e.since = nil
             e.earlier = nil
@@ -188,6 +189,7 @@ enum UniverseLibrary {
                 e.referenceImage = nil
                 e.sheet = nil
                 e.plates = nil
+                e.approved = nil
                 e.layers = e.layers?.map { var l = $0; l.sheet = nil; return l }
                 // Only with the sealed entry that keeps it hidden in the new story; without one it would lie open there.
                 let name = WorldRules.fold(e.name), design = e.kind == SharedDesignRules.kind
@@ -202,7 +204,9 @@ enum UniverseLibrary {
                 if let r = e.referenceImage { files.insert(r) }
                 for l in e.layers ?? [] { if let s = l.sheet { files.insert(s) } }
                 for p in e.plates ?? [] { files.insert(p.file) }
+                e.approved = PictureMarks.shared(whole, as: e)
             } else {
+                e.approved = nil
                 e.referenceImage = nil
                 e.sheet = nil
                 e.plates = nil
@@ -594,6 +598,7 @@ enum UniverseLibrary {
             e.photo = nil
             e.look = UniversePackage.capped(e.look)
             e.fromElsewhere()
+            e.approved = e.approved?.map { var m = $0; m.yours = nil; return m }
             return safePictures(e, art: art)
         }
         guide.entries = guide.entries.prefix(UniversePackage.maxEntries).map(cleaned)
@@ -701,6 +706,10 @@ enum UniverseLibrary {
             return Installed(universe: u, updated: false)
         }
         let before = store.received(u)?.manifest.title
+        do { try store.keepApproved(of: u, in: p.folder) } catch {
+            p.discard()
+            throw error
+        }
         try store.replaceSeed(of: u, with: p.folder, step: step)
         // A person's title doesn't stay on ours, unless the player chose the name.
         if plan.kind == .makeOfficial, let before, u.name == LibraryRules.cleanName(before),
@@ -781,6 +790,7 @@ enum UniverseLibrary {
         }
         e.plates = e.plates?.filter { safePicture($0.file, art: art) != nil }
         if e.plates?.isEmpty == true { e.plates = nil }
+        PictureMarks.prune(&e)
         return e
     }
 
