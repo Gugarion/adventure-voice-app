@@ -165,7 +165,7 @@ final class LookHandoverTests: XCTestCase {
     func testOpeningOneStoryAsksForNoOther() async throws {
         let (store, s, _) = try stories()
         let other = store.createStory(title: "The Long Pier", bible: "# Bible")
-        try FileManager.default.removeItem(at: store.dir(other).appendingPathComponent(LookFile.story))
+        try? FileManager.default.removeItem(at: store.dir(other).appendingPathComponent(LookFile.story))
         try old().write(to: store.dir(other).appendingPathComponent("visual.json"))
         var asked: [UUID] = []
         let one = await LookHandover.run(store, only: s.id, fetch: { asked.append($0); return nil }, send: { _ in false })
