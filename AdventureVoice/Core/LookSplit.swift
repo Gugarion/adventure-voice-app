@@ -26,7 +26,7 @@ enum LookSplit {
     private static let age = #"(?:(?:(?:about|around|nearly|almost|roughly|some)\s+)?(?:one|two|three|four|five|six|seven|eight|nine|"#
         + number + #")(?:\s+|-)years?(?:\s+|-)old(?:,?\s+(?:but\s+)?looks\s+(?:about\s+)?"#
         + number + #")?|(?:aged|of)\s+(?:about\s+)?"#
-        + number + #"\b(?!\s*(?:cm|kg|m)\b)|(?:in\s+(?:her|his|their)\s+)(?:(?:early|mid|late)[ -])?(?:teens|twenties|thirties|forties|fifties|sixties|seventies|eighties|nineties)|(?:who\s+)?looks\s+(?:about\s+)?"#
+        + number + #"\b(?!\s*(?:cm|kg|m)\b)|(?:in\s+(?:her|his|their)\s+)(?:(?:early|mid|late)[ -])?(?:teens|twenties|thirties|forties|fifties|sixties|seventies|eighties|nineties|[2-9]0s)|(?:who\s+)?looks\s+(?:about\s+)?"#
         + number + #"\b|^"#
         + number + #"$)"#
     private static let height = #"(?:(?:(?:about|around|nearly|almost)\s+)?(?:\d+(?:[.,]\d+)?\s*(?:cm|centimet(?:er|re)s?|met(?:er|re)s?|m)"#
@@ -48,14 +48,14 @@ enum LookSplit {
     private static let nouns: [(key: String, rx: Rx)] = [
         ("figure", noun(#"chest|bust|breasts?|bosom|cleavage|hips?|thighs?|buttocks|bottom|curves|cup"#)),
         ("footwear", noun(#"boots?|shoes?|sandals?|slippers?|clogs?|bare feet|barefoot|barefooted|sabatons?|moccasins?|paws?|hooves|hoof|feet"#)),
-        ("marks", noun(#"scars?|tattoos?|birthmarks?|freckles|moles?|horns?|antlers|wings?|tails?|tusks?|fangs?|claws?|brands?|runes?|burns?|hands?|fingers|toes|gills?|tentacles?|halo|glow|stump|prosthetic|hook|mandibles|spines|mark"#)),
-        ("hair", noun(#"hair|beard|moustache|mustache|braids?|plaits?|ponytail|bun|curls|locks|dreadlocks|stubble|sideburns|goatee|mane|mohawk|topknot|fringe|bangs|shaved head|shaven head|bald head|crew cut"#)),
+        ("marks", noun(#"scars?|tattoos?|birthmarks?|freckles|moles?|horns?|antlers|wings?|tails?|tusks?|fangs?|claws?|brands?|runes?|burns?|hands?|fingers|toes|gills?|tentacles?|halo|glow|stump|prosthetic|hook|mandibles|spines|mark|bandages?|limps?"#)),
+        ("hair", noun(#"hair|beard|moustache|mustache|braids?|plaits?|ponytail|bun|curls|locks|dreadlocks|stubble|sideburns|goatee|mane|mohawk|topknot|fringe|bangs|shaved head|shaven head|bald head|crew cut|scalp"#)),
         ("eyes", noun(#"eyes?|irises|pupils?|gaze"#)),
         ("face", noun(#"face|cheeks?|cheekbones?|jaw|jawline|chin|nose|brows?|eyebrows?|forehead|mouth|lips?|smile|grin|expression|ears?|features|wrinkles|dimples?|teeth|tooth|eyelashes|lashes|muzzle|snout|beak"#)),
         ("skin", noun(#"skin|complexion|fur|scales|feathers|plumage|hide|bark|pelt"#)),
         ("fitness", noun(#"fitness"#)),
-        ("carried", noun(#"sword|longsword|broadsword|dagger|knife|knives|axe|hatchet|bow|longbow|crossbow|quiver|spear|staff|walking stick|cane|shield|satchel|bag|backpack|pack|pouch|pouches|lantern|torch|book|lute|harp|flute|fiddle|pistol|rifle|musket|mace|hammer|warhammer|wand|basket|rope|scythe|sickle|toolbox|cudgel|club|halberd|lance|sabre|saber|rapier|scimitar|crutch|pipe"#)),
-        ("clothing", noun(#"clothes|clothing|clothed|dressed|garb|attire|outfit|dress|gown|robes?|tunic|smock|shirt|blouse|trousers|breeches|pants|leggings|skirts?|cloak|cape|coat|greatcoat|jacket|vest|waistcoat|doublet|jerkin|surcoat|tabard|armou?r|mail|chainmail|chain mail|breastplate|plate|gauntlets?|gloves?|mittens|helm|helmet|hat|cap|hood|scarf|shawl|veil|mask|goggles|spectacles|glasses|eyepatch|eye patch|monocle|crown|circlet|tiara|belt|sash|apron|uniform|livery|habit|cassock|leathers?|furs|silks|linen|rags|necklace|pendant|amulet|earrings?|rings?|bracelets?|brooch|collar|bandolier|bracers?|pauldrons?|stockings|socks|overalls|suit|tie|bandana|headscarf|turban|kerchief|bodice|corset|kilt|jewell?ery|wool|velvet|sleeves"#)),
+        ("carried", noun(#"sword|longsword|broadsword|dagger|knife|knives|axe|hatchet|bow|longbow|crossbow|quiver|spear|staff|walking stick|cane|shield|satchel|bag|backpack|pack|pouch|pouches|lantern|torch|book|lute|harp|flute|fiddle|pistol|rifle|musket|mace|hammer|warhammer|wand|basket|rope|scythe|sickle|toolbox|cudgel|club|halberd|lance|sabre|saber|rapier|scimitar|crutch|pipe|sidearm|carbine|spade|shovel|scroll"#)),
+        ("clothing", noun(#"clothes|clothing|clothed|dressed|garb|attire|outfit|dress|gown|robes?|tunic|smock|shirt|blouse|trousers|breeches|pants|leggings|skirts?|cloak|cape|coat|greatcoat|jacket|vest|waistcoat|doublet|jerkin|surcoat|tabard|armou?r|mail|chainmail|chain mail|breastplate|plate|gauntlets?|gloves?|mittens|helm|helmet|hat|cap|hood|scarf|shawl|veil|mask|goggles|spectacles|glasses|eyepatch|eye patch|monocle|crown|circlet|tiara|belt|sash|apron|uniform|livery|habit|cassock|leathers?|furs|silks|linen|rags|necklace|pendant|amulet|earrings?|rings?|bracelets?|brooch|collar|bandolier|bracers?|pauldrons?|stockings|socks|overalls|suit|tie|bandana|headscarf|turban|kerchief|bodice|corset|kilt|jewell?ery|wool|velvet|sleeves|coveralls|jumpsuits?"#)),
         ("build", noun(#"build|frame|physique|shoulders|arms|legs|limbs|belly|paunch|body|muscles|waist|neck"#)),
     ]
 

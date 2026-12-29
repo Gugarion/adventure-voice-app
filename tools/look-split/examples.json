@@ -24,5 +24,8 @@
 {"prose": "A man of 30 wearing his elderly father's coat.", "lines": [["gender", "man"], ["age", "30 years old"], ["clothing", "elderly father's coat"]], "left": [], "figure": []},
 {"prose": "Tall woman, short black hair, deep blue surcoat", "lines": [["height", "Tall"], ["gender", "woman"], ["hair", "short black hair"], ["clothing", "deep blue surcoat"]], "left": [], "figure": []},
 {"prose": "A man of sixty, broad build, 180 cm tall, fair skin, white beard", "lines": [["gender", "man"], ["age", "sixty years old"], ["build", "broad build"], ["height", "180 cm tall"], ["skin", "fair skin"], ["hair", "white beard"]], "left": [], "figure": []},
+{"prose": "A tall woman in her early 30s, black hair, limps on her left leg.", "lines": [["height", "tall"], ["gender", "woman"], ["age", "in her early 30s"], ["hair", "black hair"], ["marks", "limps on her left leg"]], "left": [], "figure": []},
+{"prose": "A man in his 60s, shaved scalp, grey coveralls, iron spade.", "lines": [["gender", "man"], ["age", "in his 60s"], ["hair", "shaved scalp"], ["clothing", "grey coveralls"], ["carried", "iron spade"]], "left": [], "figure": []},
+{"prose": "Woman, 40 years old. A fresh bandage on her shoulder. Compact sidearm.", "lines": [["gender", "Woman"], ["age", "40 years old"], ["marks", "fresh bandage on her shoulder"], ["carried", "Compact sidearm"]], "left": [], "figure": []},
 {"prose": "", "lines": [], "left": [], "figure": []}
 ]
