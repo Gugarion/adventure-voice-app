@@ -77,7 +77,7 @@ extension VisualGuide {
         let adult = !animal && isKnownAdult(e, now: now)
         let body = animal ? ["age", "height", "weight", "build", "skin"] : BodyFacts.keys.filter { adult || !BodyFacts.adultOnly.contains($0) }
         let others = LookFacts.keys.filter { !BodyFacts.keys.contains($0) && ($0 != "being" || e.line($0) != nil) }
-        let own = e.traits.map(\.key).filter { !LookFacts.keys.contains($0) }
+        let own = e.traits.map(\.key).filter { !LookFacts.keys.contains($0) && !BodyFacts.keys.contains($0) }
         let child = wasEverChild(e)
         // An adult's age is never confirmed for someone the story has had as a child, only a child's own. A hidden age
         // stays unproven whatever is confirmed.
