@@ -89,7 +89,7 @@ struct SettingsView: View {
                 storySent = nil
                 Task {
                     let ok = await DebugMirror.sendStory(story, near: s.comfyBaseURL)
-                    storySent = ok ? "Sent." : "Your PC didn't take it."
+                    storySent = ok ? "Sent." : "The app couldn't send it to your PC. Check that the PC is on and that this device is connected to it, then try again."
                     sendingStory = false
                 }
             } label: {

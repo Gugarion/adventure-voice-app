@@ -276,6 +276,9 @@ final class LookHandoverTests: XCTestCase {
 
     func testWhatThePlayerReads() {
         XCTAssertEqual(LookHandover.Report().line, "Nothing needs converting.")
-        XCTAssertEqual(LookHandover.Report(converted: 2, sent: 1).line, "2 converted, 1 sent, waiting for your PC.")
+        XCTAssertEqual(LookHandover.Report(converted: 2, sent: 1).line, "2 are converted. 1 is on your PC but isn't ready yet. Try again later.")
+        XCTAssertEqual(LookHandover.Report(unreachable: 3).line, LookHandover.Report.noPC)
+        XCTAssertEqual(LookHandover.Report(unreachable: 1).storyLine, LookHandover.Report.noPC)
+        XCTAssertNil(LookHandover.Report(converted: 1).storyLine)
     }
 }

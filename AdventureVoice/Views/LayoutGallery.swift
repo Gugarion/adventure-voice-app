@@ -280,7 +280,7 @@ struct LayoutGallery: View {
                 }
             } else if screen == .oldStory {
                 NavigationStack { BlockedStoryView(title: "The Long Winter Beneath the Salt Gate", state: .needsConverting,
-                                                   said: LookHandover.Report(sent: 1, unreachable: 2).line, again: {}) }
+                                                   said: LookHandover.Report(unreachable: 1).storyLine, again: {}) }
             } else if screen == .home || screen == .homeFirst || screen == .homeOldStory {
                 NavigationStack {
                     HomePage(shelf: screen == .home ? Self.shelf : screen == .homeOldStory ? Self.oldShelf : HomeShelf(),

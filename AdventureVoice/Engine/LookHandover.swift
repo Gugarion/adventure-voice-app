@@ -33,12 +33,27 @@ enum LookHandover {
         var unsaved = 0
         var unreachable = 0
 
+        static let noPC = "The app couldn't reach your PC. Check that the PC is on and that this device is connected to it, then try again."
+
+        /// What to tell the player about all their old stories and universes.
         var line: String {
-            func count(_ n: Int, _ words: String) -> String? { n == 0 ? nil : "\(n) \(words)" }
-            let parts = [count(converted, "converted"), count(sent, "sent, waiting for your PC"),
-                         count(refused, "came back wrong and stayed as they were"),
-                         count(unsaved, "couldn't be saved here, so check the free space and try again"), count(unreachable, "your PC didn't take")].compactMap { $0 }
-            return parts.isEmpty ? "Nothing needs converting." : parts.joined(separator: ", ") + "."
+            func count(_ n: Int, _ one: String, _ more: String) -> String? { n == 0 ? nil : n == 1 ? "1 \(one)" : "\(n) \(more)" }
+            let parts = [count(converted, "is converted.", "are converted."),
+                         count(sent, "is on your PC but isn't ready yet. Try again later.", "are on your PC but aren't ready yet. Try again later."),
+                         count(refused, "couldn't be converted, and hasn't been changed.", "couldn't be converted, and haven't been changed."),
+                         count(unsaved, "couldn't be saved on this device. Free up some space, then try again.",
+                               "couldn't be saved on this device. Free up some space, then try again."),
+                         unreachable == 0 ? nil : Self.noPC].compactMap { $0 }
+            return parts.isEmpty ? "Nothing needs converting." : parts.joined(separator: " ")
+        }
+
+        /// The same for the one story they are opening. Nothing when it worked: the story opens.
+        var storyLine: String? {
+            if unreachable > 0 { return Self.noPC }
+            if sent > 0 { return "Your PC has this story but hasn't finished converting it. Try again later." }
+            if refused > 0 { return "Your PC couldn't convert this story. It hasn't been changed." }
+            if unsaved > 0 { return "The converted story couldn't be saved on this device. Free up some space, then try again." }
+            return nil
         }
     }
 

@@ -17,7 +17,7 @@ import SwiftUI
         guard TestBuild.isOn, state == .needsConverting, !busy else { return }
         busy = true
         said = nil
-        said = await LookConversion.run(only: story.id, near: service).line
+        said = await LookConversion.run(only: story.id, near: service).storyLine
         busy = false
         state = StoryStore.shared.looksState(of: story)
         guard state == .ready else { return }
