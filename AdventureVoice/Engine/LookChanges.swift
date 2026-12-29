@@ -101,6 +101,83 @@ extension GameSession {
         pictures.fixUsers(of: key, was: e.look)
         if offer { offerRedraw(key: key) }
     }
+
+    // MARK: Art style
+
+    /// A new art style, from the host or the DM, and the host is offered a redraw of every picture. Sheets in
+    /// the old style would pull scenes back to it, so they're drawn again: at once when the host changed it,
+    /// or when the host picks a redraw after the DM changed it.
+    func changeStyle(_ style: String, byHost: Bool) {
+        let style = style.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !style.isEmpty, style != visualGuide.style else { return }
+        let first = visualGuide.style.isEmpty
+        visualGuide.style = style
+        store.saveVisualGuide(visualGuide, for: story)
+        if byHost { addHostNote("The host changed the story's art style to: \(style). It's saved.") }
+        guard !first else { return }
+        if byHost { redrawSheets() }
+        offerRedraw(key: nil)
+    }
+
+    /// Draws every reference sheet again (after a style change).
+    private func redrawSheets() {
+        for e in visualGuide.entries where e.sheet == true {
+            sheetsTried.remove(e.key)
+            staleSheets.insert(e.key)
+            if pictures.canMakeSheets { pictures.queueSheet(e.key) }
+        }
+    }
+
+    // MARK: Redrawing
+
+    /// Puts the redraw card in front of the host, if any kept picture shows what changed.
+    func offerRedraw(key: String?) {
+        let pics = redrawPictures(key: key)
+        let all = LookRules.redraw(pics, from: nil).count
+        guard all > 0 else { return }
+        let name = key.flatMap { visualGuide.entry($0)?.name }
+        let from = story.chapter
+        redrawOffer = RedrawOffer(key: key, title: name.map { "\($0)'s new look" } ?? "The new art style",
+                                  all: all, from: from, fromCount: LookRules.redraw(pics, from: from).count)
+    }
+
+    /// Redraws the kept pictures from a chapter on (nil: all). The old pictures stay: each new one is added to
+    /// its turn and chosen, and the old one is a swipe away.
+    func redraw(_ offer: RedrawOffer, from chapter: Int?) {
+        redrawOffer = nil
+        if pictures.heldHere { notice = OnDeviceFeature.pictures.heldNotice; return }
+        guard settings.backendKind.isAutomatic, settings.hasBackend else {
+            error = "Painting again needs pictures that paint by themselves: On this iPhone, My PC or Free web service (Settings > Pictures)."
+            return
+        }
+        if offer.key == nil, !visualGuide.entries.contains(where: { staleSheets.contains($0.key) }) { redrawSheets() }
+        let ids = Set(LookRules.redraw(redrawPictures(key: offer.key), from: chapter))
+        for p in illustrations where ids.contains(p.id) {
+            pictures.add(PendingArt(chapter: p.chapter, turn: p.turn, scene: p.sceneLine, redraw: true))
+        }
+        tell("Painting \(ids.count) picture\(ids.count == 1 ? "" : "s"), \(redrawEstimate(ids.count)). The old ones stay a swipe away.", opens: .painting)
+    }
+
+    /// Redraws still on the way.
+    var redrawsLeft: Int { artJobs.filter { $0.redraw == true }.count }
+
+    func cancelRedraws() {
+        for job in artJobs where job.redraw == true { pictures.cancel(job) }
+    }
+
+    /// Whether a picture shows an entry: it's in it, or it's a shared design someone or something in it shows.
+    private func shows(_ p: Illustration, _ key: String) -> Bool {
+        if p.cast.contains(key) || p.place == key { return true }
+        guard visualGuide.entry(key)?.kind == SharedDesignRules.kind else { return false }
+        return (p.cast + [p.place].compactMap { $0 }).contains { k in visualGuide.entry(k).map { visualGuide.shows($0, design: key) } ?? false }
+    }
+
+    private func redrawPictures(key: String?) -> [LookRules.Picture] {
+        illustrations.map { p in
+            LookRules.Picture(id: p.id, chapter: p.chapter,
+                              shows: key.map { shows(p, $0) } ?? true, chosen: p.chosen)
+        }
+    }
 }
 
 extension GameSession {
