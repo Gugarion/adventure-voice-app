@@ -13,6 +13,7 @@ struct NewStorySheet: View {
     @State private var notesOnly = false             // the chosen universe has stories, and no starting point yet
     @State private var eras: [UniverseEra] = []      // the chosen universe's, when there are two or more
     @State private var era = ""
+    @State private var blocked: String?             // why no story can begin in the chosen universe
     @State private var quickStart = false
     @State private var withFriends = false
     @State private var rules: TableRules?         // set in the optional wizard, saved with the new story
@@ -36,6 +37,7 @@ struct NewStorySheet: View {
                 } footer: {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Stories in the same universe share a world, its history and its characters. The DM weaves in what happened in the other stories.")
+                        if let blocked { Text(blocked).foregroundStyle(.theme(.text)) }
                         if notesOnly { Text("No starting point yet, so this story begins from the universe's notes only.") }
                     }
                 }
@@ -77,7 +79,7 @@ struct NewStorySheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Start") { create() }
-                        .disabled(choice == "new" && newUniverseName.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .disabled(blocked != nil || choice == "new" && newUniverseName.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
             .onAppear { if let u = initialUniverse { choice = u.id.uuidString } }
@@ -86,6 +88,7 @@ struct NewStorySheet: View {
                 eras = chosen.map { store.timeline(for: $0).choices } ?? []
                 notesOnly = chosen.map { !store.hasSeed($0) && store.isMadeHere($0) && !store.stories(in: $0).isEmpty } ?? false
                 era = eras.first?.id ?? ""
+                blocked = chosen.flatMap { store.seedState(of: $0).reason("universe") }
             }
             .window(isPresented: $settingRules) { TableRulesWizard(rules: rules ?? TableRules()) { rules = $0 } }
         }

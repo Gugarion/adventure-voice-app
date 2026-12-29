@@ -173,7 +173,7 @@ enum UniverseLibrary {
             e.ageHidden = nil
             e.dropChest()
             e.firstMet = StoryMoment(chapter: 1)
-            e.capLines(UniversePackage.capped)
+            e.capLines { UniversePackage.capped($0) }
             // Only changes that are part of the world as it stands; anything begun in play stays with the story.
             e.layers = e.layers?.filter { $0.world == true && $0.secret != true }
             if e.layers?.isEmpty == true { e.layers = nil }
@@ -330,6 +330,7 @@ enum UniverseLibrary {
     }
 
     static func contents(of s: StoryMeta, store: StoryStore, options o: ExportOptions, voices access: VoiceAccess = .none) throws -> Contents {
+        if let reason = store.looksState(of: s).reason("story") { throw DMError(message: reason) }
         // With what was approved on the universe's page, too.
         let looks = store.visualGuide(for: s)
         let part = openPart(world: store.world(for: s), base: store.baseCanon(for: s)?.world,
@@ -599,7 +600,7 @@ enum UniverseLibrary {
         func cleaned(_ e: VisualEntry) -> VisualEntry {
             var e = e
             e.photo = nil
-            e.capLines(UniversePackage.capped)
+            e.capLines { UniversePackage.capped($0) }
             e.fromElsewhere()
             e.approved = e.approved?.map { var m = $0; m.yours = nil; return m }
             return safePictures(e, art: art)
@@ -852,7 +853,11 @@ extension StoryStore {
     func timelineURL(_ u: UniverseMeta) -> URL { seedDir(u).appendingPathComponent("timeline.json") }
 
     /// The universe's eras; none for a universe with one time only, and for one made on this phone.
-    func timeline(for u: UniverseMeta) -> UniverseTimeline { load(UniverseTimeline.self, timelineURL(u)) ?? UniverseTimeline() }
+    /// Its eras hold looks, so it's only read when the seed's own can be.
+    func timeline(for u: UniverseMeta) -> UniverseTimeline {
+        guard FileManager.default.fileExists(atPath: timelineURL(u).path), !seedState(of: u).isBlocked else { return UniverseTimeline() }
+        return load(UniverseTimeline.self, timelineURL(u)) ?? UniverseTimeline()
+    }
 
     /// Marks a universe as shared from here, so the next export is update 2 of the same one. Its seed, when it has one,
     /// stays as it was and so does the seed's number: no story hears of an update.

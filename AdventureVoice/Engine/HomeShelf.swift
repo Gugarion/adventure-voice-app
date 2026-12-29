@@ -9,6 +9,7 @@ struct HomeShelf: Equatable {
         var friends = 0
         var waiting = 0                 // moves sent that the DM hasn't taken up
         var universeNews = false        // its universe has a newer version
+        var looks = LookFile.State.none // whether this app can open it
         var id: UUID { story.id }
 
         /// Where it is: "Chapter 3", or "Session zero" while that runs.
@@ -17,7 +18,7 @@ struct HomeShelf: Equatable {
         }
 
         var status: String {
-            LibraryRules.status(place: place, friends: friends, movesWaiting: waiting, inLobby: story.lobby == true)
+            looks.line ?? LibraryRules.status(place: place, friends: friends, movesWaiting: waiting, inLobby: story.lobby == true)
         }
     }
 
@@ -85,7 +86,8 @@ struct HomeShelf: Equatable {
             let party = store.party(for: s)
             out.stories[i].friends = party.players.filter { $0.deviceID != nil }.count
             if out.stories[i].friends > 0 || party.cloudShareURL != nil { out.stories[i].waiting = party.ownTimeMoves.count }
-            out.stories[i].universeNews = store.universeUpdateWaiting(for: s)
+            out.stories[i].looks = store.looksState(of: s)
+            out.stories[i].universeNews = !out.stories[i].looks.isBlocked && store.universeUpdateWaiting(for: s)
             // A picture whose file is gone stands for nothing.
             let all = store.illustrations(for: s).filter { store.hasPicture($0.file, in: s) }
             if i == 0 { pictures = all }

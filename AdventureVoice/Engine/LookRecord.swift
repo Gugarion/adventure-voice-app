@@ -527,12 +527,39 @@ enum LookFile {
     static let base = "base-looks-3.json"
     static let olderStory = "visual.json"
 
-    enum State: Equatable { case none, ready, needsConverting, newerApp }
+    enum State: Hashable {
+        case none, ready, needsConverting, newerApp
+
+        /// Its looks can't be read here, so nothing opens it, writes to it or builds on it.
+        var isBlocked: Bool { self == .needsConverting || self == .newerApp }
+
+        /// On its card.
+        var line: String? {
+            switch self {
+            case .none, .ready: nil
+            case .needsConverting: "Needs converting"
+            case .newerApp: "Needs a newer version of the app"
+            }
+        }
+
+        /// Why `what` ("story", "universe") can't be used.
+        func reason(_ what: String) -> String? {
+            switch self {
+            case .none, .ready: nil
+            case .needsConverting: "This \(what) needs converting. An older version of the app made it, and this one keeps characters' looks in a new way."
+            case .newerApp: "This \(what) was made with a newer version of the app. Update the app to use it."
+            }
+        }
+    }
+
+    /// Thrown while reading looks of another format, so the file is left where it is and not taken for a damaged one.
+    struct OtherFormat: Error {}
 
     private struct Head: Decodable { var format: Int? }
 
     static func state(of data: Data) -> State {
-        guard let head = try? JSONDecoder().decode(Head.self, from: data) else { return .needsConverting }
+        // One that can't be read at all is damaged, not old: loading it sets it aside (StoryStore.load).
+        guard let head = try? JSONDecoder().decode(Head.self, from: data) else { return .ready }
         let n = head.format ?? 0
         return n == format ? .ready : n > format ? .newerApp : .needsConverting
     }
@@ -541,5 +568,14 @@ enum LookFile {
     static func state(in folder: URL) -> State {
         if let data = try? Data(contentsOf: folder.appendingPathComponent(story)) { return state(of: data) }
         return FileManager.default.fileExists(atPath: folder.appendingPathComponent(olderStory).path) ? .needsConverting : .none
+    }
+}
+
+extension StoryStore {
+    func looksState(of s: StoryMeta) -> LookFile.State { LookFile.state(in: dir(s)) }
+
+    /// The state of what new stories in a universe begin with; none for a universe without a seed.
+    func seedState(of u: UniverseMeta) -> LookFile.State {
+        (try? Data(contentsOf: seedDir(u).appendingPathComponent("looks.json"))).map { LookFile.state(of: $0) } ?? .none
     }
 }

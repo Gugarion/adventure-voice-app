@@ -24,7 +24,7 @@ extension StoryStore {
     /// world isn't there until it opens.
     func startingPointSources(_ stories: [StoryMeta]) -> [StartingPointSource] {
         let store = StoryStore(lookingAt: self)
-        return stories.map { s in
+        return stories.filter { !store.looksState(of: $0).isBlocked }.map { s in
             guard let world = store.keptWorld(for: s) else { return StartingPointSource(story: s, state: .openFirst) }
             let bare = world.entries.isEmpty && store.visualGuide(for: s).entries.isEmpty
             return StartingPointSource(story: s, state: bare ? .nothing : .ready)

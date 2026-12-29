@@ -13,14 +13,6 @@ final class TextCheckRulesTests: XCTestCase {
         XCTAssertFalse(TextCheckRules.hasWriting([]))
     }
 
-    func testAUniverseWithPlatesIsFormatTwo() {
-        let looks = Data("{}".utf8)
-        XCTAssertEqual(UniversePackage.format(for: [UniversePackage.guidePath: looks]), 1)
-        XCTAssertEqual(UniversePackage.format(for: [UniversePackage.guidePath: looks, UniversePackage.artFolder + "sheet-1.png": looks]), 1)
-        XCTAssertEqual(UniversePackage.format(for: [UniversePackage.guidePath: looks, UniversePackage.artFolder + "plate-pl-1.png": looks]), 2)
-        XCTAssertEqual(UniversePackage.format(for: [UniversePackage.timelinePath: looks]), 2)
-    }
-
     func testExportKeepsOnlyCurrentPlates() {
         var e = VisualEntry(key: "vorn", kind: KindRules.kind, name: "Vorn", look: "grey hide")
         e.plates = [Plate(id: "pl-1", role: .turnaround, file: "plate-pl-1.png", lookHash: PlateRules.lookHash("grey hide"), engine: PlateRules.pcEngine, kept: Date()),

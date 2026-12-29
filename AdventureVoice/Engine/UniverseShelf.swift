@@ -132,7 +132,7 @@ struct UniverseShelf: Equatable {
                           picture: { art.appendingPathComponent(StoryStore.plainFileName($0)) })
         }
         // A story whose lore an older build kept has no world until it opens, so the one before it is looked at.
-        for s in stories where !FileManager.default.fileExists(atPath: store.loreURL(for: s).path) {
+        for s in stories where !FileManager.default.fileExists(atPath: store.loreURL(for: s).path) && !store.looksState(of: s).isBlocked {
             guard let world = store.load(World.self, store.worldURL(for: s)) else { continue }
             return Source(world: world, looks: store.visualGuide(for: s), base: store.baseCanon(for: s)?.world,
                           players: UniverseLibrary.players(of: s, store: store), story: s,

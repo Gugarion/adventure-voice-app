@@ -6,6 +6,7 @@ extension StoryStore {
     /// Picture files in a story's art folder that no picture, look, world entry or photo uses, and that are more than a
     /// day old (so a picture on its way in is never touched).
     func unusedPictures(in s: StoryMeta) -> [URL] {
+        guard !looksState(of: s).isBlocked else { return [] }        // its looks can't say which pictures they use
         let fm = FileManager.default
         let guide = visualGuide(for: s).entries
         var used = Set(illustrations(for: s).map(\.file) + guide.compactMap(\.referenceImage) + world(for: s).entries.compactMap(\.picture))

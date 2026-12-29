@@ -67,6 +67,8 @@ final class LayoutGalleryUITests: XCTestCase {
     func testHome() throws { try check("home") }
     func testHomeFirst() throws { try check("homeFirst") }
     func testHomeAll() throws { try check("homeAll") }
+    func testHomeOldStory() throws { try check("homeOldStory") }
+    func testOldStory() throws { try check("oldStory") }
     func testUniversePage() throws { try check("universePage") }
     func testUniverseSeed() throws { try check("universeSeed") }
     func testUniverses() throws { try check("universes") }

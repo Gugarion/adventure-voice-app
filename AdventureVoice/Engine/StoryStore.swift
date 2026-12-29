@@ -542,6 +542,7 @@ final class StoryStore {
     }
 
     func saveVisualGuide(_ g: VisualGuide, for s: StoryMeta) {
+        guard !looksState(of: s).isBlocked else { return }
         write(g, dir(s).appendingPathComponent(LookFile.story))
     }
 
@@ -698,7 +699,9 @@ final class StoryStore {
     func load<T: Decodable>(_ t: T.Type, _ url: URL) -> T? {
         guard let data = try? Data(contentsOf: url) else { return nil }
         let d = JSONDecoder(); d.dateDecodingStrategy = .iso8601
-        do { return try d.decode(T.self, from: data) } catch {
+        do { return try d.decode(T.self, from: data) } catch is LookFile.OtherFormat {
+            return nil
+        } catch {
             setAside(url)
             return nil
         }
@@ -792,7 +795,7 @@ extension VisualGuide {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         guard try c.decodeIfPresent(Int.self, forKey: .format) == LookFile.format else {
-            throw DecodingError.dataCorrupted(.init(codingPath: c.codingPath, debugDescription: "Looks of another format"))
+            throw LookFile.OtherFormat()
         }
         style = try c.decodeIfPresent(String.self, forKey: .style) ?? ""
         entries = (try c.decodeIfPresent([Lossy<VisualEntry>].self, forKey: .entries) ?? []).compactMap(\.value)

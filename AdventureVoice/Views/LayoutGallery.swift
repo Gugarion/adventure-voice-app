@@ -17,6 +17,7 @@ struct LayoutGallery: View {
         case longChapter                      // the real Play screen at the end of a long chapter
         case voices, voiceWaiting             // the characters' voices, one still to be made, and that one's page
         case home, homeFirst, homeAll     // Home with stories, Home on a new phone, and All stories
+        case homeOldStory, oldStory       // a story of another format: first on Home, and opened
         case universePage, universePagePlain, universePageNew     // a universe's page: with pictures, without, and brand new
         case universeSeed                 // Save a starting point, replacing an older one, with something in every section
         case universes, universesNone     // the list of universes, and without any
@@ -277,10 +278,12 @@ struct LayoutGallery: View {
                         }
                     }
                 }
-            } else if screen == .home || screen == .homeFirst {
+            } else if screen == .oldStory {
+                NavigationStack { BlockedStoryView(title: "The Long Winter Beneath the Salt Gate", state: .needsConverting) }
+            } else if screen == .home || screen == .homeFirst || screen == .homeOldStory {
                 NavigationStack {
-                    HomePage(shelf: screen == .home ? Self.shelf : HomeShelf(),
-                             notices: screen == .home ? HomeNotices() : HomeNotices(needsKey: true, offersTutorial: true),
+                    HomePage(shelf: screen == .home ? Self.shelf : screen == .homeOldStory ? Self.oldShelf : HomeShelf(),
+                             notices: screen != .homeFirst ? HomeNotices() : HomeNotices(needsKey: true, offersTutorial: true),
                              ready: Self.ready, actions: HomeActions(story: { _ in Self.storyRowActions }))
                         .navigationTitle("Home")
                         .navigationBarTitleDisplayMode(.inline)
@@ -477,7 +480,7 @@ struct LayoutGallery: View {
             // longest step, with an outlined spot under them.
             ForEach(Self.tourCards, id: \.self) { run in TourCard(run: run) }
         case .play, .playNoPicture, .playGroup, .playSpeakers, .playJoined, .longChapter, .voices, .voiceWaiting, .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .namePage, .namePageGuest, .bodyFacts, .bodyFactEdit, .bodyHeight, .bodyWeight, .groupPage, .placeViews, .joinList, .lookWindows, .rowWindows, .tableRules, .tableRulesGuest, .tableRulesWizard, .codex, .codexGuest, .storySoFar,
-             .privacy, .statsQuestion, .sharedScreen, .themes, .themeEditor, .storyTheme, .home, .homeFirst, .homeAll, .universePage, .universePagePlain, .universePageNew, .universeSeed, .universes, .universesNone, .welcome, .chapterPage, .chapterPageThin, .chapterPageNoPictures, .chapterPageGuest, .chapterNotHere, .codexGuestOlderHost, .chapterPicture, .chapterEnd, .chapterEndSolo, .universe, .universeBeside, .universeUpdate, .universeEraGone, .eraPicker, .rowActions,
+             .privacy, .statsQuestion, .sharedScreen, .themes, .themeEditor, .storyTheme, .home, .homeFirst, .homeAll, .homeOldStory, .oldStory, .universePage, .universePagePlain, .universePageNew, .universeSeed, .universes, .universesNone, .welcome, .chapterPage, .chapterPageThin, .chapterPageNoPictures, .chapterPageGuest, .chapterNotHere, .codexGuestOlderHost, .chapterPicture, .chapterEnd, .chapterEndSolo, .universe, .universeBeside, .universeUpdate, .universeEraGone, .eraPicker, .rowActions,
              .browse, .browseEmpty, .browseOffline, .browseTooOld, .libraryPage, .libraryDownloading, .libraryRefused, .universePageUpdate, .universePagePictures:
             EmptyView()
         }
@@ -523,6 +526,13 @@ struct LayoutGallery: View {
                           HomeShelf.Chapter(number: 3, finished: true), HomeShelf.Chapter(number: 4, finished: false)]
         shelf.now = "The last lantern on the quay goes out, and somewhere behind the Salt Gate a second bell begins to answer the first."
         return shelf
+    }()
+
+    private static let oldShelf: HomeShelf = {
+        var old = shelf
+        old.stories[0].looks = .needsConverting
+        old.stories[1].looks = .newerApp
+        return old
     }()
 
     /// A picture in every state, and one that is still missing.

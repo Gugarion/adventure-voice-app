@@ -194,7 +194,7 @@ struct HomeView: View {
     }
 
     @ViewBuilder private func play(_ s: StoryMeta) -> some View {
-        PlayView(session: GameSession(story: s, settings: settings)).onDisappear(perform: refresh)
+        StoryDoor(story: s) { PlayView(session: GameSession(story: s, settings: settings)) }.onDisappear(perform: refresh)
     }
 
     var body: some View {

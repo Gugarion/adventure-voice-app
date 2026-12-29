@@ -289,8 +289,12 @@ private struct HomeHero: View {
                 Text(card.status).font(.subheadline).foregroundStyle(.theme(.quietText))
                 if card.universeNews { UniverseNewsLabel() }
                 if let now { Text(now).font(.body).foregroundStyle(.theme(.text)).lineLimit(3) }
-                Button("Continue", systemImage: "play.fill") { actions.open(card.story) }
-                    .pill(prominent: true).controlSize(.large).padding(.top, 4)
+                if let reason = card.looks.reason("story") {
+                    Text(reason).font(.body).foregroundStyle(.theme(.text))
+                } else {
+                    Button("Continue", systemImage: "play.fill") { actions.open(card.story) }
+                        .pill(prominent: true).controlSize(.large).padding(.top, 4)
+                }
             }
             .padding(.horizontal)
         }
