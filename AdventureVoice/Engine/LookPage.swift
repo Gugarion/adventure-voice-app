@@ -53,10 +53,10 @@ extension VisualGuide {
     /// Whether they are a known adult as first met, which is when their body traits are said.
     private func isKnownAdult(_ e: VisualEntry) -> Bool { AdultLooks.isKnownAdult(person(e, look: pictureLook(e), at: nil)) }
 
-    /// And as they are now too, in a person's body: only then are fitness and chest shown.
+    /// And as they are now too, in a person's body and their own: only then are fitness and chest shown.
     private func isKnownAdult(_ e: VisualEntry, now: StoryMoment) -> Bool {
         let look = pictureLook(e, at: now)
-        return isKnownAdult(e) && !Self.isAnimal(look) && AdultLooks.isKnownAdult(person(e, look: look, at: now))
+        return isKnownAdult(e) && resolved(e, at: now).replacedBy == nil && !Self.isAnimal(look) && AdultLooks.isKnownAdult(person(e, look: look, at: now))
     }
 
     private static func isAnimal(_ look: String) -> Bool { SheetSubject.firstSign(look) == .animal || SheetSubject.hasAnimalBody(look) }
