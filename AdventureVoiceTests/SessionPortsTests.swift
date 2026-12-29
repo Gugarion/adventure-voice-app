@@ -332,7 +332,7 @@ final class SessionPortsTests: XCTestCase {
     /// A story from before the app filled in body traits gets them when it's opened, without a tap and without painting.
     func testOpeningAStoryFillsInWhatNobodySaidOfABody() throws {
         let session = makeSession()
-        var kit = VisualEntry(key: "kit", kind: "character", name: "Kit", look: "a thin squire, green coat", referenceImage: "sheet-kit.png")
+        var kit = VisualEntry(key: "kit", kind: "character", name: "Kit", look: "a thin woman, green coat", referenceImage: "sheet-kit.png")
         kit.sheet = true
         session.visualGuide.entries = [kit]
         session.noteFailedSheet("kit", layer: nil)
@@ -353,6 +353,14 @@ final class SessionPortsTests: XCTestCase {
         let third = reopened(again)
         third.fillBodies()
         XCTAssertEqual(third.visualGuide.entry("kit")?.look, e.look)
+
+        // The DM sends the same words again, whole or split, without what was filled in: no other look.
+        saveLooks(again, [["key": "kit", "look": "green coat, a thin woman"]])
+        XCTAssertEqual(again.visualGuide.entry("kit")?.look, e.look)
+        saveLooks(again, [["key": "kit", "traits": ["build": "a thin woman", "clothing": "green coat"]]])
+        XCTAssertEqual(again.visualGuide.entry("kit")?.look, e.look)
+        XCTAssertEqual(again.staleSheets, [])
+        XCTAssertTrue(again.visualGuide.entry("kit")?.guessed?.contains("height") == true)
 
         // A correction is another look: the old failure no longer counts, whatever is filled in with it.
         XCTAssertNil(again.setBody("height", to: "190 cm", for: "kit"))

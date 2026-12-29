@@ -284,6 +284,7 @@ extension GameSession {
         store.saveWorld(merged.world, for: story)
         visualGuide = merged.looks
         store.saveVisualGuide(merged.looks, for: story)
+        fillBodies()
         store.saveBase(theirs, for: story)
         planting.universeVersion = update.to
         planting.tookSeed = true
@@ -304,6 +305,7 @@ extension GameSession {
         store.saveWorld(undo.world, for: story)
         visualGuide = undo.looks
         store.saveVisualGuide(undo.looks, for: story)
+        fillBodies()
         replaceVoices(undo.voices)
         changingUniverse {
             if let w = undo.baseWorld, let l = undo.baseLooks {

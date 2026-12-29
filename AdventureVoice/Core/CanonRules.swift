@@ -139,6 +139,8 @@ enum CanonRules {
         e.approved = nil
         e.dropChest()
         e.dropGuessed()
+        // Prose kept as the wording beside its traits says the same as the traits.
+        if let t = e.traits, DossierRules.sameWords(e.look, DossierRules.text(t)) { e.look = DossierRules.text(t) }
         e.layers = canonLayers(e.layers)
         return e
     }

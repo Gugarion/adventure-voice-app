@@ -81,6 +81,14 @@ extension VisualEntry {
     }
     private var saysAge: Bool { born != nil || AdultLooks.ageIsKnown(.init(key: key, look: look, voice: voice)) }
 
+    /// Whether these say what this look says, but for what the app filled in and they leave out: them with that, or nil.
+    func sameWords(as sent: [LookTrait]) -> [LookTrait]? {
+        if DossierRules.sameWords(look, DossierRules.text(sent)) { return sent }
+        let keys = Set(sent.map(\.key))
+        let all = sent + anchorTraits.filter { guessed?.contains($0.key) == true && !keys.contains($0.key) }
+        return DossierRules.sameWords(look, DossierRules.text(all)) ? all : nil
+    }
+
     /// Without what the app guessed, for comparing what was really said. The age stays: a shared file's is marked too,
     /// and a version saved before it was marked says the same.
     mutating func dropGuessed() {

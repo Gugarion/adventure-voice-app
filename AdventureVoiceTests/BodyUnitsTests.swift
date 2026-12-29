@@ -146,6 +146,26 @@ final class BodyUnitsTests: XCTestCase {
         XCTAssertFalse(e.anchorTraits.contains { BodyFacts.adultOnly.contains($0.key) || $0.key == "age" })
     }
 
+    /// A height filled in for a small child doesn't stay on someone the player says is sixteen.
+    func testACorrectionWorksOutAgainWhatWasFilledIn() throws {
+        var g = guide("A girl with red hair")
+        _ = g.fillBody(for: ["odile"], now: now)
+        func height() throws -> Int { try XCTUnwrap(g.entries[0].anchorTraits.first { $0.key == "height" }.flatMap { BodyUnits.centimetres($0.text) }.map { Int($0) }) }
+        XCTAssertLessThan(try height(), 155)
+        XCTAssertNil(g.stateBody([LookTrait(key: "age", text: "16 years old")], for: "odile"))
+        _ = g.fillBody(for: ["odile"], anew: true, now: now)
+        XCTAssertEqual(try height(), 168)
+        XCTAssertNil(g.stateBody([LookTrait(key: "height", text: "160 cm tall")], for: "odile"))
+        _ = g.fillBody(for: ["odile"], anew: true, now: now)
+        XCTAssertEqual(try height(), 160, "what was said stays")
+    }
+
+    func testProseWithFilledInTraitsIsStillSplitWhenTheStoryIsBroughtUpToDate() {
+        var g = guide("A woman with red hair, blue coat")
+        _ = g.fillBody(for: ["odile"], now: now)
+        XCTAssertTrue(LookUpkeep.backfillNote(guide: g, now: now)?.contains("odile") == true)
+    }
+
     func testFillingInKeepsThePicturesGood() {
         var g = guide("A woman with red hair, blue coat")
         let was = PlateRules.lookHash(g.entries[0].look)

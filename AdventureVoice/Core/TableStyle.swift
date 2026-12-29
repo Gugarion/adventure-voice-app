@@ -26,7 +26,7 @@ enum TableStyle: String, Codable, CaseIterable, Identifiable {
         case .party:
             return "Table style: Party. Mostly Party choice; spotlight for personal beats; encounter for fights and chases; weave every Meanwhile move in with real consequences."
         case .storybook:
-            return "Table style: Storybook. Longer scenes (up to about 250 words); mostly Party choice; encounter only when it really matters; plan or montage for long stretches; fold Meanwhile moves in lightly; no Your call check-ins (players can still retouch)."
+            return "Table style: Storybook. Lean toward longer scenes; mostly Party choice; encounter only when it really matters; plan or montage for long stretches; fold Meanwhile moves in lightly; no Your call check-ins (players can still retouch)."
         }
     }
 

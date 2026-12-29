@@ -119,7 +119,7 @@ enum LookUpkeep {
     /// become real changes, peoples get their cards, the story gets its year.
     static func backfillNote(guide: VisualGuide, now: StoryMoment) -> String? {
         var asks: [String] = []
-        let prose = guide.entries.filter { ($0.kind == "character") && ($0.traits ?? []).isEmpty && !$0.look.isEmpty }.map(\.key)
+        let prose = guide.entries.filter { $0.kind == "character" && $0.anchorTraits.contains { $0.key == "look" } }.map(\.key)
         if !prose.isEmpty {
             asks.append("Send these characters again with save_looks, their look as first met split into `traits` (same words, nothing new): \(prose.joined(separator: ", ")).")
         }

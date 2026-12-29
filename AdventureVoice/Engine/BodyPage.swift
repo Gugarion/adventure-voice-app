@@ -127,15 +127,24 @@ extension VisualGuide {
 
     /// Fills in what nobody said about these characters, marked as guessed: the same values every time. Never an age,
     /// which only the player confirms, nor anything that would make an adult of a child. Their pictures and approvals
-    /// stay good, since nothing that was said changed. Returns whose look was filled in.
-    mutating func fillBody(for keys: Set<String>, now: StoryMoment) -> Set<String> {
+    /// stay good, since nothing that was said changed. `anew`: what was filled in before is worked out again too, all
+    /// but the skin. Returns whose look was filled in.
+    mutating func fillBody(for keys: Set<String>, anew: Bool = false, now: StoryMoment) -> Set<String> {
         var filled: Set<String> = []
         for i in entries.indices where keys.contains(entries[i].key) {
             let old = entries[i]
+            let again = Set(anew ? old.guessed ?? [] : []).intersection(["height", "build", "fitness"])
+            if old.anchorTraits.contains(where: { again.contains($0.key) }) {
+                entries[i].setAnchor(traits: old.anchorTraits.filter { !again.contains($0.key) })
+                entries[i].guessed?.removeAll(where: again.contains)
+            }
             let new = bodyRows(old.key, now: now).compactMap { r in
                 r.source == .proposed && r.key != "age" ? r.value.map { LookTrait(key: r.key, text: $0) } : nil
             }
-            guard !new.isEmpty, stateBody(new, for: old.key) == nil else { continue }
+            guard !new.isEmpty, stateBody(new, for: old.key) == nil else {
+                entries[i] = old
+                continue
+            }
             let open = Set(entries[i].guessed ?? []).union(Set(new.map(\.key)).intersection(entries[i].anchorTraits.map(\.key)))
             entries[i].guessed = BodyFacts.keys.filter(open.contains)
             PictureMarks.follow(from: old.look, in: &entries[i])
@@ -176,7 +185,7 @@ extension GameSession {
         return !said.isEmpty
     }
 
-    /// When a story opens: characters from before the app filled in body traits get theirs. The DM isn't told: what
+    /// When a story opens, or its looks are put back or updated: characters from before the app filled in body traits get theirs. The DM isn't told: what
     /// the story says of them later still counts for more. Those already filled in aren't read again.
     func fillBodies() {
         let open = visualGuide.entries.filter { e in
@@ -188,11 +197,11 @@ extension GameSession {
 
     /// Not while the DM writes, whose turn may still be put back, nor for someone whose sheet is being painted or
     /// compared. A sheet that failed stays failed: nothing that was said changed. Returns whether anything was filled in.
-    private func fillBody(for keys: Set<String>) -> Bool {
+    private func fillBody(for keys: Set<String>, anew: Bool = false) -> Bool {
         guard onItsWay == nil else { return false }
         let busy = Set(artJobs.compactMap(\.key)).union(sheetDrafts.keys)
         let failed = failedSheets.filter { failedSheet($0.key, layer: $0.layer) != nil }
-        let filled = visualGuide.fillBody(for: keys.subtracting(busy), now: storyNow)
+        let filled = visualGuide.fillBody(for: keys.subtracting(busy), anew: anew, now: storyNow)
         for f in failed where filled.contains(f.key) { noteFailedSheet(f.key, layer: f.layer) }
         return !filled.isEmpty
     }
@@ -201,7 +210,8 @@ extension GameSession {
     /// is for their own sheet only, so the DM isn't told.
     private func keepBody(_ changed: [(key: String, said: [LookTrait])]) {
         guard !changed.isEmpty else { return }
-        _ = fillBody(for: Set(changed.map(\.key)))
+        // An age, a gender or a build can make another height or fitness likely.
+        for c in changed { _ = fillBody(for: [c.key], anew: c.said.contains { ["age", "gender", "build"].contains($0.key) }) }
         store.saveVisualGuide(visualGuide, for: story)
         let told = changed.compactMap { c -> String? in
             let facts = c.said.filter { $0.key != "chest" }.map { "\($0.key): \($0.text)" }

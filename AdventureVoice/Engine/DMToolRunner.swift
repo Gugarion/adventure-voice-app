@@ -193,8 +193,11 @@ extension GameSession {
             } else if let traits {
                 entry.setAnchor(traits: traits)
                 // The same words split into traits keep the saved wording, so the sheet isn't painted again.
-                if let old, DossierRules.sameWords(old.look, entry.look) { entry.look = old.look }
-            } else if let old, DossierRules.sameWords(old.look, look) {
+                if let old, let same = old.sameWords(as: traits) {
+                    entry.traits = same
+                    entry.look = old.look
+                }
+            } else if let old, old.sameWords(as: [LookTrait(key: "look", text: look)]) != nil {
                 // Reworded only (order, punctuation): nothing to change.
             } else if old?.look != look {
                 entry.setAnchor(look)

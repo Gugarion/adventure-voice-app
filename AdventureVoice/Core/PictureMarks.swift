@@ -97,7 +97,7 @@ enum PictureMarks {
         var a = e, b = other
         a.dropGuessed()
         b.dropGuessed()
-        guard a.look == b.look else { return nil }
+        guard DossierRules.sameWords(a.look, b.look) else { return nil }
         var out = e
         out.look = other.look
         follow(from: e.look, in: &out)

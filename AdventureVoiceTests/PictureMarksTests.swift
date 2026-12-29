@@ -93,6 +93,10 @@ final class PictureMarksTests: XCTestCase {
             XCTAssertEqual(items(kept).map(\.state), [.approved])
             XCTAssertEqual(kept.look, theirs.look)
         }
+        // The universe has the words split into traits, and this story the prose.
+        var split = bare
+        split.setAnchor(traits: [LookTrait(key: "clothing", text: "coat red")])
+        XCTAssertEqual(PictureMarks.own(filled, for: split).map(\.file), ["sheet-a.png"])
         var other = bare
         other.setAnchor("green coat")
         XCTAssertEqual(PictureMarks.own(filled, for: other), [], "another look needs its own yes")
