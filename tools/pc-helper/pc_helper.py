@@ -21,6 +21,9 @@ Endpoints (listens on 127.0.0.1; put it behind `tailscale serve` so only your ta
     POST /debug/picture     -> a picture the phone painted, with its prompt and references (JSON, the app's
                                debug mirror); saved in --debug-dir/<story>/ as <UTC time>_<tag>.png/.json
     POST /debug/story?id=..&title=..  -> one story's backup (JSON); saved as <story>/story_<UTC time>.json
+    POST /convert/in        -> the look files of a story from an older app (JSON); kept as
+                               --debug-dir/convert/in/<id>.json
+    GET  /convert/out?id=.. -> what was made of them, once --debug-dir/convert/out/<id>.json is there
 """
 import argparse
 import base64
@@ -32,6 +35,7 @@ import subprocess
 import threading
 import time
 import urllib.request
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
@@ -40,6 +44,8 @@ from checker import SheetChecker
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEBUG_LIMIT = 60 * 1024 * 1024      # largest mirrored picture taken (a picture and its references)
 STORY_LIMIT = 1024 * 1024 * 1024    # largest story backup taken (it holds every picture of the story)
+LOOKS_LIMIT = 20 * 1024 * 1024      # largest set of look files taken
+LOOK_FILES = {"story": {"visual.json", "base-looks.json"}, "universe": {"looks.json", "timeline.json"}}
 
 
 def safe_part(text, fallback):
@@ -110,6 +116,32 @@ def save_debug_story(debug_dir, story_id, title, stream, length):
     finally:
         if os.path.exists(part):
             os.remove(part)
+    return path
+
+
+def looks_path(debug_dir, way, story_id):
+    """Where a story's looks wait on their way "in" or "out". Raises ValueError for anything but a UUID."""
+    if not isinstance(story_id, str) or len(story_id) != 36:
+        raise ValueError("bad id")
+    return os.path.join(debug_dir, "convert", way, str(uuid.UUID(story_id)).upper() + ".json")
+
+
+def save_looks(debug_dir, body):
+    """Keeps the look files of one story. Returns the path. Raises ValueError for anything else than look files."""
+    parcel = json.loads(body)
+    if not isinstance(parcel, dict):
+        raise ValueError("not a JSON object")
+    path = looks_path(debug_dir, "in", parcel.get("id"))
+    kind, files = parcel.get("kind"), parcel.get("files")
+    if kind not in ("story", "universe") or not isinstance(files, dict) or not files or not set(files) <= LOOK_FILES[kind]:
+        raise ValueError("not look files")
+    for content in files.values():
+        base64.b64decode(content, validate=True)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    part = f"{path}.{threading.get_ident()}.part"
+    with open(part, "wb") as f:
+        f.write(body)
+    os.replace(part, path)
     return path
 
 
@@ -354,6 +386,8 @@ def main():
                 return
             if path == "/status":
                 return self.reply(200, self.status())
+            if path == "/convert/out":
+                return self.converted()
             if path == "/check":
                 return self.checked(checker.answer(self.query().get("tag", "")))
             if path == "/pictures":
@@ -379,7 +413,7 @@ def main():
             path = urlsplit(self.path).path
             if not self.allowed():
                 return
-            if path in ("/debug/picture", "/debug/story"):
+            if path in ("/debug/picture", "/debug/story", "/convert/in"):
                 return self.debug(path)
             if path == "/check":
                 q = self.query()
@@ -391,6 +425,22 @@ def main():
                 s.start() if path == "/start" else s.stop() if path == "/stop" else s.touch()
             self.reply(200, self.status())
 
+        def converted(self):
+            if not token:
+                return self.reply(403, {"error": "set a token (--token) for this"})
+            try:
+                with open(looks_path(debug_dir, "out", self.query().get("id")), "rb") as f:
+                    data = f.read()
+            except ValueError:
+                return self.reply(400, {"error": "bad id"})
+            except OSError:
+                return self.reply(404, {"error": "not converted yet"})
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
         def debug(self, path):
             """The app's debug mirror: saves what it sent under the debug folder. Only with a token set, since it
             writes large files to disk."""
@@ -400,12 +450,17 @@ def main():
                 length = int(self.headers.get("Content-Length", ""))
             except ValueError:
                 return self.reply(411, {"error": "Content-Length needed"})
-            limit = DEBUG_LIMIT if path == "/debug/picture" else STORY_LIMIT
+            limit = {"/debug/picture": DEBUG_LIMIT, "/convert/in": LOOKS_LIMIT}.get(path, STORY_LIMIT)
             if length <= 0 or length > limit:
                 return self.reply(413, {"error": f"body must be 1 byte to {limit} bytes"})
             try:
                 if path == "/debug/picture":
                     saved = save_debug_picture(debug_dir, self.rfile.read(length))
+                elif path == "/convert/in":
+                    body = self.rfile.read(length)
+                    if len(body) < length:
+                        raise ValueError("the files were cut short")
+                    saved = save_looks(debug_dir, body)
                 else:
                     q = parse_qs(urlsplit(self.path).query)
                     saved = save_debug_story(debug_dir, q.get("id", [""])[0], q.get("title", [""])[0], self.rfile, length)

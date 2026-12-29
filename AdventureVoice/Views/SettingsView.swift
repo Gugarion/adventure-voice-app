@@ -61,6 +61,7 @@ struct SettingsView: View {
                             NavigationLink("Voice model names") { ModelNamesView() }
                             NavigationLink("Test voice engines") { VoiceEngineTestView() }
                             if !joined { debugMirror }
+                            if !inStory { ConvertLooksButton() }
                         }
                     } footer: {
                         Text("For testing. The defaults are the tested ones.")

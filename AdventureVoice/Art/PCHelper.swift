@@ -156,6 +156,18 @@ enum PCHelper {
         return nil
     }
 
+    /// What the helper gives for a path, or nil when it has nothing or can't be reached.
+    static func get(_ path: String, query: [URLQueryItem], near service: URL?) async -> Data? {
+        guard let helper = base(near: service),
+              var c = URLComponents(url: helper.appendingPathComponent(path), resolvingAgainstBaseURL: false) else { return nil }
+        c.queryItems = query
+        guard let url = c.url else { return nil }
+        var req = request(url)
+        req.timeoutInterval = 30
+        guard let reply = try? await URLSession.shared.data(for: req), (reply.1 as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return reply.0
+    }
+
     /// Sends a JSON body to the helper (with the token). True when it answered 200. For the debug mirror
     /// (DebugMirrorRules): a failure is only reported, never thrown.
     @discardableResult

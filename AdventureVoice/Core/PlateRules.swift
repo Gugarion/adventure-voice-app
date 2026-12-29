@@ -29,8 +29,11 @@ enum PlateRules {
 
     /// A changed look retires the plates painted from the old one.
     static func lookHash(_ look: String) -> String {
-        let text = look.trimmingCharacters(in: .whitespacesAndNewlines)
-        return SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
+        fingerprint(Data(look.trimmingCharacters(in: .whitespacesAndNewlines).utf8))
+    }
+
+    static func fingerprint(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
     static func plate(_ role: Plate.Role, of e: VisualEntry) -> Plate? { e.plates?.first { $0.role == role } }

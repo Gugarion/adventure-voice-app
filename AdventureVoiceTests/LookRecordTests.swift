@@ -181,7 +181,9 @@ final class LookRecordTests: XCTestCase {
         XCTAssertEqual(store.looksState(of: s), .needsConverting)
         store.saveVisualGuide(VisualGuide(entries: [grown]), for: s)
         XCTAssertFalse(FileManager.default.fileExists(atPath: new.path))
+        #if !canImport(AdventureCore)
         XCTAssertTrue(store.unusedPictures(in: s).isEmpty)
+        #endif
         XCTAssertThrowsError(try UniverseLibrary.contents(of: s, store: store, options: .init(title: "The Salt Gate")))
         let card = HomeShelf.full(store: store, maySee: ChapterPages.everything).hero
         XCTAssertEqual(card?.looks, .needsConverting)

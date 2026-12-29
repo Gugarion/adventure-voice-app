@@ -20,6 +20,40 @@ def story(directory, story_id, title, body, length=None):
     return pc_helper.save_debug_story(directory, story_id, title, io.BytesIO(body), len(body) if length is None else length)
 
 
+class ConvertTests(unittest.TestCase):
+    ID = "1234abcd-0000-4000-8000-000000000000"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = self.tmp.name
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def parcel(self, **changes):
+        return json.dumps(dict({"id": self.ID, "kind": "story", "files": {"visual.json": b64(b"{}")}}, **changes)).encode()
+
+    def test_look_files_are_kept_under_their_id(self):
+        path = pc_helper.save_looks(self.dir, self.parcel())
+        with open(path, encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["files"], {"visual.json": b64(b"{}")})
+        self.assertEqual(os.listdir(os.path.dirname(path)), [self.ID.upper() + ".json"])
+
+    def test_nothing_else_is_taken(self):
+        for bad in ({"id": "../../x"}, {"id": None}, {"kind": "chat"}, {"kind": ["story"]}, {"files": {}}, {"files": {"bible.md": b64(b"x")}},
+                    {"kind": "universe"}, {"files": {"visual.json": "not base64!"}}, {"files": {"visual.json": 3}}):
+            with self.assertRaises((ValueError, TypeError), msg=str(bad)):
+                pc_helper.save_looks(self.dir, self.parcel(**bad))
+        with self.assertRaises(ValueError):
+            pc_helper.save_looks(self.dir, self.parcel()[:-5])
+        self.assertFalse(os.path.exists(os.path.join(self.dir, "convert")))
+
+    def test_an_id_cannot_leave_the_folder(self):
+        for bad in ("", None, "..", "../../" + self.ID[:30], "{" + self.ID[:34] + "}"):
+            with self.assertRaises(ValueError):
+                pc_helper.looks_path(self.dir, "out", bad)
+
+
 class DebugMirrorTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

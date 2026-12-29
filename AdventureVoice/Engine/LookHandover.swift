@@ -1,0 +1,201 @@
+import Foundation
+
+// Test copies only: stories and universes from before one line per fact are converted on the player's PC. Only their
+// look files go there and back. Nothing that comes back is saved before `problem` finds nothing wrong with it.
+
+/// The look files of one story or universe, on their way to the PC or back.
+struct LookParcel: Codable, Equatable {
+    enum Kind: String, Codable { case story, universe }
+    var id: UUID
+    var kind: Kind
+    var files: [String: Data]
+    /// On the way back: the fingerprint of each file these were made from.
+    var madeFrom: [String: String]? = nil
+}
+
+enum LookHandover {
+    /// The names of the files that go, with those that come back, in the order they are saved: the one that makes the
+    /// story readable last.
+    static func names(_ kind: LookParcel.Kind) -> [(old: String, new: String)] {
+        switch kind {
+        case .story: [("base-looks.json", LookFile.base), (LookFile.olderStory, LookFile.story)]
+        case .universe: [("timeline.json", "timeline.json"), ("looks.json", "looks.json")]
+        }
+    }
+
+    struct Report: Equatable {
+        var converted = 0
+        /// Sent, and not converted yet.
+        var sent = 0
+        /// Came back wrong, and were left as they are.
+        var refused = 0
+        var unreachable = 0
+
+        var line: String {
+            func count(_ n: Int, _ words: String) -> String? { n == 0 ? nil : "\(n) \(words)" }
+            let parts = [count(converted, "converted"), count(sent, "sent, waiting for your PC"),
+                         count(refused, "came back wrong and stayed as they were"), count(unreachable, "your PC didn't take")].compactMap { $0 }
+            return parts.isEmpty ? "Nothing needs converting." : parts.joined(separator: ", ") + "."
+        }
+    }
+
+    /// Everything that needs converting: what the PC has ready is taken back, the rest is sent.
+    /// `fetch` gives what the PC has for an id; `send` is true when the PC took it.
+    static func run(_ store: StoryStore, fetch: (UUID) async -> Data?, send: (Data) async -> Bool) async -> Report {
+        var report = Report()
+        let places = store.stories().filter { store.looksState(of: $0) == .needsConverting }.map { (LookParcel.Kind.story, $0.id, store.dir($0)) }
+            + store.universes().filter { store.seedState(of: $0) == .needsConverting }.map { (LookParcel.Kind.universe, $0.id, store.seedDir($0)) }
+        for (kind, id, folder) in places {
+            if let data = await fetch(id), let back = try? JSONDecoder().decode(LookParcel.self, from: data), back.id == id, back.kind == kind {
+                switch takeBack(back, in: folder) {
+                case .saved: report.converted += 1; continue
+                case .wrong: report.refused += 1; continue
+                case .changedSince: break
+                }
+            }
+            let parcel = LookParcel(id: id, kind: kind, files: files(kind, in: folder))
+            guard let data = try? JSON.encoder.encode(parcel), await send(data) else { report.unreachable += 1; continue }
+            report.sent += 1
+        }
+        return report
+    }
+
+    static func files(_ kind: LookParcel.Kind, in folder: URL) -> [String: Data] {
+        var out: [String: Data] = [:]
+        for (old, _) in names(kind) { out[old] = try? Data(contentsOf: folder.appendingPathComponent(old)) }
+        return out
+    }
+
+    enum Taken { case saved, wrong, changedSince }
+
+    static func takeBack(_ parcel: LookParcel, in folder: URL) -> Taken {
+        let here = files(parcel.kind, in: folder), madeFrom = parcel.madeFrom ?? [:]
+        let pairs = names(parcel.kind).filter { here[$0.old] != nil }
+        guard !pairs.isEmpty, Set(madeFrom.keys) == Set(pairs.map(\.old)) else { return .changedSince }
+        for p in pairs {
+            // One that was saved before the app was stopped halfway is as good as unchanged.
+            guard let old = here[p.old], PlateRules.fingerprint(old) == madeFrom[p.old] || old == parcel.files[p.new] else { return .changedSince }
+        }
+        guard Set(parcel.files.keys) == Set(pairs.map(\.new)) else { return .wrong }
+        let guide = pairs.last.flatMap { here[$0.old] }
+        for p in pairs {
+            guard let old = here[p.old], let new = parcel.files[p.new], old == new || problem(old: old, new: new, guide: guide) == nil else { return .wrong }
+        }
+        if parcel.kind == .story { guard clearOldLooks(in: folder) else { return .wrong } }
+        do {
+            for p in pairs { try parcel.files[p.new]?.write(to: folder.appendingPathComponent(p.new), options: .atomic) }
+        } catch { return .wrong }
+        return .saved
+    }
+
+    /// What else of a story holds looks of the old kind: the points to step back to, the undo of a universe's update, the
+    /// notes on failed sheets, and what a turn on its way had changed. That turn's words and all else in it stay.
+    private static func clearOldLooks(in folder: URL) -> Bool {
+        let unsent = folder.appendingPathComponent("unsent.json")
+        if let data = try? Data(contentsOf: unsent), case .object(var words)? = JSON.parse(data), case .object(var turn)? = words["turn"],
+           case .object(var changes)? = turn["changes"], changes["looks"] != nil {
+            changes["looks"] = .object([:])
+            turn["changes"] = .object(changes)
+            words["turn"] = .object(turn)
+            guard let out = try? JSON.encoder.encode(JSON.object(words)), (try? out.write(to: unsent, options: .atomic)) != nil else { return false }
+        }
+        for name in ["rewind", "planting-undo.json", PictureCheckRules.fileName] {
+            try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))
+        }
+        return true
+    }
+
+    /// The old files stay until the converted story is opened.
+    static func dropOldFiles(in folder: URL) {
+        guard LookFile.state(in: folder) == .ready else { return }
+        for (old, _) in names(.story) { try? FileManager.default.removeItem(at: folder.appendingPathComponent(old)) }
+    }
+
+    // MARK: Is what came back the same?
+
+    /// What the converter may change in an entry. Everything else has to come back as it was.
+    private static let changed: Set<String> = ["look", "traits", "guessed", "since", "earlier", "anchorShares", "layers", "approved", "bornBy"]
+    /// Looks once kept by chapter: the first of them, with its picture, is the look now.
+    private static let changedWithChapters: Set<String> = ["referenceImage", "sheet", "firstMet"]
+
+    /// What is wrong with a converted file, or nil. Never a word of a look. `guide`: the looks the eras of a timeline go with.
+    static func problem(old: Data, new: Data, guide: Data?) -> String? {
+        guard let a = JSON.parse(old)?.objectValue, let b = JSON.parse(new)?.objectValue else { return "not a file of looks" }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        if let was = a["eras"]?.arrayValue {
+            guard let now = b["eras"]?.arrayValue, let timeline = try? decoder.decode(UniverseTimeline.self, from: new),
+                  now.count == was.count, timeline.eras.count == was.count, without(["eras"], a) == without(["eras"], b) else { return "the eras" }
+            let clock = guide.flatMap { try? decoder.decode(Clock.self, from: $0) }?.clock
+            for i in was.indices {
+                guard without(["looks"], was[i].objectValue ?? [:]) == without(["looks"], now[i].objectValue ?? [:]) else { return "an era" }
+                if let p = problem(was[i]["looks"]?.arrayValue ?? [], now[i]["looks"]?.arrayValue ?? [], timeline.eras[i].looks, clock) { return p }
+            }
+            return nil
+        }
+        guard LookFile.state(of: new) == .ready, let read = try? decoder.decode(VisualGuide.self, from: new) else { return "not the format" }
+        guard without(["entries", "format"], a) == without(["entries", "format"], b) else { return "the style or the calendar" }
+        return problem(a["entries"]?.arrayValue ?? [], b["entries"]?.arrayValue ?? [], read.entries, read.clock)
+    }
+
+    private struct Clock: Decodable { var clock: StoryClock? }
+
+    private static func without(_ keys: Set<String>, _ o: [String: JSON]) -> [String: JSON] {
+        o.filter { !keys.contains($0.key) && $0.value != .null }
+    }
+
+    private static func problem(_ old: [JSON], _ new: [JSON], _ entries: [VisualEntry], _ clock: StoryClock?) -> String? {
+        guard old.count == new.count, new.count == entries.count else { return "entries" }
+        for i in old.indices {
+            guard let a = old[i].objectValue, let b = new[i].objectValue else { return "an entry" }
+            let chapters = !(a["earlier"]?.arrayValue ?? []).isEmpty
+            let may = chapters ? changed.union(changedWithChapters) : changed
+            guard without(may, a) == without(may, b) else { return "a field" }
+            if let p = lines(a, entries[i]) ?? age(a, entries[i], clock) ?? marks(a, b, entries[i]) { return p }
+        }
+        return nil
+    }
+
+    private static func lines(_ old: [String: JSON], _ e: VisualEntry) -> String? {
+        let keys = e.traits.map(\.key)
+        guard Set(keys).count == keys.count, !e.traits.contains(where: { $0.text.trimmingCharacters(in: .whitespaces).isEmpty }) else { return "a line" }
+        guard e.kind != "character" || !keys.contains(LookFacts.prose) else { return "a look in one piece" }
+        return e.look.isEmpty && !words(old).isEmpty ? "no look" : nil
+    }
+
+    /// The look of an old entry as the old app read it.
+    private static func words(_ old: [String: JSON]) -> String {
+        if let first = old["earlier"]?.arrayValue?.first?["look"]?.stringValue { return first }
+        let traits = (old["traits"]?.arrayValue ?? []).compactMap { t -> LookTrait? in
+            guard let key = t["key"]?.stringValue, let text = t["text"]?.stringValue else { return nil }
+            return LookTrait(key: key, text: text)
+        }
+        return traits.isEmpty ? old["look"]?.stringValue ?? "" : LookFacts.text(traits)
+    }
+
+    /// Nobody becomes a known adult by being converted, and no child stops being one.
+    private static func age(_ old: [String: JSON], _ e: VisualEntry, _ clock: StoryClock?) -> String? {
+        guard e.kind == "character" else { return nil }
+        let years = e.age(by: clock), look = words(old)
+        let looks = [look, old["earlier"] == nil ? old["look"]?.stringValue : nil].compactMap { $0 }
+        if looks.contains(where: { AdultLooks.facts(look: $0, voice: e.voice, age: years).stage == .child }), !e.readsAsChild(clock), e.wasChild != true {
+            return "an age"
+        }
+        let guessed = (old["guessed"]?.arrayValue ?? []).contains(.string("age")) || e.ageHidden == true || e.wasChild == true
+        let was = AdultLooks.isKnownAdult(.init(key: e.key, look: look, voice: e.voice, age: years, ageGuessed: guessed))
+        return !was && e.isKnownAdult(clock) ? "an age" : nil
+    }
+
+    /// Pictures and approvals that held still hold, and every change over time is there.
+    private static func marks(_ old: [String: JSON], _ new: [String: JSON], _ e: VisualEntry) -> String? {
+        let first = old["earlier"]?.arrayValue?.first?["look"]?.stringValue
+        let was = PlateRules.lookHash(first ?? old["look"]?.stringValue ?? words(old))
+        func held(_ o: [String: JSON], _ key: String, _ hash: String) -> Int {
+            (o[key]?.arrayValue ?? []).filter { $0["lookHash"]?.stringValue == hash }.count
+        }
+        for key in ["plates", "approved"] where held(old, key, was) > held(new, key, e.pictureHash) { return "an approval" }
+        let layers = new["layers"]?.arrayValue ?? []
+        let kept = (old["layers"]?.arrayValue ?? []).filter { $0["paint"]?.stringValue != "restated" }
+        return kept.allSatisfy(layers.contains) ? nil : "a change over time"
+    }
+}
