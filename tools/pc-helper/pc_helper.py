@@ -39,12 +39,13 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
-from checker import SheetChecker
+from checker import NO_WINDOW, SheetChecker
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEBUG_LIMIT = 60 * 1024 * 1024      # largest mirrored picture taken (a picture and its references)
 STORY_LIMIT = 1024 * 1024 * 1024    # largest story backup taken (it holds every picture of the story)
 LOOKS_LIMIT = 20 * 1024 * 1024      # largest set of look files taken
+CONVERTING = threading.Lock()
 LOOK_FILES = {"story": {"visual.json", "base-looks.json"}, "universe": {"looks.json", "timeline.json"}}
 
 
@@ -143,6 +144,26 @@ def save_looks(debug_dir, body):
         f.write(body)
     os.replace(part, path)
     return path
+
+
+def convert_looks(python, converter, debug_dir, story_id, limit=50):
+    """Runs the look converter on one story a phone sent (`converter <debug-dir>/convert --only <id>`, one run at a
+    time), with that folder's answers.json if there is one. Within `limit` seconds, so the phone still waits.
+    Returns what to log: the converter's last line, or what went wrong. Never a word of a look."""
+    folder = os.path.join(debug_dir, "convert")
+    answers = os.path.join(folder, "answers.json")
+    cmd = [python, "-I", converter, folder, "--only", story_id] + (["--answers", answers] if os.path.exists(answers) else [])
+    end = time.monotonic() + limit
+    if not CONVERTING.acquire(timeout=limit):
+        return "failed: another conversion took too long"
+    try:
+        done = subprocess.run(cmd, capture_output=True, text=True, timeout=max(1, end - time.monotonic()), creationflags=NO_WINDOW)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return f"failed: {type(e).__name__}"
+    finally:
+        CONVERTING.release()
+    said = done.stdout.strip().splitlines()
+    return f"failed: exit {done.returncode}" if done.returncode else said[-1] if said else "done"
 
 
 class Service:
@@ -312,6 +333,8 @@ def main():
     ap.add_argument("--log-dir", default=HERE)
     ap.add_argument("--debug-dir", default=None,
                     help="where pictures and stories the app sends for debugging are saved (default: <log-dir>/debug)")
+    ap.add_argument("--look-converter", default=None,
+                    help="a Python script that converts the looks older stories send, run as soon as they arrive (default: none)")
     ap.add_argument("--picture-prefix", default="adventure", help="file name prefix of the app's pictures in ComfyUI's output folder")
     ap.add_argument("--reserve-vram", default="3",
                     help="GB of video memory ComfyUI leaves free; without it a 12 GB card overfills, spills into "
@@ -461,6 +484,9 @@ def main():
                     if len(body) < length:
                         raise ValueError("the files were cut short")
                     saved = save_looks(debug_dir, body)
+                    if a.look_converter:
+                        story_id = os.path.splitext(os.path.basename(saved))[0]
+                        print("convert:", convert_looks(py_embedded, a.look_converter, debug_dir, story_id), flush=True)
                 else:
                     q = parse_qs(urlsplit(self.path).query)
                     saved = save_debug_story(debug_dir, q.get("id", [""])[0], q.get("title", [""])[0], self.rfile, length)

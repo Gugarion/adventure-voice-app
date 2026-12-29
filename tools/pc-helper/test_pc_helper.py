@@ -4,6 +4,7 @@ import base64
 import io
 import json
 import os
+import sys
 import tempfile
 import threading
 import unittest
@@ -47,6 +48,22 @@ class ConvertTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             pc_helper.save_looks(self.dir, self.parcel()[:-5])
         self.assertFalse(os.path.exists(os.path.join(self.dir, "convert")))
+
+    def test_the_converter_runs_on_that_story_with_its_answers(self):
+        pc_helper.save_looks(self.dir, self.parcel())
+        script = os.path.join(self.dir, "c.py")
+        with open(script, "w", encoding="utf-8") as f:
+            f.write("import sys\nprint('a')\nprint(*[a for a in sys.argv[2:] if not a.endswith('.json')])\n")
+        run = lambda s: pc_helper.convert_looks(sys.executable, s, self.dir, self.ID)
+        self.assertEqual(run(script), "--only " + self.ID)
+        with open(os.path.join(self.dir, "convert", "answers.json"), "w", encoding="utf-8") as f:
+            f.write("{}")
+        self.assertEqual(run(script), "--only " + self.ID + " --answers")
+        self.assertTrue(run(script + "x").startswith("failed"))
+
+    def test_a_conversion_does_not_outwait_the_phone(self):
+        with pc_helper.CONVERTING:
+            self.assertTrue(pc_helper.convert_looks(sys.executable, "none.py", self.dir, self.ID, limit=0.05).startswith("failed"))
 
     def test_an_id_cannot_leave_the_folder(self):
         for bad in ("", None, "..", "../../" + self.ID[:30], "{" + self.ID[:34] + "}"):

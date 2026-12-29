@@ -42,26 +42,36 @@ enum LookHandover {
         }
     }
 
-    /// Everything that needs converting: what the PC has ready is taken back, the rest is sent.
+    /// Everything that needs converting: what the PC has ready is taken back, the rest is sent, and taken back at once
+    /// if the PC converted it on the spot. `only`: just that story or universe.
     /// `fetch` gives what the PC has for an id; `send` is true when the PC took it.
-    static func run(_ store: StoryStore, fetch: (UUID) async -> Data?, send: (Data) async -> Bool) async -> Report {
+    static func run(_ store: StoryStore, only: UUID? = nil, fetch: (UUID) async -> Data?, send: (Data) async -> Bool) async -> Report {
         var report = Report()
         let places = store.stories().filter { store.looksState(of: $0) == .needsConverting }.map { (LookParcel.Kind.story, $0.id, store.dir($0)) }
             + store.universes().filter { store.seedState(of: $0) == .needsConverting }.map { (LookParcel.Kind.universe, $0.id, store.seedDir($0)) }
-        for (kind, id, folder) in places {
-            if let data = await fetch(id), let back = try? JSONDecoder().decode(LookParcel.self, from: data), back.id == id, back.kind == kind {
-                switch takeBack(back, in: folder) {
-                case .saved: report.converted += 1; continue
-                case .wrong: report.refused += 1; continue
-                case .unsaved: report.unsaved += 1; continue
-                case .changedSince: break
-                }
+        for (kind, id, folder) in places where only == nil || only == id {
+            // A PC that didn't answer isn't waited for again, story after story.
+            if report.unreachable > 0 { report.unreachable += 1; continue }
+            var taken = await ready(id, kind, in: folder, fetch)
+            if taken == .changedSince || taken == .wrong {
+                let parcel = LookParcel(id: id, kind: kind, files: files(kind, in: folder))
+                guard let data = try? JSON.encoder.encode(parcel), await send(data) else { report.unreachable += 1; continue }
+                taken = await ready(id, kind, in: folder, fetch)
             }
-            let parcel = LookParcel(id: id, kind: kind, files: files(kind, in: folder))
-            guard let data = try? JSON.encoder.encode(parcel), await send(data) else { report.unreachable += 1; continue }
-            report.sent += 1
+            switch taken {
+            case .saved: report.converted += 1
+            case .wrong: report.refused += 1
+            case .unsaved: report.unsaved += 1
+            case .changedSince: report.sent += 1
+            }
         }
         return report
+    }
+
+    /// Takes back what the PC has for these looks. `.changedSince` also when it has nothing.
+    private static func ready(_ id: UUID, _ kind: LookParcel.Kind, in folder: URL, _ fetch: (UUID) async -> Data?) async -> Taken {
+        guard let data = await fetch(id), let back = try? JSONDecoder().decode(LookParcel.self, from: data), back.id == id, back.kind == kind else { return .changedSince }
+        return takeBack(back, in: folder)
     }
 
     static func files(_ kind: LookParcel.Kind, in folder: URL) -> [String: Data] {

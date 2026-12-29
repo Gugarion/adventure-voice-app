@@ -142,6 +142,42 @@ final class LookHandoverTests: XCTestCase {
         XCTAssertEqual(store.looksState(of: s), .ready)
     }
 
+    func testWhatThePCConvertsOnTheSpotIsTakenBackAtOnce() async throws {
+        let (store, s, _) = try stories()
+        let back = try answer(s, [LookFile.story: new()], from: old())
+        var arrived = false
+        let report = await LookHandover.run(store, fetch: { _ in arrived ? back : nil }, send: { _ in arrived = true; return true })
+        XCTAssertEqual(report, .init(converted: 1))
+        XCTAssertEqual(store.looksState(of: s), .ready)
+    }
+
+    func testAWrongAnswerIsAskedForOnceMore() async throws {
+        let (store, s, _) = try stories()
+        let wrong = try answer(s, [LookFile.story: new(style: "oil")], from: old()), right = try answer(s, [LookFile.story: new()], from: old())
+        var sent = 0
+        let still = await LookHandover.run(store, fetch: { _ in wrong }, send: { _ in sent += 1; return true })
+        XCTAssertEqual(still, .init(refused: 1))
+        XCTAssertEqual(sent, 1)
+        let report = await LookHandover.run(store, fetch: { _ in sent == 1 ? wrong : right }, send: { _ in sent += 1; return true })
+        XCTAssertEqual(report, .init(converted: 1))
+    }
+
+    func testOpeningOneStoryAsksForNoOther() async throws {
+        let (store, s, _) = try stories()
+        let other = store.createStory(title: "The Long Pier", bible: "# Bible")
+        try FileManager.default.removeItem(at: store.dir(other).appendingPathComponent(LookFile.story))
+        try old().write(to: store.dir(other).appendingPathComponent("visual.json"))
+        var asked: [UUID] = []
+        let one = await LookHandover.run(store, only: s.id, fetch: { asked.append($0); return nil }, send: { _ in false })
+        XCTAssertEqual(one, .init(unreachable: 1))
+        XCTAssertEqual(asked, [s.id])
+        // All of them, with the PC away: it is tried once.
+        asked = []
+        let all = await LookHandover.run(store, fetch: { asked.append($0); return nil }, send: { _ in false })
+        XCTAssertEqual(all, .init(unreachable: 2))
+        XCTAssertEqual(asked.count, 1)
+    }
+
     func testAStoryPlayedInBetweenIsSentAgain() async throws {
         let (store, s, _) = try stories()
         let back = try answer(s, [LookFile.story: new()], from: Data("another".utf8))
