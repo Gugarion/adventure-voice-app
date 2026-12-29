@@ -192,6 +192,29 @@ final class BodyFactsTests: XCTestCase {
         XCTAssertTrue(later.ageIsOpen)
     }
 
+    func testNobodyGrowsUpByAnotherCalendar() {
+        var e = entry("odile", traits: [:])
+        e.born = 888
+        let then = StoryClock(years: ["1": 900]), later = StoryClock(years: ["1": 910])
+        e.write(.init(["hair": "red hair"]), clock: then)
+        e.calendarChanged(from: then, to: later)
+        XCTAssertEqual(e.wasChild, true)
+        XCTAssertFalse(e.isKnownAdult(later))
+        // Grown by either calendar: another year says nothing new.
+        var grown = entry("bram", traits: [:])
+        grown.born = 870
+        grown.write(.init(["gender": "man"]), clock: then)
+        grown.calendarChanged(from: then, to: later)
+        XCTAssertNil(grown.wasChild)
+        XCTAssertTrue(grown.isKnownAdult(later))
+    }
+
+    func testAnAdultsChestSizeIsAFactTheStoryMayGive() {
+        var e = entry("odile", traits: ["age": "30 years old", "gender": "woman"])
+        XCTAssertEqual(e.write(.init(["chest": "small"]), clock: nil).unknown, [])
+        XCTAssertEqual(value("chest", e), "small")
+    }
+
     func testAYearOfBirthCountsBeforeAnyMoment() {
         var e = entry("odile", traits: [:])
         e.born = 1000

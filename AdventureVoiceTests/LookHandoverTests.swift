@@ -56,6 +56,24 @@ final class LookHandoverTests: XCTestCase {
         XCTAssertNil(problem(guessed, new(traits: #"{"key":"age","text":"40 years old","by":"unconfirmed"},{"key":"gender","text":"Woman"}"#)))
     }
 
+    func testAnAgeLeftOpenStaysOpenTheSecondTime() {
+        let once = old(#","traits":[{"key":"age","text":"40 years old","by":"unconfirmed"},{"key":"gender","text":"Woman"}]"#)
+        XCTAssertNotNil(problem(once, new(traits: #"{"key":"age","text":"40 years old"},{"key":"gender","text":"Woman"}"#)))
+        XCTAssertNil(problem(once, new(traits: #"{"key":"age","text":"40 years old","by":"unconfirmed"},{"key":"gender","text":"Woman"}"#)))
+    }
+
+    func testOnlyKnownLines() {
+        let odd = #"{"key":"age","text":"40 years old"},{"key":"gender","text":"Woman"},{"key":"mood","text":"calm"}"#
+        XCTAssertNotNil(problem(old(), new(traits: odd)))
+    }
+
+    func testAnOlderLookKeepsItsSheet() {
+        let layer = #","layers":[{"id":"later","label":"Later","type":"other","start":{"chapter":2},"lasts":"permanent","paint":"restated","text":"grey hair","sheet":"later.png"}]"#
+        let swapped = #","layers":[{"id":"later","label":"Later","type":"other","start":{"chapter":2},"lasts":"permanent","paint":"swap","sets":{"hair":"grey hair"},"sheet":"later.png"}]"#
+        XCTAssertNotNil(problem(old(layer), new()))
+        XCTAssertNil(problem(old(layer), new(swapped)))
+    }
+
     func testAChangeOverTimeMayNotGoMissing() {
         let layer = #","layers":[{"id":"scar","label":"The duel","type":"other","start":{"chapter":2},"lasts":"permanent","paint":"swap","sets":{"marks":"a scar"}}]"#
         XCTAssertNotNil(problem(old(layer), new()))
@@ -151,6 +169,66 @@ final class LookHandoverTests: XCTestCase {
         let report = await LookHandover.run(store, fetch: { _ in back }, send: { _ in true })
         XCTAssertEqual(report, .init(converted: 1))
         XCTAssertEqual(store.seedState(of: u), .ready)
+    }
+
+    func testADamagedNewFileNeverCostsTheOldOne() throws {
+        let (store, s, dir) = try stories()
+        let old = dir.appendingPathComponent("visual.json"), new = dir.appendingPathComponent(LookFile.story)
+        for damaged in ["{\"format\":3,\"entries\":7}", "{\"form"] {
+            try Data(damaged.utf8).write(to: new)
+            XCTAssertEqual(store.looksState(of: s), .needsConverting)
+            LookHandover.dropOldFiles(in: dir)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: old.path))
+        }
+    }
+
+    func testWhatCannotBeSavedCostsNothing() async throws {
+        let (store, s, dir) = try stories()
+        let rewind = dir.appendingPathComponent("rewind")
+        try FileManager.default.createDirectory(at: rewind, withIntermediateDirectories: true)
+        // A folder with something in it stands where the file is written.
+        let inTheWay = dir.appendingPathComponent(".\(LookFile.story).part")
+        try FileManager.default.createDirectory(at: inTheWay.appendingPathComponent("x"), withIntermediateDirectories: true)
+        let back = try answer(s, [LookFile.story: new()], from: old())
+        let report = await LookHandover.run(store, fetch: { _ in back }, send: { _ in true })
+        XCTAssertEqual(report, .init(unsaved: 1))
+        XCTAssertEqual(store.looksState(of: s), .needsConverting)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: rewind.path))
+    }
+
+    func testAConvertedFileIsAsOldAsWhatItWasMadeFrom() async throws {
+        let (store, s, dir) = try stories()
+        let then = Date(timeIntervalSince1970: 1_700_000_000)
+        try FileManager.default.setAttributes([.modificationDate: then], ofItemAtPath: dir.appendingPathComponent("visual.json").path)
+        let back = try answer(s, [LookFile.story: new()], from: old())
+        _ = await LookHandover.run(store, fetch: { _ in back }, send: { _ in true })
+        let date = try FileManager.default.attributesOfItem(atPath: dir.appendingPathComponent(LookFile.story).path)[.modificationDate] as? Date
+        XCTAssertEqual(try XCTUnwrap(date).timeIntervalSince(then), 2, accuracy: 0.1)
+    }
+
+    func testATurnOnItsWayKeepsTheNotesItBeganWith() async throws {
+        let (store, s, dir) = try stories()
+        let id = UUID(), rewind = dir.appendingPathComponent("rewind"), fm = FileManager.default
+        try fm.createDirectory(at: rewind.appendingPathComponent("texts"), withIntermediateDirectories: true)
+        try Data("# Before".utf8).write(to: rewind.appendingPathComponent("texts/abc.md"))
+        try Data(#"{"bible":"abc","guide":{"style":"ink","entries":[]}}"#.utf8).write(to: rewind.appendingPathComponent("\(id.uuidString).json"))
+        try Data("[]".utf8).write(to: rewind.appendingPathComponent("index.json"))
+        try Data(#"{"turn":{"id":"\#(id.uuidString)","listed":true,"changes":{"looks":{}}}}"#.utf8).write(to: dir.appendingPathComponent("unsent.json"))
+        let back = try answer(s, [LookFile.story: new()], from: old())
+        _ = await LookHandover.run(store, fetch: { _ in back }, send: { _ in true })
+        XCTAssertEqual(Set(try fm.contentsOfDirectory(atPath: rewind.path)), ["texts", "\(id.uuidString).json"])
+        XCTAssertTrue(fm.fileExists(atPath: rewind.appendingPathComponent("texts/abc.md").path))
+        let point = JSON.parse(try Data(contentsOf: rewind.appendingPathComponent("\(id.uuidString).json")))
+        XCTAssertEqual(point?["bible"]?.stringValue, "abc")
+        XCTAssertNoThrow(try JSONDecoder().decode(VisualGuide.self, from: JSON.encoder.encode(try XCTUnwrap(point?["guide"]))))
+        XCTAssertEqual(JSON.parse(try Data(contentsOf: dir.appendingPathComponent("unsent.json")))?["turn"]?["listed"], .bool(false))
+    }
+
+    func testAnOldFileWaitsForTheNewOneWhenSyncing() {
+        XCTAssertEqual(LookFile.successor(of: "Stories/A/visual.json"), "Stories/A/looks-3.json")
+        XCTAssertEqual(LookFile.successor(of: "Stories/A/base-looks.json"), "Stories/A/base-looks-3.json")
+        XCTAssertNil(LookFile.successor(of: "Stories/A/world.json"))
+        XCTAssertNil(LookFile.successor(of: "Universes/A/seed/looks.json"))
     }
 
     func testWhatThePlayerReads() {

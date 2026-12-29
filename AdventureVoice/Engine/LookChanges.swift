@@ -63,6 +63,7 @@ extension GameSession {
     func setClock(year: Int, from chapter: Int? = nil) {
         var clock = visualGuide.clock ?? StoryClock()
         clock.set(year, from: chapter ?? story.chapter)
+        for i in visualGuide.entries.indices { visualGuide.entries[i].calendarChanged(from: visualGuide.clock, to: clock) }
         visualGuide.clock = clock
         store.saveVisualGuide(visualGuide, for: story)
     }

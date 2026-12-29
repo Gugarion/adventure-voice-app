@@ -211,6 +211,13 @@ struct VisualEntry: Codable, Identifiable, Hashable {
         if bornBy != nil { bornBy = .player }
     }
 
+    /// The calendar changed under someone the story has met: nobody grows up by it.
+    mutating func calendarChanged(from old: StoryClock?, to new: StoryClock?) {
+        guard kind == "character" else { return }
+        if readsAsChild(old), !readsAsChild(new) { wasChild = true }
+        if age(by: old) != nil, !isKnownAdult(old), isKnownAdult(new) { bornBy = .unconfirmed }
+    }
+
     private mutating func put(_ t: LookTrait) {
         if let i = traits.firstIndex(where: { $0.key == t.key }) { traits[i] = t } else { traits.append(t) }
     }
@@ -425,7 +432,7 @@ enum LookFacts {
     /// A sent line under the key it's saved with, or nil when there is no such fact.
     static func line(for t: LookTrait, key: String, also: Set<String>) -> LookTrait? {
         let key = BodyFacts.name(key)
-        if keys.contains(key) || also.contains(key) { return LookTrait(key: key, text: t.text) }
+        if keys.contains(key) || BodyFacts.keys.contains(key) || also.contains(key) { return LookTrait(key: key, text: t.text) }
         let spaced = key.replacingOccurrences(of: "_", with: " ")
         guard let to = others.first(where: { spaced.range(of: "^(?:\($0.pattern))$", options: .regularExpression) != nil })?.key else { return nil }
         // "horns: curled" keeps saying what is curled.
@@ -566,8 +573,25 @@ enum LookFile {
 
     /// A story's folder. Reads the file: for when a story is opened or listed, not for a drawing loop.
     static func state(in folder: URL) -> State {
-        if let data = try? Data(contentsOf: folder.appendingPathComponent(story)) { return state(of: data) }
-        return FileManager.default.fileExists(atPath: folder.appendingPathComponent(olderStory).path) ? .needsConverting : .none
+        let old = FileManager.default.fileExists(atPath: folder.appendingPathComponent(olderStory).path)
+        guard let data = try? Data(contentsOf: folder.appendingPathComponent(story)) else { return old ? .needsConverting : .none }
+        let now = state(of: data)
+        // Damaged, with the file it was made from still here: it can be made again.
+        return now == .ready && old && !reads(folder.appendingPathComponent(story)) ? .needsConverting : now
+    }
+
+    /// Whether a file of looks can be read from its first word to its last.
+    static func reads(_ url: URL) -> Bool {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return (try? Data(contentsOf: url)).flatMap { try? decoder.decode(VisualGuide.self, from: $0) } != nil
+    }
+
+    /// The file that takes an older one's place, by its path: until it is here, the older one isn't deleted for another device.
+    static func successor(of path: String) -> String? {
+        let parts = path.split(separator: "/").map(String.init)
+        guard parts.count == 3, parts[0] == "Stories", let new = [olderStory: story, "base-looks.json": base][parts[2]] else { return nil }
+        return (parts.dropLast() + [new]).joined(separator: "/")
     }
 }
 

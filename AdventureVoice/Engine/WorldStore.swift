@@ -34,6 +34,8 @@ extension StoryStore {
     func migrateLore(for s: StoryMeta) -> Bool {
         let url = loreURL(for: s)
         guard FileManager.default.fileExists(atPath: url.path) else { return false }
+        // Older looks can't be read yet, and the world's people are told from them.
+        guard !looksState(of: s).isBlocked else { return false }
         // A lore file that can't be read at all has been set aside (name.bad-<time>) by loadList: nothing to move.
         guard let lore = loadList(LoreEntry.self, url) else { return false }
         let fresh = WorldRules.migrate(lore: lore, guide: visualGuide(for: s).entries)

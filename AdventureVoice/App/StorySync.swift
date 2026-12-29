@@ -91,7 +91,8 @@ actor StorySync {
         // Deleted on another device
         var keptForNow: Set<String> = []
         for p in plan.deleteLocal {
-            if isOpen(p) { keptForNow.insert(p); continue }
+            let waits = LookFile.successor(of: p).map { !FileManager.default.fileExists(atPath: url($0).path) } ?? false
+            if isOpen(p) || waits { keptForNow.insert(p); continue }
             try? FileManager.default.removeItem(at: url(p))
             changedHere = true
         }

@@ -29,12 +29,15 @@ enum LookHandover {
         var sent = 0
         /// Came back wrong, and were left as they are.
         var refused = 0
+        /// Came back right, but this device couldn't write them.
+        var unsaved = 0
         var unreachable = 0
 
         var line: String {
             func count(_ n: Int, _ words: String) -> String? { n == 0 ? nil : "\(n) \(words)" }
             let parts = [count(converted, "converted"), count(sent, "sent, waiting for your PC"),
-                         count(refused, "came back wrong and stayed as they were"), count(unreachable, "your PC didn't take")].compactMap { $0 }
+                         count(refused, "came back wrong and stayed as they were"),
+                         count(unsaved, "couldn't be saved here, so check the free space and try again"), count(unreachable, "your PC didn't take")].compactMap { $0 }
             return parts.isEmpty ? "Nothing needs converting." : parts.joined(separator: ", ") + "."
         }
     }
@@ -50,6 +53,7 @@ enum LookHandover {
                 switch takeBack(back, in: folder) {
                 case .saved: report.converted += 1; continue
                 case .wrong: report.refused += 1; continue
+                case .unsaved: report.unsaved += 1; continue
                 case .changedSince: break
                 }
             }
@@ -66,7 +70,7 @@ enum LookHandover {
         return out
     }
 
-    enum Taken { case saved, wrong, changedSince }
+    enum Taken { case saved, wrong, unsaved, changedSince }
 
     static func takeBack(_ parcel: LookParcel, in folder: URL) -> Taken {
         let here = files(parcel.kind, in: folder), madeFrom = parcel.madeFrom ?? [:]
@@ -81,34 +85,65 @@ enum LookHandover {
         for p in pairs {
             guard let old = here[p.old], let new = parcel.files[p.new], old == new || problem(old: old, new: new, guide: guide) == nil else { return .wrong }
         }
-        if parcel.kind == .story { guard clearOldLooks(in: folder) else { return .wrong } }
+        // All of it is on the disk before anything of the old kind goes.
+        let fm = FileManager.default
+        func part(_ name: String) -> URL { folder.appendingPathComponent(".\(name).part") }
+        defer { for p in pairs { try? fm.removeItem(at: part(p.new)) } }
         do {
-            for p in pairs { try parcel.files[p.new]?.write(to: folder.appendingPathComponent(p.new), options: .atomic) }
-        } catch { return .wrong }
+            for p in pairs { try parcel.files[p.new]?.write(to: part(p.new), options: .atomic) }
+            if parcel.kind == .story { try clearOldLooks(in: folder) }
+            for p in pairs {
+                let to = folder.appendingPathComponent(p.new)
+                // As old as what it was made from (and just newer, so it is synced): looks that were converted on
+                // another device and played with since are newer than these.
+                let made = (try? fm.attributesOfItem(atPath: folder.appendingPathComponent(p.old).path))?[.modificationDate] as? Date
+                if fm.fileExists(atPath: to.path) { _ = try fm.replaceItemAt(to, withItemAt: part(p.new)) } else { try fm.moveItem(at: part(p.new), to: to) }
+                if let made { try? fm.setAttributes([.modificationDate: made.addingTimeInterval(2 * SyncPlan.tolerance)], ofItemAtPath: to.path) }
+            }
+        } catch { return .unsaved }
         return .saved
     }
 
     /// What else of a story holds looks of the old kind: the points to step back to, the undo of a universe's update, the
-    /// notes on failed sheets, and what a turn on its way had changed. That turn's words and all else in it stay.
-    private static func clearOldLooks(in folder: URL) -> Bool {
+    /// notes on failed sheets, and what a turn on its way had changed. That turn's words and all else in it stay, with
+    /// the notes it began with: they go back when the story is opened.
+    private static func clearOldLooks(in folder: URL) throws {
+        let fm = FileManager.default, rewind = folder.appendingPathComponent("rewind")
+        var pending: String?
         let unsent = folder.appendingPathComponent("unsent.json")
         if let data = try? Data(contentsOf: unsent), case .object(var words)? = JSON.parse(data), case .object(var turn)? = words["turn"],
-           case .object(var changes)? = turn["changes"], changes["looks"] != nil {
+           case .object(var changes)? = turn["changes"] {
+            if let id = turn["id"]?.stringValue.flatMap(UUID.init(uuidString:)) {
+                let point = rewind.appendingPathComponent("\(id.uuidString).json")
+                if let data = try? Data(contentsOf: point), case .object(var o)? = JSON.parse(data) {
+                    // Only its notes are used: it has no looks, so nobody can step back to it.
+                    o["guide"] = JSON.parse(try JSON.encoder.encode(VisualGuide()))
+                    try JSON.encoder.encode(JSON.object(o)).write(to: point, options: .atomic)
+                    turn["listed"] = .bool(false)
+                    pending = point.lastPathComponent
+                }
+            }
             changes["looks"] = .object([:])
             turn["changes"] = .object(changes)
             words["turn"] = .object(turn)
-            guard let out = try? JSON.encoder.encode(JSON.object(words)), (try? out.write(to: unsent, options: .atomic)) != nil else { return false }
+            try JSON.encoder.encode(JSON.object(words)).write(to: unsent, options: .atomic)
         }
-        for name in ["rewind", "planting-undo.json", PictureCheckRules.fileName] {
-            try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))
+        if let pending {
+            for name in (try? fm.contentsOfDirectory(atPath: rewind.path)) ?? [] where name != pending && name != "texts" {
+                try? fm.removeItem(at: rewind.appendingPathComponent(name))
+            }
+        } else {
+            try? fm.removeItem(at: rewind)
         }
-        return true
+        for name in ["planting-undo.json", FailedSheet.fileName] { try? fm.removeItem(at: folder.appendingPathComponent(name)) }
     }
 
     /// The old files stay until the converted story is opened.
     static func dropOldFiles(in folder: URL) {
         guard LookFile.state(in: folder) == .ready else { return }
-        for (old, _) in names(.story) { try? FileManager.default.removeItem(at: folder.appendingPathComponent(old)) }
+        for (old, new) in names(.story) where LookFile.reads(folder.appendingPathComponent(new)) {
+            try? FileManager.default.removeItem(at: folder.appendingPathComponent(old))
+        }
     }
 
     // MARK: Is what came back the same?
@@ -123,19 +158,20 @@ enum LookHandover {
         guard let a = JSON.parse(old)?.objectValue, let b = JSON.parse(new)?.objectValue else { return "not a file of looks" }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
+        let others = guide.flatMap { JSON.parse($0)?.objectValue?["entries"]?.arrayValue } ?? []
         if let was = a["eras"]?.arrayValue {
             guard let now = b["eras"]?.arrayValue, let timeline = try? decoder.decode(UniverseTimeline.self, from: new),
                   now.count == was.count, timeline.eras.count == was.count, without(["eras"], a) == without(["eras"], b) else { return "the eras" }
             let clock = guide.flatMap { try? decoder.decode(Clock.self, from: $0) }?.clock
             for i in was.indices {
                 guard without(["looks"], was[i].objectValue ?? [:]) == without(["looks"], now[i].objectValue ?? [:]) else { return "an era" }
-                if let p = problem(was[i]["looks"]?.arrayValue ?? [], now[i]["looks"]?.arrayValue ?? [], timeline.eras[i].looks, clock) { return p }
+                if let p = problem(was[i]["looks"]?.arrayValue ?? [], now[i]["looks"]?.arrayValue ?? [], timeline.eras[i].looks, others, clock) { return p }
             }
             return nil
         }
         guard LookFile.state(of: new) == .ready, let read = try? decoder.decode(VisualGuide.self, from: new) else { return "not the format" }
         guard without(["entries", "format"], a) == without(["entries", "format"], b) else { return "the style or the calendar" }
-        return problem(a["entries"]?.arrayValue ?? [], b["entries"]?.arrayValue ?? [], read.entries, read.clock)
+        return problem(a["entries"]?.arrayValue ?? [], b["entries"]?.arrayValue ?? [], read.entries, others, read.clock)
     }
 
     private struct Clock: Decodable { var clock: StoryClock? }
@@ -144,22 +180,25 @@ enum LookHandover {
         o.filter { !keys.contains($0.key) && $0.value != .null }
     }
 
-    private static func problem(_ old: [JSON], _ new: [JSON], _ entries: [VisualEntry], _ clock: StoryClock?) -> String? {
+    private static func problem(_ old: [JSON], _ new: [JSON], _ entries: [VisualEntry], _ others: [JSON], _ clock: StoryClock?) -> String? {
+        // What the peoples among them say their members differ in.
+        let own = Set((others + new).flatMap { ($0["card"]?["varies"]?.objectValue ?? [:]).keys.map { $0.lowercased() } })
         guard old.count == new.count, new.count == entries.count else { return "entries" }
         for i in old.indices {
             guard let a = old[i].objectValue, let b = new[i].objectValue else { return "an entry" }
             let chapters = !(a["earlier"]?.arrayValue ?? []).isEmpty
             let may = chapters ? changed.union(changedWithChapters) : changed
             guard without(may, a) == without(may, b) else { return "a field" }
-            if let p = lines(a, entries[i]) ?? age(a, entries[i], clock) ?? marks(a, b, entries[i]) { return p }
+            if let p = lines(a, entries[i], own) ?? age(a, entries[i], clock) ?? marks(a, b, entries[i]) { return p }
         }
         return nil
     }
 
-    private static func lines(_ old: [String: JSON], _ e: VisualEntry) -> String? {
+    private static func lines(_ old: [String: JSON], _ e: VisualEntry, _ own: Set<String>) -> String? {
         let keys = e.traits.map(\.key)
         guard Set(keys).count == keys.count, !e.traits.contains(where: { $0.text.trimmingCharacters(in: .whitespaces).isEmpty }) else { return "a line" }
-        guard e.kind != "character" || !keys.contains(LookFacts.prose) else { return "a look in one piece" }
+        let known: Set<String> = e.kind == "character" ? own.union(LookFacts.keys).union(BodyFacts.keys) : [LookFacts.prose]
+        guard known.isSuperset(of: keys) else { return "a line that is none" }
         return e.look.isEmpty && !words(old).isEmpty ? "no look" : nil
     }
 
@@ -181,7 +220,10 @@ enum LookHandover {
         if looks.contains(where: { AdultLooks.facts(look: $0, voice: e.voice, age: years).stage == .child }), !e.readsAsChild(clock), e.wasChild != true {
             return "an age"
         }
-        let guessed = (old["guessed"]?.arrayValue ?? []).contains(.string("age")) || e.ageHidden == true || e.wasChild == true
+        let unsure: [JSON?] = [.string(LookBy.app.rawValue), .string(LookBy.unconfirmed.rawValue)]
+        // Also one that was converted before: its marks are on the lines.
+        let marked = unsure.contains(old["bornBy"]) || (old["traits"]?.arrayValue ?? []).contains { $0["key"] == .string("age") && unsure.contains($0["by"]) }
+        let guessed = marked || (old["guessed"]?.arrayValue ?? []).contains(.string("age")) || e.ageHidden == true || e.wasChild == true
         let was = AdultLooks.isKnownAdult(.init(key: e.key, look: look, voice: e.voice, age: years, ageGuessed: guessed))
         return !was && e.isKnownAdult(clock) ? "an age" : nil
     }
@@ -195,7 +237,10 @@ enum LookHandover {
         }
         for key in ["plates", "approved"] where held(old, key, was) > held(new, key, e.pictureHash) { return "an approval" }
         let layers = new["layers"]?.arrayValue ?? []
-        let kept = (old["layers"]?.arrayValue ?? []).filter { $0["paint"]?.stringValue != "restated" }
-        return kept.allSatisfy(layers.contains) ? nil : "a change over time"
+        let sheets = Set(layers.compactMap { $0["sheet"]?.stringValue })
+        let all = (old["layers"]?.arrayValue ?? []).allSatisfy { l in
+            l["paint"]?.stringValue == "restated" ? l["sheet"]?.stringValue.map(sheets.contains) ?? true : layers.contains(l)
+        }
+        return all ? nil : "a change over time"
     }
 }
