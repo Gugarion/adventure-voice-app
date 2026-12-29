@@ -95,7 +95,7 @@ struct UniversePicturesView: View {
                 if let label = i.label { Text(label).font(.subheadline).foregroundStyle(.theme(.quietText)) }
                 Label(PictureMarks.says(i.state), systemImage: Self.symbol(i.state))
                     .font(.subheadline).foregroundStyle(.theme(i.state == .approved ? .text : .quietText))
-                if let why = why(i, pack) { Text(why).font(.subheadline).foregroundStyle(.theme(.quietText)) }
+                if let why = why(i) { Text(why).font(.subheadline).foregroundStyle(.theme(.quietText)) }
             }
             if i.file != nil, i.state != .waiting || i.canApprove {
                 ButtonRow {
@@ -115,13 +115,9 @@ struct UniversePicturesView: View {
     }
 
     /// Why a picture can't be approved now.
-    private func why(_ i: PictureMarks.Item, _ pack: UniverseShelf.Pack) -> String? {
+    private func why(_ i: PictureMarks.Item) -> String? {
         guard i.file != nil, i.state != .approved, !i.canApprove else { return nil }
-        if i.unsettled.isEmpty { return "It shows the earlier look. Paint it again before you approve it." }
-        let facts = i.unsettled.joined(separator: ", ")
-        return pack.story == nil
-            ? "Nobody has stated these yet: \(facts). It can't be approved until the world says them."
-            : "Nobody has stated these yet: \(facts). Settle them on \(i.name)'s page in the story's Codex first."
+        return "It shows the earlier look. Paint it again before you approve it."
     }
 
     private static func symbol(_ s: PictureMarks.State) -> String {

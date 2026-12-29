@@ -29,8 +29,8 @@ final class PictureMarksTests: XCTestCase {
               engine: PlateRules.pcEngine, kept: Date(timeIntervalSince1970: 1))
     }
 
-    private func items(_ e: VisualEntry, seed: Bool = false, has: (String) -> Bool = { _ in true }) -> [PictureMarks.Item] {
-        PictureMarks.items(shown: [e], looks: VisualGuide(entries: [e]), seed: seed, has: has)
+    private func items(_ e: VisualEntry, has: (String) -> Bool = { _ in true }) -> [PictureMarks.Item] {
+        PictureMarks.items(shown: [e], looks: VisualGuide(entries: [e]), has: has)
     }
 
     // MARK: The mark
@@ -68,14 +68,37 @@ final class PictureMarksTests: XCTestCase {
         XCTAssertNil(try JSONDecoder().decode(VisualEntry.self, from: old).approved)
     }
 
-    func testAGuessedFactComesFirst() {
+    func testAFilledInFactHoldsNoApprovalBack() {
         var e = entry()
         e.guessed = ["age", "height"]
-        XCTAssertEqual(items(e).first?.unsettled, ["age", "height"])
-        XCTAssertEqual(items(e).first?.canApprove, false)
-        e.guessed = ["age"]
-        XCTAssertEqual(items(e).first?.canApprove, false)
-        XCTAssertEqual(items(e, seed: true).first?.canApprove, true, "a seed marks every age it states")
+        XCTAssertEqual(items(e).first?.canApprove, true)
+    }
+
+    /// Facts filled in by the app in one copy and not in the other are no other look.
+    func testAnApprovalOutlivesFilledInFacts() throws {
+        let bare = entry(approved: true)
+        var filled = bare
+        filled.setAnchor(traits: bare.anchorTraits + [LookTrait(key: "height", text: "165 cm tall")])
+        filled.guessed = ["height"]
+        PictureMarks.follow(from: bare.look, in: &filled)
+        XCTAssertNotEqual(filled.look, bare.look)
+        XCTAssertEqual(items(filled).map(\.state), [.approved])
+
+        for (mine, theirs) in [(filled, bare), (bare, filled)] {
+            var update = theirs
+            update.approved = nil
+            update.referenceImage = "sheet-new.png"
+            let kept = PictureMarks.keepOwn(of: mine, in: update)
+            XCTAssertEqual(kept.referenceImage, "sheet-a.png")
+            XCTAssertEqual(items(kept).map(\.state), [.approved])
+            XCTAssertEqual(kept.look, theirs.look)
+        }
+        var other = bare
+        other.setAnchor("green coat")
+        XCTAssertEqual(PictureMarks.own(filled, for: other), [], "another look needs its own yes")
+        var stated = filled
+        stated.guessed = nil
+        XCTAssertEqual(PictureMarks.own(stated, for: bare), [], "a height someone said is another look")
     }
 
     func testOnlyAPictureOfTheLookAsItIsCanBeApproved() {

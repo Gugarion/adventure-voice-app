@@ -5,8 +5,8 @@ import Foundation
 enum BodyPage {
     enum Source {
         case stated       // the story or the player said it
-        case guessed      // filled in and already painted, but nobody said it
-        case proposed     // what the app would fill in: not saved, and no picture shows it
+        case guessed      // filled in by the app: nobody said it
+        case proposed     // an age to confirm, or what the app fills in next: not saved yet
         case inLook       // the look's own words give it
         case unknown
     }
@@ -37,14 +37,6 @@ enum BodyPage {
             r.value = BodyUnits.shown(key, value, imperial: key == "height" ? feet : pounds)
             return r.shown
         }
-    }
-
-    /// A character with suggestions nobody has taken yet.
-    struct Suggestions: Hashable, Identifiable {
-        var key: String
-        var name: String
-        var rows: [Row]
-        var id: String { key }
     }
 }
 
@@ -109,15 +101,6 @@ extension VisualGuide {
         }
     }
 
-    /// The characters among these with something suggested that one tap may take: never an age.
-    func bodySuggestions(among keys: [String], now: StoryMoment) -> [BodyPage.Suggestions] {
-        keys.compactMap { key in
-            let rows = bodyRows(key, now: now).filter { $0.source == .proposed && $0.key != "age" }
-            guard !rows.isEmpty, let name = entry(key)?.name else { return nil }
-            return .init(key: key, name: name, rows: rows)
-        }
-    }
-
     /// Body traits the player says are so; nothing else of the look changes. Returns why not, or nil when it's done.
     mutating func stateBody(_ said: [LookTrait], for key: String) -> String? {
         guard let i = entries.firstIndex(where: { $0.key == key }) else { return "This can't be changed here." }
@@ -140,6 +123,25 @@ extension VisualGuide {
         }
         entries[i] = e
         return nil
+    }
+
+    /// Fills in what nobody said about these characters, marked as guessed: the same values every time. Never an age,
+    /// which only the player confirms, nor anything that would make an adult of a child. Their pictures and approvals
+    /// stay good, since nothing that was said changed. Returns whose look was filled in.
+    mutating func fillBody(for keys: Set<String>, now: StoryMoment) -> Set<String> {
+        var filled: Set<String> = []
+        for i in entries.indices where keys.contains(entries[i].key) {
+            let old = entries[i]
+            let new = bodyRows(old.key, now: now).compactMap { r in
+                r.source == .proposed && r.key != "age" ? r.value.map { LookTrait(key: r.key, text: $0) } : nil
+            }
+            guard !new.isEmpty, stateBody(new, for: old.key) == nil else { continue }
+            let open = Set(entries[i].guessed ?? []).union(Set(new.map(\.key)).intersection(entries[i].anchorTraits.map(\.key)))
+            entries[i].guessed = BodyFacts.keys.filter(open.contains)
+            PictureMarks.follow(from: old.look, in: &entries[i])
+            filled.insert(old.key)
+        }
+        return filled
     }
 
     /// The player says the age shown is right: the traits it adds to the look, or nil when there's nothing to confirm.
@@ -167,22 +169,6 @@ extension GameSession {
         return nil
     }
 
-    /// "Use these", for one character or many: what the app proposed becomes what the player says. The age is confirmed
-    /// by itself, on their own page. Returns whether a look changed.
-    @discardableResult
-    func useSuggestedBody(for keys: [String]) -> Bool {
-        var used: [(key: String, said: [LookTrait])] = []
-        for s in visualGuide.bodySuggestions(among: keys, now: storyNow) {
-            let new = s.rows.compactMap { r in r.value.map { LookTrait(key: r.key, text: $0) } }
-            if visualGuide.stateBody(new, for: s.key) == nil { used.append((s.key, new)) }
-        }
-        keepBody(used)
-        return !used.isEmpty
-    }
-
-    /// Everyone the host may see who has suggestions left.
-    var bodySuggestions: [BodyPage.Suggestions] { visualGuide.bodySuggestions(among: hostLooks.map(\.key), now: storyNow) }
-
     /// Returns whether the look changed: confirming an age it already had changes no words.
     func confirmAge(for key: String) -> Bool {
         guard let said = visualGuide.confirmAge(for: key, now: storyNow) else { return false }
@@ -190,9 +176,32 @@ extension GameSession {
         return !said.isEmpty
     }
 
-    /// Saves it and tells the DM, in one note. The chest is for their own sheet only, so the DM isn't told.
+    /// When a story opens: characters from before the app filled in body traits get theirs. The DM isn't told: what
+    /// the story says of them later still counts for more. Those already filled in aren't read again.
+    func fillBodies() {
+        let open = visualGuide.entries.filter { e in
+            let has = Set((e.traits ?? []).map(\.key))
+            return e.kind == "character" && !(e.guessed != nil && has.contains("height") && has.contains("build"))
+        }
+        if fillBody(for: Set(open.map(\.key))) { store.saveVisualGuide(visualGuide, for: story) }
+    }
+
+    /// Not while the DM writes, whose turn may still be put back, nor for someone whose sheet is being painted or
+    /// compared. A sheet that failed stays failed: nothing that was said changed. Returns whether anything was filled in.
+    private func fillBody(for keys: Set<String>) -> Bool {
+        guard onItsWay == nil else { return false }
+        let busy = Set(artJobs.compactMap(\.key)).union(sheetDrafts.keys)
+        let failed = failedSheets.filter { failedSheet($0.key, layer: $0.layer) != nil }
+        let filled = visualGuide.fillBody(for: keys.subtracting(busy), now: storyNow)
+        for f in failed where filled.contains(f.key) { noteFailedSheet(f.key, layer: f.layer) }
+        return !filled.isEmpty
+    }
+
+    /// Saves it, with what can be filled in now that it's known, and tells the DM what was said, in one note. The chest
+    /// is for their own sheet only, so the DM isn't told.
     private func keepBody(_ changed: [(key: String, said: [LookTrait])]) {
         guard !changed.isEmpty else { return }
+        _ = fillBody(for: Set(changed.map(\.key)))
         store.saveVisualGuide(visualGuide, for: story)
         let told = changed.compactMap { c -> String? in
             let facts = c.said.filter { $0.key != "chest" }.map { "\($0.key): \($0.text)" }

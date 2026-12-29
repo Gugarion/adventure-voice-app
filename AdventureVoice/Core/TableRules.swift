@@ -98,10 +98,12 @@ struct TableRules: Codable, Hashable {
         Dial(id: "secrets", page: .table, title: "Secrets between players", stops: ["None", "Some", "Plenty"], standard: 1,
              forDM: ["Keep everything in the open; no private beats.", "Use a private beat when it matters.",
                      "Give players private beats and hidden aims freely."]),
-        Dial(id: "length", page: .narration, title: "Length", stops: ["Brief", "Medium", "Rich"], standard: 1,
-             // Medium is the app's usual voice length, so a table on the standard stops plays as before.
-             forDM: ["Write turns of about 50 to 80 words.", "Write turns of about 80 to 150 words.",
-                     "Write turns of up to about 250 words."]),
+        Dial(id: "length", page: .narration, title: "Length", stops: ["Brief", "Fits the scene", "Rich"], standard: 1,
+             // Every stop still follows the moment; the outer two lean shorter or longer. The middle one's lengths are
+             // in dm-core.md, which a table without rules plays by too.
+             forDM: ["Let the moment set the length, but lean short: often a sentence or two, an ordinary turn about 50 to 80 words, a big moment up to about 150.",
+                     "Let the moment set the length, short or long, as your rules on turn length say.",
+                     "Let the moment set the length, but lean long: a quick exchange about 60 to 100 words, an ordinary turn about 150 to 250, a big moment up to about 500."]),
         Dial(id: "detail", page: .narration, title: "Description", stops: ["Spare", "Vivid", "Lush"], standard: 1,
              forDM: ["Describe only what matters.", "Paint each scene with a few vivid details.",
                      "Linger on sights, sounds and smells."]),

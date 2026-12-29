@@ -65,9 +65,11 @@ final class TableRulesFlowTests: XCTestCase {
         XCTAssertFalse(TableRules.isNote("Mira opens the door."))
     }
 
-    func testTheStandardLengthIsTheAppsUsualVoiceLength() {
-        XCTAssertTrue(TableRules().forDM.contains("about 80 to 150 words"),
-                      "a table on the standard stops plays as it did before it had rules")
+    func testEveryLengthFollowsTheMoment() throws {
+        let d = try XCTUnwrap(TableRules.dial("length"))
+        for text in d.forDM { XCTAssertTrue(text.hasPrefix("Let the moment set the length"), text) }
+        XCTAssertTrue(TableRules().forDM.contains("Length: Fits the scene. "), "a saved Medium reads as this now")
+        XCTAssertFalse(d.forDM[d.standard].contains("words"), "its lengths are the core rules', once")
     }
 
     // MARK: The DM's tool

@@ -329,6 +329,36 @@ final class SessionPortsTests: XCTestCase {
         XCTAssertEqual(store.failedSheets(for: again.story), [], "and nothing of it stays behind")
     }
 
+    /// A story from before the app filled in body traits gets them when it's opened, without a tap and without painting.
+    func testOpeningAStoryFillsInWhatNobodySaidOfABody() throws {
+        let session = makeSession()
+        var kit = VisualEntry(key: "kit", kind: "character", name: "Kit", look: "a thin squire, green coat", referenceImage: "sheet-kit.png")
+        kit.sheet = true
+        session.visualGuide.entries = [kit]
+        session.noteFailedSheet("kit", layer: nil)
+        store.saveVisualGuide(session.visualGuide, for: session.story)
+
+        let again = reopened(session)
+        again.loadFailedSheets()
+        again.fillBodies()
+        let e = try XCTUnwrap(again.visualGuide.entry("kit"))
+        XCTAssertTrue(e.guessed?.contains("height") == true, "\(e.guessed ?? [])")
+        XCTAssertTrue(e.look.contains("green coat"))
+        XCTAssertFalse(e.anchorTraits.contains { $0.key == "age" }, "an age waits for the player")
+        XCTAssertEqual(e.referenceImage, "sheet-kit.png")
+        XCTAssertEqual(again.staleSheets, [])
+        XCTAssertNotNil(again.failedSheet("kit"), "a sheet that failed isn't painted again for this")
+        XCTAssertEqual(store.visualGuide(for: again.story).entry("kit")?.look, e.look, "it's saved")
+
+        let third = reopened(again)
+        third.fillBodies()
+        XCTAssertEqual(third.visualGuide.entry("kit")?.look, e.look)
+
+        // A correction is another look: the old failure no longer counts, whatever is filled in with it.
+        XCTAssertNil(again.setBody("height", to: "190 cm", for: "kit"))
+        XCTAssertNil(again.failedSheet("kit"))
+    }
+
     /// A change's own sheet is edited from the look's sheet, so its failure counts only while both stay the same.
     func testAChangesFailedSheetFollowsBothPictures() {
         let session = makeSession()

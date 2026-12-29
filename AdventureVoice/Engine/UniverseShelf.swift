@@ -101,7 +101,7 @@ struct UniverseShelf: Equatable {
                 Card(id: $0.id, name: $0.name, line: $0.line, picture: $0.picture.map(source.picture))
             })
         }
-        let items = PictureMarks.items(shown: part.guide.entries, looks: source.looks, seed: source.story == nil, has: there)
+        let items = PictureMarks.items(shown: part.guide.entries, looks: source.looks, has: there)
         if !items.isEmpty {
             out.pack = Pack(items: items, story: source.story,
                             art: Dictionary(items.compactMap(\.file).map { ($0, source.picture($0)) }, uniquingKeysWith: { a, _ in a }))

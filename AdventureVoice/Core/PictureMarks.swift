@@ -28,8 +28,6 @@ enum PictureMarks {
         var file: String? = nil
         var label: String? = nil
         var state: State
-        /// Facts nobody stated yet: the picture can't be approved before they're settled.
-        var unsettled: [String] = []
         /// False for a picture painted from an earlier look, too.
         var canApprove = false
         var lookHash = ""
@@ -74,13 +72,38 @@ enum PictureMarks {
         stale || (PlateRules.sceneReference(e.referenceImage, of: e) == nil && !replacesApproved(e, plate: .turnaround))
     }
 
-    /// The facts that must be settled first. A `seed` marks every age it states, so there an age alone doesn't count.
-    static func unsettled(_ e: VisualEntry, seed: Bool) -> [String] {
-        guard e.kind == "character" else { return [] }
-        return (e.guessed ?? []).filter { !(seed && $0 == "age") }
+    // MARK: Changing them
+
+    /// The look only gained what the app filled in, or lost it: pictures and marks for the words before (`look`) are
+    /// for the words now.
+    static func follow(from look: String, in e: inout VisualEntry) {
+        let was = PlateRules.lookHash(look), now = PlateRules.lookHash(e.look)
+        guard was != now else { return }
+        e.plates = e.plates?.map { p in
+            var p = p
+            if p.lookHash == was { p.lookHash = now }
+            return p
+        }
+        e.approved = e.approved?.map { m in
+            var m = m
+            if m.lookHash == was { m.lookHash = now }
+            return m
+        }
     }
 
-    // MARK: Changing them
+    /// `e` with the look `other` has, when the two say the same but for what the app filled in; nil when they don't.
+    private static func matched(_ e: VisualEntry, to other: VisualEntry) -> VisualEntry? {
+        guard e.look != other.look else { return e }
+        var a = e, b = other
+        a.dropGuessed()
+        b.dropGuessed()
+        guard a.look == b.look else { return nil }
+        var out = e
+        out.look = other.look
+        follow(from: e.look, in: &out)
+        return out
+    }
+
 
     /// Approves a picture for the look with that hash, or takes the approval back.
     static func set(_ on: Bool, _ file: String, of e: inout VisualEntry, lookHash: String, now: Date = Date()) {
@@ -115,7 +138,7 @@ enum PictureMarks {
 
     /// The player's own marks on `mine` that count for `theirs` too: its look is the same.
     static func own(_ mine: VisualEntry, for theirs: VisualEntry) -> [PictureMark] {
-        guard mine.key == theirs.key, mine.look == theirs.look else { return [] }
+        guard mine.key == theirs.key, let mine = matched(mine, to: theirs) else { return [] }
         return (mine.approved ?? []).filter { $0.yours == true && holds($0, of: mine) }
     }
 
@@ -123,7 +146,7 @@ enum PictureMarks {
     /// same. Where the player approved the update's own picture later, that one stays.
     static func keepOwn(of mine: VisualEntry, in theirs: VisualEntry) -> VisualEntry {
         let marks = own(mine, for: theirs)
-        guard !marks.isEmpty else { return theirs }
+        guard !marks.isEmpty, let mine = matched(mine, to: theirs) else { return theirs }
         var e = theirs
         for m in marks {
             func later(_ file: String?) -> Bool {
@@ -159,7 +182,7 @@ enum PictureMarks {
     static func ownMarks(in e: VisualEntry, story: VisualEntry?, old: VisualEntry?,
                          differs: (String) -> Bool = { _ in false }) -> VisualEntry {
         var e = e
-        let was = old.flatMap { $0.look == e.look ? $0 : nil }
+        let was = old.flatMap { matched($0, to: e) }
         for p in pictures(of: e) where isCurrent(p, of: e) {
             guard was.flatMap({ mark(on: p.file, of: $0) }) != nil || story.flatMap({ mark(on: p.file, of: $0) }) != nil else { continue }
             let known = (was.map { o in pictures(of: o).contains { $0.file == p.file } } ?? false) && !differs(p.file)
@@ -178,13 +201,12 @@ enum PictureMarks {
 
     /// Every picture the shown entries have or need, by group. `shown` are the entries as they may be seen, `looks` the
     /// same entries whole.
-    static func items(shown: [VisualEntry], looks: VisualGuide, seed: Bool, has: (String) -> Bool) -> [Item] {
+    static func items(shown: [VisualEntry], looks: VisualGuide, has: (String) -> Bool) -> [Item] {
         let whole = Dictionary(looks.entries.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
         let all = shown.flatMap { s -> [Item] in
             let e = whole[s.key] ?? s
             var blank = Item(key: e.key, name: e.name, group: UniverseLibrary.group(of: e), state: .missing)
             blank.lookHash = PlateRules.lookHash(e.look)
-            blank.unsettled = unsettled(e, seed: seed)
             let there = pictures(of: e).filter { has($0.file) }
             if there.isEmpty { return needsOne(e) ? [blank] : [] }
             return there.map { p in
@@ -192,7 +214,7 @@ enum PictureMarks {
                 i.file = p.file
                 i.label = p.plate.map(label)
                 i.state = mark(on: p.file, of: e).map { holds($0, of: e) ? .approved : .lookChanged } ?? .waiting
-                i.canApprove = i.unsettled.isEmpty && isCurrent(p, of: e)
+                i.canApprove = isCurrent(p, of: e)
                 return i
             }
         }

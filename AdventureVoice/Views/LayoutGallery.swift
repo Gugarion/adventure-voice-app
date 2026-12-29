@@ -40,7 +40,6 @@ struct LayoutGallery: View {
         case namePage, namePageGuest      // a name's page on the host's phone and on a joined phone
         case bodyFacts, bodyFactEdit      // "Body" on a character's page with every kind of line, and changing one
         case bodyHeight, bodyWeight       // a height and a weight in either unit
-        case bodySuggestions              // everyone's suggestions at once
         case groupPage                    // a house's page: no look, but the designs its people share
         case placeViews                   // a place's views on its page
         case joinList                     // tables found nearby, one with a host whose app is too old
@@ -213,7 +212,7 @@ struct LayoutGallery: View {
                 NamePageWindow(session: Self.session, target: .name("guide:aldous"))
             } else if screen == .bodyFacts {
                 Form {
-                    BodySection(rows: Self.bodyRows, edit: { _ in }, use: {}, confirmAge: {}, paintAgain: {})
+                    BodySection(rows: Self.bodyRows, edit: { _ in }, confirmAge: {}, paintAgain: {})
                 }
             } else if screen == .bodyFactEdit {
                 BodyFactSheet(row: Self.bodyRows[4]) { _ in nil }
@@ -221,11 +220,6 @@ struct LayoutGallery: View {
                 BodyFactSheet(row: Self.bodyRows[2]) { _ in nil }
             } else if screen == .bodyWeight {
                 BodyFactSheet(row: Self.bodyRows[3]) { _ in nil }
-            } else if screen == .bodySuggestions {
-                BodySuggestionsSheet(people: [
-                    .init(key: "aldous", name: "Aldous", rows: [Self.bodyRows[2], Self.bodyRows[5]]),
-                    .init(key: "corrin", name: "Marshal Corrin of the Salt Gate", rows: [Self.bodyRows[2], Self.bodyRows[4], Self.bodyRows[5]]),
-                ]) { _ in }
             } else if screen == .groupPage {
                 NamePageWindow(session: Self.session, target: .name("house-corrin"))
             } else if screen == .placeViews {
@@ -482,7 +476,7 @@ struct LayoutGallery: View {
             // A guided tour's card: a first step (no Back), a step waiting for the player and the
             // longest step, with an outlined spot under them.
             ForEach(Self.tourCards, id: \.self) { run in TourCard(run: run) }
-        case .play, .playNoPicture, .playGroup, .playSpeakers, .playJoined, .longChapter, .voices, .voiceWaiting, .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .namePage, .namePageGuest, .bodyFacts, .bodyFactEdit, .bodyHeight, .bodyWeight, .bodySuggestions, .groupPage, .placeViews, .joinList, .lookWindows, .rowWindows, .tableRules, .tableRulesGuest, .tableRulesWizard, .codex, .codexGuest, .storySoFar,
+        case .play, .playNoPicture, .playGroup, .playSpeakers, .playJoined, .longChapter, .voices, .voiceWaiting, .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .namePage, .namePageGuest, .bodyFacts, .bodyFactEdit, .bodyHeight, .bodyWeight, .groupPage, .placeViews, .joinList, .lookWindows, .rowWindows, .tableRules, .tableRulesGuest, .tableRulesWizard, .codex, .codexGuest, .storySoFar,
              .privacy, .statsQuestion, .sharedScreen, .themes, .themeEditor, .storyTheme, .home, .homeFirst, .homeAll, .universePage, .universePagePlain, .universePageNew, .universeSeed, .universes, .universesNone, .welcome, .chapterPage, .chapterPageThin, .chapterPageNoPictures, .chapterPageGuest, .chapterNotHere, .codexGuestOlderHost, .chapterPicture, .chapterEnd, .chapterEndSolo, .universe, .universeBeside, .universeUpdate, .universeEraGone, .eraPicker, .rowActions,
              .browse, .browseEmpty, .browseOffline, .browseTooOld, .libraryPage, .libraryDownloading, .libraryRefused, .universePageUpdate, .universePagePictures:
             EmptyView()
@@ -495,7 +489,7 @@ struct LayoutGallery: View {
         .init(key: "height", value: "183 cm tall", source: .stated, canEdit: true),
         .init(key: "weight", value: "82.5 kg", source: .stated, canEdit: true),
         .init(key: "build", value: "wiry build with long arms and stooped shoulders", source: .stated, canEdit: true),
-        .init(key: "skin", value: "warm tan skin", source: .proposed, canEdit: true),
+        .init(key: "skin", value: "warm tan skin", source: .guessed, canEdit: true),
         .init(key: "fitness", source: .unknown, canEdit: true),
     ]
 
@@ -531,16 +525,16 @@ struct LayoutGallery: View {
     /// A picture in every state, and one that is still missing.
     private static let picturePack: UniverseShelf.Pack = {
         func item(_ name: String, _ group: UniverseManifest.PictureGroup, _ picture: Sample?, _ state: PictureMarks.State,
-                  label: String? = nil, unsettled: [String] = [], canApprove: Bool = true) -> PictureMarks.Item {
+                  label: String? = nil, canApprove: Bool = true) -> PictureMarks.Item {
             PictureMarks.Item(key: name, name: name, group: group, file: picture?.rawValue, label: label, state: state,
-                              unsettled: unsettled, canApprove: canApprove && unsettled.isEmpty)
+                              canApprove: canApprove)
         }
         var story = StoryMeta(title: "The Long Winter Beneath the Salt Gate")
         story.chapter = 4
         let kinds: [Sample] = [.sheet, .tall, .square, .scene]
         return UniverseShelf.Pack(items: [
             item("Maren Oake", .characters, .sheet, .approved),
-            item("Tobias Underwharf-Fennimore", .characters, .tall, .waiting, unsettled: ["height", "weight", "build", "skin"]),
+            item("Tobias Underwharf-Fennimore", .characters, .tall, .waiting),
             item("The Lamplighters of the Upper Road", .kinds, .sheet, .lookChanged, label: "Line-up", canApprove: false),
             item("Salt herons", .kinds, nil, .missing),
             item("The Salt Gate", .places, .scene, .waiting),

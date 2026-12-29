@@ -435,6 +435,7 @@ final class GameSession: ObservableObject {
         pictures.collectFinished()
         pictures.loadSheetDrafts()
         loadFailedSheets()
+        fillBodies()                        // before any sheet is painted from the looks
         pictures.makeMissingSheets()
         if party.skipVote != nil { updateParty { $0.skipVote = nil } }   // a vote left open when the story closed
         tidyOptionReactions()

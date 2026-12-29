@@ -1,11 +1,10 @@
 import SwiftUI
 
-/// "Body" on a character's page: a line per trait, what is only suggested, and the player's own corrections
+/// "Body" on a character's page: a line per trait, which of them nobody has said, and the player's own corrections
 /// (Engine/BodyPage.swift).
 struct BodySection: View {
     let rows: [BodyPage.Row]
     let edit: (BodyPage.Row) -> Void
-    let use: () -> Void
     let confirmAge: () -> Void
     var paintAgain: (() -> Void)?
     @AppStorage(BodyUnitChoice.feet) private var feet = BodyUnitChoice.isImperial
@@ -30,9 +29,6 @@ struct BodySection: View {
                     line(r).accessibilityElement(children: .combine)
                 }
             }
-            if rows.contains(where: { $0.source == .proposed && $0.key != "age" }) {
-                Button("Use these", systemImage: "checkmark", action: use)
-            }
             if asksAge { Button("Confirm age", systemImage: "checkmark.seal", action: confirmAge) }
             if let paintAgain {
                 Button("Paint the reference sheet again", systemImage: "paintbrush", action: paintAgain)
@@ -41,7 +37,7 @@ struct BodySection: View {
             Text("Body")
         } footer: {
             if rows.contains(where: { $0.isSuggested }) || asksAge {
-                Text("Nobody has said what's marked as suggested." + (asksAge ? " An age only counts once you confirm it." : ""))
+                Text("The app filled in what's marked as suggested. Tap a line to change it." + (asksAge ? " An age only counts once you confirm it." : ""))
             }
         }
     }
@@ -187,55 +183,5 @@ struct BodyFactSheet: View {
 
     private func picked(_ choice: String) -> Bool {
         BodyFacts.checked(row.key, choice).map { $0 == BodyFacts.checked(row.key, text) } ?? false
-    }
-}
-
-/// Every character with body suggestions left: the player leaves out who shouldn't get theirs and takes the rest at once.
-struct BodySuggestionsSheet: View {
-    let people: [BodyPage.Suggestions]
-    let use: ([String]) -> Void
-    @State private var left: Set<String> = []
-    @AppStorage(BodyUnitChoice.feet) private var feet = BodyUnitChoice.isImperial
-    @AppStorage(BodyUnitChoice.pounds) private var pounds = BodyUnitChoice.isImperial
-    @Environment(\.dismiss) private var dismiss
-
-    private var taken: [String] { people.map(\.key).filter { !left.contains($0) } }
-
-    var body: some View {
-        NavigationStack {
-            List {
-                if people.isEmpty { Text("Nothing is suggested now.").foregroundStyle(.secondary) }
-                Section {
-                    ForEach(people) { p in
-                        Toggle(isOn: Binding(get: { !left.contains(p.key) },
-                                             set: { if $0 { left.remove(p.key) } else { left.insert(p.key) } })) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(p.name)
-                                ForEach(p.rows) { r in
-                                    Text("\(r.label): \(r.shown(feet: feet, pounds: pounds))").font(.caption).foregroundStyle(.secondary)
-                                }
-                            }
-                        }
-                    }
-                } footer: {
-                    if !people.isEmpty {
-                        Text("Nobody has said these. Ages aren't here: confirm those on each character's page. No picture is painted again.")
-                    }
-                }
-            }
-            .navigationTitle("Body suggestions")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Use") {
-                        use(taken)
-                        dismiss()
-                    }
-                    .disabled(taken.isEmpty)
-                    .accessibilityLabel("Use the suggestions that are on")
-                }
-            }
-        }
     }
 }

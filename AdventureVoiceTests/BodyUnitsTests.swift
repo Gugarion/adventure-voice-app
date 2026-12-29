@@ -123,13 +123,39 @@ final class BodyUnitsTests: XCTestCase {
         XCTAssertFalse(years.contains(AdultLooks.facts(look: suggested("age", "A man in a coat") ?? "").age ?? 0))
     }
 
-    func testSuggestionsForManyLeaveOutTheAge() {
+    func testFillingInLeavesTheAgeOutAndIsDoneOnce() throws {
         var g = guide("A woman with red hair, blue coat")
         g.entries.append(VisualEntry(key: "gate", kind: "place", name: "The Salt Gate", look: "A stone gate"))
-        let all = g.bodySuggestions(among: ["odile", "gate", "nobody"], now: now)
-        XCTAssertEqual(all.map(\.key), ["odile"])
-        XCTAssertFalse(all[0].rows.contains { $0.key == "age" })
-        XCTAssertNil(g.stateBody(all[0].rows.compactMap { r in r.value.map { LookTrait(key: r.key, text: $0) } }, for: "odile"))
-        XCTAssertEqual(g.bodySuggestions(among: ["odile"], now: now), [])
+        XCTAssertEqual(g.fillBody(for: ["odile", "gate", "nobody"], now: now), ["odile"])
+        let rows = g.bodyRows("odile", now: now)
+        XCTAssertEqual(rows.first { $0.key == "height" }?.source, .guessed)
+        XCTAssertEqual(rows.first { $0.key == "age" }?.source, .proposed)
+        XCTAssertEqual(g.entries[0].guessed, ["height", "build", "skin"])
+        XCTAssertEqual(g.entries[1].look, "A stone gate")
+        XCTAssertEqual(g.fillBody(for: ["odile"], now: now), [])
+        var bare = g.entries[0]
+        bare.dropGuessed()
+        XCTAssertEqual(bare.look, "A woman with red hair, blue coat", "what was said is still there word for word")
+    }
+
+    func testFillingInMakesNoAdultOfAChild() {
+        var g = guide("A small girl with red hair")
+        _ = g.fillBody(for: ["odile"], now: now)
+        let e = g.entries[0]
+        XCTAssertEqual(AdultLooks.facts(look: e.look).stage, .child)
+        XCTAssertFalse(e.anchorTraits.contains { BodyFacts.adultOnly.contains($0.key) || $0.key == "age" })
+    }
+
+    func testFillingInKeepsThePicturesGood() {
+        var g = guide("A woman with red hair, blue coat")
+        let was = PlateRules.lookHash(g.entries[0].look)
+        g.entries[0].sheet = true
+        g.entries[0].referenceImage = "sheet-a.png"
+        g.entries[0].plates = [Plate(id: "pl-1", role: .turnaround, file: "plate-1.png", lookHash: was, engine: PlateRules.pcEngine, kept: Date()),
+                               Plate(id: "pl-2", role: .costume, file: "plate-2.png", lookHash: "older", engine: PlateRules.pcEngine, kept: Date())]
+        XCTAssertEqual(g.fillBody(for: ["odile"], now: now), ["odile"])
+        XCTAssertNotNil(PlateRules.usable(.turnaround, of: g.entries[0]))
+        XCTAssertNil(PlateRules.usable(.costume, of: g.entries[0]), "one from an earlier look stays old")
+        XCTAssertFalse(g.entries[0].anchorTraits.contains { $0.key == "skin" }, "a picture already shows it")
     }
 }

@@ -76,7 +76,7 @@ final class DMRulesTests: XCTestCase {
     /// Two copies of a rule drift apart, and the DM then follows either. How a turn and a chapter go is the core's.
     func testTheTurnAndChapterRulesHaveOneHome() throws {
         let core = try text("dm-core"), framework = try text("framework")
-        for rule in ["Telling the story", "80 to 150 words", "second person", "Previously...", "Chapter N complete.",
+        for rule in ["Telling the story", "The moment sets their length", "second person", "Previously...", "Chapter N complete.",
                      "every 10 to 15 turns", "End a chapter when", "Play a big moment out", "the same three never come back",
                      "An image that keeps coming back", "only once, unless a rule says"] {
             XCTAssertEqual(core.components(separatedBy: rule).count, 2, rule)
