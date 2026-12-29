@@ -170,19 +170,17 @@ enum UniverseLibrary {
             }
             let whole = e
             e.photo = nil
-            e.since = nil
-            e.earlier = nil
             e.ageHidden = nil
             e.dropChest()
             e.firstMet = StoryMoment(chapter: 1)
-            e.look = UniversePackage.capped(e.look)
+            e.capLines(UniversePackage.capped)
             // Only changes that are part of the world as it stands; anything begun in play stays with the story.
             e.layers = e.layers?.filter { $0.world == true && $0.secret != true }
             if e.layers?.isEmpty == true { e.layers = nil }
             // Only plates painted from the look as it goes (a stale one would teach the wrong look), and none for a
             // sealed entry: it stays words until a story reveals it. One in the `open` part is known already, and only
             // its secret is sealed.
-            e.plates = e.plates?.filter { $0.lookHash == PlateRules.lookHash(e.look) && $0.draft != true }
+            e.plates = e.plates?.filter { $0.lookHash == e.pictureHash && $0.draft != true }
             if NamePages.entry(for: e, in: World(entries: sealed.filter { !open.contains($0.id) })) != nil { e.plates = nil }
             if e.plates?.isEmpty == true { e.plates = nil }
             // A look the story hasn't shown goes with the secrets, as words: a picture would lie open in the file.
@@ -443,7 +441,7 @@ enum UniverseLibrary {
                          designs: part.guide.entries.filter { $0.kind == SharedDesignRules.kind }.count,
                          pictures: pictureCount, voices: c.cast.count, sealed: part.sealed.count)
         m.highlights = highlights(world: openWorld, guide: part.guide)
-        m.formatVersion = UniversePackage.format(for: files)
+        m.formatVersion = UniverseManifest.currentFormat
         m.files = UniversePackage.list(files)
         files[UniversePackage.manifestPath] = try encoder.encode(m)
         return (files, m)
@@ -482,7 +480,7 @@ enum UniverseLibrary {
                          pictures: art.count, voices: 0,
                          sealed: sealed.count + sealedEras.reduce(0) { $0 + $1.world.count })
         m.highlights = highlights(world: world, guide: guide)
-        m.formatVersion = UniversePackage.format(for: files)
+        m.formatVersion = UniverseManifest.currentFormat
         m.files = UniversePackage.list(files)
         files[UniversePackage.manifestPath] = try encoder.encode(m)
         return ZipStore.write(files)
@@ -601,7 +599,7 @@ enum UniverseLibrary {
         func cleaned(_ e: VisualEntry) -> VisualEntry {
             var e = e
             e.photo = nil
-            e.look = UniversePackage.capped(e.look)
+            e.capLines(UniversePackage.capped)
             e.fromElsewhere()
             e.approved = e.approved?.map { var m = $0; m.yours = nil; return m }
             return safePictures(e, art: art)
@@ -782,12 +780,6 @@ enum UniverseLibrary {
         var e = e
         e.referenceImage = safePicture(e.referenceImage, art: art)
         if e.referenceImage == nil { e.sheet = nil }
-        e.earlier = e.earlier?.map { era in
-            var era = era
-            era.referenceImage = safePicture(era.referenceImage, art: art)
-            if era.referenceImage == nil { era.sheet = nil }
-            return era
-        }
         e.layers = e.layers?.map { l in
             var l = l
             l.sheet = safePicture(l.sheet, art: art)

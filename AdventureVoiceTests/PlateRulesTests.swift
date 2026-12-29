@@ -52,10 +52,11 @@ final class PlateRulesTests: XCTestCase {
         e.plates = [plate(.turnaround, file: "plate-a.png", look: "grey hide, two horns  ")]
         XCTAssertNotNil(PlateRules.usable(.turnaround, of: e))       // spaces around the look don't count
         XCTAssertNil(PlateRules.usable(.lineup, of: e))
-        e.look = "grey hide, three horns"
+        e.reword("grey hide, three horns")
         XCTAssertNil(PlateRules.usable(.turnaround, of: e))
         XCTAssertNotNil(PlateRules.plate(.turnaround, of: e))
         XCTAssertEqual(PlateRules.lookHash("a").count, 64)
+        XCTAssertEqual(kind("vorn", name: "Vorn", look: "grey hide").look, "grey hide", "plain words stay as written")
     }
 
     func testFilesAndSizes() {
@@ -92,7 +93,7 @@ final class PlateRulesTests: XCTestCase {
         XCTAssertNil(PlateRules.architecture(for: place, guide: [style, place]))
         style.plates = [plate(.architecture, file: "plate-c.jpg", look: style.look)]
         XCTAssertEqual(PlateRules.architecture(for: place, guide: [style, place])?.plate.file, "plate-c.jpg")
-        style.look = "dark stone"
+        style.reword("dark stone")
         XCTAssertNil(PlateRules.architecture(for: place, guide: [style, place]))
     }
 

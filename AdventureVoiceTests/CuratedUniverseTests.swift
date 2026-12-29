@@ -106,7 +106,7 @@ enum Myrrhavel: CuratedSource {
     static func pack() throws -> Data {
         var m = UniverseManifest(title: "Myrrhavel, Kingdom of Many Peoples")
         m.id = id
-        m.version = 2      // 2: the picture library (plates) and the medium-only style
+        m.version = 3      // 2: the picture library (plates) and the medium-only style; 3: looks as one line per fact
         m.blurb = "A river-and-sky kingdom where orcs, elves, lizard folk, dragon folk and peoples of the air, the deep water and the underground live under one uneasy crown. Ships on the water, airships above, light magic, and old grudges everywhere."
         m.license = .curated
         m.secrets = .sealed
@@ -245,11 +245,19 @@ enum Myrrhavel: CuratedSource {
 
     static func guide() -> VisualGuide {
         var queen = VisualEntry(key: "queen-ysolde", kind: "character", name: "Queen Ysolde Thane",
-                                look: "a lean human woman in her fifties, olive skin, grey-streaked black hair in a braided crown, deep-set dark eyes, a deep blue gown with silver embroidery")
+                                traits: [
+                                    .init(key: "age", text: "in her fifties"), .init(key: "gender", text: "human woman"), .init(key: "build", text: "lean"),
+                                    .init(key: "skin", text: "olive skin"), .init(key: "eyes", text: "deep-set dark eyes"),
+                                    .init(key: "hair", text: "grey-streaked black hair in a braided crown"),
+                                    .init(key: "clothing", text: "deep blue gown with silver embroidery")])
         queen.species = "humans"
         queen.shares = [SharedUse(key: "royal-sigil", on: "a brooch at her collar")]
         var envoy = VisualEntry(key: "warchief-druka", kind: "character", name: "Warchief Druka Varrowgrim",
-                                look: "a broad orc woman, olive-green skin, long lower tusks capped in iron, shaved head with one thick black braid, a scarred lip, rust-red leather and iron scale armour")
+                                traits: [
+                                    .init(key: "gender", text: "orc woman"), .init(key: "build", text: "broad"), .init(key: "skin", text: "olive-green skin"),
+                                    .init(key: "face", text: "scarred lip"), .init(key: "hair", text: "shaved head with one thick black braid"),
+                                    .init(key: "marks", text: "long lower tusks capped in iron"),
+                                    .init(key: "clothing", text: "rust-red leather and iron scale armour")])
         envoy.species = "orcs"
         envoy.shares = [SharedUse(key: "varrowgrim-sigil", on: "her belt buckle")]
         var skyship = VisualEntry(key: "skyship", kind: "vehicle", name: "Accord skyship",

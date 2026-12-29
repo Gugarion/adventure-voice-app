@@ -256,7 +256,7 @@ final class UniverseShelfTests: XCTestCase {
         // A story in a universe with a file that has never been opened since: no note of what it took.
         let u = try made()
         let late = played(in: u)
-        for f in ["planted.json", "base-world.json", "base-looks.json"] {
+        for f in ["planted.json", "base-world.json", LookFile.base] {
             try? FileManager.default.removeItem(at: store.worldURL(for: late).deletingLastPathComponent().appendingPathComponent(f))
         }
         let made = store.createUniverse(name: "Made here")

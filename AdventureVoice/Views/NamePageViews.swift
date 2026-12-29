@@ -20,7 +20,7 @@ struct NamePageView: View {
     @State private var draft: PartyPlayer?    // the Player section's edits, saved when the page closes
     @State private var original: PartyPlayer? // the player as the page opened, to save only what changed
     @State private var editingLook: VisualEntry?
-    @State private var editingFact: BodyPage.Row?
+    @State private var editingFact: LookPage.Row?
     @State private var bodyChanged = false    // their sheet may show the old body: painting again is offered
     @State private var makingDesign = false
     @State private var editingArc = false
@@ -116,7 +116,7 @@ struct NamePageView: View {
                 }
                 if let s = page.seen { NameTiesSection(groups: NameTies.groups(for: s.id, in: ties)) }
                 lookSection(page)
-                if let key = page.look?.key { bodySection(key) }
+                if let key = page.look?.key { lookSection(key) }
                 designsSection(page)
                 if let key = page.look?.key {
                     SeenInSection(chapters: session.seenIn(key, in: known), picture: { session.imageURL(file: $0) }) {
@@ -147,9 +147,9 @@ struct NamePageView: View {
         // The sections' windows and questions open from here, the page's root (WindowHost says why).
         .window(item: $editingLook) { LookEditor(session: session, entry: $0) }
         .window(item: $editingFact) { row in
-            BodyFactSheet(row: row) { value in
+            LookLineSheet(row: row) { value in
                 guard let key = page.look?.key else { return nil }
-                let problem = session.setBody(row.key, to: value, for: key)
+                let problem = session.setLine(row.key, to: value, for: key)
                 if problem == nil, row.key != "weight" { bodyChanged = true }      // no picture shows a weight
                 return problem
             }
@@ -237,13 +237,13 @@ struct NamePageView: View {
         }
     }
 
-    @ViewBuilder private func bodySection(_ key: String) -> some View {
-        let rows = session.visualGuide.bodyRows(key, now: session.storyNow)
+    @ViewBuilder private func lookSection(_ key: String) -> some View {
+        let rows = session.visualGuide.lookRows(key, now: session.storyNow)
         if !rows.isEmpty {
             let sheet = bodyChanged && session.canMakeSheets && session.visualGuide.entry(key)?.sheet == true
                 && !session.paintingSheets.contains(key) && session.sheetDrafts[key] == nil
-            BodySection(rows: rows, edit: { editingFact = $0 },
-                        confirmAge: { if session.confirmAge(for: key) { bodyChanged = true } },
+            LookSection(rows: rows, edit: { editingFact = $0 },
+                        confirmAge: { session.confirmAge(for: key) },
                         paintAgain: sheet ? {
                             if session.phoneHoldsPictures { return windows.explainHeld(.pictures) }
                             session.repaintSheet(key)

@@ -25,96 +25,6 @@ struct UniverseMeta: Codable, Identifiable, Hashable {
     var updated = Date()
 }
 
-struct VisualEntry: Codable, Identifiable, Hashable {
-    var key: String
-    var kind: String
-    var name: String
-    var look: String
-    /// File name (in the story's art folder) of an illustration the player picked as this entry's reference.
-    var referenceImage: String?
-    /// How a speaking character sounds, from the DM ("female, 40s, low and gravelly, Scottish").
-    var voice: String?
-    /// True when the reference picture is a reference sheet drawn on the PC (rather than a picked scene).
-    var sheet: Bool? = nil
-    /// A player's photo the character is drawn from (file in the art folder; stays on this phone).
-    var photo: String? = nil
-    /// Read only when an older story is opened: the chapter its last look change started and the looks before
-    /// it. DossierMigration turns them into the anchor and restated layers and empties them.
-    var since: Int? = nil
-    var earlier: [LegacyLookEra]? = nil
-    /// The designs the anchor showed, when an older story's look change also changed them.
-    var anchorShares: [SharedUse]? = nil
-    /// The key of this character's kind (a made-up people or species), whose shared look goes in front of theirs.
-    var species: String? = nil
-    /// How this character's reaction faces are drawn, when the DM has written it (Core/FaceRecipe.swift).
-    var face: FaceRecipe? = nil
-    /// The shared designs this entry wears or uses (a house sigil, a uniform, a building style), with where.
-    var shares: [SharedUse]? = nil
-    /// For a shared design: what it is (SharedDesignRules.Form), which decides how pictures show it.
-    var form: String? = nil
-    /// The dossier (Core/Dossier.swift): the look as first met, split into named traits (`look` is their text),
-    /// the moment the story first showed it, the in-world year it was born, and its changes over time.
-    var traits: [LookTrait]? = nil
-    var firstMet: StoryMoment? = nil
-    var born: Int? = nil
-    var layers: [LookLayer]? = nil
-    /// For a kind: its card (source, must-show traits, life stages, forms, rules, open questions).
-    var card: KindCard? = nil
-    /// For a shared design: who wears it among those linked through the world record ("serves", "member").
-    var wornBy: [String]? = nil
-    /// For a place: exterior, interior, landscape or settlement (PlaceRules.Setting).
-    var setting: String? = nil
-    /// Pictures of what this kind, building style or land looks like (Core/PlateRules.swift), one per role.
-    var plates: [Plate]? = nil
-    /// The body traits (BodyFacts.keys) nobody stated: filled in by the app, or an age from a shared file. Nil for
-    /// a character from before the app filled them.
-    var guessed: [String]? = nil
-    /// The storyteller keeps their true age hidden: the look shows only how old they seem.
-    var ageHidden: Bool? = nil
-    /// The story once had them as a child and a correction took that away: no confirmation makes an adult's age count.
-    var wasChild: Bool? = nil
-    /// The pictures the host approved, each for the look it had then (Core/PictureMarks.swift).
-    var approved: [PictureMark]? = nil
-    var id: String { key }
-
-    /// How this looks at a moment (Core/Dossier.swift): its anchor with the layers in effect then, and the
-    /// reference picture to paint from (a layer's own sheet, or the anchor's). `card` and `clock` age a member
-    /// of a kind; `viewer` leaves out an illusion that character sees through.
-    func resolved(at m: StoryMoment, card: KindCard? = nil, clock: StoryClock? = nil, viewer: String? = nil,
-                  without: Set<String> = []) -> ResolvedLook {
-        DossierRules.resolve(anchor: anchorTraits, layers: layers ?? [], at: m, card: card, born: born, clock: clock, viewer: viewer, without: without)
-    }
-
-    /// The anchor as traits: the saved ones, or the whole look as one trait while it's still written as prose.
-    var anchorTraits: [LookTrait] {
-        if let traits, !traits.isEmpty { return traits }
-        return look.isEmpty ? [] : [LookTrait(key: "look", text: look)]
-    }
-
-    /// The reference picture for a resolved look: the layer's own sheet when it has one, else the anchor's.
-    func referenceImage(for r: ResolvedLook) -> String? {
-        guard let id = r.sheetLayer else { return referenceImage }
-        return layers?.first { $0.id == id }?.sheet ?? (r.replacedBy == nil ? referenceImage : nil)
-    }
-
-    /// An older story's later looks, oldest first.
-    private var restatedLooks: [LookLayer] { (layers ?? []).filter { $0.paint == .restated }.sorted { $0.start < $1.start } }
-
-    /// The shared designs in effect at a moment. `shares` are the newest look's, so what's put on or taken off shows
-    /// from there on; an earlier look from an older story keeps the designs it had.
-    func sharesAt(_ m: StoryMoment) -> [SharedUse] {
-        let restated = restatedLooks
-        if let r = restated.last(where: { $0.applies(at: m) }) {
-            return (r.id == restated.last?.id ? shares : r.shares ?? shares) ?? []
-        }
-        if let first = restated.first, m < first.start, let s = anchorShares { return s }
-        return shares ?? []
-    }
-
-    /// The designs only its earlier looks may show.
-    var earlierShares: [SharedUse] { (anchorShares ?? []) + restatedLooks.dropLast().flatMap { $0.shares ?? [] } }
-}
-
 /// A picture asked for and not in yet, kept with the story until it arrives.
 struct PendingArt: Codable, Hashable, Identifiable {
     var id = UUID()
@@ -231,14 +141,14 @@ struct VisualGuide: Codable, Hashable {
     func pictureLook(_ e: VisualEntry, at m: StoryMoment? = nil, world: World? = nil, designs: Bool = true,
                      viewer: String? = nil, ownSheet: Bool = false, fromPhoto: Bool = false) -> String {
         let k = kind(of: e)
-        let r = resolved(e, at: m, viewer: viewer, without: Set(fromPhoto ? e.guessed ?? [] : []).union(e.kind == "character" ? ["weight"] : []))
+        let r = resolved(e, at: m, viewer: viewer, without: (fromPhoto ? e.guessed : []).union(e.kind == "character" ? ["weight"] : []))
         let own = e.kind == KindRules.kind ? KindRules.ownSheetLook(r.look, kindName: e.name)   // the kind's own sheet
             : e.kind == "character" ? BodyFacts.spoken(BodyFacts.unweighed(r.look)) : r.look
         let withKind = r.replacedBy == nil ? (k.map { KindRules.look(own, kindName: $0.name, kindLook: $0.look) } ?? own) : own
         var lines: [String] = []
         if designs, r.showsDesigns {
             let at = m ?? e.firstMet ?? StoryMoment(chapter: 1)
-            let found = SharedDesignRules.designs(own: e.sharesAt(at), kind: k?.sharesAt(at) ?? [], entry: e.key) { key in
+            let found = SharedDesignRules.designs(own: e.shares ?? [], kind: k?.shares ?? [], entry: e.key) { key in
                 guard let d = design(key) else { return nil }
                 return (d.resolved(at: at).look, SharedDesignRules.Form(d.form))
             }
@@ -263,13 +173,13 @@ struct VisualGuide: Codable, Hashable {
         let known = e.born != nil || AdultLooks.ageIsKnown(.init(key: e.key, look: first, voice: e.voice))
         // As first met, someone has the age of that moment: a year of birth counts for their own sheet too.
         return .init(key: e.key, look: look, voice: e.voice, age: resolved(e, at: m ?? e.firstMet ?? StoryMoment(chapter: 1)).age,
-                     ageGuessed: e.ageHidden == true || e.wasChild == true || e.guessed?.contains("age") == true || !known)
+                     ageGuessed: e.ageHidden == true || e.wasChild == true || e.ageIsOpen || !known)
     }
 
     /// An entry's dossier resolved at a moment, aged by its kind's life stages on the story clock. Nil moment:
     /// the anchor as first met.
     func resolved(_ e: VisualEntry, at m: StoryMoment?, viewer: String? = nil, without: Set<String> = []) -> ResolvedLook {
-        guard let m else { return DossierRules.resolve(anchor: e.anchorTraits, layers: [], at: e.firstMet ?? StoryMoment(chapter: 1), without: without) }
+        guard let m else { return DossierRules.resolve(anchor: e.traits, layers: [], at: e.firstMet ?? StoryMoment(chapter: 1), without: without) }
         return e.resolved(at: m, card: kind(of: e)?.card, clock: clock, viewer: viewer, without: without)
     }
 
@@ -298,7 +208,7 @@ struct VisualGuide: Codable, Hashable {
 
     /// Whether an entry shows a design, itself or through its kind, in any of its looks.
     func shows(_ e: VisualEntry, design key: String) -> Bool {
-        ((e.shares ?? []) + e.earlierShares + (kind(of: e)?.shares ?? [])).contains { $0.key == key }
+        ((e.shares ?? []) + (kind(of: e)?.shares ?? [])).contains { $0.key == key }
     }
 
     /// The entries that show a design.
@@ -628,11 +538,11 @@ final class StoryStore {
     // MARK: Visual guide (no spoilers; the player can read and edit it)
 
     func visualGuide(for s: StoryMeta) -> VisualGuide {
-        read(VisualGuide.self, dir(s).appendingPathComponent("visual.json")) ?? VisualGuide()
+        read(VisualGuide.self, dir(s).appendingPathComponent(LookFile.story)) ?? VisualGuide()
     }
 
     func saveVisualGuide(_ g: VisualGuide, for s: StoryMeta) {
-        write(g, dir(s).appendingPathComponent("visual.json"))
+        write(g, dir(s).appendingPathComponent(LookFile.story))
     }
 
     // MARK: The host's notes for the DM (the world record is in WorldStore.swift)
@@ -876,15 +786,25 @@ extension Illustration {
 }
 
 extension VisualGuide {
-    enum CodingKeys: String, CodingKey { case style, entries, clock }
+    enum CodingKeys: String, CodingKey { case format, style, entries, clock }
 
-    /// Every way a guide is read (the story's file, a restore point, another phone) moves an older story's
-    /// chapter looks into dossiers (DossierMigration), so nothing else ever sees them.
+    /// Only this app's own format is read (LookFile): an older guide is converted outside the app first.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        guard try c.decodeIfPresent(Int.self, forKey: .format) == LookFile.format else {
+            throw DecodingError.dataCorrupted(.init(codingPath: c.codingPath, debugDescription: "Looks of another format"))
+        }
         style = try c.decodeIfPresent(String.self, forKey: .style) ?? ""
-        entries = (try c.decodeIfPresent([Lossy<VisualEntry>].self, forKey: .entries) ?? []).compactMap(\.value).map(DossierMigration.migrate)
+        entries = (try c.decodeIfPresent([Lossy<VisualEntry>].self, forKey: .entries) ?? []).compactMap(\.value)
         clock = try c.decodeIfPresent(StoryClock.self, forKey: .clock)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(LookFile.format, forKey: .format)
+        try c.encode(style, forKey: .style)
+        try c.encode(entries, forKey: .entries)
+        try c.encodeIfPresent(clock, forKey: .clock)
     }
 }
 

@@ -46,6 +46,8 @@ enum BodyFacts {
             return words.count <= 3 ? text : nil
         case "height":
             if let n = Int(low) { return (2...2000).contains(n) ? "\(n) cm tall" : nil }
+            // In words, when nobody gave a number.
+            if words.count <= 6, !text.contains(where: \.isNumber), has(#"\b(?:tall|short|tiny|towering|huge|petite|height)\b"#, text) { return text }
             guard saysHeight(text) else { return nil }
             return has(#"\b(?:tall|high)\b"#, text) ? text : text + " tall"
         case "weight":
@@ -131,27 +133,6 @@ enum BodyFacts {
         return out
     }
 
-    /// The body traits a correction didn't mention keep their saved values.
-    static func carried(from old: [LookTrait], into new: [LookTrait], look: String) -> [LookTrait] {
-        let sent = Set(new.map(\.key))
-        let f = AdultLooks.facts(look: look)
-        let was = AdultLooks.facts(look: DossierRules.text(old)).stage
-        return old.filter { t in
-            guard keys.contains(t.key), !sent.contains(t.key) else { return false }
-            switch t.key {
-            // "A woman with short hair" doesn't take back "19 years old", nor a stated fifteen; "a girl" does take back thirty.
-            case "age": return f.age == nil && !saysAge(look) && !(AdultLooks.readsOld(look) && (AdultLooks.facts(look: t.text + ".").age ?? 99) < 60) && !(f.stage == .child && was == .adult) && SheetSubject.firstSign(look) != .animal
-            case "gender": return f.sex == nil
-            case "height": return !saysHeight(look) && !f.hasSize
-            case "build": return !has(buildWord, look)
-            case "skin": return !has(#"\b(?:skin(?:ned)?|complexion|fur(?:red)?|scales?|scaly)\b|"# + pallor, look)
-            case "weight": return !has(#"\bweigh(?:s|ing|ed)?\s+[^.;]*\d"#, look)
-            case "fitness": return !has(#"\b(?:fitness|frail|weak|(?:very|physically)\s+fit)\b"#, look)
-            default: return true
-            }
-        }
-    }
-
     private static let weightWords = #"(?<![\w-])weight:\s*([\d.,]+\s*(?:kilograms?|kilos?|kgs?|pounds?|lbs?))\b[.,;]?\s*"#
 
     /// A look without the weight written in it ("Weight: 82 kg."): what a picture is painted from.
@@ -159,19 +140,6 @@ enum BodyFacts {
         guard has(weightWords, look) else { return look }
         return look.replacingOccurrences(of: weightWords, with: "", options: [.regularExpression, .caseInsensitive])
             .replacingOccurrences(of: #"[\s,;]+$"#, with: "", options: .regularExpression)
-    }
-
-    /// Traits whose look, edited as plain words, has the weight in it: the weight is a trait of its own again, so it's
-    /// there once and stays out of pictures.
-    static func weightApart(_ list: [LookTrait]) -> [LookTrait] {
-        guard !list.contains(where: { $0.key == "weight" }), let i = list.firstIndex(where: { $0.key == "look" }),
-              let r = list[i].text.range(of: weightWords, options: [.regularExpression, .caseInsensitive]),
-              let said = checked("weight", String(list[i].text[r].drop { $0 != ":" }.dropFirst()).trimmingCharacters(in: CharacterSet(charactersIn: " .,;\n")))
-        else { return list }
-        var out = list
-        out[i].text = unweighed(list[i].text)
-        out.append(LookTrait(key: "weight", text: said))
-        return out.filter { !$0.text.isEmpty }
     }
 
     /// A look made of traits, opened the way people are spoken of: "44 years old. Man." is "A man of 44."

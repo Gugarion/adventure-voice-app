@@ -65,7 +65,7 @@ struct DossierChangesSection: View {
         case .replace:
             let keeps = (l.keeps ?? []).isEmpty ? "" : " Keeps: \((l.keeps ?? []).joined(separator: ", "))."
             return (l.text ?? "") + keeps
-        case .onTop, .restated: return l.text
+        case .onTop: return l.text
         }
     }
 }
@@ -85,7 +85,7 @@ struct AddChangeSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     private var traitKeys: [String] {
-        let keys = (session.visualGuide.entry(entry.key)?.anchorTraits ?? []).map(\.key).filter { $0 != "look" && $0 != "chest" }
+        let keys = (session.visualGuide.entry(entry.key)?.traits ?? []).map(\.key).filter { $0 != "look" && $0 != "chest" }
         return keys.isEmpty ? ["eyes", "hair", "face", "marks", "voice"] : keys
     }
 
@@ -123,7 +123,7 @@ struct AddChangeSheet: View {
                         TextField("Such as: a bloodied bandage on the left forearm", text: $text, axis: .vertical).lineLimit(2...5)
                     case .swap:
                         TextField("One per line, such as\neyes: amber wolf eyes", text: $setLines, axis: .vertical).lineLimit(2...6)
-                    case .replace, .restated:
+                    case .replace:
                         TextField("The whole new body, such as: a large black raven", text: $text, axis: .vertical).lineLimit(2...5)
                         ForEach(traitKeys, id: \.self) { key in
                             Toggle("Keeps the \(key)", isOn: Binding(get: { keeps.contains(key) },
@@ -146,7 +146,7 @@ struct AddChangeSheet: View {
         switch p {
         case .onTop: return "Added to the look as it is, such as a bandage, mud or a cloak."
         case .swap: return "Replaces only those parts of the look, so the rest stays exactly the same. It gets its own reference sheet."
-        case .replace, .restated: return "A different body (a beast, a statue). Only what it keeps carries over. It gets its own reference sheet."
+        case .replace: return "A different body (a beast, a statue). Only what it keeps carries over. It gets its own reference sheet."
         }
     }
 
@@ -157,7 +157,7 @@ struct AddChangeSheet: View {
         if lasts == .until, !until.trimmingCharacters(in: .whitespaces).isEmpty { l.until = until.trimmingCharacters(in: .whitespaces) }
         switch paint {
         case .swap: l.sets = DossierRules.sets(fromLines: setLines)
-        case .replace, .restated:
+        case .replace:
             l.text = t
             l.keeps = keeps.isEmpty ? nil : traitKeys.filter { keeps.contains($0) }
         case .onTop: l.text = t

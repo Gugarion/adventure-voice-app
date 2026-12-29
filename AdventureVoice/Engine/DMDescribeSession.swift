@@ -70,7 +70,7 @@ extension GameSession {
             let looks = DMDescribe.parseBatch(reply.text, keys: items.map(\.key), cutOff: reply.stop == .cutOff)
             for item in items {
                 guard let look = looks[item.key] else { continue }
-                reimagineLook(key: item.key, to: look, offerRedraw: false)
+                reimagineLook(key: item.key, to: look, asked: true, offerRedraw: false)
                 let quick = DescriptionCheck.quick(look, field: .look(kind: item.kind))
                 lookTips[item.key] = quick.isEmpty ? nil : DescriptionCheck.Checked(text: look, review: DescriptionCheck.Review(tips: quick))
             }

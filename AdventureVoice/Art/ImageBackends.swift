@@ -29,9 +29,9 @@ struct ImagePrompt {
     /// Picture 1 is one of the place's views (a wide shot that names it): the view clause introduces it.
     var fromView = false
     /// A change's own sheet (Core/Dossier.swift): a whole new body from words, swapped traits edited from the
-    /// anchor's sheet in picture 1, or a look an older story restated in full, drawn from the anchor's sheet.
+    /// anchor's sheet in picture 1, or the whole look as it is then, drawn from the anchor's sheet.
     var layerSheet: LayerSheet? = nil
-    enum LayerSheet { case form, swap([String]), restated }
+    enum LayerSheet { case form, swap([String]), whole }
     /// The kind's must-show line for a member's sheet (DossierRules.mustShowLine).
     var mustShow: String? = nil
     /// For a scene: each kind whose unnamed members may be in view, painted different from each other
@@ -57,7 +57,7 @@ struct ImagePrompt {
         fixEdit = fixEdit.map(BodyFacts.plain)
         if case .swap(let changes)? = layerSheet {
             let kept = changes.compactMap(BodyFacts.plainChange)
-            layerSheet = kept.isEmpty ? .restated : .swap(kept)
+            layerSheet = kept.isEmpty ? .whole : .swap(kept)
         }
     }
 
@@ -292,7 +292,7 @@ struct QwenEditBackend: ImageBackend {
             case .form: return LayerSheetRules.formPrompt(grown(l.look), style: style)
             case .swap(let changes) where !p.references.isEmpty:
                 return LayerSheetRules.swapPrompt(changes, character: p.kind == .characterSheet)
-            case .restated where !p.references.isEmpty:
+            case .whole where !p.references.isEmpty:
                 return LookRules.changedSheetPrompt(look: grown(l.look), style: style, character: p.kind == .characterSheet, facts: p.facts)
             default: break       // no anchor sheet to start from: painted from the words below
             }

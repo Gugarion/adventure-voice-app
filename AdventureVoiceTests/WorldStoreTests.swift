@@ -19,14 +19,14 @@ final class WorldStoreTests: XCTestCase {
         try? FileManager.default.removeItem(at: folder)
     }
 
-    /// A story folder as an older build left it: lore.json beside visual.json, with a painted lore picture.
+    /// A story folder as an older build left it: lore.json beside its looks, with a painted lore picture.
     private func oldStory() throws -> StoryMeta {
         let story = store.createStory(title: "The Lantern Road", bible: "# The Lantern Road")
         let visual = #"""
-        {"style":"Painterly","entries":[
-          {"key":"kit","kind":"character","name":"Kit","look":"short, red coat","referenceImage":"kit.png"},
-          {"key":"lark-crest","kind":"design","name":"Lark crest","look":"a blue lark","form":"emblem"},
-          {"key":"mill","kind":"place","name":"The Mill","look":"a stone mill","shares":[{"key":"lark-crest"}]}
+        {"format":3,"style":"Painterly","entries":[
+          {"key":"kit","kind":"character","name":"Kit","traits":[{"key":"clothing","text":"red coat"}],"referenceImage":"kit.png"},
+          {"key":"lark-crest","kind":"design","name":"Lark crest","traits":[{"key":"look","text":"a blue lark"}],"form":"emblem"},
+          {"key":"mill","kind":"place","name":"The Mill","traits":[{"key":"look","text":"a stone mill"}],"shares":[{"key":"lark-crest"}]}
         ]}
         """#
         let lore = #"""
@@ -34,7 +34,7 @@ final class WorldStoreTests: XCTestCase {
          {"term":"The Long Frost","aliases":["the Frost"],"description":"A winter that lasted three years.","picture":"lore-frost.png"},
          {"term":"Old Ford"}]
         """#
-        try Data(visual.utf8).write(to: store.dir(story).appendingPathComponent("visual.json"))
+        try Data(visual.utf8).write(to: store.dir(story).appendingPathComponent(LookFile.story))
         try Data(lore.utf8).write(to: store.loreURL(for: story))
         return story
     }

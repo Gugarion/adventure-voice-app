@@ -23,18 +23,18 @@ enum LookTools {
         j?.arrayValue?.compactMap { $0.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
     }
 
-    /// {"eyes": "green eyes", ...} into named traits, in the usual order; nil when not sent.
+    /// {"eyes": "green eyes", ...} into named traits, in the usual order; nil when not sent. An empty one takes the trait away.
     static func traits(_ j: JSON?) -> [LookTrait]? {
         guard let o = j?.objectValue else { return nil }
         let list = o.compactMap { k, v -> LookTrait? in
-            guard let t = v.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else { return nil }
+            guard let t = v.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }
             return LookTrait(key: BodyFacts.name(k.lowercased().trimmingCharacters(in: .whitespaces)), text: t)
         }
         return list.sorted { (DossierRules.beingKeys.firstIndex(of: $0.key) ?? 99, $0.key) < (DossierRules.beingKeys.firstIndex(of: $1.key) ?? 99, $1.key) }
     }
 
     static func sets(_ j: JSON?) -> [String: String]? {
-        guard let t = traits(j), !t.isEmpty else { return nil }
+        guard let t = traits(j)?.filter({ !$0.text.isEmpty }), !t.isEmpty else { return nil }
         return Dictionary(t.map { ($0.key, $0.text) }, uniquingKeysWith: { a, _ in a })
     }
 
@@ -126,7 +126,7 @@ enum LookTools {
                     return .failure(LookToolError("The value for \(bad) isn't one of the allowed ones."))
                 }
                 l.sets = Dictionary(uniqueKeysWithValues: s.map { k, v in (k, BodyFacts.adultOnly.contains(k) ? BodyFacts.checked(k, v) ?? v : v) })
-            case .replace, .onTop, .restated:
+            case .replace, .onTop:
                 guard let text, !text.isEmpty else { return .failure(LookToolError("`text` is missing: what shows, in plain words for the painter.")) }
                 l.text = text
             }
@@ -171,6 +171,7 @@ enum LookTools {
                             "name": ["type": "string"],
                             "look": ["type": "string", "description": "Fixed visual description, 15 to 40 words, of things that show (build, age, hair, clothing, footwear or bare feet, paws or hooves, colours, marks), never personality, history or comparisons. A member of a species: only what is their own, and always their own pick of each of the species' varying traits. A species: only what every member shares. A design: the design itself by shape, colour and material, never letters. A place or vehicle: without people in it. Leave shared designs out of it. Keep counts to one to three of anything: bigger counts drift. Name an ornament by a body part only when its wearer really has it."],
                             "traits": traitsSchema,
+                            "player_asked": ["type": "boolean", "description": "Characters only: true when a player asked for this correction, so it may replace what they set before. Never for an age."],
                             "species": ["type": "string", "description": "A member of a made-up kind: the key of its species entry."],
                             "born": ["type": "integer", "description": "The in-world year they were born, once the story has a year (set_clock). Their age, and their kind's life stages, follow from it."],
                             "age_hidden": ["type": "boolean", "description": "Characters only: true when how old they look isn't how old they are and the players don't know. The traits say only how old they look. Shown to nobody."],

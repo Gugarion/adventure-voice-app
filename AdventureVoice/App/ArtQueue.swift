@@ -158,7 +158,7 @@ extension GameSession {
 
 
     /// A change's own sheet (Core/Dossier.swift): a whole new body from words with the kept traits written out;
-    /// swapped traits, or a look an older story restated, edited from the anchor's sheet (picture 1) so it's
+    /// swapped traits edited from the anchor's sheet (picture 1) so it's
     /// clearly the same one. Nil when the layer needs no sheet (a change on top of the look).
     func layerPrompt(_ e: VisualEntry, layer: LookLayer) -> ImagePrompt? {
         let figure = e.kind == "character" || e.kind == KindRules.kind
@@ -175,10 +175,6 @@ extension GameSession {
             let changes = LayerSheetRules.changes(layer.sets ?? [:])
             guard !changes.isEmpty else { return nil }
             p.layerSheet = .swap(changes)
-            p.looks = [(e.name, visualGuide.pictureLook(e, at: layer.start, world: world))]
-            p.references = anchor.map { [$0] } ?? []
-        case .restated:
-            p.layerSheet = .restated
             p.looks = [(e.name, visualGuide.pictureLook(e, at: layer.start, world: world))]
             p.references = anchor.map { [$0] } ?? []
         }
@@ -765,9 +761,11 @@ extension GameSession {
         }
         var plates = visualGuide.entries[i].plates ?? []
         let engine = phoneSettings.backend is PhonePainter ? PlateRules.phoneEngine : PlateRules.pcEngine
+        // Painted from the look it still has, or from one that changed meanwhile.
+        let lookHash = visualGuide.entries[i].look == look ? visualGuide.entries[i].pictureHash : PlateRules.lookHash(look)
         if role == .view {
             // A place keeps several views; a new one waits for the host to keep it (PlaceViews.swift).
-            plates.append(Plate(id: id, role: .view, file: file, lookHash: PlateRules.lookHash(look), label: label,
+            plates.append(Plate(id: id, role: .view, file: file, lookHash: lookHash, label: label,
                                 draft: true, engine: engine, kept: Date()))
             visualGuide.entries[i].plates = plates
             store.saveVisualGuide(visualGuide, for: story)
@@ -777,7 +775,7 @@ extension GameSession {
             try? FileManager.default.removeItem(at: store.imageURL(old.file, story: story))
         }
         plates.removeAll { $0.role == role }
-        plates.append(Plate(id: id, role: role, file: file, lookHash: PlateRules.lookHash(look), engine: engine, kept: Date()))
+        plates.append(Plate(id: id, role: role, file: file, lookHash: lookHash, engine: engine, kept: Date()))
         visualGuide.entries[i].plates = plates
         if role == .lineup || role == .turnaround {
             let old = visualGuide.entries[i].referenceImage

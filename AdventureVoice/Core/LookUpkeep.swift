@@ -25,12 +25,12 @@ enum LookUpkeep {
             }
             let members = guide.entries.filter { $0.species == k.key && $0.key != k.key }
             for m in members {
-                let missing = DossierRules.missingVariety(own: m.anchorTraits, card: card)
+                let missing = DossierRules.missingVariety(own: m.traits, card: card)
                 if !missing.isEmpty {
                     out.append(Gap(key: m.key, message: "\(m.name) (one of the \(k.name)) has no own \(missing.joined(separator: " or ")): give them their own pick within the kind's range with save_looks."))
                 }
             }
-            for (a, b) in DossierRules.lookAlikes(members.map { ($0.key, $0.anchorTraits) }, card: card) {
+            for (a, b) in DossierRules.lookAlikes(members.map { ($0.key, $0.traits) }, card: card) {
                 let na = guide.entry(a)?.name ?? a, nb = guide.entry(b)?.name ?? b
                 out.append(Gap(key: b, message: "\(na) and \(nb) look the same in what the \(k.name) differ in: make them distinct."))
             }
@@ -112,27 +112,5 @@ enum LookUpkeep {
         let g = gaps(guide: guide, now: now, limit: 5)
         if !g.isEmpty { lines.append(note(g)) }
         return lines.joined(separator: "\n")
-    }
-
-    /// For a story begun before dossiers (or with gaps since): what the DM is asked to bring up to date in one
-    /// go, or nil when nothing is missing. Prose looks become named traits, looks restated whole at a chapter
-    /// become real changes, peoples get their cards, the story gets its year.
-    static func backfillNote(guide: VisualGuide, now: StoryMoment) -> String? {
-        var asks: [String] = []
-        let prose = guide.entries.filter { $0.kind == "character" && $0.anchorTraits.contains { $0.key == "look" } }.map(\.key)
-        if !prose.isEmpty {
-            asks.append("Send these characters again with save_looks, their look as first met split into `traits` (same words, nothing new): \(prose.joined(separator: ", ")).")
-        }
-        let restated = guide.entries.flatMap { e in (e.layers ?? []).filter { $0.paint == .restated }.map { "\(e.key) (\($0.id), from \($0.start.label.lowercased()))" } }
-        if !restated.isEmpty {
-            asks.append("These looks were rewritten whole at a chapter, before changes could be recorded: \(restated.joined(separator: "; ")). For each, record what really changed with change_look (an injury, new clothes, ageing; on_top or swap, from that chapter and how long it lasts), then end the rewritten look by its id.")
-        }
-        if guide.clock == nil {
-            asks.append("If the story has an in-world year, set_clock and give the main characters a `born` year. If any character belongs to a made-up people or species without a `species` entry, add it with its card.")
-        }
-        let g = gaps(guide: guide, now: now, limit: 12)
-        guard !asks.isEmpty || !g.isEmpty else { return nil }
-        return "Bring the visual guide up to date with the dossier rules, without changing anything the players have seen: "
-            + (asks + g.map(\.message)).joined(separator: " ") + " Keep every look's meaning; ask in [brackets] only what someone else must decide."
     }
 }

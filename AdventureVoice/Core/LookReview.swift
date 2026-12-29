@@ -133,15 +133,15 @@ enum LookReview {
         return out
     }
 
-    /// The guide with every suggestion taken: rewrites correct the looks as first met (prose, so traits are
-    /// dropped), kinds get their must-show and varying traits, new kinds are added with their members.
+    /// The guide with every suggestion taken: rewrites correct the looks as first met,
+    /// kinds get their must-show and varying traits, new kinds are added with their members.
     static func applied(_ r: Result, to guide: VisualGuide) -> (guide: VisualGuide, changed: [String]) {
         var g = guide
         var changed: [String] = []
         for item in r.items {
             guard let i = g.entries.firstIndex(where: { $0.key == item.key }) else { continue }
             var e = g.entries[i]
-            if let w = item.rewrite { e.setAnchor(w); _ = e.settleBody(after: g.entries[i], clock: g.clock) }
+            if let w = item.rewrite { e.write(LookFacts.described(w, of: e), asked: true, also: g.ownKeys(of: e), clock: g.clock) }
             if item.mustShow != nil || item.varies != nil {
                 var c = e.card ?? KindCard()
                 if let m = item.mustShow { c.mustShow = m }

@@ -10,15 +10,14 @@ import Crypto
 /// playthrough: no chapters, no players, nothing drawn from a real person. The file is a stored ZIP
 /// (Core/ZipStore.swift) with this manifest at its root; Engine/UniverseLibrary.swift packs and unpacks it.
 struct UniverseManifest: Codable, Hashable {
-    /// The newest format this app reads. Raise it when a change means an older app can't read the new files, and add
-    /// a step to UniversePackage.migrate for the files of the version before. 2 added eras (universe/timeline.json);
-    /// a file that doesn't need them is still written as 1, so older apps can open it (UniversePackage.format).
-    static let currentFormat = 2
+    /// The one format this app reads and writes. Raise it when a file changes so that apps with the other one can't
+    /// read it. 3: a character's look is one line per fact.
+    static let currentFormat = 3
     static let fileExtension = "atworld"
     static let formatName = "adventure-together-universe"
 
     var format = UniverseManifest.formatName
-    var formatVersion = 1
+    var formatVersion = UniverseManifest.currentFormat
     /// Only universes are made today. Modules (a planned story in a universe) and pre-written adventures (no AI
     /// while playing) are reserved so older apps can say they need an update instead of misreading them.
     var type: PackageType = .universe
@@ -193,12 +192,13 @@ enum UniversePackage {
     }
 
     enum Problem: Error, Equatable, CustomStringConvertible {
-        case notAUniverse, newer(Int), unsupportedType(String), missing(String), mismatch(String), tooMany
+        case notAUniverse, newer(Int), older, unsupportedType(String), missing(String), mismatch(String), tooMany
 
         var description: String {
             switch self {
             case .notAUniverse: return "This isn't a universe file."
             case .newer: return "This universe was made with a newer version of Adventure Together. Update the app to open it."
+            case .older: return "This universe was made with an older version of Adventure Together, which this one can't open. Ask whoever made it to share it again."
             case .unsupportedType(let t): return "This is a \(t), which needs a newer version of Adventure Together."
             case .missing(let p): return "Part of this universe is missing (\(p))."
             case .mismatch(let p): return "Part of this universe was changed or damaged (\(p))."
@@ -224,10 +224,11 @@ enum UniversePackage {
             throw Problem.notAUniverse
         }
         guard head.formatVersion <= UniverseManifest.currentFormat else { throw Problem.newer(head.formatVersion) }
+        guard head.formatVersion == UniverseManifest.currentFormat else { throw Problem.older }
         if let t = head.type, t != UniverseManifest.PackageType.universe.rawValue {
             throw Problem.unsupportedType(t == "module" ? "story module" : "pre-written adventure")
         }
-        guard let manifest = try? decoder.decode(UniverseManifest.self, from: migrate(data, from: head.formatVersion)) else {
+        guard let manifest = try? decoder.decode(UniverseManifest.self, from: data) else {
             throw Problem.notAUniverse
         }
         var kept: [String: Data] = [manifestPath: data]
@@ -240,18 +241,6 @@ enum UniversePackage {
         kept[OfficialSeal.path] = files[OfficialSeal.path]
         files = kept
         return manifest
-    }
-
-    /// The oldest format that can hold these files.
-    /// Version 2 added the timeline and plates (a look's line-up, turnaround or building plate).
-    static func format(for files: [String: Data]) -> Int {
-        files[timelinePath] != nil || files.keys.contains { $0.hasPrefix(artFolder + PlateRules.filePrefix) } ? 2 : 1
-    }
-
-    /// Brings an older manifest up to the current format, one version at a time. Version 1 is the first, and its
-    /// manifest reads as it is: it has no timeline, so the universe has one time only.
-    static func migrate(_ manifest: Data, from version: Int) -> Data {
-        manifest
     }
 
     // MARK: Sealed secrets

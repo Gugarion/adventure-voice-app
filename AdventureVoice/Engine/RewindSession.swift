@@ -161,7 +161,6 @@ extension GameSession {
                              // The table rules and theme are the table's settings, not the story's state: they stay as
                              // they are now. (Left out, a step back used to delete them.)
                              tableRules: store.tableRules(for: story), tableTheme: store.tableTheme(for: story)))
-        fillBodies()                                // the looks may be from before it was done
         // An Update from universe after this point is forgotten.
         steppedBack(to: point.created, notes: point.story.universeID == story.universeID ? store.baseNotes(at: point, for: story) : nil)
         store.saveMessages(Array(chapterMessages.prefix(point.messageCount)), for: story, chapter: story.chapter)

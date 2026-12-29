@@ -38,12 +38,12 @@ struct PlantingUndo: Codable {
 
 /// A story's link to its universe's canon (docs: the picture-foundation decision record, D1 and D3). A new story in
 /// a universe with a seed gets a copy of the seed (world, looks, voices, pictures) and keeps that canon as its base
-/// (base-world.json, base-looks.json), so a later "Update from universe" can tell what the universe changed from
+/// (base-world.json, LookFile.base), so a later "Update from universe" can tell what the universe changed from
 /// what the story changed. Stories in a universe without a seed, or in none, have no planting.
 extension StoryStore {
     func plantingURL(_ s: StoryMeta) -> URL { dir(s).appendingPathComponent("planted.json") }
     func baseWorldURL(_ s: StoryMeta) -> URL { dir(s).appendingPathComponent("base-world.json") }
-    func baseLooksURL(_ s: StoryMeta) -> URL { dir(s).appendingPathComponent("base-looks.json") }
+    func baseLooksURL(_ s: StoryMeta) -> URL { dir(s).appendingPathComponent(LookFile.base) }
     func plantingUndoURL(_ s: StoryMeta) -> URL { dir(s).appendingPathComponent("planting-undo.json") }
 
     func savedPlanting(for s: StoryMeta) -> Planting? { load(Planting.self, plantingURL(s)) }
@@ -84,6 +84,10 @@ extension StoryStore {
         }
         // Someone else's universe, also one put here before ages from a file were marked.
         if origin(of: u) != nil { for i in canon.looks.entries.indices { canon.looks.entries[i].fromElsewhere() } }
+        // What the file leaves unsaid of a body is filled in, the same way every time.
+        for i in canon.looks.entries.indices where canon.looks.entries[i].kind == "character" {
+            canon.looks.entries[i].write([], by: .app, clock: canon.looks.clock)
+        }
         return canon
     }
 
@@ -284,7 +288,6 @@ extension GameSession {
         store.saveWorld(merged.world, for: story)
         visualGuide = merged.looks
         store.saveVisualGuide(merged.looks, for: story)
-        fillBodies()
         store.saveBase(theirs, for: story)
         planting.universeVersion = update.to
         planting.tookSeed = true
@@ -305,7 +308,6 @@ extension GameSession {
         store.saveWorld(undo.world, for: story)
         visualGuide = undo.looks
         store.saveVisualGuide(undo.looks, for: story)
-        fillBodies()
         replaceVoices(undo.voices)
         changingUniverse {
             if let w = undo.baseWorld, let l = undo.baseLooks {

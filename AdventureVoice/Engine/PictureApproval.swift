@@ -14,7 +14,7 @@ extension StoryStore {
         let seen = canon ?? story.map { visualGuide(for: $0) }
         // The seed as it's kept: the canon above may leave out what someone else's file states.
         guard var guide = story == nil ? load(VisualGuide.self, url) : seen,
-              let e = seen?.entry(item.key), PlateRules.lookHash(e.look) == item.lookHash,
+              let e = seen?.entry(item.key), e.pictureHash == item.lookHash,
               let shown = PictureMarks.items(shown: [e], looks: VisualGuide(entries: [e]), has: { _ in true })
                 .first(where: { $0.file == file }),
               shown.canApprove || !on,

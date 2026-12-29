@@ -1,10 +1,10 @@
 import SwiftUI
 
-/// "Body" on a character's page: a line per trait, which of them nobody has said, and the player's own corrections
-/// (Engine/BodyPage.swift).
-struct BodySection: View {
-    let rows: [BodyPage.Row]
-    let edit: (BodyPage.Row) -> Void
+/// The look on a character's page: a line per fact, which of them nobody has said, and the player's own corrections
+/// (Engine/LookPage.swift).
+struct LookSection: View {
+    let rows: [LookPage.Row]
+    let edit: (LookPage.Row) -> Void
     let confirmAge: () -> Void
     var paintAgain: (() -> Void)?
     @AppStorage(BodyUnitChoice.feet) private var feet = BodyUnitChoice.isImperial
@@ -24,7 +24,7 @@ struct BodySection: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Change \(r.label.lowercased()): \(r.shown(feet: feet, pounds: pounds))\(r.isSuggested ? ", suggested" : "")")
+                    .accessibilityLabel("Change \(r.label.lowercased()): \(r.shown(feet: feet, pounds: pounds))\(r.mark.map { ", " + $0.lowercased() } ?? "")")
                 } else {
                     line(r).accessibilityElement(children: .combine)
                 }
@@ -34,21 +34,54 @@ struct BodySection: View {
                 Button("Paint the reference sheet again", systemImage: "paintbrush", action: paintAgain)
             }
         } header: {
-            Text("Body")
+            Text("Look when first met")
         } footer: {
-            if rows.contains(where: { $0.isSuggested }) || asksAge {
+            if rows.contains(where: { $0.mark != nil }) || asksAge {
                 Text("The app filled in what's marked as suggested. Tap a line to change it." + (asksAge ? " An age only counts once you confirm it." : ""))
             }
         }
     }
 
-    private func line(_ r: BodyPage.Row) -> some View {
+    private func line(_ r: LookPage.Row) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(r.label).font(.caption).foregroundStyle(.secondary)
             Text(r.shown(feet: feet, pounds: pounds)).foregroundStyle(r.value == nil ? .secondary : .primary)
-            if r.isSuggested { Text("Suggested").font(.caption2).foregroundStyle(.secondary) }
+            if let mark = r.mark { Text(mark).font(.caption2).foregroundStyle(.secondary) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// What saving a description would change, line by line, before it's saved.
+struct LookPreviewSection: View {
+    let preview: LookPage.Preview
+    @Binding var placed: [String: String]
+
+    private static let places = LookFacts.keys.filter { !BodyFacts.keys.contains($0) }
+
+    var body: some View {
+        Section {
+            ForEach(preview.lines) { l in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(l.label).font(.caption).foregroundStyle(.secondary)
+                    Text(l.now ?? "Taken away").foregroundStyle(l.now == nil ? .secondary : .primary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
+            }
+            ForEach(preview.left, id: \.self) { words in
+                Picker(selection: Binding(get: { placed[words] ?? "marks" }, set: { placed[words] = $0 })) {
+                    ForEach(Self.places, id: \.self) { Text(LookPage.Row(key: $0, source: .stated, canEdit: false).label).tag($0) }
+                    Text("Leave out").tag("")
+                } label: {
+                    Text(words)
+                }
+            }
+        } header: {
+            Text("What this changes")
+        } footer: {
+            if !preview.left.isEmpty { Text("Choose where the words with a menu belong.") }
+        }
     }
 }
 
@@ -61,7 +94,7 @@ enum BodyUnitChoice {
 
 /// A height or a weight as numbers, in the player's own units. `text` is the value to save, empty while there is none.
 private struct MeasureSection: View {
-    let row: BodyPage.Row
+    let row: LookPage.Row
     @Binding var text: String
     @Binding var imperial: Bool
     @State private var first = ""
@@ -113,9 +146,9 @@ private struct MeasureSection: View {
     }
 }
 
-/// One body trait: picked from a list, typed, or both.
-struct BodyFactSheet: View {
-    let row: BodyPage.Row
+/// One line of a look: picked from a list, typed, or both.
+struct LookLineSheet: View {
+    let row: LookPage.Row
     /// Saves it, or says why it can't be.
     let save: (String) -> String?
     @State private var text = ""
@@ -124,7 +157,7 @@ struct BodyFactSheet: View {
     @AppStorage(BodyUnitChoice.pounds) private var pounds = BodyUnitChoice.isImperial
     @Environment(\.dismiss) private var dismiss
 
-    init(row: BodyPage.Row, save: @escaping (String) -> String?) {
+    init(row: LookPage.Row, save: @escaping (String) -> String?) {
         self.row = row
         self.save = save
         _text = State(initialValue: row.value ?? "")
@@ -159,7 +192,7 @@ struct BodyFactSheet: View {
                     } header: {
                         if !choices.isEmpty { Text("Or in your own words") }
                     } footer: {
-                        Text(BodyFacts.hint(row.key))
+                        Text(row.isBody ? BodyFacts.hint(row.key) : "Only this, in plain words for the painter. Leave it empty to take it away.")
                     }
                 }
                 if let problem {
@@ -175,7 +208,7 @@ struct BodyFactSheet: View {
                         problem = save(text)
                         if problem == nil { dismiss() }
                     }
-                    .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(row.isBody && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
         }

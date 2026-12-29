@@ -297,6 +297,9 @@ final class UniverseLibraryTests: XCTestCase {
         let e = JSONEncoder(); e.dateEncodingStrategy = .iso8601
         var files = [UniversePackage.manifestPath: try e.encode(m)]
         XCTAssertThrowsError(try UniversePackage.check(&files)) { XCTAssertEqual($0 as? UniversePackage.Problem, .newer(m.formatVersion)) }
+        m.formatVersion = UniverseManifest.currentFormat - 1
+        files = [UniversePackage.manifestPath: try e.encode(m)]
+        XCTAssertThrowsError(try UniversePackage.check(&files)) { XCTAssertEqual($0 as? UniversePackage.Problem, .older) }
     }
 
     func testExportingAgainMovesUpAVersionAndUpdatesTheOtherCopy() throws {

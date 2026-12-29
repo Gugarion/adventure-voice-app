@@ -143,14 +143,9 @@ extension GameSession {
         visualGuide.entries[i].referenceImage = file
         visualGuide.entries[i].sheet = true
         staleSheets.remove(key)
-        let look = look.trimmingCharacters(in: .whitespacesAndNewlines)
-        let name = visualGuide.entries[i].name
-        let lookChanged = !look.isEmpty && look != visualGuide.entries[i].look
+        let lookChanged = describeLook(key, look, asked: true)
         if lookChanged {
-            let old = visualGuide.entries[i]
-            visualGuide.entries[i].setAnchor(look)
-            _ = visualGuide.entries[i].settleBody(after: old, clock: visualGuide.clock)
-            addHostNote("The host fixed \(name)'s look: \(look). It's saved: don't send it again with save_looks.")
+            addHostNote("The host fixed \(visualGuide.entries[i].name)'s look: \(visualGuide.entries[i].look). It's saved: don't send it again with save_looks.")
         }
         sheetDrafts[key] = nil
         saveSheetDrafts()

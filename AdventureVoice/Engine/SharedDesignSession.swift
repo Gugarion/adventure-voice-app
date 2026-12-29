@@ -84,7 +84,7 @@ extension GameSession {
         repaintUsers(of: designKey)
     }
 
-    /// The player deletes a design: it comes off everything that showed it (earlier looks too), and their
+    /// The player deletes a design: it comes off everything that showed it (changes over time too), and their
     /// painted sheets are painted again without it.
     func deleteDesign(_ designKey: String) {
         guard let d = visualGuide.entry(designKey), d.kind == SharedDesignRules.kind else { return }
@@ -92,10 +92,6 @@ extension GameSession {
         changeWorldDesigns { WorldRules.deleteDesign(designKey, in: $0) }     // first, while it can tell who showed it
         for i in visualGuide.entries.indices {
             visualGuide.entries[i].shares = visualGuide.entries[i].shares.flatMap { list in
-                let kept = list.filter { $0.key != designKey }
-                return kept.isEmpty ? nil : kept
-            }
-            visualGuide.entries[i].anchorShares = visualGuide.entries[i].anchorShares.flatMap { list in
                 let kept = list.filter { $0.key != designKey }
                 return kept.isEmpty ? nil : kept
             }

@@ -37,7 +37,7 @@ enum PictureMarks {
     /// The pictures an entry has now, its reference first. A plate from an earlier look counts only while it's marked.
     static func pictures(of e: VisualEntry) -> [Picture] {
         var out = e.referenceImage.map { [Picture(file: $0)] } ?? []
-        let hash = PlateRules.lookHash(e.look)
+        let hash = e.pictureHash
         for p in e.plates ?? [] where p.draft != true && !out.contains(where: { $0.file == p.file }) {
             if p.lookHash == hash || mark(on: p.file, of: e) != nil { out.append(Picture(file: p.file, plate: p)) }
         }
@@ -51,11 +51,11 @@ enum PictureMarks {
 
     /// Still a picture of this entry, approved for the look it has now.
     static func holds(_ m: PictureMark, of e: VisualEntry) -> Bool {
-        m.lookHash == PlateRules.lookHash(e.look) && pictures(of: e).contains { $0.file == m.file && isCurrent($0, of: e) }
+        m.lookHash == e.pictureHash && pictures(of: e).contains { $0.file == m.file && isCurrent($0, of: e) }
     }
 
     private static func isCurrent(_ p: Picture, of e: VisualEntry) -> Bool {
-        p.plate.map { $0.lookHash == PlateRules.lookHash(e.look) } ?? true
+        p.plate.map { $0.lookHash == e.pictureHash } ?? true
     }
 
     /// Nothing paints over this picture unasked. That stays so when the look has changed since: the new painting is
@@ -73,37 +73,6 @@ enum PictureMarks {
     }
 
     // MARK: Changing them
-
-    /// The look only gained what the app filled in, or lost it: pictures and marks for the words before (`look`) are
-    /// for the words now.
-    static func follow(from look: String, in e: inout VisualEntry) {
-        let was = PlateRules.lookHash(look), now = PlateRules.lookHash(e.look)
-        guard was != now else { return }
-        e.plates = e.plates?.map { p in
-            var p = p
-            if p.lookHash == was { p.lookHash = now }
-            return p
-        }
-        e.approved = e.approved?.map { m in
-            var m = m
-            if m.lookHash == was { m.lookHash = now }
-            return m
-        }
-    }
-
-    /// `e` with the look `other` has, when the two say the same but for what the app filled in; nil when they don't.
-    private static func matched(_ e: VisualEntry, to other: VisualEntry) -> VisualEntry? {
-        guard e.look != other.look else { return e }
-        var a = e, b = other
-        a.dropGuessed()
-        b.dropGuessed()
-        guard DossierRules.sameWords(a.look, b.look) else { return nil }
-        var out = e
-        out.look = other.look
-        follow(from: e.look, in: &out)
-        return out
-    }
-
 
     /// Approves a picture for the look with that hash, or takes the approval back.
     static func set(_ on: Bool, _ file: String, of e: inout VisualEntry, lookHash: String, now: Date = Date()) {
@@ -126,7 +95,7 @@ enum PictureMarks {
     /// The marks of `from` as they go with `e`, the same entry on its way into a file: only those that hold, for the
     /// look as it goes (a very long one is cut), and nobody's own.
     static func shared(_ from: VisualEntry, as e: VisualEntry) -> [PictureMark]? {
-        let hash = PlateRules.lookHash(e.look), files = Set(pictures(of: e).map(\.file))
+        let hash = e.pictureHash, files = Set(pictures(of: e).map(\.file))
         let kept = (from.approved ?? []).filter { holds($0, of: from) && files.contains($0.file) }.map { m in
             var m = m
             m.lookHash = hash
@@ -138,7 +107,7 @@ enum PictureMarks {
 
     /// The player's own marks on `mine` that count for `theirs` too: its look is the same.
     static func own(_ mine: VisualEntry, for theirs: VisualEntry) -> [PictureMark] {
-        guard mine.key == theirs.key, let mine = matched(mine, to: theirs) else { return [] }
+        guard mine.key == theirs.key, mine.pictureHash == theirs.pictureHash else { return [] }
         return (mine.approved ?? []).filter { $0.yours == true && holds($0, of: mine) }
     }
 
@@ -146,7 +115,7 @@ enum PictureMarks {
     /// same. Where the player approved the update's own picture later, that one stays.
     static func keepOwn(of mine: VisualEntry, in theirs: VisualEntry) -> VisualEntry {
         let marks = own(mine, for: theirs)
-        guard !marks.isEmpty, let mine = matched(mine, to: theirs) else { return theirs }
+        guard !marks.isEmpty else { return theirs }
         var e = theirs
         for m in marks {
             func later(_ file: String?) -> Bool {
@@ -182,7 +151,7 @@ enum PictureMarks {
     static func ownMarks(in e: VisualEntry, story: VisualEntry?, old: VisualEntry?,
                          differs: (String) -> Bool = { _ in false }) -> VisualEntry {
         var e = e
-        let was = old.flatMap { matched($0, to: e) }
+        let was = old.flatMap { $0.pictureHash == e.pictureHash ? $0 : nil }
         for p in pictures(of: e) where isCurrent(p, of: e) {
             guard was.flatMap({ mark(on: p.file, of: $0) }) != nil || story.flatMap({ mark(on: p.file, of: $0) }) != nil else { continue }
             let known = (was.map { o in pictures(of: o).contains { $0.file == p.file } } ?? false) && !differs(p.file)
@@ -206,7 +175,7 @@ enum PictureMarks {
         let all = shown.flatMap { s -> [Item] in
             let e = whole[s.key] ?? s
             var blank = Item(key: e.key, name: e.name, group: UniverseLibrary.group(of: e), state: .missing)
-            blank.lookHash = PlateRules.lookHash(e.look)
+            blank.lookHash = e.pictureHash
             let there = pictures(of: e).filter { has($0.file) }
             if there.isEmpty { return needsOne(e) ? [blank] : [] }
             return there.map { p in

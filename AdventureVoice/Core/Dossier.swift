@@ -24,7 +24,13 @@ struct StoryMoment: Codable, Hashable, Comparable {
 struct LookTrait: Codable, Hashable {
     var key: String
     var text: String
+    /// Who said it. Nil: the story.
+    var by: LookBy? = nil
 }
+
+/// Who a line of a look comes from. The player's word beats the story's, and both beat what the app filled in.
+/// `unconfirmed` is an age from a shared file, or one that turned up later: it doesn't count until the player confirms it.
+enum LookBy: String, Codable, Hashable { case player, story, app, unconfirmed }
 
 /// One change on someone's timeline.
 struct LookLayer: Codable, Hashable, Identifiable {
@@ -38,7 +44,7 @@ struct LookLayer: Codable, Hashable, Identifiable {
     /// For `until`: the condition that ends it ("until the curse is lifted").
     var until: String? = nil
     var paint: Paint = .onTop
-    /// What it adds (on top), or the whole new body (replace), or the whole new look (restated, from older stories).
+    /// What it adds (on top), or the whole new body (replace).
     var text: String? = nil
     /// For `swap`: the traits it changes, by key.
     var sets: [String: String]? = nil
@@ -109,15 +115,12 @@ struct LookLayer: Codable, Hashable, Identifiable {
         case swap
         /// A whole new body that keeps only the named traits: a raven, a wolf, an illusion of someone else.
         case replace
-        /// A whole new look written out in full (looks that changed in stories begun before layers).
-        case restated
 
         var label: String {
             switch self {
             case .onTop: "On top of the look"
             case .swap: "Changes some traits"
             case .replace: "A whole new body"
-            case .restated: "A new look"
             }
         }
     }
@@ -216,7 +219,7 @@ struct ResolvedLook: Hashable {
 
 enum DossierRules {
     /// The trait keys every being's look is split into, in the order they're written.
-    static let beingKeys = ["age", "gender", "height", "weight", "build", "fitness", "skin", "face", "eyes", "hair", "marks", "clothing", "footwear", "carried"]
+    static let beingKeys = ["being", "age", "gender", "height", "weight", "build", "fitness", "skin", "face", "eyes", "hair", "marks", "clothing", "footwear", "carried"]
 
     /// Traits in a fixed order (known keys first, then any others as written), joined into one look. The chest is
     /// left out: only a known adult's own sheet says it (VisualGuide.pictureLook).
@@ -277,13 +280,7 @@ enum DossierRules {
         let age = Self.age(born: born, clock: clock, chapter: m.chapter)
         var traits = anchor
         if let st = stage(card, age: age) { traits = swapped(traits, st.sets) }
-        // A restated look (from an older story) stands in for the anchor from its start; later layers apply to it.
         var sheet: String? = nil
-        if let r = active.last(where: { $0.paint == .restated }), let t = r.text {
-            traits = [LookTrait(key: "look", text: t)]
-            active = active.filter { $0.start >= r.start && $0.id != r.id }
-            sheet = r.id
-        }
         for l in active where l.paint == .swap { traits = swapped(traits, l.sets ?? [:]); sheet = l.id }
         traits.removeAll { without.contains($0.key) }
         var out = ResolvedLook(look: text(traits), age: age)
@@ -443,13 +440,6 @@ enum DossierRules {
     /// The moments the timeline has something to show: the anchor's, each layer's start and end, and `now`.
     static func marks(first: StoryMoment, layers: [LookLayer], now: StoryMoment) -> [StoryMoment] {
         Array(Set([first, now] + layers.flatMap { [$0.start] + [$0.end].compactMap { $0 } })).sorted()
-    }
-
-    /// Whether two looks say the same words, whatever their order and punctuation: a look split into traits
-    /// is not a new look, so its sheet isn't painted again.
-    static func sameWords(_ a: String, _ b: String) -> Bool {
-        func bag(_ s: String) -> [String] { s.lowercased().split { !$0.isLetter && !$0.isNumber && $0 != "-" && $0 != "'" }.map(String.init).sorted() }
-        return bag(a) == bag(b)
     }
 
     /// When a change is in effect, for its row: "From chapter 3, turn 2", "Chapter 3 to chapter 5".

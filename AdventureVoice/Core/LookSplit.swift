@@ -23,8 +23,8 @@ enum LookSplit {
         + #"|tiger|snake|serpent|rat|mouse|goat|ram|stag|deer|boar|pig|bird|parrot|toad|frog|spider|lizard|creature|beast)"#
     private static let number = #"(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:-(?:one|two|three|four|five|six|seven|eight|nine))?|ten"#
         + #"|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|\d+)"#
-    private static let age = #"(?:(?:(?:about|around|nearly|almost|roughly|some)\s+)?"#
-        + number + #"(?:\s+|-)years?(?:\s+|-)old(?:,?\s+(?:but\s+)?looks\s+(?:about\s+)?"#
+    private static let age = #"(?:(?:(?:about|around|nearly|almost|roughly|some)\s+)?(?:one|two|three|four|five|six|seven|eight|nine|"#
+        + number + #")(?:\s+|-)years?(?:\s+|-)old(?:,?\s+(?:but\s+)?looks\s+(?:about\s+)?"#
         + number + #")?|(?:aged|of)\s+(?:about\s+)?"#
         + number + #"\b(?!\s*(?:cm|kg|m)\b)|(?:in\s+(?:her|his|their)\s+)(?:(?:early|mid|late)[ -])?(?:teens|twenties|thirties|forties|fifties|sixties|seventies|eighties|nineties)|(?:who\s+)?looks\s+(?:about\s+)?"#
         + number + #"\b|^"#
@@ -55,7 +55,7 @@ enum LookSplit {
         ("skin", noun(#"skin|complexion|fur|scales|feathers|plumage|hide|bark|pelt"#)),
         ("fitness", noun(#"fitness"#)),
         ("carried", noun(#"sword|longsword|broadsword|dagger|knife|knives|axe|hatchet|bow|longbow|crossbow|quiver|spear|staff|walking stick|cane|shield|satchel|bag|backpack|pack|pouch|pouches|lantern|torch|book|lute|harp|flute|fiddle|pistol|rifle|musket|mace|hammer|warhammer|wand|basket|rope|scythe|sickle|toolbox|cudgel|club|halberd|lance|sabre|saber|rapier|scimitar|crutch|pipe"#)),
-        ("clothing", noun(#"clothes|clothing|clothed|dressed|garb|attire|outfit|dress|gown|robes?|tunic|shirt|blouse|trousers|breeches|pants|leggings|skirts?|cloak|cape|coat|greatcoat|jacket|vest|waistcoat|doublet|jerkin|surcoat|tabard|armou?r|mail|chainmail|chain mail|breastplate|plate|gauntlets?|gloves?|mittens|helm|helmet|hat|cap|hood|scarf|shawl|veil|mask|goggles|spectacles|glasses|eyepatch|eye patch|monocle|crown|circlet|tiara|belt|sash|apron|uniform|livery|habit|cassock|leathers?|furs|silks|linen|rags|necklace|pendant|amulet|earrings?|rings?|bracelets?|brooch|collar|bandolier|bracers?|pauldrons?|stockings|socks|overalls|suit|tie|bandana|headscarf|turban|kerchief|bodice|corset|kilt|jewell?ery|wool|velvet|sleeves"#)),
+        ("clothing", noun(#"clothes|clothing|clothed|dressed|garb|attire|outfit|dress|gown|robes?|tunic|smock|shirt|blouse|trousers|breeches|pants|leggings|skirts?|cloak|cape|coat|greatcoat|jacket|vest|waistcoat|doublet|jerkin|surcoat|tabard|armou?r|mail|chainmail|chain mail|breastplate|plate|gauntlets?|gloves?|mittens|helm|helmet|hat|cap|hood|scarf|shawl|veil|mask|goggles|spectacles|glasses|eyepatch|eye patch|monocle|crown|circlet|tiara|belt|sash|apron|uniform|livery|habit|cassock|leathers?|furs|silks|linen|rags|necklace|pendant|amulet|earrings?|rings?|bracelets?|brooch|collar|bandolier|bracers?|pauldrons?|stockings|socks|overalls|suit|tie|bandana|headscarf|turban|kerchief|bodice|corset|kilt|jewell?ery|wool|velvet|sleeves"#)),
         ("build", noun(#"build|frame|physique|shoulders|arms|legs|limbs|belly|paunch|body|muscles|waist|neck"#)),
     ]
 
@@ -77,7 +77,7 @@ enum LookSplit {
     private static let afterWho = Rx(#"^\s*(?:$|[,.;(]|(?:with|of|in|who|and|wearing|dressed|clad|carrying|aged|about|has|looks)\b|\d)"#)
     private static let yearsAfterWho = Rx("^(" + age.replacingOccurrences(of: "|^" + number + "$", with: "") + #")(?![\w-])"#)
     private static let looksAfterAge = Rx(#"^(?:and\s+)?((?:who\s+)?looks\s+(?:about\s+)?"# + number + #")(?![\w-])"#)
-    private static let yearOld = Rx("^(?:" + number + ")-year-old$")
+    private static let yearOld = Rx("^(?:one|two|three|four|five|six|seven|eight|nine|" + number + ")-year-old$")
     private static let sexed = Rx(person + "$")
     private static let bareNumber = Rx(#"^(?:(?:about|around|nearly|almost)\s+)?"# + number + "$")
     private static let named = Rx(#"^(face|eyes|hair|skin|marks|clothing|footwear|carried|build|fitness):\s*(.+)$"#, dots: true)

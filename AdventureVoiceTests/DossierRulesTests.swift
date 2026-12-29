@@ -83,17 +83,6 @@ final class DossierRulesTests: XCTestCase {
         XCTAssertTrue(old.look.contains("White hair."))
     }
 
-    func testARestatedLookStandsInFromItsChapter() {
-        let later = LookLayer(id: "scar", label: "Scarred", start: at(4), lasts: .permanent, paint: .restated, text: "scarred, one arm")
-        let cut = LookLayer(id: "mud", label: "Mud", start: at(5), paint: .onTop, text: "caked in mud")
-        XCTAssertEqual(DossierRules.resolve(anchor: [LookTrait(key: "look", text: "young, two arms")], layers: [later, cut], at: at(3)).look,
-                       "Young, two arms.")
-        let r = DossierRules.resolve(anchor: [LookTrait(key: "look", text: "young, two arms")], layers: [later, cut], at: at(5))
-        XCTAssertEqual(r.look, "Scarred, one arm.")
-        XCTAssertEqual(r.onTop, ["caked in mud"])
-        XCTAssertEqual(r.sheetLayer, "scar")
-    }
-
     func testEndingAndMakingAChangeLast() {
         let fever = LookLayer(id: "fever", label: "Fever", type: .illness, start: at(2), paint: .onTop, text: "flushed, sweating",
                               leadsTo: "a pale scar across the cheek", leadsBy: at(3))
@@ -215,14 +204,14 @@ final class DossierRulesTests: XCTestCase {
         var kind = VisualEntry(key: "sillari-people", kind: KindRules.kind, name: "Sillari", look: "Tall people with silver hair")
         var card = KindCard(); card.varies = ["hair": "black or silver"]; card.mustShow = ["long ears"]
         kind.card = card
-        var a = VisualEntry(key: "ael", kind: "character", name: "Ael", look: "x"); a.species = "sillari-people"
-        a.traits = [LookTrait(key: "hair", text: "Long silver hair")]
+        var a = VisualEntry(key: "ael", kind: "character", name: "Ael", species: "sillari-people",
+                            traits: [LookTrait(key: "hair", text: "Long silver hair")])
         var b = a; b.key = "bryn"; b.name = "Bryn"
         let g = LookUpkeep.gaps(guide: VisualGuide(style: "", entries: [kind, a, b]), now: at(1)).map(\.message)
         XCTAssertTrue(g.contains { $0.contains("has no `source`") })
         XCTAssertFalse(g.contains { $0.contains("host") && $0.contains("hair") }, "the storyteller can't change a locked look, so it isn't told")
         XCTAssertEqual(LookUpkeep.sharedVariety(guide: VisualGuide(style: "", entries: [kind, a, b])).map(\.key), ["sillari-people"])
-        kind.look = "Scaled people with frilled crests"
+        kind.reword("Scaled people with frilled crests")
         kind.card?.varies = ["scales": "green or blue"]
         XCTAssertTrue(LookUpkeep.sharedVariety(guide: VisualGuide(style: "", entries: [kind])).isEmpty, "scaled skin names no scales")
         XCTAssertTrue(g.contains { $0.contains("Ael and Bryn look the same") })
@@ -249,75 +238,17 @@ final class DossierRulesTests: XCTestCase {
             l.sheet = sheet; l.end = end; l.secret = secret
             return l
         }
-        let layers = [layer("wolf-eyes", .swap, sheet: "a.png"), layer("scarred", .restated, sheet: "b.png"),
+        let layers = [layer("wolf-eyes", .swap, sheet: "a.png"), layer("scarred", .onTop, sheet: "b.png"),
                       layer("raven", .replace, sheet: "c.png"), layer("sling", .onTop, sheet: nil),
                       layer("not-painted-yet", .swap, sheet: nil), layer("healed", .swap, sheet: "d.png", end: at(4)),
                       layer("ends-later", .swap, sheet: "e.png", end: at(9)), layer("hidden", .swap, sheet: "f.png", secret: true)]
         XCTAssertEqual(LayerSheetRules.followTheAnchor(layers, now: at(5)), ["wolf-eyes", "ends-later"],
-                       "a look from an older story keeps the picture it came with, and a secret change shows nothing")
-    }
-
-    func testAnOlderStoryIsBroughtUpToDate() {
-        var e = VisualEntry(key: "kit", kind: "character", name: "Kit", look: "short copper hair, green eyes")
-        e.layers = [LookLayer(id: "scarred", label: "Scarred", start: at(4), lasts: .permanent, paint: .restated, text: "scarred")]
-        let note = LookUpkeep.backfillNote(guide: VisualGuide(style: "Ink", entries: [e]), now: at(5)) ?? ""
-        XCTAssertTrue(note.contains("split into `traits`"))
-        XCTAssertTrue(note.contains("kit (scarred, from chapter 4)"))
-        XCTAssertTrue(note.contains("set_clock"))
-        e.traits = [LookTrait(key: "hair", text: "short copper hair")]
-        e.layers = nil
-        XCTAssertNil(LookUpkeep.backfillNote(guide: VisualGuide(style: "Ink", entries: [e], clock: StoryClock(years: ["1": 1200])), now: at(5)))
-    }
-
-    func testTheSameWordsInAnotherOrderAreNotANewLook() {
-        XCTAssertTrue(DossierRules.sameWords("short copper hair, green eyes", "Green eyes. Short copper hair."))
-        XCTAssertFalse(DossierRules.sameWords("short copper hair, green eyes", "Green eyes. Long copper hair."))
+                       "what lies on top has no sheet of its own to follow, and a secret change shows nothing")
     }
 
     func testASecretChangeNeverPaints() {
         var curse = LookLayer(id: "raven", label: "Raven curse", start: at(1), paint: .replace, text: "a raven")
         curse.secret = true
         XCTAssertEqual(DossierRules.resolve(anchor: tamsin, layers: [curse], at: at(2)).replacedBy, nil)
-    }
-
-    // MARK: Older stories
-
-    func testOlderChapterLooksBecomeTheAnchorAndRestatedChanges() {
-        var e = VisualEntry(key: "lark", kind: "character", name: "Lark", look: "one arm, grey streak", referenceImage: "sheet-c.png")
-        e.sheet = true
-        e.since = 7
-        e.shares = [SharedUse(key: "domes", on: "coat buttons")]
-        e.earlier = [LegacyLookEra(from: 1, look: "young, two arms", referenceImage: "sheet-a.png", sheet: true, why: "Lost an arm",
-                                   shares: [SharedUse(key: "corrin", on: "chest")]),
-                     LegacyLookEra(from: 4, look: "scarred, two arms", referenceImage: "sheet-b.png", sheet: true, why: "Lost the arm")]
-        let m = DossierMigration.migrate(e)
-        XCTAssertEqual(m.look, "young, two arms")
-        XCTAssertEqual(m.referenceImage, "sheet-a.png")
-        XCTAssertEqual(m.firstMet, at(1))
-        XCTAssertNil(m.since)
-        XCTAssertNil(m.earlier)
-        XCTAssertEqual(m.layers?.map(\.start.chapter), [4, 7])
-        XCTAssertEqual(m.layers?.map(\.paint), [.restated, .restated])
-        XCTAssertEqual(m.layers?.map(\.sheet), ["sheet-b.png", "sheet-c.png"])
-        XCTAssertEqual(m.layers?.first?.label, "Lost an arm")
-        // Each chapter still paints with the look and picture it had.
-        for (chapter, look, sheet) in [(2, "Young, two arms.", "sheet-a.png"), (5, "Scarred, two arms.", "sheet-b.png"), (8, "One arm, grey streak.", "sheet-c.png")] {
-            let r = m.resolved(at: at(chapter))
-            XCTAssertEqual(r.look, look)
-            XCTAssertEqual(m.referenceImage(for: r), sheet)
-        }
-        // And the designs it showed then.
-        XCTAssertEqual(m.sharesAt(at(2)), [SharedUse(key: "corrin", on: "chest")])
-        XCTAssertEqual(m.sharesAt(at(8)), [SharedUse(key: "domes", on: "coat buttons")])
-    }
-
-    func testAGuideReadFromDiskIsMigrated() throws {
-        let json = #"{"style":"Ink","entries":[{"key":"a","kind":"character","name":"A","look":"now","since":3,"earlier":[{"from":1,"look":"before"}]}]}"#
-        let g = try JSONDecoder().decode(VisualGuide.self, from: Data(json.utf8))
-        XCTAssertEqual(g.entries[0].look, "before")
-        XCTAssertEqual(g.entries[0].layers?.first?.text, "now")
-        XCTAssertFalse(DossierMigration.needed(g))
-        let again = try JSONDecoder().decode(VisualGuide.self, from: JSONEncoder().encode(g))
-        XCTAssertEqual(again, g, "a migrated guide reads back the same")
     }
 }

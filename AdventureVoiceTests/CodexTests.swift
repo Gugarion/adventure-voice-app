@@ -159,7 +159,7 @@ final class CodexTests: XCTestCase {
         let hidden = world().entries.filter { $0.id == "vow" }
         XCTAssertEqual(Codex.plates(guide: g, hidden: hidden).map(\.plate.file), ["plate-beast.png"])
         var stale = g[1]
-        stale.look = "brown hide"
+        stale.reword("brown hide")
         XCTAssertTrue(Codex.plates(guide: [stale], hidden: []).isEmpty, "a plate of an older look isn't shown")
     }
 

@@ -74,14 +74,6 @@ struct LookChecksView: View {
                 } footer: {
                     Text("One pass over the art style, every look, the peoples and designs and their reference pictures, for anything the painter may get wrong or members who look alike. Looks with tips show below; Apply all takes every suggestion at once." + emptyLooksFooter)
                 }
-                if session.backfillNote != nil, !session.settings.apiKey.isEmpty {
-                    Section {
-                        Button("Bring this story up to date", systemImage: "wand.and.stars") { session.bringUpToDate() }
-                            .disabled(session.hostNotes.contains(session.backfillNote ?? ""))
-                    } footer: {
-                        Text("The DM fills what this story is missing since it began: looks split into parts, changes over time, peoples' rules and what varies between them, and the year. One go, and Undo takes it all back.")
-                    }
-                }
                 if let tips = session.lookTip(DescriptionCheck.styleKey) {
                     Section("Art style") {
                         Button { editingStyle = true } label: {
@@ -243,6 +235,7 @@ struct LookEditor: View {
     let entry: VisualEntry
     @Environment(\.windows) private var windows
     @State private var look = ""
+    @State private var placed: [String: String] = [:]     // where words of no certain line go
     @State private var addingChange = false
     @State var namingKind = false
     @State var newKindName = ""
@@ -277,6 +270,7 @@ struct LookEditor: View {
                 } footer: {
                     lookFooter(current)
                 }
+                if let preview = session.visualGuide.lookPreview(entry.key, look, placed: placed) { LookPreviewSection(preview: preview, placed: $placed) }
                 DMDescribeSection(session: session, name: entry.name, kind: entry.kind, form: current?.form, look: $look)
                     .disabled(checking)
                 if hasTips, let review {
@@ -315,14 +309,14 @@ struct LookEditor: View {
                             if failed {
                                 SheetFailedRows(hasOlder: current?.referenceImage != nil) {
                                     if session.phoneHoldsPictures { return windows.explainHeld(.pictures) }
-                                    session.updateLook(key: entry.key, look: look)
+                                    session.describeLook(entry.key, look, placed: placed)
                                     session.paintAgain(entry.key)
                                 }
                             }
                             if current?.sheet == true {
                                 Button("Fix a detail", systemImage: "wand.and.stars") {
                                     if session.phoneHoldsPictures { return windows.explainHeld(.pictures) }
-                                    session.updateLook(key: entry.key, look: look)
+                                    session.describeLook(entry.key, look, placed: placed)
                                     fixWords = ""
                                     askingFix = true
                                 }
@@ -331,7 +325,7 @@ struct LookEditor: View {
                                 Button(current?.sheet == true ? "Paint the reference sheet again" : "Paint a reference sheet",
                                        systemImage: "paintbrush") {
                                     if session.phoneHoldsPictures { return windows.explainHeld(.pictures) }
-                                    session.updateLook(key: entry.key, look: look)
+                                    session.describeLook(entry.key, look, placed: placed)
                                     session.repaintSheet(entry.key)
                                 }
                             }
@@ -442,7 +436,7 @@ extension LookEditor {
     /// Saving corrects the look as first met for the whole story (a change in the story goes under "Changes over
     /// time" instead). A first look (empty or a few words) needs no redraw offer.
     func confirm(_ trimmed: String) {
-        session.reimagineLook(key: entry.key, to: trimmed, offerRedraw: !DMDescribe.isThin(session.visualGuide.entry(entry.key)?.look ?? ""))
+        session.reimagineLook(key: entry.key, to: trimmed, placed: placed, offerRedraw: !DMDescribe.isThin(session.visualGuide.entry(entry.key)?.look ?? ""))
         dismiss()
     }
 

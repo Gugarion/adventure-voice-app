@@ -121,9 +121,9 @@ final class UniverseErasTests: XCTestCase {
 
     // MARK: In a universe file
 
-    func testAFileWithoutErasStaysVersionOne() throws {
+    func testAFileWithoutErasHasNoTimeline() throws {
         let opened = try UniverseLibrary.open(Self.universeFile(timeline: UniverseTimeline()))
-        XCTAssertEqual(opened.manifest.formatVersion, 1)
+        XCTAssertEqual(opened.manifest.formatVersion, UniverseManifest.currentFormat)
         XCTAssertNil(opened.files[UniversePackage.timelinePath])
         let u = try UniverseLibrary.install(opened, store: store).universe
         XCTAssertFalse(FileManager.default.fileExists(atPath: store.timelineURL(u).path))
@@ -137,7 +137,7 @@ final class UniverseErasTests: XCTestCase {
             WorldRules.Patch(id: "mill", secret: "The miller opened the sluice."),
             WorldRules.Patch(id: "vault", kind: .place, name: "Sunken Vault", secret: "Under the mill.")])]
         let opened = try UniverseLibrary.open(Self.universeFile(sealed: secrets))
-        XCTAssertEqual(opened.manifest.formatVersion, 2)
+        XCTAssertEqual(opened.manifest.formatVersion, UniverseManifest.currentFormat)
         for (path, data) in opened.files {
             let text = String(decoding: data, as: UTF8.self)
             XCTAssertFalse(text.contains("sluice") || text.contains("Sunken Vault"), "\(path) gives a secret away")
@@ -283,7 +283,7 @@ final class UniverseErasTests: XCTestCase {
         o.secrets = .sealed
         let opened = try UniverseLibrary.open(UniverseLibrary.export(story: s, store: store, options: o).data)
         XCTAssertNil(opened.files[UniversePackage.timelinePath])
-        XCTAssertEqual(opened.manifest.formatVersion, 1)
+        XCTAssertEqual(opened.manifest.formatVersion, UniverseManifest.currentFormat)
         XCTAssertNotEqual(opened.manifest.id, store.libraryInfo(for: u)?.manifest.id, "never a newer version of the one with eras")
 
         let again = store.createStory(title: "Their run", bible: "", universe: try UniverseLibrary.install(opened, store: store).universe)

@@ -22,8 +22,8 @@ extension GameSession {
         Task { [weak self] in
             guard let self else { return }
             if let look = await self.lookFromPhoto(jpeg, name: e.name, currentLook: e.look, kind: self.visualGuide.kind(of: e)?.name) {
-                self.updateLook(key: key, look: look)
-                self.addHostNote("\(e.name) is now drawn from a player's photo. Their fixed look is now: \(look). It's saved: don't send it again with save_looks.")
+                self.describeLook(key, look, asked: true)
+                self.addHostNote("\(e.name) is now drawn from a player's photo. Their fixed look is now: \(self.visualGuide.entry(key)?.look ?? look). It's saved: don't send it again with save_looks.")
             }
             self.redrawFromPhoto(key)
             self.offerRedraw(key: key)              // pictures drawn before the photo can be redrawn

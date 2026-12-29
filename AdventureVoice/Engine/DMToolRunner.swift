@@ -161,19 +161,18 @@ extension GameSession {
         var lockedDesigns: [String] = []
         var takenOff: [(key: String, designs: Set<String>)] = []
         var written: [(name: String, kind: String, look: String)] = []
-        var refused: [(name: String, keys: [String])] = []
+        var results: [(name: String, result: LookWriteResult)] = []
         var count = 0
         for e in raw {
             guard let key = e["key"]?.stringValue?.trimmingCharacters(in: .whitespaces).lowercased(), !key.isEmpty else { continue }
             let old = guide.entry(key)
             let traits = LookTools.traits(e["traits"]).flatMap { $0.isEmpty ? nil : $0 }
-            guard let look = traits.map(DossierRules.text) ?? e["look"]?.stringValue ?? old?.look else { continue }
+            let sent = traits ?? e["look"]?.stringValue.map { [LookTrait(key: LookFacts.prose, text: $0)] } ?? []
+            guard old != nil || !sent.isEmpty else { continue }
             let kind = old?.kind ?? e["kind"]?.stringValue ?? "object"
             let shares: [SharedUse]?
             if let sent = SharedDesignRules.uses(e["shares"]) { shares = sent.isEmpty ? nil : sent } else { shares = old?.shares }
-            var entry = old ?? VisualEntry(key: key, kind: kind, name: e["name"]?.stringValue ?? key, look: look,
-                                           firstMet: storyNow)
-            if old == nil { entry.kind = e["kind"]?.stringValue ?? "object" }
+            var entry = old ?? VisualEntry(key: key, kind: kind, name: e["name"]?.stringValue ?? key, firstMet: storyNow)
             if let n = e["name"]?.stringValue, !n.isEmpty { entry.name = n }
             if let v = e["voice"]?.stringValue, !v.isEmpty { entry.voice = v }
             if let sp = e["species"]?.stringValue, !sp.isEmpty { entry.species = sp.lowercased() }
@@ -185,25 +184,16 @@ extension GameSession {
             entry.shares = shares
             let gone = Set((old?.shares ?? []).map(\.key)).subtracting((shares ?? []).map(\.key))
             if !gone.isEmpty { takenOff.append((key, gone)) }
-            let lockedLook = old.map { ($0.kind == KindRules.kind || $0.kind == SharedDesignRules.kind) && KindRules.isLockedChange(old: $0.look, new: look) } ?? false
+            if e["age_hidden"]?.boolValue == true { entry.ageHidden = true }
+            let lockedLook = !sent.isEmpty && old.map { ($0.kind == KindRules.kind || $0.kind == SharedDesignRules.kind) && KindRules.isLockedChange(old: $0.look, new: DossierRules.text(sent)) } ?? false
             if lockedLook, let old {
                 // Kinds and designs are locked once written: everything that shows them keeps matching. Only the
                 // host changes them, in Looks.
                 if old.kind == KindRules.kind { locked.append(old.name) } else { lockedDesigns.append(old.name) }
-            } else if let traits {
-                entry.setAnchor(traits: traits)
-                // The same words split into traits keep the saved wording, so the sheet isn't painted again.
-                if let old, let same = old.sameWords(as: traits) {
-                    entry.traits = same
-                    entry.look = old.look
-                }
-            } else if let old, old.sameWords(as: [LookTrait(key: "look", text: look)]) != nil {
-                // Reworded only (order, punctuation): nothing to change.
-            } else if old?.look != look {
-                entry.setAnchor(look)
+            } else {
+                let result = entry.write(sent, after: old, asked: e["player_asked"]?.boolValue == true, also: guide.ownKeys(of: entry), clock: guide.clock)
+                results.append((entry.name, result))
             }
-            if e["age_hidden"]?.boolValue == true { entry.ageHidden = true }
-            refused.append((entry.name, entry.settleBody(after: old, clock: visualGuide.clock)))
             if entry.kind == KindRules.kind {
                 let c = LookTools.card(e, old: old?.card)
                 entry.card = c.card
@@ -215,7 +205,7 @@ extension GameSession {
             // A member newly tied to a kind, new shared designs or a corrected look: the old sheet would pull
             // pictures back to what it showed, so it's painted again.
             if let old, old.sheet == true || old.referenceImage != nil,
-               old.species != entry.species || old.shares != entry.shares || BodyFacts.unweighed(old.look) != BodyFacts.unweighed(entry.look) || old.card?.mustShow != entry.card?.mustShow {
+               old.species != entry.species || old.shares != entry.shares || old.pictureHash != entry.pictureHash || old.card?.mustShow != entry.card?.mustShow {
                 changedSheets.append(key)
             }
         }
@@ -231,7 +221,7 @@ extension GameSession {
         let parts: [String?] = ["Saved \(count) entries; the others stay as they were.",
                                 locked.isEmpty ? nil : KindRules.lockedNote(locked),
                                 lockedDesigns.isEmpty ? nil : SharedDesignRules.lockedNote(lockedDesigns),
-                                BodyFacts.refusedNote(refused),
+                                LookWriteResult.note(results),
                                 check, gaps.isEmpty ? nil : LookUpkeep.note(gaps)]
         return parts.compactMap { $0 }.joined(separator: " ")
     }

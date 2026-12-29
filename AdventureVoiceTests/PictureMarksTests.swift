@@ -41,12 +41,12 @@ final class PictureMarksTests: XCTestCase {
         XCTAssertTrue(PictureMarks.holds(mark, of: e))
         XCTAssertEqual(items(e).map(\.state), [.approved])
 
-        e.look = "blue coat"
+        e.reword("blue coat")
         XCTAssertFalse(PictureMarks.holds(mark, of: e))
         XCTAssertTrue(PictureMarks.guards("sheet-a.png", of: e), "it still isn't painted over unasked")
         XCTAssertEqual(items(e).map(\.state), [.lookChanged])
 
-        e.look = "red coat"
+        e.reword("red coat")
         e.referenceImage = "sheet-b.png"
         XCTAssertFalse(PictureMarks.holds(mark, of: e))
         XCTAssertFalse(PictureMarks.guards(e.referenceImage, of: e))
@@ -63,24 +63,22 @@ final class PictureMarksTests: XCTestCase {
         XCTAssertFalse(saved.contains("approved"), "a look without one is saved as before")
     }
 
-    func testALookFromBeforeItOpens() throws {
-        let old = Data(#"{"key":"orla","kind":"character","name":"Orla","look":"red coat"}"#.utf8)
+    func testALookWithoutOneOpens() throws {
+        let old = Data(#"{"key":"orla","kind":"character","name":"Orla","traits":[{"key":"clothing","text":"red coat"}]}"#.utf8)
         XCTAssertNil(try JSONDecoder().decode(VisualEntry.self, from: old).approved)
     }
 
     func testAFilledInFactHoldsNoApprovalBack() {
-        var e = entry()
-        e.guessed = ["age", "height"]
+        let e = entry().with(traits: .init(["age": "30 years old", "height": "165 cm tall"], by: .app) + [LookTrait(key: "clothing", text: "red coat")])
         XCTAssertEqual(items(e).first?.canApprove, true)
     }
 
     /// Facts filled in by the app in one copy and not in the other are no other look.
     func testAnApprovalOutlivesFilledInFacts() throws {
-        let bare = entry(approved: true)
-        var filled = bare
-        filled.setAnchor(traits: bare.anchorTraits + [LookTrait(key: "height", text: "165 cm tall")])
-        filled.guessed = ["height"]
-        PictureMarks.follow(from: bare.look, in: &filled)
+        let coat = LookTrait(key: "clothing", text: "red coat"), tall = LookTrait(key: "height", text: "165 cm tall", by: .app)
+        var bare = entry().with(traits: [coat])
+        PictureMarks.set(true, "sheet-a.png", of: &bare, lookHash: bare.pictureHash, now: Date(timeIntervalSince1970: 1000))
+        let filled = bare.with(traits: [tall, coat])
         XCTAssertNotEqual(filled.look, bare.look)
         XCTAssertEqual(items(filled).map(\.state), [.approved])
 
@@ -93,15 +91,9 @@ final class PictureMarksTests: XCTestCase {
             XCTAssertEqual(items(kept).map(\.state), [.approved])
             XCTAssertEqual(kept.look, theirs.look)
         }
-        // The universe has the words split into traits, and this story the prose.
-        var split = bare
-        split.setAnchor(traits: [LookTrait(key: "clothing", text: "coat red")])
-        XCTAssertEqual(PictureMarks.own(filled, for: split).map(\.file), ["sheet-a.png"])
-        var other = bare
-        other.setAnchor("green coat")
+        let other = bare.with(traits: [LookTrait(key: "clothing", text: "green coat")])
         XCTAssertEqual(PictureMarks.own(filled, for: other), [], "another look needs its own yes")
-        var stated = filled
-        stated.guessed = nil
+        let stated = filled.with(traits: [LookTrait(key: "height", text: "165 cm tall"), coat])
         XCTAssertEqual(PictureMarks.own(stated, for: bare), [], "a height someone said is another look")
     }
 
@@ -111,7 +103,7 @@ final class PictureMarksTests: XCTestCase {
         XCTAssertEqual(items(e).map(\.canApprove), [true])
         PictureMarks.set(true, "plate-1.png", of: &e, lookHash: PlateRules.lookHash(e.look))
         XCTAssertEqual(e.approved?.first?.engine, PlateRules.pcEngine)
-        e.look = "feathered folk"
+        e.reword("feathered folk")
         XCTAssertEqual(items(e).map(\.state), [.lookChanged])
         XCTAssertEqual(items(e).map(\.canApprove), [false])
     }
@@ -377,7 +369,7 @@ final class PictureMarksTests: XCTestCase {
         XCTAssertNil(with?.approved?.first?.yours, "whose it was stays here")
         XCTAssertNil(UniverseLibrary.exportGuide(g, players: [], readyMade: [], pictures: []).guide.entries.first?.approved)
         var stale = g
-        stale.entries[0].look = "blue coat"
+        stale.entries[0].reword("blue coat")
         XCTAssertNil(UniverseLibrary.exportGuide(stale, players: [], readyMade: [], pictures: [.characters]).guide.entries.first?.approved)
     }
 }

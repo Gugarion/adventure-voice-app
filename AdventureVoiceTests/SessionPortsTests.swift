@@ -288,7 +288,7 @@ final class SessionPortsTests: XCTestCase {
                              WorldRules.Patch(id: "house-ash", kind: .house, name: "House Ash", known: "An old house.", common: true)], by: .dm)
         saveLooks(session, [
             ["key": "ash-sigil", "kind": "design", "name": "Ash sigil", "form": "emblem", "look": "a silver tree on grey"],
-            ["key": "ione", "kind": "character", "name": "Ser Ione", "look": "a tall knight", "shares": ["ash-sigil"]],
+            ["key": "ione", "kind": "character", "name": "Ser Ione", "look": "a tall woman, steel armour", "shares": ["ash-sigil"]],
         ])
         XCTAssertEqual(session.world.entry("ione")?.links, [WorldLink(rel: .flies, to: "ash-sigil")], "the world knows what the look shows")
         return session
@@ -315,7 +315,7 @@ final class SessionPortsTests: XCTestCase {
     /// A sheet that failed the picture check every time isn't painted again at the next start, until its look changes.
     func testAFailedSheetIsRememberedUntilItsLookChanges() {
         let session = makeSession()
-        saveLooks(session, [["key": "kit", "kind": "character", "name": "Kit", "look": "a thin squire"]])
+        saveLooks(session, [["key": "kit", "kind": "character", "name": "Kit", "look": "a thin man in a grey tunic"]])
         XCTAssertNil(session.failedSheet("kit"))
         session.noteFailedSheet("kit", layer: nil)
         XCTAssertNotNil(session.failedSheet("kit"))
@@ -323,54 +323,55 @@ final class SessionPortsTests: XCTestCase {
         let again = reopened(session)
         again.loadFailedSheets()
         XCTAssertNotNil(again.failedSheet("kit"))
-        saveLooks(again, [["key": "kit", "kind": "character", "name": "Kit", "look": "a stout squire"]])
+        saveLooks(again, [["key": "kit", "kind": "character", "name": "Kit", "look": "a stout man in a grey tunic"]])
         XCTAssertNil(again.failedSheet("kit"))
         again.loadFailedSheets()
         XCTAssertEqual(store.failedSheets(for: again.story), [], "and nothing of it stays behind")
     }
 
-    /// A story from before the app filled in body traits gets them when it's opened, without a tap and without painting.
-    func testOpeningAStoryFillsInWhatNobodySaidOfABody() throws {
+    /// What the app fills in for a body is no other look: nothing is painted for it, and a sheet that failed stays failed.
+    func testWhatIsFilledInRepaintsNothing() throws {
         let session = makeSession()
-        var kit = VisualEntry(key: "kit", kind: "character", name: "Kit", look: "a thin woman, green coat", referenceImage: "sheet-kit.png")
-        kit.sheet = true
+        let kit = VisualEntry(key: "kit", kind: "character", name: "Kit", referenceImage: "sheet-kit.png", sheet: true,
+                              traits: .init(["build": "thin", "gender": "woman", "clothing": "green coat"]))
         session.visualGuide.entries = [kit]
         session.noteFailedSheet("kit", layer: nil)
-        store.saveVisualGuide(session.visualGuide, for: session.story)
-
-        let again = reopened(session)
-        again.loadFailedSheets()
-        again.fillBodies()
-        let e = try XCTUnwrap(again.visualGuide.entry("kit"))
-        XCTAssertTrue(e.guessed?.contains("height") == true, "\(e.guessed ?? [])")
-        XCTAssertTrue(e.look.contains("green coat"))
-        XCTAssertFalse(e.anchorTraits.contains { $0.key == "age" }, "an age waits for the player")
+        saveLooks(session, [["key": "kit", "traits": ["clothing": "green coat"]]])
+        let e = try XCTUnwrap(session.visualGuide.entry("kit"))
+        XCTAssertTrue(e.guessed.contains("height"), "\(e.guessed)")
+        XCTAssertNil(e.line("age"), "an age waits for the player")
         XCTAssertEqual(e.referenceImage, "sheet-kit.png")
-        XCTAssertEqual(again.staleSheets, [])
-        XCTAssertNotNil(again.failedSheet("kit"), "a sheet that failed isn't painted again for this")
-        XCTAssertEqual(store.visualGuide(for: again.story).entry("kit")?.look, e.look, "it's saved")
+        XCTAssertEqual(session.staleSheets, [])
+        XCTAssertNotNil(session.failedSheet("kit"), "a sheet that failed isn't painted again for this")
 
-        let third = reopened(again)
-        third.fillBodies()
-        XCTAssertEqual(third.visualGuide.entry("kit")?.look, e.look)
-
-        // The DM sends the same words again, whole or split, without what was filled in: no other look.
-        saveLooks(again, [["key": "kit", "look": "green coat, a thin woman"]])
-        XCTAssertEqual(again.visualGuide.entry("kit")?.look, e.look)
-        saveLooks(again, [["key": "kit", "traits": ["build": "a thin woman", "clothing": "green coat"]]])
-        XCTAssertEqual(again.visualGuide.entry("kit")?.look, e.look)
-        XCTAssertEqual(again.staleSheets, [])
-        XCTAssertTrue(again.visualGuide.entry("kit")?.guessed?.contains("height") == true)
+        // The DM sends the same again, in one piece or as lines: no other look.
+        saveLooks(session, [["key": "kit", "look": "green coat, a thin woman"]])
+        XCTAssertEqual(session.visualGuide.entry("kit")?.look, e.look)
+        saveLooks(session, [["key": "kit", "traits": ["build": "thin", "clothing": "green coat"]]])
+        XCTAssertEqual(session.visualGuide.entry("kit")?.look, e.look)
+        XCTAssertEqual(session.staleSheets, [])
+        let again = reopened(session)
+        XCTAssertEqual(again.visualGuide.entry("kit"), session.visualGuide.entry("kit"), "it's saved")
 
         // A correction is another look: the old failure no longer counts, whatever is filled in with it.
-        XCTAssertNil(again.setBody("height", to: "190 cm", for: "kit"))
-        XCTAssertNil(again.failedSheet("kit"))
+        XCTAssertNil(session.setLine("height", to: "190 cm", for: "kit"))
+        XCTAssertNil(session.failedSheet("kit"))
+    }
+
+    /// What the player set stays when the storyteller sends something else, who is told so.
+    func testThePlayersLineStays() throws {
+        let session = makeSession()
+        saveLooks(session, [["key": "kit", "kind": "character", "name": "Kit", "traits": ["gender": "woman", "hair": "red hair", "clothing": "green coat"]]])
+        XCTAssertNil(session.setLine("hair", to: "black hair", for: "kit"))
+        saveLooks(session, [["key": "kit", "traits": ["hair": "red hair", "clothing": "blue coat"]]])
+        XCTAssertEqual(session.visualGuide.entry("kit")?.value("hair"), "black hair")
+        XCTAssertEqual(session.visualGuide.entry("kit")?.value("clothing"), "blue coat")
     }
 
     /// A change's own sheet is edited from the look's sheet, so its failure counts only while both stay the same.
     func testAChangesFailedSheetFollowsBothPictures() {
         let session = makeSession()
-        saveLooks(session, [["key": "kit", "kind": "character", "name": "Kit", "look": "a thin squire"]])
+        saveLooks(session, [["key": "kit", "kind": "character", "name": "Kit", "look": "a thin man in a grey tunic"]])
         guard let i = session.visualGuide.entries.firstIndex(where: { $0.key == "kit" }) else { return XCTFail("no look") }
         session.visualGuide.entries[i].layers = [LookLayer(id: "fever", label: "Fever", type: .curse, start: StoryMoment(chapter: 1),
                                                            paint: .onTop, text: "pale and sweating")]
@@ -390,8 +391,8 @@ final class SessionPortsTests: XCTestCase {
     /// tries start over.
     func testAFailedSheetGetsAnotherTryWithTheWordsOfNow() {
         let session = makeSession()
-        saveLooks(session, [["key": "kit", "kind": "character", "name": "Kit", "look": "a thin squire in a grey tunic"]])
-        session.artJobs = [PendingArt(key: "kit", look: "a thin squire in a grey tunic")]
+        saveLooks(session, [["key": "kit", "kind": "character", "name": "Kit", "look": "a thin man in a grey tunic"]])
+        session.artJobs = [PendingArt(key: "kit", look: session.visualGuide.entry("kit")!.look)]
         let first = session.notePaintedFrom(session.artJobs[0])
         XCTAssertNotNil(first.paintedFrom)
         XCTAssertEqual(session.artJobs, [first], "kept with the job")
@@ -409,7 +410,7 @@ final class SessionPortsTests: XCTestCase {
         XCTAssertEqual(session.sheetFate(third, writing: false, uneven: true, mended: true), .giveUp)
         XCTAssertEqual(session.sheetFate(third, writing: true, uneven: false, mended: true), .keep)
 
-        saveLooks(session, [["key": "kit", "kind": "character", "name": "Kit", "look": "a stout squire"]])
+        saveLooks(session, [["key": "kit", "kind": "character", "name": "Kit", "look": "a stout man in a grey tunic"]])
         guard case .again(let fresh) = session.sheetFate(third, writing: false, uneven: true, mended: true) else { return XCTFail("given up on its old words") }
         XCTAssertNil(fresh.repaints)
         XCTAssertNil(fresh.paintedFrom)
@@ -417,7 +418,7 @@ final class SessionPortsTests: XCTestCase {
         third = session.notePaintedFrom(third)
         XCTAssertNil(third.repaints, "changed while it waited for its next try")
         XCTAssertNotEqual(third.tag, tag, "a picture of the old words isn't taken for the new one")
-        XCTAssertEqual(third.look, "a stout squire")
+        XCTAssertEqual(third.look, session.visualGuide.entry("kit")?.look)
     }
 
     /// A creature is painted anew: edited, a wolf lost its hind legs.
@@ -443,17 +444,15 @@ final class SessionPortsTests: XCTestCase {
         saveLooks(session, [["key": "fen-wolf", "kind": .string(KindRules.kind), "name": "Fen wolf", "look": "a grey wolf"],
                             ["key": "marsh-folk", "kind": .string(KindRules.kind), "name": "Marsh folk", "look": "tall and green"],
                             ["key": "humans", "kind": .string(KindRules.kind), "name": "Humans", "look": "people"],
-                            ["key": "grey", "kind": "character", "name": "Grey", "look": "an old wolf"],
+                            ["key": "grey", "kind": "character", "name": "Grey", "look": "a wolf with grey fur"],
                             ["key": "sedge", "kind": "character", "name": "Sedge", "look": "a tall boatman"],
-                            ["key": "kit", "kind": "character", "name": "Kit", "look": "a thin squire"]])
+                            ["key": "kit", "kind": "character", "name": "Kit", "look": "a thin man in a grey tunic"]])
         for (key, species) in [("grey", "fen-wolf"), ("sedge", "marsh-folk"), ("kit", "humans")] {
             guard let i = session.visualGuide.entries.firstIndex(where: { $0.key == key }) else { return XCTFail("no look for " + key) }
             session.visualGuide.entries[i].species = species
             session.visualGuide.entries[i].layers = [
                 LookLayer(id: "old", label: "Older", start: StoryMoment(chapter: 1), paint: .swap, text: "white hair"),
                 LookLayer(id: "bear", label: "A bear", start: StoryMoment(chapter: 1), paint: .replace, text: "a brown bear"),
-                LookLayer(id: "owl", label: "An owl", start: StoryMoment(chapter: 1), paint: .restated, text: "a barn owl"),
-                LookLayer(id: "elder", label: "Old", start: StoryMoment(chapter: 1), paint: .restated, text: "an old squire with white hair"),
             ]
         }
         // The storyteller is asked what members differ in for animals too, so that doesn't make them a people.
@@ -479,22 +478,20 @@ final class SessionPortsTests: XCTestCase {
         XCTAssertEqual(isEdited("sedge", layer: "bear"), false, "turned into an animal")
         XCTAssertEqual(isEdited("kit"), true, "a human")
         XCTAssertEqual(isEdited("kit", layer: "bear"), false)
-        XCTAssertEqual(isEdited("kit", layer: "owl"), false, "an older story's new look can be an animal too")
-        XCTAssertEqual(isEdited("kit", layer: "elder"), true, "or the same person")
         guard let kit = session.visualGuide.entries.firstIndex(where: { $0.key == "kit" }) else { return XCTFail("no kit") }
         session.visualGuide.entries[kit].species = "moor-cat"
         XCTAssertEqual(isEdited("kit"), false, "a kind the story has no look of")
         session.visualGuide.entries[kit].species = "human"
         XCTAssertEqual(isEdited("kit"), true, "a human, whatever the story calls its humans")
         session.visualGuide.entries[kit].species = nil
-        session.visualGuide.entries[kit].look = "broad and quiet"
+        session.visualGuide.entries[kit].reword("broad and quiet")
         XCTAssertEqual(isEdited("kit"), false, "nothing says it's a person")
-        session.visualGuide.entries[kit].look = "a thin squire in a grey tunic"
+        session.visualGuide.entries[kit].reword("a thin squire in a grey tunic")
         XCTAssertEqual(isEdited("kit"), true, "someone without a kind")
         // Only made-up kinds need an entry, so a plain animal has none.
-        session.visualGuide.entries[kit].look = "a lean dog with muddy paws"
+        session.visualGuide.entries[kit].reword("a lean dog with muddy paws")
         XCTAssertEqual(isEdited("kit"), false, "an animal by its feet")
-        session.visualGuide.entries[kit].look = "a lean woman"
+        session.visualGuide.entries[kit].reword("a lean woman")
         XCTAssertEqual(isEdited("kit"), true)
         session.updateWorld([WorldRules.Patch(id: "kit", kind: .creature, name: "Kit", known: "Follows the boats.")], by: .dm)
         XCTAssertEqual(isEdited("kit"), false, "an animal by its page")
@@ -510,8 +507,8 @@ final class SessionPortsTests: XCTestCase {
     /// A failed sheet nobody needs any more is let go without a word.
     func testAFailedSheetNobodyNeedsIsLetGo() {
         let session = makeSession()
-        saveLooks(session, [["key": "kit", "kind": "character", "name": "Kit", "look": "a thin squire in a grey tunic"]])
-        let job = PendingArt(key: "kit", look: "a thin squire in a grey tunic"), other = PendingArt(key: "kit", look: "a stout squire")
+        saveLooks(session, [["key": "kit", "kind": "character", "name": "Kit", "look": "a thin man in a grey tunic"]])
+        let job = PendingArt(key: "kit", look: session.visualGuide.entry("kit")!.look), other = PendingArt(key: "kit", look: "a stout man")
         session.artJobs = [job, other]
         XCTAssertEqual(session.sheetFate(job, writing: false, uneven: true, mended: false), .drop, "the same sheet is on the list already")
         var older = other
@@ -531,7 +528,7 @@ final class SessionPortsTests: XCTestCase {
     /// The note names the change whose sheet failed, and never tells of a secret one.
     func testTheNoteAboutAFailedSheetKeepsSecrets() {
         let session = makeSession()
-        saveLooks(session, [["key": "kit", "kind": "character", "name": "Kit", "look": "a thin squire"]])
+        saveLooks(session, [["key": "kit", "kind": "character", "name": "Kit", "look": "a thin man in a grey tunic"]])
         guard let i = session.visualGuide.entries.firstIndex(where: { $0.key == "kit" }) else { return XCTFail("no look") }
         var curse = LookLayer(id: "curse", label: "Cursed", type: .curse, start: StoryMoment(chapter: 1), paint: .onTop, text: "black veins")
         curse.secret = true
@@ -561,7 +558,7 @@ final class SessionPortsTests: XCTestCase {
     func testADesignTakenOffIsNoLongerPainted() {
         let session = sessionWithASigil()
         XCTAssertEqual(painted("ione", session), ["a silver tree on grey"])
-        saveLooks(session, [["key": "kit", "kind": "character", "name": "Kit", "look": "a thin squire"]])
+        saveLooks(session, [["key": "kit", "kind": "character", "name": "Kit", "look": "a thin man in a grey tunic"]])
         withSheets(session)
         session.removeDesign("ash-sigil", from: "ione")
         XCTAssertEqual(painted("ione", session), [], "taken off by the player")
@@ -577,24 +574,6 @@ final class SessionPortsTests: XCTestCase {
         XCTAssertEqual(painted("ione", session), [])
     }
 
-    /// A look from an older story has its later looks on the timeline. What's put on or taken off changes the newest one;
-    /// the earlier ones keep what they showed.
-    func testADesignChangesOnTheNewestLookOfAnOlderStory() throws {
-        let session = sessionWithASigil()
-        let i = try XCTUnwrap(session.visualGuide.entries.firstIndex { $0.key == "ione" })
-        var ione = session.visualGuide.entries[i]
-        ione.since = 1
-        ione.earlier = [LegacyLookEra(from: 1, look: "a young squire", referenceImage: nil, sheet: nil, why: "Knighted", shares: nil)]
-        session.visualGuide.entries[i] = DossierMigration.migrate(ione)
-        XCTAssertEqual(painted("ione", session), ["a silver tree on grey"])
-        session.removeDesign("ash-sigil", from: "ione")
-        XCTAssertEqual(painted("ione", session), [], "taken off by the player")
-        session.setDesign("ash-sigil", for: "ione")
-        XCTAssertEqual(painted("ione", session), ["a silver tree on grey"], "and put back on")
-        saveLooks(session, [["key": "ione", "shares": []]])
-        XCTAssertEqual(painted("ione", session), [], "taken off by the storyteller")
-    }
-
     /// Only those who are painted differently get their sheet again: not one whose people have an emblem of their own.
     func testAHousesNewDesignRepaintsOnlyThoseItShowsOn() {
         let session = sessionWithASigil()
@@ -603,8 +582,8 @@ final class SessionPortsTests: XCTestCase {
                              WorldRules.Patch(id: "orla", kind: .person, name: "Orla", known: "A guide.", common: true, addLinks: serves)], by: .dm)
         saveLooks(session, [["key": "ash-banner", "kind": "design", "name": "Ash banner", "form": "emblem", "look": "a black tower on white"],
                             ["key": "fenfolk", "kind": "species", "name": "Fenfolk", "look": "grey skin", "shares": ["ash-sigil"]],
-                            ["key": "orla", "kind": "character", "name": "Orla", "look": "a tall guide", "species": "fenfolk"],
-                            ["key": "kit", "kind": "character", "name": "Kit", "look": "a thin squire"]])
+                            ["key": "orla", "kind": "character", "name": "Orla", "look": "a tall woman, grey cloak", "species": "fenfolk"],
+                            ["key": "kit", "kind": "character", "name": "Kit", "look": "a thin man in a grey tunic"]])
         withSheets(session)
         session.setDesign("ash-banner", for: "house-ash")
         XCTAssertEqual(painted("kit", session), ["a black tower on white"])
@@ -667,7 +646,7 @@ final class SessionPortsTests: XCTestCase {
         XCTAssertEqual(guide.pageDesigns(look: nil, entry: session.world.entry("house-ash"), among: guide.entries).map(\.key), [])
     }
 
-    /// A design nothing shows now is found in Check every look, also when an earlier look shows it. One only a hidden
+    /// A design nothing shows now is found in Check every look. One only a hidden
     /// name shows isn't: that would tell.
     func testLooseDesigns() {
         let session = sessionWithASigil()
@@ -675,10 +654,6 @@ final class SessionPortsTests: XCTestCase {
         XCTAssertEqual(loose(), [])
         session.removeDesign("ash-sigil", from: "ione")
         XCTAssertEqual(loose(), ["ash-sigil"])
-        let i = session.visualGuide.entries.firstIndex { $0.key == "ione" }!
-        session.visualGuide.entries[i].anchorShares = [SharedUse(key: "ash-sigil")]
-        XCTAssertEqual(loose(), ["ash-sigil"])
-        XCTAssertEqual(session.designUsers("ash-sigil").looks.map(\.key), ["ione"], "its window says which look showed it")
         session.updateWorld([WorldRules.Patch(id: "cult", kind: .faction, name: "The Grey Hand", secret: "A cult.",
                                               addLinks: [WorldLink(rel: .flies, to: "ash-sigil")])], by: .dm)
         XCTAssertEqual(loose(), [], "shown by something, though the host can't see it")
@@ -960,7 +935,7 @@ final class SessionPortsTests: XCTestCase {
     /// The text, the check of the clip and the voice agree on who it is; speed and pitch set while waiting stay.
     func testTheDesignAgreesOnWhoItIs() throws {
         let session = makeSession()
-        saveLooks(session, [["key": "mira", "kind": "character", "name": "Mira", "look": "a wizard of forty in grey, she carries a staff"]])
+        saveLooks(session, [["key": "mira", "kind": "character", "name": "Mira", "look": "a woman of forty in a grey robe, a carved staff"]])
         session.setVoice(VoiceProfile(engine: .custom, voice: UUID().uuidString, speed: 1.2, pitch: 0.9, design: true), for: "mira")
         let job = try XCTUnwrap(session.nextVoiceToDesign())
         XCTAssertEqual(job.facts.sex, .female)
@@ -1539,13 +1514,13 @@ final class SessionPortsTests: XCTestCase {
         var before = VisualEntry(key: "kit", kind: "character", name: "Kit", look: "short copper hair")
         before.referenceImage = "old.png"
         var left = before
-        left.look = "long silver hair"
+        left.reword("long silver hair")
         var now = left
         now.referenceImage = "new.png"
         let change = DMChange(before: before, left: left)
         XCTAssertEqual(change.undone(now)?.look, "short copper hair")
         XCTAssertEqual(change.undone(now)?.referenceImage, "new.png")
-        now.look = "a player's own words"
+        now.reword("a player's own words")
         XCTAssertEqual(change.undone(now)?.look, "a player's own words")
         XCTAssertNil(DMChange<VisualEntry>(before: nil, left: left).undone(left), "a look the DM added goes")
         XCTAssertEqual(DMChange<VisualEntry>(before: before, left: nil).undone(nil), before, "a look the DM removed comes back")
@@ -3582,7 +3557,7 @@ extension SessionPortsTests {
         let sam = party.players[1].id
         _ = session.runTool(DMToolCall(id: "l", name: "save_looks", input: ["style": "Ink", "entries": [
             ["key": "kit", "kind": "character", "name": "Kit", "look": "short copper hair"],
-            ["key": "warden", "kind": "character", "name": "Hidden Warden", "look": "a tall figure in a horned helm"],
+            ["key": "warden", "kind": "character", "name": "Hidden Warden", "traits": ["clothing": "a horned helm"]],
         ]]), invalid: [], truncated: false)
         session.updateWorld([WorldRules.Patch(id: "warden", kind: .person, name: "Hidden Warden", known: "Waits below."),
                              WorldRules.Patch(id: "kit", kind: .person, name: "Kit", known: "A lamplighter.",
@@ -3590,7 +3565,7 @@ extension SessionPortsTests {
         for asker in [sam, nil] {
             let t = session.askContext(asker: asker)
             XCTAssertFalse(t.contains("Hidden Warden") || t.contains("horned helm"))
-            XCTAssertTrue(t.contains("short copper hair"), "a player's own character is never hidden")
+            XCTAssertTrue(t.lowercased().contains("short copper hair"), "a player's own character is never hidden")
         }
         XCTAssertFalse(session.describeContext().contains("Hidden Warden"))
         // Both lists the phones get their pictures from (TablePictures.swift) read this one.
@@ -4938,7 +4913,7 @@ extension SessionPortsTests {
         XCTAssertEqual(session.visualGuide.clock?.year(in: 1), 412)
         try await pick("B", session)                       // king
         let king = try XCTUnwrap(session.visualGuide.entry(KingdomTutorial.king))
-        XCTAssertEqual(king.anchorTraits.filter { king.guessed?.contains($0.key) != true }.count, 6)
+        XCTAssertEqual(king.traits.filter { $0.by != .app }.count, 6)
         XCTAssertEqual(WorldRules.designs(for: KingdomTutorial.king, in: session.world).map(\.design),
                        [KingdomTutorial.arms, KingdomTutorial.stone], "the king shows the realm's designs through rules")
         try await pick("A", session)                       // houses

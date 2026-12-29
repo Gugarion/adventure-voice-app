@@ -37,7 +37,7 @@ enum PlateRules {
 
     /// The entry's plate of that role, if it was painted from the look the entry has now.
     static func usable(_ role: Plate.Role, of e: VisualEntry) -> Plate? {
-        guard let p = e.plates?.first(where: { $0.role == role && $0.draft != true }), p.lookHash == lookHash(e.look) else { return nil }
+        guard let p = e.plates?.first(where: { $0.role == role && $0.draft != true }), p.lookHash == e.pictureHash else { return nil }
         return p
     }
 
@@ -186,7 +186,7 @@ enum PlateRules {
 
     /// A place's kept views painted from its look now, in the order they were kept.
     static func views(of e: VisualEntry) -> [Plate] {
-        (e.plates ?? []).filter { $0.role == .view && $0.draft != true && $0.lookHash == lookHash(e.look) }
+        (e.plates ?? []).filter { $0.role == .view && $0.draft != true && $0.lookHash == e.pictureHash }
     }
 
     /// The views waiting for the host to keep or drop them.

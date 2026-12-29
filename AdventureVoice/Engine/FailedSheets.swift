@@ -90,7 +90,6 @@ extension GameSession {
         let change = job.layer.flatMap { id in e.layers?.first { $0.id == id } }
         if change?.paint == .replace { return false }
         var subject = SheetSubject(look: e.look, page: NamePages.entry(for: e, in: world)?.kind)
-        if change?.paint == .restated, let text = change?.text { subject.look = text }
         if let kind = e.kind == KindRules.kind ? e : visualGuide.kind(of: e) {
             subject.kind = .init(name: kind.name, look: kind.look, mustShow: kind.card?.mustShow ?? [],
                                  page: NamePages.entry(for: kind, in: world)?.kind)

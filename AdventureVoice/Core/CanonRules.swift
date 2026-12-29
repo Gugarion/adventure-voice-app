@@ -58,7 +58,6 @@ enum CanonRules {
                 var e = c.looks.entries[i]
                 e.species = e.species.map { looks[$0] ?? $0 }
                 e.shares = uses(e.shares)
-                e.anchorShares = uses(e.anchorShares)
                 e.layers = e.layers?.map { l in
                     var l = l
                     l.shares = uses(l.shares)
@@ -135,12 +134,9 @@ enum CanonRules {
         e.firstMet = nil
         e.face = nil
         e.ageHidden = nil
-        e.wasChild = nil
         e.approved = nil
         e.dropChest()
-        e.dropGuessed()
-        // Prose kept as the wording beside its traits says the same as the traits.
-        if let t = e.traits, DossierRules.sameWords(e.look, DossierRules.text(t)) { e.look = DossierRules.text(t) }
+        e.dropAuthors()
         e.layers = canonLayers(e.layers)
         return e
     }
@@ -178,7 +174,7 @@ enum CanonRules {
         var e = theirs
         e.firstMet = mine.firstMet
         e.face = mine.face ?? theirs.face
-        e.keepBody(of: mine, clock: clock)
+        e.keepOwn(of: mine, clock: clock)
         e.photo = mine.photo
         let own = (mine.layers ?? []).filter { $0.world != true }
         let layers = (canonLayers(theirs.layers) ?? []) + own
@@ -269,13 +265,12 @@ enum CanonRules {
 
     // MARK: Art
 
-    /// Every art file a canon points at: looks' pictures, their earlier and layered sheets, world entries' cards.
+    /// Every art file a canon points at: looks' pictures, their layered sheets, world entries' cards.
     static func artFiles(_ c: Canon) -> Set<String> {
         var out = Set<String>()
         for e in c.looks.entries {
             if let r = e.referenceImage { out.insert(r) }
             if let p = e.photo { out.insert(p) }
-            for era in e.earlier ?? [] { if let r = era.referenceImage { out.insert(r) } }
             for l in e.layers ?? [] { if let s = l.sheet { out.insert(s) } }
             for p in e.plates ?? [] { out.insert(p.file) }
         }

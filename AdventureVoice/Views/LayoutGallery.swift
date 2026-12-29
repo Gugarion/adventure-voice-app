@@ -212,14 +212,14 @@ struct LayoutGallery: View {
                 NamePageWindow(session: Self.session, target: .name("guide:aldous"))
             } else if screen == .bodyFacts {
                 Form {
-                    BodySection(rows: Self.bodyRows, edit: { _ in }, confirmAge: {}, paintAgain: {})
+                    LookSection(rows: Self.lookRows, edit: { _ in }, confirmAge: {}, paintAgain: {})
                 }
             } else if screen == .bodyFactEdit {
-                BodyFactSheet(row: Self.bodyRows[4]) { _ in nil }
+                LookLineSheet(row: Self.lookRows[4]) { _ in nil }
             } else if screen == .bodyHeight {
-                BodyFactSheet(row: Self.bodyRows[2]) { _ in nil }
+                LookLineSheet(row: Self.lookRows[2]) { _ in nil }
             } else if screen == .bodyWeight {
-                BodyFactSheet(row: Self.bodyRows[3]) { _ in nil }
+                LookLineSheet(row: Self.lookRows[3]) { _ in nil }
             } else if screen == .groupPage {
                 NamePageWindow(session: Self.session, target: .name("house-corrin"))
             } else if screen == .placeViews {
@@ -483,14 +483,17 @@ struct LayoutGallery: View {
         }
     }
 
-    private static let bodyRows: [BodyPage.Row] = [
-        .init(key: "age", value: "34 years old", source: .guessed, canEdit: true, canConfirm: true),
-        .init(key: "gender", source: .inLook, canEdit: false),
+    private static let lookRows: [LookPage.Row] = [
+        .init(key: "age", value: "34 years old", source: .unconfirmed, canEdit: true, canConfirm: true),
+        .init(key: "gender", value: "woman", source: .stated, canEdit: true),
         .init(key: "height", value: "183 cm tall", source: .stated, canEdit: true),
         .init(key: "weight", value: "82.5 kg", source: .stated, canEdit: true),
         .init(key: "build", value: "wiry build with long arms and stooped shoulders", source: .stated, canEdit: true),
         .init(key: "skin", value: "warm tan skin", source: .guessed, canEdit: true),
         .init(key: "fitness", source: .unknown, canEdit: true),
+        .init(key: "hair", value: "long black hair in one braid", source: .stated, canEdit: true),
+        .init(key: "clothing", value: "a patched green travelling coat over a linen shirt", source: .stated, canEdit: true),
+        .init(key: "footwear", source: .unknown, canEdit: true),
     ]
 
     /// Home with a picture of every shape, a story without one, a table with friends and an unfinished chapter.

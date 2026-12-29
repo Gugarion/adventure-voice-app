@@ -25,12 +25,4 @@ extension GameSession {
     func redrawEstimate(_ count: Int) -> String {
         LookRules.estimate(count, each: settings.backendKind == .phone ? LookRules.minutesOnPhone : LookRules.minutesEach)
     }
-    func updateLook(key: String, look: String) {
-        guard let i = visualGuide.entries.firstIndex(where: { $0.key == key }) else { return }
-        guard visualGuide.entries[i].look != look else { return }
-        let old = visualGuide.entries[i]
-        visualGuide.entries[i].setAnchor(look)
-        _ = visualGuide.entries[i].settleBody(after: old, clock: visualGuide.clock)
-        store.saveVisualGuide(visualGuide, for: story)
-    }
 }

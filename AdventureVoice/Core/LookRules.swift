@@ -3,7 +3,7 @@ import Foundation
 /// Plain rules for looks that change over a story, and for redrawing pictures after a look or the art style
 /// changes. No SwiftUI or image code, so it's under test.
 enum LookRules {
-    /// The sheet prompt for a look an older story restated in full after a change (a restated layer), drawn
+    /// The sheet prompt for a changed look said in full (when the change itself can't be named), drawn
     /// from the anchor's sheet so it's clearly the same one. Never used for a whole new body: that painted a
     /// raven-headed knight (LayerSheetRules).
     static func changedSheetPrompt(look: String, style: String, character: Bool, facts: AdultLooks.Facts? = nil) -> String {

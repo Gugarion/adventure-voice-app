@@ -55,13 +55,13 @@ final class LookReviewTests: XCTestCase {
     }
 
     func testUndoPutsBackOnlyWhatIsStillAsApplied() {
-        let r = LookReview.Result(items: [LookReview.Item(key: "ael", tips: [], rewrite: "short blue people", mustShow: nil, varies: nil),
-                                          LookReview.Item(key: "bryn", tips: [], rewrite: "tall blue people", mustShow: nil, varies: nil)],
+        let r = LookReview.Result(items: [LookReview.Item(key: "ael", tips: [], rewrite: "green skin, pointed ears, black hair", mustShow: nil, varies: nil),
+                                          LookReview.Item(key: "bryn", tips: [], rewrite: "green skin, pointed ears, white braid", mustShow: nil, varies: nil)],
                                   newKinds: [])
         let out = LookReview.applied(r, to: guide)
         let undo = ReviewUndo(before: out.changed.compactMap { guide.entry($0) }, after: out.changed.compactMap { out.guide.entry($0) })
         var later = out.guide
-        later.entries[2].look = "the DM changed Bryn since"          // bryn
+        later.entries[2].reword("the DM changed Bryn since")          // bryn
         later.entries.append(VisualEntry(key: "ferry", kind: "vehicle", name: "Ferry", look: "a raft"))
         let u = undo.undone(later)
         XCTAssertEqual(u.restored, ["ael"])

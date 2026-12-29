@@ -7,30 +7,21 @@ import XCTest
 /// app or a shared file says about an age ever makes someone a known adult.
 final class BodyFactsTests: XCTestCase {
     private func entry(_ key: String, _ look: String, voice: String? = nil) -> VisualEntry {
-        var e = VisualEntry(key: key, kind: "character", name: key.capitalized, look: look)
-        e.voice = voice
-        return e
+        VisualEntry(key: key, kind: "character", name: key.capitalized, look: look, voice: voice)
     }
 
     private func entry(_ key: String, traits: [String: String], voice: String? = nil) -> VisualEntry {
-        var e = entry(key, "", voice: voice)
-        e.setAnchor(traits: traits.sorted { $0.key < $1.key }.map { LookTrait(key: $0.key, text: $0.value) })
-        return e
+        VisualEntry(key: key, kind: "character", name: key.capitalized, voice: voice, traits: .init(traits))
     }
 
-    /// As save_looks does it for a new character.
-    private func saved(_ e: VisualEntry) -> VisualEntry {
-        var e = e
-        _ = e.settleBody(after: nil, clock: nil)
-        return e
-    }
+    private func saved(_ e: VisualEntry) -> VisualEntry { e.saved() }
 
     private func isAdult(_ e: VisualEntry, at m: StoryMoment? = nil) -> Bool {
         let guide = VisualGuide(entries: [e])
         return AdultLooks.isKnownAdult(guide.person(e, look: guide.pictureLook(e, at: m), at: m))
     }
 
-    private func value(_ key: String, _ e: VisualEntry) -> String? { e.anchorTraits.first { $0.key == key }?.text }
+    private func value(_ key: String, _ e: VisualEntry) -> String? { e.value(key) }
 
     // MARK: Checks
 
@@ -38,6 +29,11 @@ final class BodyFactsTests: XCTestCase {
         XCTAssertEqual(BodyFacts.checked("height", "172"), "172 cm tall")
         XCTAssertEqual(BodyFacts.checked("height", "172 cm tall"), "172 cm tall")
         XCTAssertNil(BodyFacts.checked("height", "imposing"))
+        // What LookSplit finds in plain words is a value too.
+        for (key, words) in [("height", "tall"), ("height", "huge"), ("height", "tiny"), ("age", "sixty years old"), ("age", "looks 20"),
+                             ("age", "Nine years old"), ("gender", "old woman"), ("build", "powerful")] {
+            XCTAssertEqual(BodyFacts.checked(key, words), words)
+        }
         XCTAssertEqual(BodyFacts.checked("age", "19"), "19 years old")
         XCTAssertNil(BodyFacts.checked("age", "ageless"))
         XCTAssertEqual(BodyFacts.checked("build", "average"), "average build")
@@ -48,8 +44,8 @@ final class BodyFactsTests: XCTestCase {
     }
 
     func testARefusedValueIsNamedAndTheRestSaved() {
-        var e = entry("odile", traits: ["age": "30 years old", "height": "imposing", "hair": "red hair"])
-        XCTAssertEqual(e.settleBody(after: nil, clock: nil), ["height"])
+        var e = entry("odile", traits: [:])
+        XCTAssertEqual(e.write(.init(["age": "30 years old", "height": "imposing", "hair": "red hair"]), clock: nil).refused, ["height"])
         XCTAssertEqual(value("hair", e), "red hair")
         XCTAssertNotNil(BodyFacts.refusedNote([("Odile", ["height"])]))
         XCTAssertNil(BodyFacts.refusedNote([("Odile", [])]))
@@ -61,7 +57,7 @@ final class BodyFactsTests: XCTestCase {
         let e = saved(entry("marl", "A man with a white beard, blue coat"))
         for key in ["age", "height", "build", "skin"] {
             XCTAssertNotNil(value(key, e), key)
-            XCTAssertTrue(e.guessed?.contains(key) == true, key)
+            XCTAssertTrue(e.guessed.contains(key), key)
         }
         XCTAssertNil(value("chest", e), "never guessed")
         XCTAssertTrue(e.look.contains("white beard"))
@@ -71,43 +67,48 @@ final class BodyFactsTests: XCTestCase {
 
     func testWhatIsSaidIsNotGuessed() {
         let e = saved(entry("marl", "A man of sixty, broad build, 180 cm tall, fair skin, white beard"))
-        XCTAssertTrue(Set(e.guessed ?? []).isDisjoint(with: ["age", "height", "build", "skin", "gender"]))
+        XCTAssertTrue(e.guessed.isDisjoint(with: ["age", "height", "build", "skin", "gender"]))
         XCTAssertTrue(isAdult(e))
     }
 
     func testSomeoneWhoMayBeAChildGetsNoAdultFacts() {
-        for look in ["Nine years old. Red hair. A patched smock.", "a girl in a red cap", "a hooded figure in grey"] {
+        for look in ["Nine years old. Red hair. A patched smock.", "a girl in a red cap", "red hair, a grey hooded cloak"] {
             let e = saved(entry("pip", traits: ["look": look, "chest": "full", "fitness": "fit"]))
             XCTAssertNil(value("chest", e), look)
             XCTAssertNil(value("fitness", e), look)
             XCTAssertFalse(isAdult(e), look)
         }
-        XCTAssertNil(value("age", saved(entry("shade", "a hooded figure in grey"))), "nothing tells whether that's a child")
+        XCTAssertNil(value("age", saved(entry("shade", traits: ["clothing": "a grey hooded cloak"]))), "nothing tells whether that's a child")
     }
 
     func testAnAnimalGetsNoPersonsFacts() {
         let e = saved(entry("soot", "a raven with glossy black feathers"))
-        XCTAssertTrue(Set(e.anchorTraits.map(\.key)).isDisjoint(with: ["gender", "fitness", "chest", "age", "height"]))
+        XCTAssertTrue(Set(e.traits.map(\.key)).isDisjoint(with: ["gender", "fitness", "chest", "age", "height"]))
     }
 
     // MARK: Corrections
 
-    func testAnOldCharacterIsNeverFilledIn() {
-        let old = entry("marl", "A man of sixty, white beard, blue coat")
+    func testTheSameWordsAgainChangeNothing() {
+        let old = saved(entry("marl", "A man of sixty, white beard, blue coat"))
         var e = old
-        XCTAssertEqual(e.settleBody(after: old, clock: nil), [])
+        XCTAssertEqual(e.write(old.traits, clock: nil), LookWriteResult())
         XCTAssertEqual(e, old)
-        e.setAnchor("A man of sixty, grey beard, blue coat")
-        _ = e.settleBody(after: old, clock: nil)
-        XCTAssertEqual(e.look, "A man of sixty, grey beard, blue coat")
-        XCTAssertNil(e.guessed)
+        XCTAssertEqual(e.write([LookTrait(key: "look", text: old.look)], clock: nil), LookWriteResult())
+        XCTAssertEqual(e, old)
     }
 
-    func testACorrectionKeepsTheBodyItDoesNotMention() {
+    func testANewDescriptionReplacesTheLines() {
+        var e = saved(entry("marl", "A man of sixty, white beard, blue coat, a silver ring"))
+        let height = value("height", e)
+        e.write([LookTrait(key: "look", text: "A man of sixty, grey beard, blue coat")], clock: nil)
+        XCTAssertEqual(value("hair", e), "grey beard")
+        XCTAssertEqual(value("clothing", e), "blue coat", "what it leaves out is gone")
+        XCTAssertEqual(value("height", e), height, "but for the body")
+    }
+
+    func testACorrectionKeepsWhatItDoesNotMention() {
         let old = saved(entry("odile", traits: ["age": "30 years old", "height": "160 cm tall", "hair": "red hair"]))
-        var e = old
-        e.setAnchor(traits: [LookTrait(key: "hair", text: "black hair")])
-        _ = e.settleBody(after: old, clock: nil)
+        let e = corrected(old, ["hair": "black hair"]).entry
         XCTAssertEqual(value("hair", e), "black hair")
         for key in ["age", "height", "build", "skin"] { XCTAssertEqual(value(key, e), value(key, old), key) }
         XCTAssertEqual(e.guessed, old.guessed)
@@ -115,16 +116,14 @@ final class BodyFactsTests: XCTestCase {
     }
 
     func testAnAgeThatTurnsUpLaterIsNobodysStatement() {
-        let old = entry("shade", "a hooded figure in grey")
-        var e = old
-        e.setAnchor("A 25 years old woman in grey")
-        _ = e.settleBody(after: old, clock: nil)
-        XCTAssertEqual(e.guessed, ["age"])
+        let old = entry("shade", traits: ["clothing": "a grey hooded cloak"])
+        var e = corrected(old, ["age": "25 years old", "gender": "woman"]).entry
+        XCTAssertTrue(e.ageIsOpen)
         XCTAssertFalse(isAdult(e))
-        let before = e
-        e.setAnchor("A 40 years old woman in grey")
-        _ = e.settleBody(after: before, clock: nil)
+        e = corrected(e, ["age": "40 years old"]).entry
         XCTAssertFalse(isAdult(e), "saying it twice doesn't make it so")
+        e.confirmAge()
+        XCTAssertTrue(isAdult(e), "the player saying so does")
     }
 
     func testAnAgeOnlyAChangeGivesIsNobodysStatement() {
@@ -135,8 +134,7 @@ final class BodyFactsTests: XCTestCase {
 
     private func corrected(_ old: VisualEntry, _ traits: [String: String]) -> (entry: VisualEntry, refused: [String]) {
         var e = old
-        e.setAnchor(traits: traits.sorted { $0.key < $1.key }.map { LookTrait(key: $0.key, text: $0.value) })
-        let refused = e.settleBody(after: old, clock: nil)
+        let refused = e.write(.init(traits), clock: nil).refused
         return (e, refused)
     }
 
@@ -175,8 +173,7 @@ final class BodyFactsTests: XCTestCase {
     func testEditingTheTextDoesntSayTheFitnessTwice() {
         let old = saved(entry("odile", traits: ["age": "30 years old", "gender": "woman", "fitness": "fit"]))
         var e = old
-        e.setAnchor(old.look.replacingOccurrences(of: "Fitness: fit", with: "Fitness: weak") + " Red hair.")
-        _ = e.settleBody(after: old, clock: nil)
+        e.write([LookTrait(key: "look", text: old.look.replacingOccurrences(of: "Fitness: fit", with: "Fitness: weak") + " Red hair.")], clock: nil)
         XCTAssertEqual(e.look.components(separatedBy: "itness:").count, 2, e.look)
         XCTAssertTrue(e.look.contains("weak"))
     }
@@ -185,13 +182,21 @@ final class BodyFactsTests: XCTestCase {
         var e = entry("odile", "A woman with red hair")
         e.born = 1990
         XCTAssertNil(value("age", saved(e)))
+        // And one that comes later takes the guess away.
+        let old = saved(entry("odile", "A woman with red hair"))
+        XCTAssertNotNil(value("age", old))
+        var later = old
+        later.born = 1990
+        later.write([], after: old, clock: nil)
+        XCTAssertNil(value("age", later))
+        XCTAssertTrue(later.ageIsOpen)
     }
 
     func testAYearOfBirthCountsBeforeAnyMoment() {
-        var e = entry("odile", traits: ["gender": "woman", "chest": "full", "hair": "red hair, a large bust"])
+        var e = entry("odile", traits: [:])
         e.born = 1000
         let clock = StoryClock(years: ["1": 1015])
-        XCTAssertEqual(e.settleBody(after: nil, clock: clock), ["chest"])
+        XCTAssertEqual(e.write(.init(["gender": "woman", "chest": "full", "hair": "red hair, a large bust"]), clock: clock).refused, ["chest"])
         XCTAssertNil(value("fitness", e))
         var guide = VisualGuide(entries: [e])
         guide.clock = clock
@@ -200,50 +205,46 @@ final class BodyFactsTests: XCTestCase {
         // Born a child's years ago, "woman" and a sent thirty prove nothing.
         var later = e
         later.born = nil
-        later.setAnchor("A woman of 30, red hair.")
-        _ = later.settleBody(after: e, clock: clock)
-        XCTAssertEqual(later.guessed?.contains("age"), true)
+        later.write([LookTrait(key: "look", text: "A woman of 30, red hair.")], after: e, clock: clock)
+        XCTAssertTrue(later.ageIsOpen)
         guide.clock = StoryClock(years: ["1": 1030])
         XCTAssertTrue(AdultLooks.isKnownAdult(guide.person(e, look: "A woman, red hair.", at: nil)))
     }
 
     func testANewYearOfBirthProvesNothingOnceTheClockIsSet() {
-        let old = entry("odile", "A woman, red hair")
+        let old = entry("odile", traits: ["gender": "woman", "hair": "red hair"])
         var e = old
         e.born = 1000
-        _ = e.settleBody(after: old, clock: nil)
+        e.write([], after: old, clock: nil)
         var guide = VisualGuide(entries: [e])
         guide.clock = StoryClock(years: ["1": 1030])
         XCTAssertFalse(AdultLooks.isKnownAdult(guide.person(e, look: e.look, at: nil)))
         // Stated from the start, it does.
         var stated = old
         stated.born = 1000
-        _ = stated.settleBody(after: nil, clock: nil)
+        stated = saved(stated)
         XCTAssertTrue(AdultLooks.isKnownAdult(guide.person(stated, look: stated.look, at: nil)))
     }
 
     func testAnotherVersionOfAChildIsNoAdult() {
-        var mine = entry("odile", "A woman, red hair")
+        var mine = entry("odile", traits: ["gender": "woman", "hair": "red hair"])
         mine.born = 1000
         let clock = StoryClock(years: ["1": 1015])
         for born in [nil, 980] as [Int?] {
-            var theirs = entry("odile", born == nil ? "A woman of 30, red hair" : "A woman, black hair")
+            var theirs = entry("odile", traits: born == nil ? ["age": "30 years old", "gender": "woman"] : ["gender": "woman", "hair": "black hair"])
             theirs.born = born
             let e = CanonRules.adopt(theirs, keeping: mine, clock: clock)
-            XCTAssertEqual(e.guessed?.contains("age"), true)
+            XCTAssertTrue(e.ageIsOpen)
             var guide = VisualGuide(entries: [e])
             guide.clock = clock
             XCTAssertFalse(AdultLooks.isKnownAdult(guide.person(e, look: e.look, at: nil)))
         }
         // The same unproven year of birth from the universe, before any clock is set.
-        var unproven = mine
-        unproven.guessed = ["age"]
-        XCTAssertEqual(CanonRules.adopt(mine, keeping: unproven, clock: nil).guessed, ["age"])
+        let unproven = VisualEntry(key: "odile", kind: "character", name: "Odile", traits: mine.traits, born: 1000, bornBy: .unconfirmed)
+        XCTAssertTrue(CanonRules.adopt(mine, keeping: unproven, clock: nil).ageIsOpen)
         // An adult by the clock stays one.
-        let grown = StoryClock(years: ["1": 1030])
-        var same = mine
-        same.setAnchor("A woman, black hair")
-        XCTAssertNil(CanonRules.adopt(same, keeping: mine, clock: grown).guessed)
+        let same = mine.with(traits: .init(["gender": "woman", "hair": "black hair"]))
+        XCTAssertFalse(CanonRules.adopt(same, keeping: mine, clock: StoryClock(years: ["1": 1030])).ageIsOpen)
     }
 
     func testTheOldArentGuessedYoung() {
@@ -260,16 +261,6 @@ final class BodyFactsTests: XCTestCase {
         XCTAssertNil(value("age", saved(entry("marl", traits: ["age": "ancient", "gender": "woman"]))), "a refused age isn't replaced by a guess")
         let guessed = saved(entry("marl", "A woman with red hair"))
         XCTAssertNil(value("age", corrected(guessed, ["look": "An old woman with a stoop"]).entry), "a guessed thirty doesn't stay beside it")
-    }
-
-    func testTheSameWordsAsTraitsKeepTheWording() {
-        let old = entry("odile", "Lean. A woman of thirty. Skin like old parchment under a hard white sun at noon.")
-        var e = old
-        e.traits = [LookTrait(key: "build", text: "lean"), LookTrait(key: "look", text: "A woman of thirty."),
-                    LookTrait(key: "skin", text: "Skin like old parchment under a hard white sun at noon.")]
-        XCTAssertEqual(e.settleBody(after: old, clock: nil), [])
-        XCTAssertEqual(e.look, old.look)
-        XCTAssertEqual(value("build", e), "lean")
     }
 
     func testOtherNamesForTheChestAreTheChest() {
@@ -371,7 +362,7 @@ final class BodyFactsTests: XCTestCase {
         e.ageHidden = true
         e.fromElsewhere()
         XCTAssertNil(value("chest", e))
-        XCTAssertEqual(e.guessed, ["age"])
+        XCTAssertTrue(e.ageIsOpen)
         XCTAssertFalse(isAdult(e))
     }
 
@@ -420,8 +411,8 @@ final class BodyFactsTests: XCTestCase {
         marked.fromElsewhere()
         XCTAssertEqual(CanonRules.comparable(marked), CanonRules.comparable(before))
         var hidden = before
+        hidden = hidden.with(traits: hidden.traits + [LookTrait(key: "chest", text: "small")])
         hidden.ageHidden = true
-        hidden.traits?.append(LookTrait(key: "chest", text: "small"))
         XCTAssertEqual(CanonRules.comparable(hidden), CanonRules.comparable(before))
     }
 
@@ -429,32 +420,28 @@ final class BodyFactsTests: XCTestCase {
         var e = entry("odile", traits: ["age": "30 years old", "chest": "small"])
         e.layers = [LookLayer(id: "years", label: "Years later", start: StoryMoment(chapter: 1), paint: .swap, sets: ["chest": "full", "hair": "grey"], world: true)]
         let out = UniverseLibrary.exportGuide(VisualGuide(entries: [e]), players: [], readyMade: [], pictures: []).guide.entry("odile")
-        XCTAssertEqual(out?.anchorTraits.map(\.key), ["age"])
+        XCTAssertEqual(out?.traits.map(\.key), ["age"])
         XCTAssertEqual(out?.layers?.first?.sets, ["hair": "grey"])
     }
 
-    func testAnOldSaveOpensAndStaysAsItWas() throws {
+    func testAnEntryWithoutLinesIsNotRead() {
         let json = #"{"key":"marl","kind":"character","name":"Marl","look":"A man of sixty, white beard"}"#
-        let e = try JSONDecoder().decode(VisualEntry.self, from: Data(json.utf8))
-        XCTAssertNil(e.guessed)
-        XCTAssertNil(e.ageHidden)
-        XCTAssertTrue(isAdult(e))
-        XCTAssertEqual(VisualGuide(entries: [e]).pictureLook(e), e.look + ".")
+        XCTAssertThrowsError(try JSONDecoder().decode(VisualEntry.self, from: Data(json.utf8)))
     }
 
     func testGuessesAreNoDifferenceBetweenTwoVersions() {
-        let plain = entry("marl", "A man of sixty with a white beard")
+        let plain = entry("marl", traits: ["age": "sixty years old", "gender": "man", "hair": "white beard"])
+        XCTAssertFalse(saved(plain).guessed.isEmpty)
         XCTAssertEqual(CanonRules.comparable(plain).look, CanonRules.comparable(saved(plain)).look)
     }
 
     func testTheUniversesGuessesDontReplaceThisStorysBody() {
         let mine = entry("odile", traits: ["age": "30 years old", "height": "160 cm tall", "hair": "red hair"])
-        var theirs = entry("odile", traits: ["age": "24 years old", "height": "171 cm tall", "hair": "black hair"])
-        theirs.guessed = ["age", "height"]
+        let theirs = entry("odile", "").with(traits: .init(["age": "24 years old", "height": "171 cm tall"], by: .app) + [LookTrait(key: "hair", text: "black hair")])
         let e = CanonRules.adopt(theirs, keeping: mine, clock: nil)
         XCTAssertEqual(value("hair", e), "black hair")
         XCTAssertEqual(value("age", e), "30 years old")
         XCTAssertEqual(value("height", e), "160 cm tall")
-        XCTAssertEqual(e.guessed ?? [], [])
+        XCTAssertEqual(e.guessed, [])
     }
 }
