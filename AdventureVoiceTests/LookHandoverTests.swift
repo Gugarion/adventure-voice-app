@@ -7,7 +7,7 @@ import XCTest
 /// Older looks go to the PC and come back as one line per fact. Everyone here is made up.
 final class LookHandoverTests: XCTestCase {
     private let oldLook = "Woman, 40 years old, short black hair."
-    private var hash: String { PlateRules.lookHash(oldLook) }
+    private var oldHash: String { PlateRules.lookHash(oldLook) }
 
     private func old(_ entry: String = "", look: String? = nil) -> Data {
         Data(#"{"style":"ink","entries":[{"key":"orla","kind":"character","name":"Orla","voice":"low","look":"\#(look ?? oldLook)"\#(entry)}]}"#.utf8)

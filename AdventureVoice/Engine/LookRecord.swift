@@ -171,7 +171,8 @@ struct VisualEntry: Codable, Identifiable, Hashable {
                 continue
             }
             guard let value = had?.text == text ? text : BodyFacts.checked(key, text) else { result.refused.append(key); continue }
-            if let had, had.text == value {
+            // In a description a capital letter is only where the sentence began.
+            if let had, had.text == value || (whole && had.text.caseInsensitiveCompare(value) == .orderedSame) {
                 // A description written again says nothing new about the lines it leaves as they were.
                 if author == .player, !whole { put(LookTrait(key: key, text: value, by: .player)) }
                 continue
@@ -293,7 +294,7 @@ struct VisualEntry: Codable, Identifiable, Hashable {
             traits.removeAll { $0.by == .app && ["height", "build", "fitness"].contains($0.key) }
         }
         let pictured = sheet == true || photo != nil || referenceImage != nil
-        traits += BodyFacts.missing(traits: traits, look: [look, said].filter { !$0.isEmpty }.joined(separator: " "), voice: voice, key: key, isMember: species != nil,
+        traits += BodyFacts.missing(traits: traits, look: [said, look].filter { !$0.isEmpty }.joined(separator: " "), voice: voice, key: key, isMember: species != nil,
                                     hasBorn: born != nil, bornAge: age(by: clock), knownAdult: adult)
             .filter { ($0.key != "age" || (isNew && !refused.contains("age"))) && ($0.key != "skin" || isNew || !pictured) }
             .map { LookTrait(key: $0.key, text: $0.text, by: .app) }
