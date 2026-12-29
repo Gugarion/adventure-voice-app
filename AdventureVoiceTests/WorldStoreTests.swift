@@ -91,19 +91,6 @@ final class WorldStoreTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: store.worldURL(for: story).path), "nothing written for nothing")
     }
 
-    func testAnOlderRestorePointPutsBackItsLoreAsAWorld() throws {
-        let json = #"""
-        {"id":"5C3E9A8E-0D1B-4C4B-9B53-1F2A3B4C5D6E","created":0,"label":"Kit: I wait","sent":"I wait",
-         "story":{"title":"The Lantern Road"},"messageCount":2,"bible":"abc","party":{"players":[]},
-         "guide":{"style":"","entries":[]},"lore":[{"term":"Old Ford","description":"A crossing."}],
-         "pronunciations":[],"illustrations":[],"hostNotes":[],"actors":[]}
-        """#
-        let d = JSONDecoder()
-        let point = try d.decode(RestorePoint.self, from: Data(json.utf8))
-        XCTAssertNil(point.world)
-        XCTAssertEqual(point.worldToRestore?.entry("old-ford")?.known, "A crossing.")
-    }
-
     func testSpoilersStayWithTheStory() {
         let story = store.createStory(title: "The Salt Gate", bible: "")
         XCTAssertTrue(store.worldSpoilers(for: story).isEmpty)

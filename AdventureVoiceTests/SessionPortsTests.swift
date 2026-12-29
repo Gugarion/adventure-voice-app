@@ -4095,7 +4095,7 @@ extension SessionPortsTests {
         let art = store.artDir(story)
         func has(_ file: String) -> Bool { FileManager.default.fileExists(atPath: art.appendingPathComponent(file).path) }
         session.updateFromUniverse(useTheirs: [])
-        XCTAssertEqual(session.visualGuide.entry("orla")?.look, "blue coat")
+        XCTAssertEqual(session.visualGuide.entry("orla")?.look, "Blue coat.")
         XCTAssertNotNil(session.world.entry("ford"))
         XCTAssertTrue(has("orla-2.png"))
         XCTAssertTrue(has("orla-1.png"), "kept while Undo lasts")
@@ -4103,7 +4103,7 @@ extension SessionPortsTests {
         XCTAssertTrue(session.canUndoUniverseUpdate)
 
         session.undoUniverseUpdate()
-        XCTAssertEqual(session.visualGuide.entry("orla")?.look, "red coat")
+        XCTAssertEqual(session.visualGuide.entry("orla")?.look, "Red coat.")
         XCTAssertNil(session.world.entry("ford"))
         XCTAssertFalse(has("orla-2.png"))
         XCTAssertEqual(store.savedPlanting(for: story)?.universeVersion, 1)
@@ -4130,8 +4130,8 @@ extension SessionPortsTests {
         _ = try UniverseLibrary.install(try UniverseLibrary.open(UniverseErasTests.universeFile(id: id, version: 2, keeper: "white hair")), store: store)
         XCTAssertEqual(session.universeUpdate()?.plan.all.map(\.id), ["look:keeper"])
         session.updateFromUniverse(useTheirs: [])
-        XCTAssertEqual(session.visualGuide.entry("keeper")?.look, "white hair")
-        XCTAssertEqual(session.visualGuide.entry("orla")?.look, "grey cloak")
+        XCTAssertEqual(session.visualGuide.entry("keeper")?.look, "White hair.")
+        XCTAssertEqual(session.visualGuide.entry("orla")?.look, "Grey cloak.")
         XCTAssertEqual(session.world.entry("mill")?.known, "A new stone mill.")
         XCTAssertEqual(store.savedPlanting(for: story)?.era, "rebuilding", "a story stays in its era")
         XCTAssertFalse(store.universeUpdateWaiting(for: story))
@@ -4338,7 +4338,7 @@ extension SessionPortsTests {
         session.updateFromUniverse(useTheirs: [])
         session.steppedBack(to: .distantPast)
         XCTAssertEqual(store.savedPlanting(for: story)?.universeVersion, 1)
-        XCTAssertEqual(store.baseCanon(for: story)?.looks.entry("orla")?.look, "red coat")
+        XCTAssertEqual(store.baseCanon(for: story)?.looks.entry("orla")?.look, "Red coat.")
         XCTAssertFalse(session.canUndoUniverseUpdate)
 
         // After the next turn, the story forgets its base: the next update compares two-way.

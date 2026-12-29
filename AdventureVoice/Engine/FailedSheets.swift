@@ -123,12 +123,12 @@ extension GameSession {
     }
 
     /// The words a sheet is painted from now and the picture in use. A change's sheet is edited from the look's own
-    /// sheet, so both pictures count for it.
+    /// sheet, so both pictures count for it. What the app fills in for a body is no other look (fromPhoto leaves it out).
     private func paintedFrom(_ key: String, layer id: String?) -> (look: String, picture: String?)? {
         guard let e = visualGuide.entry(key) else { return nil }
-        guard let id else { return (visualGuide.pictureLook(e, world: world), e.referenceImage) }
+        guard let id else { return (visualGuide.pictureLook(e, world: world, fromPhoto: true), e.referenceImage) }
         guard let l = e.layers?.first(where: { $0.id == id }) else { return nil }
-        return (visualGuide.pictureLook(e, at: l.start, world: world),
+        return (visualGuide.pictureLook(e, at: l.start, world: world, fromPhoto: true),
                 [e.referenceImage, l.sheet].map { $0 ?? "" }.joined(separator: "|"))
     }
 }

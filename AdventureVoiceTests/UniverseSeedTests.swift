@@ -180,7 +180,7 @@ final class UniverseSeedTests: XCTestCase {
             guard let u = copy.universes().first else { return }
             XCTAssertEqual(copy.seedNumber(u), 1)
             XCTAssertEqual(copy.universeBible(u), Self.began)
-            XCTAssertEqual(copy.universeCanon(u, era: nil)?.looks.entry("orla")?.look, "red coat")
+            XCTAssertEqual(copy.universeCanon(u, era: nil)?.looks.entry("orla")?.look, "Red coat.")
         }
         XCTAssertEqual(store.universes().count, 1)
     }
@@ -195,7 +195,7 @@ final class UniverseSeedTests: XCTestCase {
             let number = try XCTUnwrap(copy.seedNumber(u))
             numbers.insert(number)
             let new = number == 2
-            XCTAssertEqual(copy.universeCanon(u, era: nil)?.looks.entry("orla")?.look, new ? "blue coat" : "red coat")
+            XCTAssertEqual(copy.universeCanon(u, era: nil)?.looks.entry("orla")?.look, new ? "Blue coat." : "Red coat.")
             XCTAssertEqual(copy.seedNotes(u), new ? Self.newer : Self.began)
             XCTAssertEqual(copy.universeBible(u), Self.began, "the universe's own notes stay")
             XCTAssertEqual(copy.loadList(Pronunciation.self, copy.seedPronunciationsURL(u))?.map(\.sounds), [new ? "or-LAH" : "OR-la"])

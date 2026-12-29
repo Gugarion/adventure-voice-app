@@ -110,10 +110,10 @@ final class LookPageTests: XCTestCase {
         var g = guide([LookTrait(key: "age", text: "30 years old", by: .unconfirmed), LookTrait(key: "gender", text: "woman")])
         XCTAssertEqual(row("age", g)?.canConfirm, true)
         XCTAssertFalse(isAdult(g))
-        let look = g.entries[0].look
+        let look = g.entries[0].pictureHash
         XCTAssertTrue(g.confirmAge(for: "odile", now: now))
         XCTAssertTrue(isAdult(g))
-        XCTAssertEqual(g.entries[0].look, look)
+        XCTAssertEqual(g.entries[0].pictureHash, look, "nothing is painted for it")
     }
 
     func testAChildIsNeverMadeAnAdult() {
@@ -201,7 +201,8 @@ final class LookPageTests: XCTestCase {
             write("A woman of 25 with red hair", &g)
             XCTAssertNil(g.entries[0].wasChild, look)
             XCTAssertTrue(g.confirmAge(for: "odile", now: now), look)
-            XCTAssertTrue(isAdult(g), look)
+            // A small frame stays in the look, and pictures keep the careful rules for it.
+            XCTAssertEqual(isAdult(g), !look.contains("small frame"), look)
         }
     }
 
@@ -251,7 +252,7 @@ final class LookPageTests: XCTestCase {
         let g = guide("A woman of 30 with red hair, blue coat")
         XCTAssertNil(g.lookPreview("odile", g.entries[0].look, placed: [:]), "nothing changed")
         let p = try XCTUnwrap(g.lookPreview("odile", "A woman of 30 with black hair, blue coat, an odd sort of someone", placed: [:]))
-        XCTAssertEqual(p.lines.map(\.key), ["hair"])
+        XCTAssertEqual(p.lines.map(\.key), ["hair", "marks"], "words without a line go with the marks")
         XCTAssertEqual(p.lines.first?.was, "red hair")
         XCTAssertEqual(p.lines.first?.now, "black hair")
         XCTAssertEqual(p.left.count, 1, "asked about, never dropped unseen")

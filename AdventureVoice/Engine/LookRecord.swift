@@ -143,7 +143,7 @@ struct VisualEntry: Codable, Identifiable, Hashable {
         var result = LookWriteResult()
         let mark: LookBy? = author == .story ? (asked ? .player : nil) : author
         guard kind == "character" else {
-            let text = DossierRules.text(sent).trimmingCharacters(in: .whitespacesAndNewlines)
+            let text = LookFacts.text(sent).trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty, text != look else { return result }
             if line(LookFacts.prose)?.by == .player, mark != .player { result.kept = [LookFacts.prose]; return result }
             traits = [LookTrait(key: LookFacts.prose, text: text, by: mark)]

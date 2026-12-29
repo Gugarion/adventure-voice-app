@@ -37,7 +37,7 @@ final class StartingPointTests: XCTestCase {
     private func look(_ key: String, _ kind: String, _ name: String, photo: String? = nil) -> VisualEntry {
         var v = VisualEntry(key: key, kind: kind, name: name, look: "as told", referenceImage: key + ".png", sheet: true)
         v.photo = photo
-        return v
+        return v.saved()
     }
 
     /// A story with a world: Mira is the player's, Fenn is drawn from a photo, Odo speaks in a recorded voice, and the

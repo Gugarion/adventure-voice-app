@@ -53,10 +53,13 @@ extension VisualGuide {
     /// Whether they are a known adult as first met, which is when their body traits are said.
     private func isKnownAdult(_ e: VisualEntry) -> Bool { AdultLooks.isKnownAdult(person(e, look: pictureLook(e), at: nil)) }
 
-    /// And as they are now too: only then are fitness and chest shown.
+    /// And as they are now too, in a person's body: only then are fitness and chest shown.
     private func isKnownAdult(_ e: VisualEntry, now: StoryMoment) -> Bool {
-        isKnownAdult(e) && AdultLooks.isKnownAdult(person(e, look: pictureLook(e, at: now), at: now))
+        let look = pictureLook(e, at: now)
+        return isKnownAdult(e) && !Self.isAnimal(look) && AdultLooks.isKnownAdult(person(e, look: look, at: now))
     }
+
+    private static func isAnimal(_ look: String) -> Bool { SheetSubject.firstSign(look) == .animal || SheetSubject.hasAnimalBody(look) }
 
     /// Whether the story has them as a child at any time: as first met, before a correction, or in a change.
     private func wasEverChild(_ e: VisualEntry) -> Bool {
@@ -70,7 +73,7 @@ extension VisualGuide {
     /// The lines on a character's page. None for anything else.
     func lookRows(_ key: String, now: StoryMoment) -> [LookPage.Row] {
         guard let e = entry(key), e.kind == "character", !e.look.isEmpty, e.line(LookFacts.prose) == nil else { return [] }
-        let animal = SheetSubject.firstSign(e.look) == .animal || SheetSubject.hasAnimalBody(e.look)
+        let animal = Self.isAnimal(e.look)
         let adult = !animal && isKnownAdult(e, now: now)
         let body = animal ? ["age", "height", "weight", "build", "skin"] : BodyFacts.keys.filter { adult || !BodyFacts.adultOnly.contains($0) }
         let others = LookFacts.keys.filter { !BodyFacts.keys.contains($0) && ($0 != "being" || e.line($0) != nil) }
@@ -133,11 +136,8 @@ extension GameSession {
     /// The player corrects one line of a look. Returns why it wasn't saved, or nil when it was.
     func setLine(_ line: String, to value: String, for key: String) -> String? {
         guard let old = visualGuide.entry(key) else { return "This can't be changed here." }
-        let failed = failedSheets.filter { $0.key == key && failedSheet(key, layer: $0.layer) != nil }
         if let problem = visualGuide.setLine(line, to: value, for: key, now: storyNow) { return problem }
         guard let e = visualGuide.entry(key), e != old else { return nil }
-        // Nothing a picture shows was said: a sheet that failed stays failed.
-        if e.pictureHash == old.pictureHash { for f in failed { noteFailedSheet(key, layer: f.layer) } }
         store.saveVisualGuide(visualGuide, for: story)
         // The chest is for their own sheet only, so the DM isn't told.
         if line != "chest", e.line(line)?.text != old.line(line)?.text {

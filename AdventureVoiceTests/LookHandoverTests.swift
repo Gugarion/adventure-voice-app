@@ -68,14 +68,21 @@ final class LookHandoverTests: XCTestCase {
     }
 
     func testAnOlderLookKeepsItsSheet() {
-        let layer = #","layers":[{"id":"later","label":"Later","type":"other","start":{"chapter":2},"lasts":"permanent","paint":"restated","text":"grey hair","sheet":"later.png"}]"#
-        let swapped = #","layers":[{"id":"later","label":"Later","type":"other","start":{"chapter":2},"lasts":"permanent","paint":"swap","sets":{"hair":"grey hair"},"sheet":"later.png"}]"#
+        let layer = #","layers":[{"id":"later","label":"Later","type":"other","start":{"chapter":2,"turn":0},"lasts":"permanent","paint":"restated","text":"grey hair","sheet":"later.png"}]"#
+        let swapped = #","layers":[{"id":"later","label":"Later","type":"other","start":{"chapter":2,"turn":0},"lasts":"permanent","paint":"swap","sets":{"hair":"grey hair"},"sheet":"later.png"}]"#
         XCTAssertNotNil(problem(old(layer), new()))
         XCTAssertNil(problem(old(layer), new(swapped)))
     }
 
+    func testAnApprovedPictureStaysApproved() {
+        func mark(_ hash: String) -> String { #","approved":[{"file":"a.png","lookHash":"\#(hash)","date":"2026-01-01T00:00:00Z"}]"# }
+        XCTAssertNil(problem(old(mark(oldHash)), new(mark(newHash))))
+        XCTAssertNotNil(problem(old(mark(oldHash)), new(mark(oldHash))), "for words it no longer has")
+        XCTAssertNotNil(problem(old(mark(oldHash)), new()))
+    }
+
     func testAChangeOverTimeMayNotGoMissing() {
-        let layer = #","layers":[{"id":"scar","label":"The duel","type":"other","start":{"chapter":2},"lasts":"permanent","paint":"swap","sets":{"marks":"a scar"}}]"#
+        let layer = #","layers":[{"id":"scar","label":"The duel","type":"other","start":{"chapter":2,"turn":0},"lasts":"permanent","paint":"swap","sets":{"marks":"a scar"}}]"#
         XCTAssertNotNil(problem(old(layer), new()))
         XCTAssertNil(problem(old(layer), new(layer)))
     }

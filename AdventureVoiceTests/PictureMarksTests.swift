@@ -24,6 +24,13 @@ final class PictureMarksTests: XCTestCase {
         return e
     }
 
+    /// The same as the app keeps it: a line per fact.
+    private func stored(_ key: String = "orla", _ look: String = "red coat", file: String, approved: Bool = false) -> VisualEntry {
+        var e = entry(key, look, file: file).saved()
+        if approved { PictureMarks.set(true, file, of: &e, lookHash: e.pictureHash, now: Date(timeIntervalSince1970: 1000)) }
+        return e
+    }
+
     private func plate(_ role: Plate.Role, _ file: String, _ look: String, label: String? = nil) -> Plate {
         Plate(id: PlateRules.newID(), role: role, file: file, lookHash: PlateRules.lookHash(look), label: label,
               engine: PlateRules.pcEngine, kept: Date(timeIntervalSince1970: 1))
@@ -170,7 +177,7 @@ final class PictureMarksTests: XCTestCase {
         m.id = id
         m.version = version
         let world = World(entries: [WorldEntry(id: "orla", kind: .person, name: "Orla", known: "A ferryman.", common: known)])
-        let o = try UniverseLibrary.open(UniverseLibrary.pack(m, world: world, guide: VisualGuide(entries: [entry("orla", look, file: picture, approved: approved)]),
+        let o = try UniverseLibrary.open(UniverseLibrary.pack(m, world: world, guide: VisualGuide(entries: [stored("orla", look, file: picture, approved: approved)]),
                                                               bible: "", art: [picture: Data([137, 80, 78, 71, byte])]))
         return try UniverseLibrary.install(o, store: store).universe
     }
@@ -236,7 +243,7 @@ final class PictureMarksTests: XCTestCase {
         let s = store.createStory(title: "Fen run", bible: "## Player character\nMira.", universe: u)
         store.saveWorld(World(entries: [WorldEntry(id: "grukk", kind: .person, name: "Grukk", known: "The gatekeeper.", common: true),
                                         WorldEntry(id: "wisp", kind: .person, name: "The Grey Wisp", known: "Nobody met it.")]), for: s)
-        store.saveVisualGuide(VisualGuide(entries: [entry("grukk", file: "sheet-g.png"), entry("wisp", file: "sheet-w.png")]), for: s)
+        store.saveVisualGuide(VisualGuide(entries: [stored("grukk", file: "sheet-g.png"), stored("wisp", file: "sheet-w.png")]), for: s)
         for f in ["sheet-g.png", "sheet-w.png"] { try? Data([137, 80, 78, 71, 7]).write(to: store.artDir(s).appendingPathComponent(f)) }
         return s
     }

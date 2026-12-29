@@ -67,7 +67,7 @@ final class UniverseErasTests: XCTestCase {
         XCTAssertEqual(flood.world.entry("mill")?.known, "A drowned mill.")
         XCTAssertEqual(flood.world.entry("ford")?.status, .retired)
         XCTAssertNil(flood.world.entry("wall"), "a later era's change")
-        XCTAssertEqual(flood.looks.entry("orla")?.look, "oilskin coat")
+        XCTAssertEqual(flood.looks.entry("orla")?.look, "Oilskin coat.")
         XCTAssertNil(flood.looks.entry("bram"))
 
         let rebuilding = try XCTUnwrap(store.universeCanon(u, era: "rebuilding"))
@@ -75,7 +75,7 @@ final class UniverseErasTests: XCTestCase {
         XCTAssertEqual(rebuilding.world.entry("mill")?.status, .gone, "what the era before changed stays changed")
         XCTAssertEqual(rebuilding.world.entry("ford")?.status, .retired)
         XCTAssertEqual(rebuilding.world.entry("wall")?.firstChapter, 1)
-        XCTAssertEqual(rebuilding.looks.entry("orla")?.look, "grey cloak")
+        XCTAssertEqual(rebuilding.looks.entry("orla")?.look, "Grey cloak.")
         XCTAssertNil(rebuilding.looks.entry("bram"))
         XCTAssertEqual(rebuilding.looks.style, "Ink and wash")
 
@@ -231,7 +231,7 @@ final class UniverseErasTests: XCTestCase {
         XCTAssertEqual(p.era, "rebuilding")
         XCTAssertEqual(p.plantedArt, ["orla-grey.png"])
         XCTAssertEqual(store.world(for: s).entry("mill")?.known, "A new stone mill.")
-        XCTAssertEqual(store.visualGuide(for: s).entry("orla")?.look, "grey cloak")
+        XCTAssertEqual(store.visualGuide(for: s).entry("orla")?.look, "Grey cloak.")
         XCTAssertEqual(store.baseCanon(for: s)?.world, store.world(for: s))
 
         let first = store.createStory(title: "Another run", bible: "", universe: u)
@@ -291,7 +291,7 @@ final class UniverseErasTests: XCTestCase {
         XCTAssertEqual(world.entries.map(\.id), ["mill", "wall"], "the era's changes are part of the world; what it retired is gone")
         XCTAssertEqual(world.entry("mill")?.known, "A new stone mill.")
         XCTAssertEqual(world.entry("mill")?.status, .gone)
-        XCTAssertEqual(store.visualGuide(for: again).entry("orla")?.look, "grey cloak")
+        XCTAssertEqual(store.visualGuide(for: again).entry("orla")?.look, "Grey cloak.")
         XCTAssertNil(store.visualGuide(for: again).entry("bram"))
     }
 }

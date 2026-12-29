@@ -66,8 +66,8 @@ extension StoryStore {
     }
 }
 
-/// One entry of the lore glossary that stories kept before the world record: read only to move an older story,
-/// an older restore point or an older backup over to the world (WorldRules.migrate).
+/// One entry of the lore glossary that stories kept before the world record: read only to move an older story
+/// or an older backup over to the world (WorldRules.migrate).
 struct LoreEntry: Codable, Identifiable, Hashable {
     var id = UUID()
     var term: String

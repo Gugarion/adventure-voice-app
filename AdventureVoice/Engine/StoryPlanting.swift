@@ -372,7 +372,7 @@ extension GameSession {
         // A look a step back would bring back keeps its pictures.
         let kept = store.rewindEntries(for: story).compactMap { store.restorePoint($0.id, for: story)?.point }
         var inUse = CanonRules.artFiles(canon).union(illustrations.map(\.file))
-        for p in kept { inUse.formUnion(CanonRules.artFiles(CanonRules.Canon(world: p.worldToRestore ?? World(), looks: p.guide))) }
+        for p in kept { inUse.formUnion(CanonRules.artFiles(CanonRules.Canon(world: p.world ?? World(), looks: p.guide))) }
         let gone = CanonRules.sweep(planted: planting.plantedArt, inUse: inUse)
         guard !gone.isEmpty else { return }
         for name in gone { try? FileManager.default.removeItem(at: store.artDir(story).appendingPathComponent(name)) }
