@@ -155,6 +155,8 @@ final class PhonePictures: PicturesPort {
     var canMakeSheets: Bool { session?.canMakeSheets ?? false }
     var heldHere: Bool { session?.phoneHoldsPictures ?? false }
     func queueSheet(_ key: String) { session?.queueSheet(key) }
+    func repaintSheet(_ key: String) { session?.repaintSheet(key) }
+    var paintsPlates: Bool { session?.paintsPlates ?? false }
     func add(_ job: PendingArt) { session?.addArt(job) }
     func cancel(_ job: PendingArt) { session?.cancelArt(job) }
     func fixUsers(of designKey: String, was: String) { session?.fixUsers(of: designKey, was: was) }

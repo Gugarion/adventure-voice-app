@@ -804,13 +804,13 @@ extension GameSession {
         let figures = visualGuide.entries.filter { $0.kind == "character" || $0.kind == KindRules.kind }
         for key in figures.map(\.key) {
             guard let e = visualGuide.entry(key), !sheetsTried.contains(key), !sheetFailed(key) else { continue }
-            // On the PC a people gets its line-up when it has none painted from its look now, unless the host
-            // picked its picture (a "kind-" file). A creature's turnaround is its sheet: painted like one, when it
+            // On the PC a people gets its line-up when it has none, unless the host picked its picture (a "kind-"
+            // file); one painted from an earlier look waits for the host's yes (offerRepaint). A creature's turnaround is its sheet: painted like one, when it
             // has none (a line-up from when it was filed as a people isn't one) or its look changed (a sheet the
             // host already has is kept).
             if paintsPlates, e.kind == KindRules.kind, let role = PlateRules.autoRole(for: e, guide: visualGuide.entries, world: world) {
                 let wanted = role == .lineup
-                    ? PlateRules.usable(.lineup, of: e) == nil && !PictureMarks.guards(PlateRules.plate(.lineup, of: e)?.file, of: e)
+                    ? PlateRules.plate(.lineup, of: e) == nil
                         && !PictureMarks.guards(e.referenceImage, of: e) && !(e.referenceImage?.hasPrefix(Self.kindPicturePrefix) ?? false)
                     : PictureMarks.wantsTurnaround(e, stale: staleSheets.contains(key))
                 guard wanted else { continue }

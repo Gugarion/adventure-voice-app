@@ -123,7 +123,11 @@ private final class FakePictures: PicturesPort {
     var canMakeSheets = false
     var heldHere = false
     var added: [PendingArt] = []
-    func queueSheet(_ key: String) {}
+    var queued: [String] = []
+    func queueSheet(_ key: String) { queued.append(key) }
+    var repainted: [String] = []
+    func repaintSheet(_ key: String) { repainted.append(key) }
+    var paintsPlates = false
     func add(_ job: PendingArt) { added.append(job) }
     func cancel(_ job: PendingArt) {}
     func fixUsers(of designKey: String, was: String) {}
@@ -331,6 +335,82 @@ final class SessionPortsTests: XCTestCase {
         XCTAssertEqual(e.look, "Tall people")
         XCTAssertEqual(e.card?.varies["hair"], "black or red, silver")
         XCTAssertEqual(session.staleSheets, [])
+    }
+
+    /// Two orcs with a painted sheet, one with a photo, one without a picture, and a line-up painted from the look now.
+    private func sessionWithOrcs() -> GameSession {
+        let session = makeSession()
+        pictures.canMakeSheets = true
+        pictures.paintsPlates = true
+        func orc(_ key: String, _ image: String?, sheet: Bool) -> VisualEntry {
+            var e = VisualEntry(key: key, kind: "character", name: key.capitalized, referenceImage: image, sheet: sheet,
+                                traits: .init(["build": "broad"]))
+            e.species = "orcs"
+            return e
+        }
+        var orcs = VisualEntry(key: "orcs", kind: KindRules.kind, name: "Orcs", referenceImage: "lineup.png",
+                               traits: [LookTrait(key: LookFacts.prose, text: "Tall people with silver hair")],
+                               card: KindCard(mustShow: ["tusks"], varies: ["skin": "green or grey"]))
+        orcs.plates = [Plate(id: "p", role: .lineup, file: "lineup.png", lookHash: orcs.pictureHash, engine: PlateRules.pcEngine, kept: Date())]
+        session.visualGuide.entries = [orcs, orc("grash", "sheet-g.png", sheet: true), orc("urda", "sheet-u.png", sheet: true),
+                                       orc("mog", "photo.jpg", sheet: false), orc("new", nil, sheet: false)]
+        return session
+    }
+
+    func testAPeoplesNewMarksAskBeforePaintingAgain() throws {
+        let session = sessionWithOrcs()
+        session.setKindCard("orcs", source: "", mustShow: ["tusks"], varies: ["skin": "any colour"])
+        XCTAssertEqual(session.repaintOffers, [], "a range alone paints nobody")
+        session.setKindCard("orcs", source: "", mustShow: ["tusks", "long ears"], varies: [:])
+        XCTAssertEqual(pictures.queued, ["new"], "only the one who never had a sheet")
+        XCTAssertEqual(session.staleSheets, [])
+        let offer = try XCTUnwrap(session.repaintOffers.first)
+        XCTAssertEqual(offer.question, "Paint 2 reference sheets again?", "the line-up still fits the look")
+        XCTAssertEqual(pictures.repainted, [])
+        session.repaint(offer)
+        XCTAssertEqual(pictures.repainted, ["grash", "urda"])
+        XCTAssertEqual(session.visualGuide.entry("grash")?.referenceImage, "sheet-g.png", "the old sheet stays")
+        XCTAssertEqual(session.repaintOffers, [])
+        XCTAssertEqual(session.membersToRepaint(of: nil), ["grash", "urda"])
+    }
+
+    func testAPeoplesNewLookAsksForTheLineupTooAndKeepsTheOtherOffer() throws {
+        let session = sessionWithOrcs()
+        session.redrawOffer = RedrawOffer(key: nil, title: "The new art style", all: 3, from: 1, fromCount: 3)
+        session.reimagineLook(key: "orcs", to: "Short people with red hair")
+        XCTAssertEqual(pictures.queued, ["new"])
+        XCTAssertNotNil(session.redrawOffer)
+        let offer = try XCTUnwrap(session.repaintOffers.first)
+        XCTAssertEqual(offer.question, "Paint 2 reference sheets and the line-up again?")
+        XCTAssertEqual(offer.count, 3)
+        pictures.heldHere = true
+        session.repaint(offer)
+        XCTAssertEqual(pictures.repainted, [])
+        XCTAssertEqual(session.repaintOffers.count, 1, "it can still be answered")
+        pictures.heldHere = false
+        session.repaint(offer)
+        XCTAssertEqual(pictures.repainted, ["orcs", "grash", "urda"])
+    }
+
+    func testAnApprovedLineupIsNotOffered() {
+        let session = sessionWithOrcs()
+        session.visualGuide.entries[0].approved = [PictureMark(file: "lineup.png", lookHash: session.visualGuide.entries[0].pictureHash, date: Date())]
+        session.reimagineLook(key: "orcs", to: "Short people with red hair")
+        XCTAssertEqual(session.repaintOffers.first?.lineup, false)
+    }
+
+    func testTheStorytellersSettlingAsksToo() {
+        let session = sessionWithOrcs()
+        saveLooks(session, [["key": "grash", "traits": ["clothing": "a red cloak"]]])
+        XCTAssertEqual(session.repaintOffers, [], "a member's own look asks nothing of the people")
+        session.turnFromHost = true
+        saveLooks(session, [["key": "orcs", "player_asked": true,
+                             "settle": [["trait": "hair", "differs": true, "words": "silver", "range": "silver or black"]]]])
+        XCTAssertEqual(session.repaintOffers.map(\.title), ["Orcs now differ in hair."])
+        XCTAssertEqual(session.repaintOffers.first?.members, 2)
+        XCTAssertFalse(session.staleSheets.contains("urda"))
+        XCTAssertEqual(pictures.repainted, [])
+        XCTAssertEqual(pictures.queued, [])
     }
 
     /// A sheet that failed the picture check every time isn't painted again at the next start, until its look changes.

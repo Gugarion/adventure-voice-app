@@ -68,7 +68,8 @@ extension GameSession {
         store.saveVisualGuide(visualGuide, for: story)
     }
 
-    /// The host sets a people's card. Members' sheets are painted again with the new marks, and the DM is told.
+    /// The host sets a people's card. The DM is told, and the host is asked whether members' sheets are
+    /// painted again with the new marks.
     func setKindCard(_ key: String, source: String, mustShow: [String], varies: [String: String]) {
         guard let i = visualGuide.entries.firstIndex(where: { $0.key == key }) else { return }
         let src = source.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -77,7 +78,7 @@ extension GameSession {
         store.saveVisualGuide(visualGuide, for: story)
         let k = visualGuide.entries[i]
         addHostNote("The host set what makes a \(k.name): rules from \(src.isEmpty ? "not said" : src); every member shows \(mustShow.isEmpty ? "nothing listed" : mustShow.joined(separator: ", ")); members differ in \(varies.isEmpty ? "nothing listed" : varies.sorted { $0.key < $1.key }.map { "\($0.key) (\($0.value))" }.joined(separator: "; ")). It's saved and locked. Give every member their own pick of each varying trait with save_looks.")
-        if marksChanged { repaintMembers(of: key) }
+        if marksChanged { kindChanged(key) }
     }
 
     func deleteSheetFile(_ file: String?) {
@@ -94,7 +95,7 @@ extension GameSession {
         guard e.pictureHash != new.pictureHash else { return }
         if e.sheet == true { sheetsTried.remove(key); staleSheets.insert(key) }
         if e.kind == KindRules.kind, pictures.canMakeSheets, e.sheet == true { pictures.queueSheet(key) }
-        repaintMembers(of: key)
+        kindChanged(key)
         pictures.fixUsers(of: key, was: e.look)
         if offer { offerRedraw(key: key) }
     }

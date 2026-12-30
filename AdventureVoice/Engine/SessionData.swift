@@ -1,5 +1,21 @@
 import Foundation
 
+/// The host's choice after a people's shared look changed: paint its members' sheets again, or leave them.
+struct RepaintOffer: Identifiable, Equatable {
+    let id = UUID()
+    var key: String                     // the people
+    var title: String                   // "Orcs now differ in skin."
+    var members: Int                    // painted sheets, each painted anew as a draft to compare
+    var lineup: Bool                    // the people's line-up is painted again too
+    var count: Int { members + (lineup ? 1 : 0) }
+
+    /// What the card asks, without the time.
+    var question: String {
+        let sheets = members == 0 ? nil : "\(members) reference sheet\(members == 1 ? "" : "s")"
+        return "Paint \([sheets, lineup ? "the line-up" : nil].compactMap { $0 }.joined(separator: " and ")) again?"
+    }
+}
+
 /// The host's choice after a look or the art style changed: redraw the pictures that show it, all of them or
 /// from a chapter on, or leave them. Only the host's phone has a GameSession, so it's host-only; a player's
 /// change (a photo from their phone) brings the card up there.

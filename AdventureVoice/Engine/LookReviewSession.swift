@@ -78,7 +78,9 @@ extension GameSession {
         reviewUndo = nil
         let r = u.undone(visualGuide)
         guard !r.restored.isEmpty else { notice = "Those looks have changed since, so they stay as they are."; return }
+        let unanswered = Set(repaintOffers.map(\.key)).intersection(r.restored)
         replaceVisualGuide(r.guide, changedSheets: r.restored.filter { r.guide.entry($0)?.sheet == true })
+        repaintOffers.removeAll { unanswered.contains($0.key) }      // nothing was painted from the look that's gone
         addHostNote("The host undid the review's suggestions for: \(r.restored.compactMap { key in r.guide.entry(key)?.name ?? u.after.first { $0.key == key }?.name }.joined(separator: ", ")). Those looks are as they were before.")
         if r.skipped > 0 { notice = "\(r.skipped) look\(r.skipped == 1 ? " was" : "s were") changed since and stayed as now." }
     }

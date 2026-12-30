@@ -324,6 +324,7 @@ final class GameSession: ObservableObject {
     var sheetsTried: Set<String> = []          // drawn automatically once per session at most
     var staleSheets: Set<String> = []          // sheets of a look that has since changed
     @Published var paintingSheets: Set<String> = []
+    @Published var repaintOffers: [RepaintOffer] = []   // "Paint 3 reference sheets again?", one per people (KindSession.swift)
     @Published var redrawOffer: RedrawOffer?   // "N pictures show X. Redraw?" for the host (LookChanges.swift)
     @Published var sheetDrafts: [String: SheetDraft] = [:]   // new sheets the host compares before use (SheetFixes.swift)
     @Published var fixingSheets: Set<String> = []             // fixes the asking model is reading the sheet for
@@ -885,14 +886,21 @@ final class GameSession: ObservableObject {
         store.savePronunciations(pronunciations, for: story)
     }
 
-    /// A new visual guide from the DM. Sheets of looks that changed are drawn again.
+    /// A new visual guide from the DM or a review. Sheets of looks that changed are drawn again; for a people whose
+    /// shared look changed, the host is asked first.
     func replaceVisualGuide(_ guide: VisualGuide, changedSheets: [String]) {
         for key in changedSheets { sheetsTried.remove(key); staleSheets.insert(key) }
+        let before = visualGuide
         visualGuide = guide
         store.saveVisualGuide(guide, for: story)
         syncWorldDesigns()
         pictures.dropOrphanDrafts()
         pictures.makeMissingSheets()
+        for k in visualGuide.entries where k.kind == KindRules.kind {
+            guard let old = before.entry(k.key), old.look != k.look || (old.card?.mustShow ?? []) != (k.card?.mustShow ?? []) else { continue }
+            let known = old.card?.moved ?? []
+            offerRepaint(of: k.key, differs: Set((k.card?.moved ?? []).filter { !known.contains($0) }.map(\.trait)).sorted())
+        }
     }
 
     func clearDeclarations() { returnMoves("The round ended before this move went. Send it again if it still fits:") }

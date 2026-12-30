@@ -1114,13 +1114,34 @@ private struct JoinRequestBanner: View {
 }
 
 /// "12 pictures show Mira. Redraw all / from chapter 5 on / not now" after a look or the art style changed,
-/// then how many redraws are still on the way. The host's phone only.
+/// then how many redraws are still on the way. A people's sheets come first: scenes are painted from them.
+/// The host's phone only.
 private struct RedrawCard: View {
     @ObservedObject var session: GameSession
     @Environment(\.windows) private var windows
 
     var body: some View {
-        if let offer = session.redrawOffer {
+        if let offer = session.repaintOffers.first {
+            VStack(alignment: .leading, spacing: 8) {
+                Label("\(offer.title) \(offer.question)", systemImage: "person.2.crop.square.stack")
+                    .font(.callout)
+                Text("That takes \(session.painter) \(session.redrawEstimate(offer.count))."
+                     + (offer.members == 0 ? "" : " You compare each new sheet with the old one before it's used."))
+                    .font(.caption).foregroundStyle(.secondary)
+                ButtonRow {
+                    Button("Paint again") {
+                        if session.phoneHoldsPictures { return windows.explainHeld(.pictures) }
+                        session.repaint(offer)
+                    }
+                    .pill(prominent: true)
+                    Button("Not now") { session.repaintOffers.removeAll { $0.id == offer.id } }.pill()
+                }
+                .font(.callout)
+            }
+            .padding(.horizontal).padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .floatingCard()
+        } else if let offer = session.redrawOffer {
             VStack(alignment: .leading, spacing: 8) {
                 Label("\(offer.title): \(offer.all) picture\(offer.all == 1 ? " shows" : "s show") the old \(offer.key == nil ? "style" : "look").",
                       systemImage: "paintbrush.pointed")
