@@ -73,6 +73,26 @@ final class KindReadTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: url(s, LookFile.beforeMoves)), file)
     }
 
+    func testACopyThatFailedIsTriedAgainFromTheFileAsItWas() throws {
+        let s = try storyWithOldLooks()
+        let file = try Data(contentsOf: url(s, LookFile.story)), write = store.looksAside.write
+        let guide = store.visualGuide(for: s)
+        store.looksAside.write = { _, _ in throw DMError(message: "full") }
+        store.saveVisualGuide(guide, for: s)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url(s, LookFile.beforeMoves).path))
+        XCTAssertNotEqual(try Data(contentsOf: url(s, LookFile.story)), file)
+        store.looksAside.write = write
+        store.saveVisualGuide(guide, for: s)
+        XCTAssertEqual(try Data(contentsOf: url(s, LookFile.beforeMoves)), file)
+    }
+
+    func testAStoryIsLookedAtOncePerRun() throws {
+        let s = store.createStory(title: "Run", bible: "")
+        store.saveVisualGuide(old().settled(), for: s)
+        XCTAssertEqual(store.looksAside.done.count, 1)
+        XCTAssertTrue(store.looksAside.waiting.isEmpty)
+    }
+
     func testNoCopyWithoutARepair() throws {
         let s = store.createStory(title: "Run", bible: "")
         store.saveVisualGuide(old().settled(), for: s)

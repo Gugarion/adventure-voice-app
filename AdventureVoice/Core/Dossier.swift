@@ -156,11 +156,28 @@ struct KindCard: Codable, Hashable {
     /// `player` once the host has saved the card: the app never changes its words by itself then.
     var by: LookBy? = nil
 
+    /// Whether what every member shows was ever written: a list that emptied because its items vary was.
+    var hasMarks: Bool { !mustShow.isEmpty || (moved ?? []).contains { $0.from == .mustShow } }
+
+    /// The card with what the host typed, theirs from now on. Nil: nothing is left on it.
+    func setByHost(source: String?, mustShow: [String], varies: [String: String]) -> KindCard? {
+        var c = self
+        c.source = source
+        c.mustShow = mustShow
+        c.varies = varies
+        var said = c
+        said.moved = nil
+        said.by = nil
+        guard said != KindCard() else { return nil }
+        c.by = .player
+        return c
+    }
+
     /// Words that were shared and now vary, with what is needed to put them back.
     struct Moved: Codable, Hashable {
         /// The key in `varies`.
         var trait: String
-        /// What every member had ("long curled horns", "slender body").
+        /// What every member had, only the words taken out and their part ("curled horns", "slender body").
         var was: String
         /// The words that were taken out, and what they speak of.
         var words: [String]
@@ -358,10 +375,10 @@ enum DossierRules {
         guard let card, let moved = card.moved?.filter({ from == nil || $0.from == from }) else { return [] }
         let said = own.filter { $0.by != .app }
         let lacking = moved.filter { m in
-            KindSplit.holds(m, look: look, card: card) && !said.contains { KindSplit.says($0, trait: m.trait, range: card.varies[m.trait] ?? "") }
+            KindSplit.holds(m, look: look, card: card) && !said.contains { KindSplit.says($0, trait: m.trait, range: card.varies[m.trait] ?? "", of: m.aspect) }
         }
         var out: [String] = []
-        // "long curled horns" says "curled horns" too.
+        // "deep red hair" says "red hair" too.
         for m in lacking where !out.contains(where: { $0.lowercased().hasSuffix(m.was.lowercased()) }) { out.append(m.was) }
         return out
     }

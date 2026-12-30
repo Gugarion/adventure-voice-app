@@ -504,6 +504,40 @@ final class SessionPortsTests: XCTestCase {
         XCTAssertEqual(session.world.entry("marsh-folk")?.kind, .creature, "no other kind can change")
     }
 
+    /// What the app takes out of a people's look by itself makes no new sheet, of the people or of a member.
+    func testAFailedSheetStillCountsAfterAPeoplesWordsMoved() throws {
+        let session = makeSession()
+        var people = VisualEntry(key: "sillari", kind: KindRules.kind, name: "Sillari",
+                                 traits: [LookTrait(key: LookFacts.prose, text: "Tall people with long black hair")])
+        people.card = KindCard(varies: ["hair": "long or short, black or red"])
+        var ana = VisualEntry(key: "ana", kind: "character", name: "Ana", traits: [LookTrait(key: LookFacts.prose, text: "Green eyes")])
+        ana.species = "sillari"
+        session.visualGuide.entries = [people, ana]
+        for key in ["sillari", "ana"] { session.noteFailedSheet(key, layer: nil) }
+        session.artJobs = [PendingArt(key: "ana", look: ana.look)]
+        var job = session.notePaintedFrom(session.artJobs[0])
+        job.repaints = 1
+        session.artJobs = [job]
+
+        session.visualGuide = session.visualGuide.settled()
+        XCTAssertEqual(session.visualGuide.entry("sillari")?.look, "Tall people")
+        XCTAssertNotEqual(session.sheetMark("ana", layer: nil), job.paintedFrom)
+        for key in ["sillari", "ana"] { XCTAssertNotNil(session.failedSheet(key), key) }
+        var twin = job
+        twin.id = UUID()
+        session.artJobs = [job, twin]
+        XCTAssertEqual(session.sheetFate(job, writing: false, uneven: true, mended: false), .drop, "the other paints the same")
+        session.artJobs = [job]
+        if case .again(let new) = session.sheetFate(job, writing: false, uneven: true, mended: false) { XCTAssertNotNil(new.repaints) }
+        let noted = session.notePaintedFrom(job)
+        XCTAssertEqual(noted.repaints, 1, "its tries go on")
+        XCTAssertEqual(noted.tag, job.tag)
+        XCTAssertEqual(noted.paintedFrom, session.sheetMark("ana", layer: nil))
+
+        session.visualGuide.entries[0].write([LookTrait(key: LookFacts.prose, text: "Small people")], clock: nil)
+        XCTAssertNil(session.failedSheet("ana"), "another look")
+    }
+
     /// A failed sheet nobody needs any more is let go without a word.
     func testAFailedSheetNobodyNeedsIsLetGo() {
         let session = makeSession()

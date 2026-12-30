@@ -50,8 +50,8 @@ final class KindSettleTests: XCTestCase {
         XCTAssertEqual(e.settle(), [])
         XCTAssertEqual(e.look, "Tall people with horns")
         XCTAssertEqual(e.card?.mustShow, ["tall"])
-        XCTAssertEqual(Set((e.card?.moved ?? []).map(\.was)), ["long curled horns", "curled horns", "slender body"])
-        XCTAssertEqual(DossierRules.onceShared(e.card, look: e.look, own: []).sorted(), ["long curled horns", "slender body"])
+        XCTAssertEqual(Set((e.card?.moved ?? []).map(\.was)), ["long horns", "curled horns", "slender body"])
+        XCTAssertEqual(DossierRules.onceShared(e.card, look: e.look, own: []).sorted(), ["curled horns", "long horns", "slender body"])
         let once = e
         e.settle()
         XCTAssertEqual(e, once)
@@ -182,6 +182,76 @@ final class KindSettleTests: XCTestCase {
         XCTAssertFalse(says("build", "lean", "size"))
         XCTAssertFalse(says("marks", "thorns on a sleeve", "horn shape"))
         XCTAssertFalse(says("skin", "", "skin"))
+
+        XCTAssertFalse(says("hair", "black", "hair length"), "a colour is no length")
+        XCTAssertTrue(says("hair", "black and cropped", "hair length"))
+        XCTAssertTrue(says("hair", "shaved", "hair length"), "no word known here, so it may well be one")
+        XCTAssertTrue(says("hair", "black", "hair", "black or red; long or short"))
+        func length(_ text: String) -> Bool {
+            KindSplit.says(LookTrait(key: "hair", text: text), trait: "hair", range: "black or red; long or short", of: .length)
+        }
+        XCTAssertFalse(length("black"))
+        XCTAssertTrue(length("short"))
+    }
+
+    func testAMemberIsToldOnlyWhatTheyDontSay() {
+        var e = people("Tall people with long black hair", ["hair": "long or short, black or red"])
+        e.settle()
+        func shared(_ own: String) -> [String] {
+            DossierRules.onceShared(e.card, look: e.look, own: [LookTrait(key: "hair", text: own)])
+        }
+        XCTAssertEqual(shared("short"), ["black hair"])
+        XCTAssertEqual(shared("red"), ["long hair"])
+        XCTAssertEqual(shared("short, red"), [])
+    }
+
+    func testPuttingBackInAnyOrderSharesOnlyThatWord() throws {
+        var e = people("Tall people with long black hair", ["hair": "long or short, black or red"])
+        e.settle()
+        let first = try XCTUnwrap(e.card?.moved?.first), last = try XCTUnwrap(e.card?.moved?.last)
+        XCTAssertEqual(Set([first.was, last.was]), ["long hair", "black hair"])
+        e.putBack(first)
+        XCTAssertEqual(e.card?.mustShow, [first.was])
+    }
+
+    func testTheHostsCardIsTheirs() throws {
+        let c = try XCTUnwrap(KindCard().setByHost(source: nil, mustShow: ["silver hair"], varies: ["hair": "silver or black"]))
+        XCTAssertEqual(c.by, .player)
+        var e = people("Tall people", [:])
+        e.card = c
+        e.settle()
+        XCTAssertEqual(e.card, c)
+        XCTAssertNil(c.setByHost(source: nil, mustShow: [], varies: [:]), "cleared")
+        var moved = KindCard()
+        moved.moved = [.init(trait: "skin", was: "olive skin", words: ["olive"], aspect: .colour, from: .mustShow, full: "olive skin")]
+        XCTAssertNil(moved.setByHost(source: nil, mustShow: [], varies: [:]), "cleared")
+        moved.lifespan = "80 years"
+        XCTAssertNotNil(moved.setByHost(source: nil, mustShow: [], varies: [:]), "the rest of it stays")
+    }
+
+    func testAListEmptiedByAMoveIsStillWritten() throws {
+        var e = people("Tall people", must: ["silver hair"], ["hair": "silver or black"])
+        e.settle()
+        XCTAssertEqual(e.card?.mustShow, [])
+        let sent = LookTools.card(["must_show": ["blue hair"]], old: e.card)
+        XCTAssertTrue(sent.locked)
+        XCTAssertEqual(sent.card?.mustShow, [])
+        let gaps = LookUpkeep.gaps(guide: VisualGuide(entries: [e]), now: StoryMoment(chapter: 1))
+        XCTAssertFalse(gaps.contains { $0.message.contains("must_show") })
+    }
+
+    func testWordsFromBeforeTheMovesAreStillTheLook() {
+        let old = people("Tall people with long black hair", ["hair": "long or short, black or red"])
+        var e = old
+        e.settle()
+        XCTAssertEqual(e.beforeMoves.count, 2)
+        XCTAssertEqual(e.beforeMoves.last?.look, old.look)
+        XCTAssertNotEqual(e.look, old.look)
+        XCTAssertTrue(e.isLook(old.look))
+        XCTAssertTrue(e.isLook(e.look))
+        XCTAssertFalse(e.isLook("Small people"))
+        e.write([LookTrait(key: LookFacts.prose, text: "Small people")], clock: nil)
+        XCTAssertFalse(e.isLook(old.look), "somebody wrote another look")
     }
 
     func testALineupKeepsWhatWasSharedButNotAgainstItsOwnShapes() throws {

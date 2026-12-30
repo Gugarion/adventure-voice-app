@@ -38,13 +38,29 @@ extension GameSession {
         paintedFrom(key, layer: layer).map { FailedSheet.mark(look: $0.look, style: visualGuide.style) + "|" + ($0.picture ?? "") }
     }
 
+    /// Whether a mark is of what the sheet would be painted from now, or would have been before the app took what
+    /// varies out of the people's look: that alone makes no new sheet.
+    private func isMark(_ mark: String, of key: String, layer: String?) -> Bool {
+        guides(for: key).contains { g in
+            paintedFrom(key, layer: layer, in: g).map { FailedSheet.mark(look: $0.look, style: g.style) + "|" + ($0.picture ?? "") } == mark
+        }
+    }
+
+    /// The looks of now, then those with this entry's people as it was before each move.
+    private func guides(for key: String) -> [VisualGuide] {
+        let now = visualGuide
+        guard let people = now.entry(key).flatMap({ $0.kind == KindRules.kind ? $0 : now.kind(of: $0) }),
+              let i = now.entries.firstIndex(where: { $0.key == people.key }) else { return [now] }
+        return [now] + people.beforeMoves.map { var g = now; g.entries[i] = $0; return g }
+    }
+
     /// Notes on a sheet's job what it's painted from, right before its words are made. If that changed since its last
     /// try, it's a new sheet: its tries start over, under a new tag, so a picture of the old words the PC still
     /// finishes isn't taken for it.
     func notePaintedFrom(_ job: PendingArt) -> PendingArt {
         guard let key = job.key, job.fix == nil, job.draft != true, job.plate == nil || job.plate == .turnaround,
               let i = artJobs.firstIndex(where: { $0.id == job.id }), let now = sheetMark(key, layer: job.layer) else { return job }
-        if let before = artJobs[i].paintedFrom, before != now {
+        if let before = artJobs[i].paintedFrom, !isMark(before, of: key, layer: job.layer) {
             artJobs[i].repaints = nil
             artJobs[i].tag = PendingArt().tag
         }
@@ -68,8 +84,8 @@ extension GameSession {
         let outcome = PictureCheckRules.outcome(writing: writing, uneven: uneven, faulty: faulty, done: job.repaints ?? 0,
                                                 plate: plate, person: showsAPerson(job), mended: mended)
         if outcome == .keep { return .keep }
-        guard outcome != .drop, let key = job.key, let now = sheetMark(key, layer: job.layer), !hasTwin(job, now: now) else { return .drop }
-        if let before = job.paintedFrom, before != now {
+        guard outcome != .drop, let key = job.key, sheetMark(key, layer: job.layer) != nil, !hasTwin(job, key: key) else { return .drop }
+        if let before = job.paintedFrom, !isMark(before, of: key, layer: job.layer) {
             var new = job.again()
             new.repaints = nil
             new.paintedFrom = nil
@@ -98,11 +114,11 @@ extension GameSession {
     }
 
     /// Whether another job paints the same picture from the words of now, or hasn't started yet and will.
-    private func hasTwin(_ job: PendingArt, now: String) -> Bool {
+    private func hasTwin(_ job: PendingArt, key: String) -> Bool {
         artJobs.contains {
             $0.id != job.id && $0.key == job.key && $0.layer == job.layer && $0.plate == job.plate && $0.viewLabel == job.viewLabel
                 && $0.fromPicture == job.fromPicture && $0.fix == nil && $0.draft != true
-                && ($0.paintedFrom == nil || $0.paintedFrom == now)
+                && ($0.paintedFrom.map { isMark($0, of: key, layer: job.layer) } ?? true)
         }
     }
 
@@ -118,17 +134,19 @@ extension GameSession {
     }
 
     private func stillHolds(_ f: FailedSheet) -> Bool {
-        guard let now = paintedFrom(f.key, layer: f.layer) else { return false }
-        return f.holds(look: now.look, style: visualGuide.style, picture: now.picture)
+        guides(for: f.key).contains { g in
+            paintedFrom(f.key, layer: f.layer, in: g).map { f.holds(look: $0.look, style: g.style, picture: $0.picture) } ?? false
+        }
     }
 
     /// The words a sheet is painted from now and the picture in use. A change's sheet is edited from the look's own
     /// sheet, so both pictures count for it. What the app fills in for a body is no other look (fromPhoto leaves it out).
-    private func paintedFrom(_ key: String, layer id: String?) -> (look: String, picture: String?)? {
-        guard let e = visualGuide.entry(key) else { return nil }
-        guard let id else { return (visualGuide.pictureLook(e, world: world, fromPhoto: true), e.referenceImage) }
+    private func paintedFrom(_ key: String, layer id: String?, in other: VisualGuide? = nil) -> (look: String, picture: String?)? {
+        let guide = other ?? visualGuide
+        guard let e = guide.entry(key) else { return nil }
+        guard let id else { return (guide.pictureLook(e, world: world, fromPhoto: true), e.referenceImage) }
         guard let l = e.layers?.first(where: { $0.id == id }) else { return nil }
-        return (visualGuide.pictureLook(e, at: l.start, world: world, fromPhoto: true),
+        return (guide.pictureLook(e, at: l.start, world: world, fromPhoto: true),
                 [e.referenceImage, l.sheet].map { $0 ?? "" }.joined(separator: "|"))
     }
 }

@@ -281,6 +281,7 @@ final class StoryStore {
     }
 
     private var onlyLooks = false
+    let looksAside = LooksAside()
 
     // MARK: Save format and problems
 

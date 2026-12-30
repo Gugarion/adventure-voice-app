@@ -46,7 +46,7 @@ enum LookTools {
         var locked = false
         if let s = e["source"]?.stringValue?.trimmingCharacters(in: .whitespaces), !s.isEmpty, c.source == nil { c.source = s }
         if let m = strings(e["must_show"]), !m.isEmpty {
-            if c.mustShow.isEmpty { c.mustShow = m } else if c.mustShow != m { locked = true }
+            if !c.hasMarks { c.mustShow = m } else if c.mustShow != m { locked = true }
         }
         if let v = sets(e["varies"]) {
             if c.varies.isEmpty { c.varies = v } else if c.varies != v { locked = true }

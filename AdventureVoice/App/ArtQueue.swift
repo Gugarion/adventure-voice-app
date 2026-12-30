@@ -762,7 +762,7 @@ extension GameSession {
         var plates = visualGuide.entries[i].plates ?? []
         let engine = phoneSettings.backend is PhonePainter ? PlateRules.phoneEngine : PlateRules.pcEngine
         // Painted from the look it still has, or from one that changed meanwhile.
-        let lookHash = visualGuide.entries[i].look == look ? visualGuide.entries[i].pictureHash : PlateRules.lookHash(look)
+        let lookHash = visualGuide.entries[i].isLook(look) ? visualGuide.entries[i].pictureHash : PlateRules.lookHash(look)
         if role == .view {
             // A place keeps several views; a new one waits for the host to keep it (PlaceViews.swift).
             plates.append(Plate(id: id, role: .view, file: file, lookHash: lookHash, label: label,
@@ -783,7 +783,7 @@ extension GameSession {
             if let old, old.hasPrefix("sheet-") { try? FileManager.default.removeItem(at: store.imageURL(old, story: story)) }
             visualGuide.entries[i].referenceImage = file
             visualGuide.entries[i].sheet = role == .turnaround
-            if visualGuide.entries[i].look == look { staleSheets.remove(key) }
+            if visualGuide.entries[i].isLook(look) { staleSheets.remove(key) }
         }
         store.saveVisualGuide(visualGuide, for: story)
         if role == .turnaround { repaintChanges(of: key) }
@@ -864,7 +864,7 @@ extension GameSession {
         }
         visualGuide.entries[i].referenceImage = file
         visualGuide.entries[i].sheet = true
-        if visualGuide.entries[i].look == look { staleSheets.remove(key) }
+        if visualGuide.entries[i].isLook(look) { staleSheets.remove(key) }
         store.saveVisualGuide(visualGuide, for: story)
         repaintChanges(of: key)
     }

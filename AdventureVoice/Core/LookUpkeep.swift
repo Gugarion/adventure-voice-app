@@ -17,7 +17,7 @@ enum LookUpkeep {
             if card?.source == nil {
                 out.append(Gap(key: k.key, message: "\(k.name) (\(k.key)) has no `source`: which established universe or tradition its rules follow, or 'new'. Ask whoever decides if the story hasn't made it clear; never assume."))
             }
-            if (card?.mustShow ?? []).isEmpty {
+            if card?.hasMarks != true {
                 out.append(Gap(key: k.key, message: "\(k.name) has no `must_show`: the traits every member shows in every picture."))
             }
             if (card?.varies ?? [:]).isEmpty {

@@ -340,6 +340,23 @@ struct VisualEntry: Codable, Identifiable, Hashable {
         return open
     }
 
+    /// This people with its look as it was before the app took words out, one step back at a time, newest first. Empty
+    /// when nothing was taken out of the look, or somebody has changed the look since.
+    var beforeMoves: [VisualEntry] {
+        var out: [VisualEntry] = [], e = self
+        for (i, m) in (card?.moved ?? []).enumerated().reversed() where m.from == .look {
+            guard let l = e.line(LookFacts.prose), l.text == m.left else { break }
+            e.put(LookTrait(key: LookFacts.prose, text: m.full, by: l.by))
+            e.card?.moved?.remove(at: i)
+            out.append(e)
+        }
+        return out
+    }
+
+    /// Whether a picture painted from these words shows this look: they are the look, or were before the app took out
+    /// what varies.
+    func isLook(_ words: String) -> Bool { look == words || beforeMoves.contains { $0.look == words } }
+
     private func overlaps(_ c: KindCard) -> [KindSplit.Overlap] {
         KindSplit.overlaps(look: line(LookFacts.prose)?.text ?? "", card: c)
     }
@@ -682,14 +699,38 @@ extension VisualGuide {
     }
 }
 
+/// Which stories' looks were looked at for `keepLooksBeforeMoves` in this run, and the copies still to be written.
+final class LooksAside {
+    let lock = NSLock()
+    var done: Set<String> = []
+    var waiting: [String: Data] = [:]
+    var write: (Data, URL) throws -> Void = { try $0.write(to: $1, options: .atomic) }
+}
+
 extension StoryStore {
     /// Before the first save that carries moved words: the file as it is goes aside, once. Nothing deletes or
-    /// replaces that copy.
+    /// replaces that copy. Looked at once per story and run; a copy that couldn't be written is tried again at every
+    /// save, from the file as it was.
     func keepLooksBeforeMoves(_ new: VisualGuide, for s: StoryMeta) {
         let file = dir(s).appendingPathComponent(LookFile.story), aside = dir(s).appendingPathComponent(LookFile.beforeMoves)
-        guard new.entries.contains(where: { $0.card?.moved != nil }), !FileManager.default.fileExists(atPath: aside.path),
-              let old = load(VisualGuide.self, file), old.settled() != old else { return }
-        do { try FileManager.default.copyItem(at: file, to: aside) } catch {
+        guard new.entries.contains(where: { $0.card?.moved != nil }) else { return }
+        looksAside.lock.lock()
+        defer { looksAside.lock.unlock() }
+        guard !looksAside.done.contains(aside.path) else { return }
+        var data = looksAside.waiting[aside.path]
+        if FileManager.default.fileExists(atPath: aside.path) {
+            data = nil
+        } else if data == nil, FileManager.default.fileExists(atPath: file.path) {
+            // A file that can't be read now is looked at again at the next save.
+            guard let now = try? Data(contentsOf: file), let old = load(VisualGuide.self, file) else { return }
+            if old.settled() != old { data = now }
+        }
+        do {
+            if let data { try looksAside.write(data, aside) }
+            looksAside.done.insert(aside.path)
+            looksAside.waiting[aside.path] = nil
+        } catch {
+            looksAside.waiting[aside.path] = data
             report("Couldn't keep a copy of the story's looks: \(error.localizedDescription)")
         }
     }

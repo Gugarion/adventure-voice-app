@@ -22,8 +22,9 @@ enum KindSplit {
         /// Every word is already in the varying range, so taking it out of the shared text loses nothing.
         var isCovered: Bool
 
-        /// What every member had, said on its own ("silver hair", "slender body").
-        var was: String { aspect == .build || aspect == .size ? words.joined(separator: " ") + " body" : phrase }
+        /// What every member had of this aspect, said on its own ("silver hair", "slender body"). Of "long black hair"
+        /// it's "long hair" or "black hair", so a member with their own length isn't told another.
+        var was: String { (words + [aspect == .build || aspect == .size ? "body" : part]).joined(separator: " ") }
     }
 
     /// Where the shared look or a must-show item fixes what `varies` leaves open. In reading order, traits by name.
@@ -74,16 +75,20 @@ enum KindSplit {
         return "Do all \(kindName) have \(article)\(words) \(o.part), or does it differ from one to the next?"
     }
 
-    /// Whether a member's line says how theirs is: it is the trait's own line, or it says of that part something the
-    /// range leaves open ("straight horns" for their shape, but not for their colour).
-    static func says(_ line: LookTrait, trait: String, range: String) -> Bool {
+    /// Whether a member's line says how theirs is: it is a line about that part, or it says of that part something the
+    /// range leaves open ("straight horns" for their shape, but not for their colour). A line about the part that speaks
+    /// only of something else is no answer ("hair: black" for its length); one without a word known here ("hair: shaved")
+    /// is. `aspect`: only this one of what varies.
+    static func says(_ line: LookTrait, trait: String, range: String, of aspect: Aspect? = nil) -> Bool {
         let key = line.key.lowercased(), t = tokens(line.text)
         guard !t.isEmpty else { return false }
-        guard key != trait.lowercased() else { return true }
-        guard let subject = Subject(trait: trait) else { return false }
-        if subject.part.isEmpty { return (key == "build" || key == "height") && names[key] == subject.named }
-        if [singular(key)] == subject.part { return true }
-        let varying = subject.varying(range)
+        guard let subject = Subject(trait: trait) else { return key == trait.lowercased() }
+        if subject.part.isEmpty { return key == trait.lowercased() || (key == "build" || key == "height") && names[key] == subject.named }
+        let varying = aspect.map { [$0] } ?? subject.varying(range)
+        if key == trait.lowercased() || [singular(key)] == subject.part {
+            let spoken = aspects(in: line.text)
+            return spoken.isEmpty || varying.isEmpty || !spoken.isDisjoint(with: varying)
+        }
         return clauses(t).contains { c in
             subject.spots(in: t, clause: c).contains { spot in
                 (chainStart(t, before: spot.lowerBound, clause: c)..<spot.lowerBound).contains { !aspects(of: t[$0].lower).isDisjoint(with: varying) }
