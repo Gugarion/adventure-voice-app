@@ -70,6 +70,29 @@ final class KindCardChoicesTests: XCTestCase {
         }
     }
 
+    func testEveryPlaceGoesBackAtOnce() throws {
+        for must in ["silver hair", "white hair"] {
+            let e = people("Tall people with silver hair", must: ["tusks", must], ["hair": "black or red"])
+            var back = try XCTUnwrap(e.cardConflicts.first?.differ)
+            XCTAssertEqual(back.card?.mustShow, ["tusks"])
+            XCTAssertNotEqual(back.card?.varies, e.card?.varies, "the words joined the range")
+            let row = try XCTUnwrap(back.cardMoves.first)
+            XCTAssertEqual(back.cardMoves.count, 1)
+            XCTAssertEqual(Set(back.wordsMoved(row).components(separatedBy: ", ")), ["silver hair", must])
+            back.putBackAll(row)
+            XCTAssertEqual(back.look, e.look)
+            XCTAssertEqual(back.card, e.card, "the marks, the range as typed, and nothing left to put back")
+        }
+    }
+
+    func testARangeTypedSinceStaysWhenWordsGoBack() throws {
+        var e = try XCTUnwrap(people("Tall people with silver hair", ["hair": "black or red"]).cardConflicts.first?.differ)
+        e.card?.varies = ["hair": "black, silver or green"]
+        e.putBackAll(try XCTUnwrap(e.cardMoves.first))
+        XCTAssertEqual(e.look, "Tall people with silver hair")
+        XCTAssertEqual(e.card?.varies, ["hair": "black, silver or green"])
+    }
+
     func testWhatHasChangedSinceIsNotOffered() throws {
         let c = try XCTUnwrap(people("Tall people with silver hair", ["hair": "black or silver"]).cardConflicts.first)
         var same = try XCTUnwrap(c.same), differ = try XCTUnwrap(c.differ)

@@ -62,8 +62,10 @@ enum LookUpkeep {
     static func sharedVariety(guide: VisualGuide) -> [Gap] {
         guide.entries.filter { $0.kind == KindRules.kind }.compactMap { k in
             let words = Set(k.look.lowercased().split { !$0.isLetter }.map(String.init))
-            // One that contradicts its range is the player's to settle (`unsettled`): no rewrite may decide it.
-            let open = Set(k.openOverlaps.map { $0.trait.lowercased() })
+            // One that contradicts its range is the player's to settle (`unsettled`, or the buttons on a card they
+            // saved): no rewrite may decide it.
+            let clashes = k.card?.by == .player ? k.cardConflicts.map(\.trait) : k.openOverlaps.map(\.trait)
+            let open = Set(clashes.map { $0.lowercased() })
             let named = DossierRules.varyingKeys(k.card).filter { key in
                 guard !open.contains(key.lowercased()) else { return false }
                 let one = key.hasSuffix("s") ? String(key.dropLast()) : key

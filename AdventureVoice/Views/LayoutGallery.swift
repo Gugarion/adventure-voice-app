@@ -880,8 +880,6 @@ struct LayoutGallery: View {
         now: ["Chapter 3, at the Salt Gate, at low tide, with the guards changing watch."],
         threads: ["Who cut the portcullis chain?", "What does Lord Bram really want from the knight's family?"])
 
-    /// A made-up story with a character, a shared design he shows, a place, and who and what they're tied to. Kept in
-    /// memory, all but its one picture file; the story's id is fixed, so that has one folder.
     /// Skin can be settled either way, hair only as "They differ", and the eyes were shared until the app moved them.
     private static let sillari: VisualEntry = {
         var e = VisualEntry(key: "sillari", kind: KindRules.kind, name: "Sillari", look: "Tall people with grey-green skin and long pointed ears")
@@ -897,6 +895,8 @@ struct LayoutGallery: View {
         return s
     }()
 
+    /// A made-up story with a character, a shared design he shows, a place, and who and what they're tied to. Kept in
+    /// memory, all but its one picture file; the story's id is fixed, so that has one folder.
     @MainActor fileprivate static let session: GameSession = {
         let s = GameSession(story: StoryMeta(id: UUID(uuidString: "5A3B1E60-0000-4000-8000-000000000001") ?? UUID(), title: "Sample story"),
                             settings: AppSettings())

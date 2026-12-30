@@ -422,7 +422,8 @@ struct VisualEntry: Codable, Identifiable, Hashable {
         for place in places.reversed() {
             // Each move makes a text shorter, so this ends.
             while let o = e.overlaps(c).first(where: { $0.place == place && $0.trait == trait && KindSplit.has(s.words, $0) }) {
-                guard let m = e.move(o, c, byHost: true) else { return no("Nothing would be left of the look without \"\(said)\".") }
+                guard var m = e.move(o, c, byHost: true) else { return no("Nothing would be left of the look without \"\(said)\".") }
+                if let had = old.varies[trait], had != c.varies[trait] { (m.moved.rangeBefore, m.moved.rangeAfter) = (had, c.varies[trait]) }
                 e.take(m, &c)
                 if m.moved.left == nil { break }
             }
@@ -503,6 +504,7 @@ struct VisualEntry: Codable, Identifiable, Hashable {
         c.moved?.remove(at: i)
         if c.moved?.isEmpty == true { c.moved = nil }
         c.by = .player
+        if let had = m.rangeBefore, c.varies[m.trait] == m.rangeAfter { c.varies[m.trait] = had }
         let hash = pictureHash
         if m.from == .varies {
             c.varies[m.trait] = m.full

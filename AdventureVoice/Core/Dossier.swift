@@ -194,6 +194,9 @@ struct KindCard: Codable, Hashable {
         /// The whole look or must-show item before, and after (nil: the item went whole).
         var full: String
         var left: String? = nil
+        /// The range before the words were added to it, and with them (nil: it had them already).
+        var rangeBefore: String? = nil
+        var rangeAfter: String? = nil
 
         /// `varies` is the other way round: a range that lost what every member has. `full` and `left` are the ranges.
         enum Source: String, Codable { case look, mustShow, varies }

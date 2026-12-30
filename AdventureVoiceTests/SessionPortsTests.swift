@@ -382,6 +382,16 @@ final class SessionPortsTests: XCTestCase {
         XCTAssertEqual(session.repaintOffers.map(\.key), ["orcs"], "asked, not painted")
         XCTAssertEqual(pictures.repainted, [])
         XCTAssertEqual(session.staleSheets, [])
+
+        session.putBackKindWords("orcs", try XCTUnwrap(orcs().cardMoves.first))
+        XCTAssertEqual(try orcs().look, "Tall people with silver hair")
+        XCTAssertEqual(session.repaintOffers, [], "the sheets show this look already")
+
+        session.settleKindCard("orcs", try XCTUnwrap(orcs().cardConflicts.first), differs: true)
+        let i = try XCTUnwrap(session.visualGuide.entries.firstIndex { $0.key == "urda" })
+        session.visualGuide.entries[i].referenceImage = "sheet-u2.png"
+        session.putBackKindWords("orcs", try XCTUnwrap(orcs().cardMoves.first))
+        XCTAssertEqual(session.repaintOffers.map(\.key), ["orcs"], "one sheet was painted from the other words")
     }
 
     func testAPeoplesNewMarksAskBeforePaintingAgain() throws {

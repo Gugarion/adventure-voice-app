@@ -40,21 +40,40 @@ extension VisualEntry {
         return out
     }
 
-    /// What left one of the lists and can still go back, newest first: nobody has changed that detail since.
+    /// What left one of the lists and can still go back, newest first: nobody has changed that detail since. One row for
+    /// a detail that left the shared words in several places (`wentWith`).
     var cardMoves: [KindCard.Moved] {
-        guard kind == KindRules.kind, let card else { return [] }
         var out: [KindCard.Moved] = []
-        for m in (card.moved ?? []).reversed() {
-            let fits = m.from == .varies ? card.varies[m.trait] == m.left
-                : KindSplit.holds(m, look: line(LookFacts.prose)?.text ?? "", card: card)
-            // The same words taken out of two places are one row.
-            let isTwice = out.contains {
-                $0.trait == m.trait && $0.aspect == m.aspect && ($0.from == .varies) == (m.from == .varies)
-                    && $0.was.lowercased() == m.was.lowercased()
-            }
-            if fits, !isTwice { out.append(m) }
-        }
+        for m in movesThatFit where !out.contains(where: { Self.isOneDetail($0, m) }) { out.append(m) }
         return out
+    }
+
+    /// Everything that goes back together with this, itself included, newest first. One place alone would be in both
+    /// lists again, and the others could no longer be reached.
+    private func wentWith(_ m: KindCard.Moved) -> [KindCard.Moved] { movesThatFit.filter { Self.isOneDetail($0, m) } }
+
+    /// What went, for its row: "silver hair", or "silver hair, white hair" when two places said different things.
+    func wordsMoved(_ m: KindCard.Moved) -> String {
+        var said: [String] = []
+        for x in wentWith(m) where !said.contains(where: { $0.lowercased() == x.was.lowercased() }) { said.append(x.was) }
+        return said.joined(separator: ", ")
+    }
+
+    mutating func putBackAll(_ m: KindCard.Moved) {
+        for x in wentWith(m) { putBack(x) }
+    }
+
+    /// A range that lost words is a row of its own.
+    private static func isOneDetail(_ a: KindCard.Moved, _ b: KindCard.Moved) -> Bool {
+        a == b || (a.from != .varies && b.from != .varies && a.trait == b.trait && a.aspect == b.aspect)
+    }
+
+    private var movesThatFit: [KindCard.Moved] {
+        guard kind == KindRules.kind, let card else { return [] }
+        return (card.moved ?? []).reversed().filter { m in
+            m.from == .varies ? card.varies[m.trait] == m.left
+                : KindSplit.holds(m, look: line(LookFacts.prose)?.text ?? "", card: card)
+        }
     }
 
     /// This people with one detail settled everywhere it stands, or nil when that can't be done.
@@ -90,9 +109,10 @@ extension GameSession {
     /// The host puts back what left one of the lists. The app leaves the card alone from then on.
     func putBackKindWords(_ key: String, _ m: KindCard.Moved) {
         guard var e = visualGuide.entry(key), e.cardMoves.contains(m) else { return }
-        e.putBack(m)
+        let words = e.wordsMoved(m)
+        e.putBackAll(m)
         saveKindCard(e, note: m.from == .varies ? "Members of \(e.name) differ in \(m.trait) again: \(m.full)."
-                     : "Every \(e.name) has \(m.was) again.")
+                     : "Every \(e.name) has \(words) again.")
     }
 
     /// No picture is painted by itself: the host is asked when the shared words have changed.

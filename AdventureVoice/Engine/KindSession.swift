@@ -69,23 +69,40 @@ extension GameSession {
 
     /// Asks the host whether a people's sheets are painted again. `differs`: the traits that now vary. One offer per
     /// people: a later change takes the place of the earlier one. `only`: just these members have an old sheet.
-    /// Kept whatever paints now; the card shows while the painter can make sheets.
-    func offerRepaint(of key: String, differs: [String] = [], marks: Bool = false, only: [String]? = nil) {
+    /// Kept whatever paints now; the card shows while the painter can make sheets. `before`: the guide before the
+    /// change. When the words are back to what they were at the first change and no sheet is new, nothing is asked.
+    func offerRepaint(of key: String, differs: [String] = [], marks: Bool = false, only: [String]? = nil, before: VisualGuide? = nil) {
         guard let k = visualGuide.entry(key), k.kind == KindRules.kind else { return }
         let earlier = repaintOffers.first { $0.key == key }
+        let was = before.flatMap { earlier == nil ? Self.painted(key, in: $0) : earlier?.before }
+        if earlier != nil, let was, was == Self.painted(key, in: visualGuide) {
+            repaintOffers.removeAll { $0.key == key }
+            return
+        }
         let members = membersToRepaint(of: key).filter { only?.contains($0) ?? true }
         let lineup = hasOldLineup(key, any: marks || earlier?.lineup == true)
         repaintOffers.removeAll { $0.key == key }
         guard !members.isEmpty || lineup else { return }
         let title = differs.isEmpty ? "The look of \(k.name) has changed." : "\(k.name) now differ in \(differs.joined(separator: " and "))."
-        repaintOffers.append(RepaintOffer(key: key, title: title, members: members.count, lineup: lineup, only: only))
+        repaintOffers.append(RepaintOffer(key: key, title: title, members: members.count, lineup: lineup, only: only, before: was))
+    }
+
+    /// A people's shared words and the files of its members' sheets and line-up.
+    private static func painted(_ key: String, in guide: VisualGuide) -> [String]? {
+        guard let k = guide.entry(key) else { return nil }
+        let members = guide.entries.filter { $0.species == key && $0.key != key && $0.sheet == true }
+        return [k.look] + (k.card?.mustShow ?? []) + members.map { "\($0.key): \($0.referenceImage ?? "")" }
+            + ["line-up: \(PlateRules.plate(.lineup, of: k)?.file ?? "")"]
     }
 
     /// Asks about members who got their own pick of a trait their people no longer share. An offer for the whole
     /// people that still waits covers them.
     private func offerRepaint(ofMembers keys: [String], of kind: String) {
         let earlier = repaintOffers.first { $0.key == kind }
-        if let earlier, earlier.only == nil { return }
+        if let i = repaintOffers.firstIndex(where: { $0.key == kind }), repaintOffers[i].only == nil {
+            repaintOffers[i].before = nil   // it's about more than the people's words now
+            return
+        }
         let all = membersToRepaint(of: kind).filter { keys.contains($0) || earlier?.only?.contains($0) == true }
         let names = all.compactMap { visualGuide.entry($0)?.name }
         guard !all.isEmpty else { return }
@@ -112,7 +129,7 @@ extension GameSession {
             let known = old.card?.moved ?? [], had = old.card?.mustShow ?? []
             let keys: [String]? = only.map { may in visualGuide.entries.filter(may).map(\.key) }
             offerRepaint(of: k.key, differs: Set((k.card?.moved ?? []).filter { !known.contains($0) }.map(\.trait)).sorted(),
-                         marks: (k.card?.mustShow ?? []).contains { !had.contains($0) }, only: keys)
+                         marks: (k.card?.mustShow ?? []).contains { !had.contains($0) }, only: keys, before: before)
         }
     }
 

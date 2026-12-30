@@ -286,7 +286,7 @@ struct KindCardSection: View {
     /// What left one of the lists, with one tap to put it back.
     private func movedRow(_ m: KindCard.Moved, isUnsaved: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(m.from == .varies ? "Used to differ: \(m.trait) (\(m.full))" : "Was shared: \(m.was)").font(.callout)
+            Text(m.from == .varies ? "Used to differ: \(m.trait) (\(m.full))" : "Was shared: \(current?.wordsMoved(m) ?? m.was)").font(.callout)
             Button("Put it back", systemImage: "arrow.uturn.backward") { session.putBackKindWords(entry.key, m) }
                 .pill()
                 .disabled(isUnsaved)

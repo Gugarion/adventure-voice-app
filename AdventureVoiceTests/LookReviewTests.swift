@@ -92,6 +92,14 @@ final class LookReviewTests: XCTestCase {
         XCTAssertTrue(LookUpkeep.sharedVariety(guide: g).isEmpty, "no second message that asks for a rewrite")
     }
 
+    func testTheReviewLeavesAContradictionOnTheHostsCardAlone() {
+        var g = guide
+        g.entries[0].setCardByHost(source: "new", mustShow: [], varies: ["hair": "black or red"])
+        XCTAssertFalse(g.entries[0].cardConflicts.isEmpty)
+        XCTAssertTrue(LookUpkeep.sharedVariety(guide: g).isEmpty, "the card has buttons for it")
+        XCTAssertTrue(LookUpkeep.unsettled(guide: g).isEmpty)
+    }
+
     func testUndoPutsBackOnlyWhatIsStillAsApplied() {
         let r = LookReview.Result(items: [LookReview.Item(key: "ael", tips: [], rewrite: "green skin, pointed ears, black hair", mustShow: nil, varies: nil),
                                           LookReview.Item(key: "bryn", tips: [], rewrite: "green skin, pointed ears, white braid", mustShow: nil, varies: nil)],
