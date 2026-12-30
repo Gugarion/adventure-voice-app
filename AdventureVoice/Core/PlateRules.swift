@@ -146,10 +146,16 @@ enum PlateRules {
     static func lineupPrompt(kindName: String, look: String, card: KindCard?, style: String) -> String {
         let one = singular(kindName)
         var members = ["\(article(one)) \(one) woman", "\(article(one)) \(one) man", "an older \(one) man"]
+        var once = card
         if let options = shapeOptions(card?.varies ?? [:]) {
             members = zip(members, options).map { "\($0) with \($1)" }
+            // Each has their own here, so what all once had of the same thing isn't said.
+            let told = KindSplit.aspects(in: options.joined(separator: " "))
+            once?.moved?.removeAll { m in
+                shapeOptions([m.trait: card?.varies[m.trait] ?? ""]) == options && !told.isDisjoint(with: KindSplit.aspects(in: m.was))
+            }
         }
-        let marks = (card?.mustShow ?? []).filter { !$0.isEmpty }
+        let marks = (card?.mustShow ?? []).filter { !$0.isEmpty } + DossierRules.onceShared(once, look: look, own: [])
         let every = marks.isEmpty ? "" : " Every one shows: \(marks.joined(separator: ", "))."
         let legless = ([look] + marks).contains { $0.range(of: noLegs, options: [.regularExpression, .caseInsensitive]) != nil }
         return "\(lead(style)) Exactly three different members of one kind standing side by side, evenly spaced, full figure, front view: \(trimmed(look)).\(every) From left to right: \(members.joined(separator: "; ")). \(legless ? topOnly : clothes) \(fits) \(grey)"

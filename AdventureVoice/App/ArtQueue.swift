@@ -377,7 +377,7 @@ extension GameSession {
                 if let k = kind {
                     prompt.kindName = k.name
                     prompt.kindLook = k.look
-                    prompt.mustShow = DossierRules.mustShowLine(kindName: k.name, card: k.card)
+                    prompt.mustShow = DossierRules.mustShowLine(kindName: k.name, look: k.look, card: k.card, own: e.traits)
                 }
                 // The phone paints a place from its building style's plate (klein 3/3 with it, 0/3 from words);
                 // the PC paints places from words (Qwen copied the plate's towers, step 3b).

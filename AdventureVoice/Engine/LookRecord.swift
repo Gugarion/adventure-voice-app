@@ -302,10 +302,84 @@ struct VisualEntry: Codable, Identifiable, Hashable {
 
     /// The words are the same and only who said them changed: pictures and approvals for them still hold.
     private mutating func keepMarks(from before: VisualEntry) {
-        let was = before.pictureHash, now = pictureHash
-        guard was != now, before.look == look else { return }
+        if before.look == look { carryMarks(from: before.pictureHash) }
+    }
+
+    /// Pictures and approvals that held for the look with this hash hold for the look as it is now. Others stay stale.
+    private mutating func carryMarks(from was: String) {
+        let now = pictureHash
+        guard was != now else { return }
         plates = plates?.map { var p = $0; if p.lookHash == was { p.lookHash = now }; return p }
         approved = approved?.map { var m = $0; if m.lookHash == was { m.lookHash = now }; return m }
+    }
+
+    // MARK: A people's detail is shared or varies
+
+    /// Takes out of a people's shared words what `varies` already covers; the words are kept in the card's `moved`.
+    /// What the player wrote and what contradicts the range stays as it is. Doing it again changes nothing. No picture
+    /// goes stale by it. Returns the overlaps left, for the host to settle.
+    @discardableResult
+    mutating func settle() -> [KindSplit.Overlap] {
+        guard kind == KindRules.kind, var c = card else { return [] }
+        var open = overlaps(c)
+        guard c.by != .player else { return open }
+        let hash = pictureHash
+        // Each move makes a text shorter, so this ends.
+        while let m = open.lazy.compactMap({ [self] in move($0, c) }).first {
+            switch m.place {
+            case .look:
+                put(LookTrait(key: LookFacts.prose, text: m.moved.left ?? "", by: line(LookFacts.prose)?.by))
+            case .mustShow(let n):
+                if let left = m.moved.left { c.mustShow[n] = left } else { c.mustShow.remove(at: n) }
+            }
+            if c.moved?.contains(m.moved) != true { c.moved = (c.moved ?? []) + [m.moved] }
+            open = overlaps(c)
+        }
+        card = c
+        carryMarks(from: hash)
+        return open
+    }
+
+    private func overlaps(_ c: KindCard) -> [KindSplit.Overlap] {
+        KindSplit.overlaps(look: line(LookFacts.prose)?.text ?? "", card: c)
+    }
+
+    /// What taking this overlap out would do, or nil when the app may not or can't.
+    private func move(_ o: KindSplit.Overlap, _ c: KindCard) -> (place: KindSplit.Place, moved: KindCard.Moved)? {
+        guard o.isCovered else { return nil }
+        let full: String, from: KindCard.Moved.Source
+        switch o.place {
+        case .look:
+            guard let l = line(LookFacts.prose), l.by != .player else { return nil }
+            full = l.text
+            from = .look
+        case .mustShow(let n):
+            full = c.mustShow[n]
+            from = .mustShow
+        }
+        let left = KindSplit.without(o.words, trait: o.trait, in: full)
+        guard left != full, left != nil || from == .mustShow else { return nil }
+        return (o.place, .init(trait: o.trait, was: o.was, words: o.words, aspect: o.aspect, from: from, full: full, left: left))
+    }
+
+    /// The player wants words shared again that the app took out. The text goes back as it was if nobody has changed
+    /// it since; if somebody has, the words join what every member shows. The app leaves this card alone from then on.
+    mutating func putBack(_ m: KindCard.Moved) {
+        guard var c = card, let i = c.moved?.lastIndex(of: m) else { return }
+        c.moved?.remove(at: i)
+        if c.moved?.isEmpty == true { c.moved = nil }
+        c.by = .player
+        let hash = pictureHash
+        if m.from == .look, let l = line(LookFacts.prose), l.text == m.left {
+            put(LookTrait(key: LookFacts.prose, text: m.full, by: l.by))
+        } else if m.from == .mustShow, let left = m.left, let n = c.mustShow.firstIndex(of: left) {
+            c.mustShow[n] = m.full
+        } else {
+            let text = m.from == .mustShow && m.left == nil ? m.full : m.was
+            if !c.mustShow.contains(text) { c.mustShow.append(text) }
+        }
+        card = c
+        carryMarks(from: hash)
     }
 
     // MARK: Between stories and universes

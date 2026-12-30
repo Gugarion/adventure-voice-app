@@ -107,11 +107,11 @@ final class DossierRulesTests: XCTestCase {
     func testTheKindsMustShowTraitsReachAMembersSheet() {
         var card = KindCard()
         card.mustShow = ["a long thin tail ending in a tuft", "small swept-back black horns"]
-        XCTAssertEqual(DossierRules.mustShowLine(kindName: "Kethra", card: card),
+        XCTAssertEqual(DossierRules.mustShowLine(kindName: "Kethra", look: "", card: card, own: []),
                        "Like every Kethra, this character has a long thin tail ending in a tuft, small swept-back black horns.")
-        XCTAssertNil(DossierRules.mustShowLine(kindName: "Kethra", card: KindCard()))
+        XCTAssertNil(DossierRules.mustShowLine(kindName: "Kethra", look: "", card: KindCard(), own: []))
         let p = KindRules.memberSheetPrompt(look: "an old woman", kindName: "Kethra", kindLook: nil, style: "Ink",
-                                            mustShow: DossierRules.mustShowLine(kindName: "Kethra", card: card))
+                                            mustShow: DossierRules.mustShowLine(kindName: "Kethra", look: "", card: card, own: []))
         XCTAssertTrue(p.contains("This character is one of the Kethra. Like every Kethra"), p)
     }
 

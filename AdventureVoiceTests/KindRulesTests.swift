@@ -44,9 +44,9 @@ final class KindRulesTests: XCTestCase {
         XCTAssertEqual(KindRules.ownLook(plain, kindName: "Ashkin", kindLook: "tall, grey skin."), "young")
         var card = KindCard()
         card.mustShow = ["round ears", "no tusks, scales or wings"]
-        XCTAssertNil(DossierRules.mustShowLine(kindName: "Humans", card: card))
+        XCTAssertNil(DossierRules.mustShowLine(kindName: "Humans", look: "", card: card, own: []))
         card.mustShow = ["an ordinary human face and body", "no wings"]
-        XCTAssertEqual(DossierRules.mustShowLine(kindName: "Humans", card: card), "Like every Humans, this character has an ordinary human face and body.")
+        XCTAssertEqual(DossierRules.mustShowLine(kindName: "Humans", look: "", card: card, own: []), "Like every Humans, this character has an ordinary human face and body.")
     }
 
     func testAHumanKindSheetWithoutClothesGetsOnePlainOutfit() {
@@ -70,7 +70,7 @@ final class KindRulesTests: XCTestCase {
         var card = KindCard()
         card.mustShow = ["seamed joints"]
         let p = KindRules.memberSheetPrompt(look: own, kindName: "Ashkin", kindLook: kindLook, style: "Ink",
-                                            mustShow: DossierRules.mustShowLine(kindName: "Ashkin", card: card))
+                                            mustShow: DossierRules.mustShowLine(kindName: "Ashkin", look: "", card: card, own: []))
         // The exact wording tested on both painters (PC regression run, 2026-12-13): no picture, the kind in words.
         XCTAssertEqual(p, "Ink. Full-figure reference painting of young, red sash. This character is one of the Ashkin: tall people with porcelain-white synthetic skin. Like every Ashkin, this character has seamed joints. " + CharacterPhotoRules.sheetLayout(look: own))
         XCTAssertFalse(p.contains("picture 1"))

@@ -151,6 +151,27 @@ struct KindCard: Codable, Hashable {
     var questions: [KindQuestion] = []
     /// How members speak and sound by default ("deep voices"; "breathy groans, no words").
     var speech: String? = nil
+    /// What the app took out of the shared words because it varies, oldest first (VisualEntry.settle).
+    var moved: [Moved]? = nil
+    /// `player` once the host has saved the card: the app never changes its words by itself then.
+    var by: LookBy? = nil
+
+    /// Words that were shared and now vary, with what is needed to put them back.
+    struct Moved: Codable, Hashable {
+        /// The key in `varies`.
+        var trait: String
+        /// What every member had ("long curled horns", "slender body").
+        var was: String
+        /// The words that were taken out, and what they speak of.
+        var words: [String]
+        var aspect: KindSplit.Aspect
+        var from: Source
+        /// The whole look or must-show item before, and after (nil: the item went whole).
+        var full: String
+        var left: String? = nil
+
+        enum Source: String, Codable { case look, mustShow }
+    }
 
     struct LifeStage: Codable, Hashable {
         var fromAge: Int
@@ -319,11 +340,26 @@ enum DossierRules {
 
     /// The kind's must-show traits as one sentence for a member's sheet ("Like every Kethra: a long thin tail
     /// ending in a tuft, small swept-back black horns."), or nil. Without it, the kind's marks (tails, wings,
-    /// height) were lost from members' sheets.
-    static func mustShowLine(kindName: String, card: KindCard?) -> String? {
-        let traits = (card?.mustShow ?? []).map { trimmed(KindRules.paintable($0, kindName: kindName)) }.filter { !$0.isEmpty }
+    /// height) were lost from members' sheets. What varies now but once was shared stays for a member whose own lines
+    /// (`own`) don't say theirs, so an orc nobody gave a skin colour isn't painted with a human's.
+    static func mustShowLine(kindName: String, look: String, card: KindCard?, own: [LookTrait]) -> String? {
+        let traits = ((card?.mustShow ?? []) + onceShared(card, look: look, own: own)).map { trimmed(KindRules.paintable($0, kindName: kindName)) }.filter { !$0.isEmpty }
         guard !traits.isEmpty else { return nil }
         return "Like every \(kindName), this character has \(traits.joined(separator: ", "))."
+    }
+
+    /// The words taken out of the shared ones that still fit the card and the kind's look, for traits `own` says nothing
+    /// of. What the app filled in is no pick.
+    static func onceShared(_ card: KindCard?, look: String, own: [LookTrait]) -> [String] {
+        guard let card, let moved = card.moved else { return [] }
+        let said = own.filter { $0.by != .app }
+        let lacking = moved.filter { m in
+            KindSplit.holds(m, look: look, card: card) && !said.contains { KindSplit.says($0, trait: m.trait, range: card.varies[m.trait] ?? "") }
+        }
+        var out: [String] = []
+        // "long curled horns" says "curled horns" too.
+        for m in lacking where !out.contains(where: { $0.lowercased().hasSuffix(m.was.lowercased()) }) { out.append(m.was) }
+        return out
     }
 
     // MARK: Members of a kind vary

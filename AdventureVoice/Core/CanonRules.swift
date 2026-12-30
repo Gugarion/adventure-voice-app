@@ -135,6 +135,9 @@ enum CanonRules {
         e.face = nil
         e.ageHidden = nil
         e.approved = nil
+        // Who saved a people's card, and what the app moved in it, is no difference in what it says.
+        e.card?.by = nil
+        e.card?.moved = nil
         e.dropChest()
         e.dropAuthors()
         e.layers = canonLayers(e.layers)

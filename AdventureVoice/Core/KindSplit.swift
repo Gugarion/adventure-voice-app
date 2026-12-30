@@ -21,6 +21,9 @@ enum KindSplit {
         var place: Place
         /// Every word is already in the varying range, so taking it out of the shared text loses nothing.
         var isCovered: Bool
+
+        /// What every member had, said on its own ("silver hair", "slender body").
+        var was: String { aspect == .build || aspect == .size ? words.joined(separator: " ") + " body" : phrase }
     }
 
     /// Where the shared look or a must-show item fixes what `varies` leaves open. In reading order, traits by name.
@@ -39,13 +42,15 @@ enum KindSplit {
 
     /// The phrase without those describing words of that part, which itself stays ("long curled horns" gives "long
     /// horns"). A clause left with only a part everyone has ("skin") goes whole. Nil: nothing is left. A phrase in
-    /// which the words don't stand directly before the part comes back unchanged.
+    /// which the words don't stand directly before the part comes back unchanged, and so does one that doesn't say it
+    /// of every member ("women have no curled horns").
     static func without(_ words: [String], trait: String, in phrase: String) -> String? {
         let t = tokens(phrase), wanted = words.map { $0.lowercased() }
         guard !wanted.isEmpty, let subject = Subject(trait: trait) else { return phrase }
-        for c in clauses(t) {
+        for c in clauses(t) where !isVague(t, c) {
             for spot in subject.spots(in: t, clause: c) {
                 let chain = chainStart(t, before: spot.lowerBound, clause: c)
+                if !spot.isEmpty, sharesWords(t, chain: chain, spot: spot, clause: c, in: phrase) { continue }
                 guard spot.lowerBound - chain >= wanted.count else { continue }
                 for start in chain...(spot.lowerBound - wanted.count) {
                     let gone = start..<(start + wanted.count)
@@ -68,6 +73,34 @@ enum KindSplit {
         let article = plain ? "" : vowel ? "an " : "a "
         return "Do all \(kindName) have \(article)\(words) \(o.part), or does it differ from one to the next?"
     }
+
+    /// Whether a member's line says how theirs is: it is the trait's own line, or it says of that part something the
+    /// range leaves open ("straight horns" for their shape, but not for their colour).
+    static func says(_ line: LookTrait, trait: String, range: String) -> Bool {
+        let key = line.key.lowercased(), t = tokens(line.text)
+        guard !t.isEmpty else { return false }
+        guard key != trait.lowercased() else { return true }
+        guard let subject = Subject(trait: trait) else { return false }
+        if subject.part.isEmpty { return (key == "build" || key == "height") && names[key] == subject.named }
+        if [singular(key)] == subject.part { return true }
+        let varying = subject.varying(range)
+        return clauses(t).contains { c in
+            subject.spots(in: t, clause: c).contains { spot in
+                (chainStart(t, before: spot.lowerBound, clause: c)..<spot.lowerBound).contains { !aspects(of: t[$0].lower).isDisjoint(with: varying) }
+            }
+        }
+    }
+
+    /// Whether what was moved still fits what the card and look say now: its words are in the range, and nothing
+    /// shared speaks of the same thing again.
+    static func holds(_ m: KindCard.Moved, look: String, card: KindCard) -> Bool {
+        guard let range = card.varies[m.trait], isCovered(m.words, aspect: m.aspect, by: range) else { return false }
+        let phrase = overlaps(look: "", card: KindCard(mustShow: [m.was], varies: [m.trait: range]))
+        return phrase.allSatisfy(\.isCovered) && !overlaps(look: look, card: card).contains { $0.trait == m.trait && $0.aspect == m.aspect }
+    }
+
+    /// Everything a text speaks of.
+    static func aspects(in text: String) -> Set<Aspect> { tokens(text).reduce(into: []) { $0.formUnion(aspects(of: $1.lower)) } }
 
     // MARK: Words
 
@@ -215,6 +248,8 @@ enum KindSplit {
         return heads.indices.map { heads[$0]..<($0 + 1 < heads.count ? heads[$0 + 1] : t.count) }
     }
 
+    private static func isVague(_ t: [Token], _ c: Range<Int>) -> Bool { c.contains { vague.contains(t[$0].lower) } }
+
     /// The first of the describing words that run up to the part.
     private static func chainStart(_ t: [Token], before end: Int, clause c: Range<Int>) -> Int {
         var i = end
@@ -229,7 +264,7 @@ enum KindSplit {
         guard !varying.isEmpty else { return [] }
         let t = tokens(text)
         var out: [Overlap] = []
-        for c in clauses(t) where !c.contains(where: { vague.contains(t[$0].lower) }) {
+        for c in clauses(t) where !isVague(t, c) {
             for spot in subject.spots(in: t, clause: c) {
                 // Only a must-show item is all about the member; in the look, bare words may belong to anything.
                 if spot.isEmpty, place == .look { continue }
