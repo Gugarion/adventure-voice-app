@@ -25,7 +25,7 @@ enum LookUpkeep {
             if card?.hasMarks != true {
                 out.append(Gap(key: k.key, message: "\(k.name) has no `must_show`: the traits every member shows in every picture."))
             }
-            if (card?.varies ?? [:]).isEmpty {
+            if card?.hasVaries != true {
                 out.append(Gap(key: k.key, message: "\(k.name) has no `varies`: what members differ in (hair, build, colouring) and the range, so they don't all look alike."))
             }
             let members = guide.entries.filter { $0.species == k.key && $0.key != k.key }

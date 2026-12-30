@@ -346,7 +346,7 @@ struct VisualEntry: Codable, Identifiable, Hashable {
     /// `hostAsked`: the host said so, on their own turn. No picture goes stale by it.
     mutating func settle(_ s: KindSplit.Settle, hostAsked: Bool) -> Result<String, LookToolError> {
         let old = card ?? KindCard(), who = name
-        let trait = old.varies.keys.first { $0.lowercased() == s.trait } ?? s.trait
+        let trait = KindSplit.trait(s.trait, words: s.words, in: old.varies) ?? s.trait
         let said = s.words.joined(separator: " ")
         func no(_ why: String) -> Result<String, LookToolError> {
             .failure(LookToolError("\(who), \(trait): not settled. \(why) The shared look is unchanged."))
@@ -390,18 +390,25 @@ struct VisualEntry: Codable, Identifiable, Hashable {
         for (n, item) in old.mustShow.enumerated() { texts.append((.mustShow(n), item)) }
         // All of the words, right before the part: a longer or shorter phrase isn't what the DM read.
         let places = texts.filter { t in
-            KindSplit.without(s.words, trait: trait, in: t.text) != t.text
-                && hits.filter { $0.place == t.place }.reduce(0) { $0 + $1.words.count } == s.words.count
+            KindSplit.without(s.words, trait: trait, in: t.text) != t.text && KindSplit.cover(s.words, hits.filter { $0.place == t.place })
         }.map(\.place)
         guard !places.isEmpty else { return no("\"\(said)\" doesn't stand right before that part in the shared look or must_show.") }
         let isTheirs = old.by == .player || (places.contains(.look) && line(LookFacts.prose)?.by == .player)
         let contradicts = open.contains { o in hits.contains { $0.aspect == o.aspect } }
-        guard hostAsked || !(isTheirs || contradicts) else { return no(askHost) }
+        // What the host said they all have is theirs to open again.
+        let opened = KindSplit.varying(trait: trait, range: c.varies[trait] ?? "")
+        guard hostAsked || !(isTheirs || contradicts || opened.contains { old.isShared($0, of: trait) }) else { return no(askHost) }
+        c.moved?.removeAll { $0.from == .varies && opened.contains($0.aspect) && KindSplit.samePart($0.trait, trait) }
+        if c.moved?.isEmpty == true { c.moved = nil }
 
-        // Each move makes a text shorter, so this ends.
-        while let o = e.overlaps(c).first(where: { $0.trait == trait && KindSplit.has(s.words, $0) }) {
-            guard let m = e.move(o, c, byHost: true) else { return no("Nothing would be left of the look without \"\(said)\".") }
-            e.take(m, &c)
+        // Only the texts that have all of the words. Last first: an item that goes whole moves the later ones up.
+        for place in places.reversed() {
+            // Each move makes a text shorter, so this ends.
+            while let o = e.overlaps(c).first(where: { $0.place == place && $0.trait == trait && KindSplit.has(s.words, $0) }) {
+                guard let m = e.move(o, c, byHost: true) else { return no("Nothing would be left of the look without \"\(said)\".") }
+                e.take(m, &c)
+                if m.moved.left == nil { break }
+            }
         }
         e.card = c
         e.carryMarks(from: pictureHash)
@@ -456,7 +463,7 @@ struct VisualEntry: Codable, Identifiable, Hashable {
     /// What taking this overlap out would do, or nil when the app may not or can't. `byHost`: the host wants it, so
     /// their own words and what contradicts the range may go too.
     private func move(_ o: KindSplit.Overlap, _ c: KindCard, byHost: Bool = false) -> Move? {
-        guard o.isCovered || byHost else { return nil }
+        guard byHost || (o.isCovered && !c.isShared(o.aspect, of: o.trait)) else { return nil }
         let full: String, from: KindCard.Moved.Source
         switch o.place {
         case .look:

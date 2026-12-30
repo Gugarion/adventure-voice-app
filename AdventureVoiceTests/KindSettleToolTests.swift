@@ -93,6 +93,64 @@ final class KindSettleToolTests: XCTestCase {
         XCTAssertEqual(plain.card?.varies, [:])
     }
 
+    func testWhatTheHostSaidTheyAllHaveStays() {
+        var e = people("Tall people with silver hair", must: ["long ears"], ["hair": "black or red"])
+        settles(&e, .init(trait: "hair", differs: false, words: ["silver"], range: nil), hostAsked: true)
+        let gaps = LookUpkeep.gaps(guide: VisualGuide(entries: [e]), now: StoryMoment(chapter: 1)).map(\.message)
+        XCTAssertFalse(gaps.contains { $0.contains("`varies`") }, "the app doesn't ask for the range back")
+        let sent = LookTools.card(["varies": ["hair": "silver, black or red"]], old: e.card)
+        XCTAssertTrue(sent.locked)
+        XCTAssertEqual(sent.card?.varies, [:])
+
+        for trait in ["hair", "hair colour"] {
+            XCTAssertTrue(refusal(&e, .init(trait: trait, differs: true, words: ["silver"], range: "silver or black")).contains("Only the host"))
+        }
+        var long = people("Tall people with long silver hair", ["hair": "black or red"])
+        settles(&long, .init(trait: "hair", differs: false, words: ["silver"], range: nil), hostAsked: true)
+        XCTAssertTrue(refusal(&long, .init(trait: "hair", differs: true, words: ["long"], range: "long or short, silver or black")).contains("Only the host"))
+        settles(&long, .init(trait: "hair", differs: true, words: ["long"], range: "long or short"))
+        XCTAssertEqual(long.look, "Tall people with silver hair")
+        long.card?.varies["hair"] = "silver or black"
+        long.settle()
+        XCTAssertEqual(long.look, "Tall people with silver hair", "never by itself")
+
+        settles(&e, .init(trait: "hair", differs: true, words: ["silver"], range: "silver or black"), hostAsked: true)
+        XCTAssertEqual(e.look, "Tall people", "the host may change their mind")
+        XCTAssertEqual(e.card?.moved?.map(\.from), [.look])
+    }
+
+    func testOnlyTheTextsWithAllOfTheWordsChange() {
+        var e = people("Tall people with long horns", by: .player, must: ["long curled horns", "long horns", "long curled horns"])
+        settles(&e, .init(trait: "horns", differs: true, words: ["long", "curled"], range: "any length, any shape"))
+        XCTAssertEqual(e.look, "Tall people with long horns", "the player's own words")
+        XCTAssertEqual(e.card?.mustShow, ["horns", "long horns", "horns"])
+        XCTAssertEqual(e.openOverlaps.map(\.place), [.look], "theirs is asked about")
+
+        var whole = people("Tall people", must: ["silver hair", "green eyes", "silver hair"])
+        settles(&whole, .init(trait: "hair", differs: true, words: ["silver"], range: "silver or black"))
+        XCTAssertEqual(whole.card?.mustShow, ["green eyes"])
+    }
+
+    func testAnotherNameForTheTraitIsTheSameTrait() {
+        for name in ["hair colour", "hairs"] {
+            var e = people("Tall people with silver hair", ["hair": "black or red"])
+            let s = KindSplit.Settle(trait: name, differs: true, words: ["silver"], range: "silver or black")
+            XCTAssertTrue(refusal(&e, s).contains("Only the host"), name)
+            settles(&e, s, hostAsked: true)
+            XCTAssertEqual(e.card?.varies, ["hair": "black or red, silver"], name)
+        }
+        var shape = people("Tall people with curled horns", ["horn colour": "black or white"])
+        settles(&shape, .init(trait: "horn shape", differs: true, words: ["curled"], range: "curled or straight"))
+        XCTAssertEqual(shape.card?.varies, ["horn colour": "black or white", "horn shape": "curled or straight"])
+    }
+
+    func testTheSameWordsTwiceInOneText() {
+        var e = people("Tall people with silver hair. Their elders wear robes, their young have silver hair", ["hair": "black or red"])
+        settles(&e, .init(trait: "hair", differs: true, words: ["silver"], range: nil), hostAsked: true)
+        XCTAssertFalse(e.look.contains("silver"), e.look)
+        XCTAssertEqual(e.openOverlaps, [])
+    }
+
     func testTheQuestionIsThereUntilItIsAnswered() {
         var e = people("Tall people with silver hair", must: ["long ears"], ["hair": "black or red"])
         func asks() -> [String] {

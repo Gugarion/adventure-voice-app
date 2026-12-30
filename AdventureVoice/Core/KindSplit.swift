@@ -128,6 +128,19 @@ enum KindSplit {
         return words.contains { part.contains(singular($0)) }
     }
 
+    /// Whether two traits are about the same part, under whatever names ("hair", "hair colour").
+    static func samePart(_ a: String, _ b: String) -> Bool {
+        guard let x = Subject(trait: a), let y = Subject(trait: b) else { return a.lowercased() == b.lowercased() }
+        return x.part == y.part && (!x.part.isEmpty || x.named == y.named)
+    }
+
+    /// The trait in `varies` that these words are about, whatever name was sent for it. Nil: none leaves that open.
+    static func trait(_ sent: String, words: [String], in varies: [String: String]) -> String? {
+        let about = aspects(in: words.joined(separator: " "))
+        let same = varies.keys.sorted().filter { samePart($0, sent) && !varying(trait: $0, range: varies[$0] ?? "").isDisjoint(with: about) }
+        return same.first { $0.lowercased() == sent.lowercased() } ?? same.first ?? varies.keys.first { $0.lowercased() == sent.lowercased() }
+    }
+
     /// What a varying trait leaves open.
     static func varying(trait: String, range: String) -> Set<Aspect> { Subject(trait: trait)?.varying(range) ?? [] }
 
@@ -152,6 +165,16 @@ enum KindSplit {
         let part = o.words.map { $0.lowercased() }
         guard !part.isEmpty, part.count <= words.count else { return false }
         return (0...(words.count - part.count)).contains { Array(words[$0..<($0 + part.count)]) == part }
+    }
+
+    /// Whether these overlaps' words together are all of these.
+    static func cover(_ words: [String], _ hits: [Overlap]) -> Bool {
+        var found: Set<Int> = []
+        for o in hits where !o.words.isEmpty && o.words.count <= words.count {
+            let part = o.words.map { $0.lowercased() }
+            for i in 0...(words.count - part.count) where Array(words[i..<(i + part.count)]) == part { found.formUnion(i..<(i + part.count)) }
+        }
+        return found.count == words.count
     }
 
     // MARK: Words

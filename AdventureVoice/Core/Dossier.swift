@@ -159,6 +159,14 @@ struct KindCard: Codable, Hashable {
     /// Whether what every member shows was ever written: a list that emptied because its items vary was.
     var hasMarks: Bool { !mustShow.isEmpty || (moved ?? []).contains { $0.from == .mustShow } }
 
+    /// Whether what members differ in was ever written: a range that emptied because they all have the same was.
+    var hasVaries: Bool { !varies.isEmpty || (moved ?? []).contains { $0.from == .varies } }
+
+    /// Whether the host said that every member has the same of this, under any name for the trait.
+    func isShared(_ aspect: KindSplit.Aspect, of trait: String) -> Bool {
+        (moved ?? []).contains { $0.from == .varies && $0.aspect == aspect && KindSplit.samePart($0.trait, trait) }
+    }
+
     /// The card with what the host typed, theirs from now on. Nil: nothing is left on it.
     func setByHost(source: String?, mustShow: [String], varies: [String: String]) -> KindCard? {
         var c = self

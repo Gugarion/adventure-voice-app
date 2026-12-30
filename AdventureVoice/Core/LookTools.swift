@@ -49,7 +49,7 @@ enum LookTools {
             if !c.hasMarks { c.mustShow = m } else if c.mustShow != m { locked = true }
         }
         if let v = sets(e["varies"]) {
-            if c.varies.isEmpty { c.varies = v } else if c.varies != v { locked = true }
+            if !c.hasVaries { c.varies = v } else if c.varies != v { locked = true }
         }
         if let l = e["lifespan"]?.stringValue, !l.isEmpty { c.lifespan = l }
         if let sp = e["speech"]?.stringValue, !sp.isEmpty { c.speech = sp }
