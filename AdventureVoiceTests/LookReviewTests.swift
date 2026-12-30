@@ -54,6 +54,44 @@ final class LookReviewTests: XCTestCase {
         XCTAssertEqual(out.changed, ["sillari-people", "dune-folk-people", "bryn"])
     }
 
+    /// One change to a people, applied.
+    private func applied(must: [String]? = nil, varies: [String: String]? = nil, to kind: VisualEntry) -> VisualGuide {
+        let item = LookReview.Item(key: kind.key, tips: [], rewrite: nil, mustShow: must, varies: varies)
+        return LookReview.applied(LookReview.Result(items: [item]), to: VisualGuide(entries: [kind])).guide
+    }
+
+    func testApplyAllLeavesNothingInBothLists() throws {
+        let before = guide.entries[0]
+        let out = applied(must: ["blue skin"], varies: ["hair": "black or silver", "skin": "blue or grey"], to: before)
+        let k = try XCTUnwrap(out.entries.first)
+        XCTAssertEqual(k.look, "Tall people")
+        XCTAssertEqual(k.card?.mustShow, [])
+        XCTAssertEqual(k.card?.moved?.map(\.was).sorted(), ["blue skin", "silver hair"])
+        XCTAssertEqual(ReviewUndo(before: [before], after: [k]).undone(out).guide.entries, [before], "Undo gives the words back")
+
+        let new = LookReview.NewKind(name: "Dune Folk", look: "short people with red hair", mustShow: [], varies: ["hair": "red or black"],
+                                     members: ["ael"])
+        XCTAssertEqual(LookReview.applied(LookReview.Result(newKinds: [new]), to: guide).guide.entry("dune-folk-people")?.look, "short people")
+    }
+
+    func testApplyAllSettlesOnlyWhatItBroughtOnTheHostsCard() {
+        var k = guide.entries[0]
+        k.setCardByHost(source: "new", mustShow: ["blue skin"], varies: ["hair": "black or silver"])
+        let out = applied(varies: ["hair": "black or silver", "skin": "blue or grey"], to: k).entries[0]
+        XCTAssertEqual(out.look, "Tall people with silver hair", "the host had that in both lists")
+        XCTAssertEqual(out.card?.mustShow, [], "the skin came with the review")
+        XCTAssertEqual(out.card?.by, .player)
+    }
+
+    func testTheReviewAsksThePlayerAboutAContradiction() {
+        var g = guide
+        g.entries[0].card?.varies = ["hair": "black or red"]
+        let gaps = LookUpkeep.gaps(guide: g, now: StoryMoment(chapter: 1), forReview: true).map(\.message)
+        XCTAssertTrue(gaps.first?.contains("Do all Sillari have silver hair, or does it differ from one to the next?") == true)
+        XCTAssertFalse(gaps.contains { $0.contains("`settle`") || $0.contains("[brackets]") }, "that is the storyteller's")
+        XCTAssertTrue(LookUpkeep.sharedVariety(guide: g).isEmpty, "no second message that asks for a rewrite")
+    }
+
     func testUndoPutsBackOnlyWhatIsStillAsApplied() {
         let r = LookReview.Result(items: [LookReview.Item(key: "ael", tips: [], rewrite: "green skin, pointed ears, black hair", mustShow: nil, varies: nil),
                                           LookReview.Item(key: "bryn", tips: [], rewrite: "green skin, pointed ears, white braid", mustShow: nil, varies: nil)],

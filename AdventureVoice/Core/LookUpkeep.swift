@@ -9,11 +9,12 @@ enum LookUpkeep {
         var message: String
     }
 
-    static func gaps(guide: VisualGuide, now: StoryMoment, limit: Int = 8) -> [Gap] {
-        var out: [Gap] = []
+    /// `forReview`: for the review of the looks, which says in its own words what isn't settled.
+    static func gaps(guide: VisualGuide, now: StoryMoment, limit: Int = 8, forReview: Bool = false) -> [Gap] {
+        var out: [Gap] = forReview ? unsettled(guide: guide) : []
         let kinds = guide.entries.filter { $0.kind == KindRules.kind }
         // First, and one question for each people at a time: until it's settled every member is painted alike in it.
-        for k in kinds {
+        for k in kinds where !forReview {
             guard let o = k.openOverlaps.first else { continue }
             out.append(Gap(key: k.key, message: "Not settled for the \(k.name): \(o.trait). Ask the host once, in [brackets], in the story: \"\(KindSplit.question(kindName: k.name, o))\" Then send `settle` for \(k.key) (trait \"\(o.trait)\", words \"\(o.words.joined(separator: " "))\") with player_asked. Don't send them to Looks."))
         }
@@ -61,12 +62,25 @@ enum LookUpkeep {
     static func sharedVariety(guide: VisualGuide) -> [Gap] {
         guide.entries.filter { $0.kind == KindRules.kind }.compactMap { k in
             let words = Set(k.look.lowercased().split { !$0.isLetter }.map(String.init))
+            // One that contradicts its range is the player's to settle (`unsettled`): no rewrite may decide it.
+            let open = Set(k.openOverlaps.map { $0.trait.lowercased() })
             let named = DossierRules.varyingKeys(k.card).filter { key in
+                guard !open.contains(key.lowercased()) else { return false }
                 let one = key.hasSuffix("s") ? String(key.dropLast()) : key
                 return words.contains(key) || words.contains(one) || words.contains(one + "s")
             }
             guard !named.isEmpty else { return nil }
             return Gap(key: k.key, message: "\(k.name)'s look mentions \(named.joined(separator: " and ")), which members differ in. If it gives all of them the same, suggest a look without that; if it only says they have it, leave it.")
+        }
+    }
+
+    /// For the review of the looks: what only the player can settle about a people. The storyteller gets its own words
+    /// for it in `gaps`, with a tool the reviewer hasn't got.
+    static func unsettled(guide: VisualGuide) -> [Gap] {
+        guide.entries.flatMap { k in
+            k.openOverlaps.map { o in
+                Gap(key: k.key, message: "\(k.name) (\(k.key)): the shared words give every member the same (\"\(o.phrase)\"), but members also differ in \(o.trait) (\(k.card?.varies[o.trait] ?? "")). Only the player knows which is right. Give a tip that asks \"\(KindSplit.question(kindName: k.name, o))\", with the fix \"Choose under What makes a \(k.name).\" Leave both as they are in rewrite, must_show and varies.")
+            }
         }
     }
 

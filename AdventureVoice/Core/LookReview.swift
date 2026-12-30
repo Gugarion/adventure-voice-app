@@ -31,7 +31,7 @@ enum LookReview {
 
     What goes wrong:
     - The painter takes every word literally: personality, history and comparisons can't be painted; an object named for a body part (an antlered crown) grows that part; people written into a place appear in every picture of it; writing (letters, mottos, names) is never painted.
-    - A made-up people (species) needs, in its look, how they stand and their size next to a human, and only what every member shares. Its `must_show` must list every mark that makes a member one of them, skin or surface colour included, because a member's own picture gets the kind only from those words. Its `varies` must say what members differ in (hair, build, colouring, height) with ranges, and those traits must stay out of the kind's look, or every member is painted alike. Its `source` says which established universe or tradition its rules follow (zombies, dwarves and vampires differ between universes); never assume one.
+    - A made-up people (species) needs, in its look, how they stand and their size next to a human, and only what every member shares. Its `must_show` must list every mark that makes a member one of them, skin or surface colour included, because a member's own picture gets the kind only from those words. Its `varies` must say what members differ in (hair, build, colouring, height) with ranges, and those traits must stay out of the kind's look, or every member is painted alike. A detail is in the look and must_show, or in varies, never both; having a part can be shared while its colour or shape varies. Its `source` says which established universe or tradition its rules follow (zombies, dwarves and vampires differ between universes); never assume one.
     - A member of a people: their own look holds only what's theirs, never contradicts the kind, and always gives their own pick of each varying trait. Two members whose varying traits match look like twins.
     - A character whose look describes a made-up people with no species entry (pointed ears and blue skin written into each of them) should get a kind: propose it in new_kinds with the members.
     - A look rewritten for a change in the story (now scarred, older, cursed, in new clothes) should be the look as first met, with the change on the timeline instead: say so in a tip.
@@ -148,6 +148,7 @@ enum LookReview {
                 if let v = item.varies { c.varies = v }
                 e.card = c
             }
+            e.settle(since: g.entries[i])
             if e != g.entries[i] { g.entries[i] = e; changed.append(e.key) }
         }
         for k in r.newKinds {
@@ -157,6 +158,7 @@ enum LookReview {
             c.mustShow = k.mustShow
             c.varies = k.varies
             kind.card = c
+            kind.settle()
             g.entries.append(kind)
             changed.append(key)
             for m in k.members {

@@ -334,6 +334,17 @@ struct VisualEntry: Codable, Identifiable, Hashable {
         return open
     }
 
+    /// The same after changes the host accepted (the review's Apply all), also on their own card or look: they said yes
+    /// to the new range or words. What was in both lists before stays theirs to settle.
+    mutating func settle(since old: VisualEntry) {
+        settle()
+        guard kind == KindRules.kind, let c = card else { return }
+        let had = old.overlaps(old.card ?? KindCard())
+        for o in overlaps(c) where o.isCovered && !had.contains(where: { $0.trait == o.trait && $0.aspect == o.aspect }) {
+            _ = settle(.init(trait: o.trait, differs: true, words: o.words.map { $0.lowercased() }), hostAsked: true)
+        }
+    }
+
     /// What is shared and varies at once and only the host can settle. Not on a card the host saved: that page shows it
     /// to them, and what they put back on purpose isn't asked about.
     var openOverlaps: [KindSplit.Overlap] {
