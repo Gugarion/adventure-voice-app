@@ -8,10 +8,15 @@ struct RepaintEveryoneButton: View {
     var people: VisualEntry? = nil
     @Environment(\.windows) private var windows
 
-    var body: some View {
+    /// Whether there is anyone to paint, so a section around it can go too.
+    static func isShown(_ session: GameSession, people: VisualEntry? = nil) -> Bool {
         let all = session.everyoneToRepaint(of: people?.key)
-        if session.canMakeSheets, !(all.lineups + all.sheets).isEmpty {
-            Button { ask(all) } label: {
+        return session.canMakeSheets && !(all.lineups.isEmpty && all.sheets.isEmpty)
+    }
+
+    var body: some View {
+        if Self.isShown(session, people: people) {
+            Button { ask(session.everyoneToRepaint(of: people?.key)) } label: {
                 Label(people.map { "Paint all \($0.name) again" } ?? "Paint everyone again", systemImage: "person.2.crop.square.stack")
                     .rowLabel()
             }

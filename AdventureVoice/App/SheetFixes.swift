@@ -76,7 +76,12 @@ extension GameSession {
     /// repaint comes after it, and this is false.
     func repaintOrWait(_ key: String) -> Bool {
         if sheetDrafts[key]?.edit != nil { repaintAfterDraft(key); return false }
-        if fixingSheets.contains(key) || artJobs.contains(where: { $0.key == key && $0.draft == true && $0.fix != nil }) {
+        if let i = artJobs.firstIndex(where: { $0.key == key && $0.draft == true && $0.fix != nil }) {
+            artJobs[i].repaintAfter = true
+            artChanged()
+            return false
+        }
+        if fixingSheets.contains(key) {
             repaintAfterFix.insert(key)
             return false
         }
@@ -95,6 +100,8 @@ extension GameSession {
         guard let key = job.key, !artJobs.contains(where: { $0.key == key && $0.draft == true && $0.promptID == nil }) else { return }
         // Before scenes that haven't gone to the PC yet, like any sheet.
         let at = artJobs.firstIndex { $0.key == nil && $0.promptID == nil && artTasks[$0.id] == nil } ?? artJobs.endIndex
+        var job = job
+        if job.fix != nil, repaintAfterFix.remove(key) != nil { job.repaintAfter = true }
         artJobs.insert(job, at: at)
         artChanged()
     }
@@ -121,7 +128,12 @@ extension GameSession {
             if old.file != base { deleteDraftFile(old.file) }
             if old.base != base, old.base != old.file { deleteDraftFile(old.base) }
         }
-        let waits = job.fix != nil && repaintAfterFix.remove(key) != nil
+        // The draft keeps the promise from here on. It may have been made after `job` was sent.
+        var waits = false
+        if let i = artJobs.firstIndex(where: { $0.id == job.id }), artJobs[i].repaintAfter == true {
+            waits = true
+            artJobs[i].repaintAfter = nil
+        }
         sheetDrafts[key] = SheetDraft(key: key, file: file, base: base, edit: job.fix, changes: job.changes ?? [],
                                       look: job.newLook ?? e.look, lookBefore: e.look,
                                       repaintAfter: job.fix == nil ? nil : (waits ? true : sheetDrafts[key]?.repaintAfter))

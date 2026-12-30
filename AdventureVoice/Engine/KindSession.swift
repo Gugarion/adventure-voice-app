@@ -58,6 +58,13 @@ extension GameSession {
         }.map(\.key)
     }
 
+    /// The same, only those the host may see: a question or a new sheet to compare names them. A hidden member's
+    /// sheet stays as it is until the host knows them and paints it again.
+    private func seenToRepaint(of key: String?) -> [String] {
+        let seen = Set(hostLooks.map(\.key))
+        return membersToRepaint(of: key).filter(seen.contains)
+    }
+
     /// The people has a line-up painted from an earlier look (`any`: from whatever look). One the host approved stays.
     private func hasOldLineup(_ key: String, any: Bool = false) -> Bool {
         guard pictures.paintsPlates, let e = visualGuide.entry(key), e.kind == KindRules.kind, e.sheet != true,
@@ -72,19 +79,25 @@ extension GameSession {
     /// Kept whatever paints now; the card shows while the painter can make sheets. `before`: the guide before the
     /// change. When the words are back to what they were at the first change and no sheet is new, nothing is asked.
     func offerRepaint(of key: String, differs: [String] = [], marks: Bool = false, only: [String]? = nil, before: VisualGuide? = nil) {
-        guard let k = visualGuide.entry(key), k.kind == KindRules.kind else { return }
+        guard let k = visualGuide.entry(key), k.kind == KindRules.kind, hostLooks.contains(where: { $0.key == key }) else { return }
         let earlier = repaintOffers.first { $0.key == key }
         let was = before.flatMap { earlier == nil ? Self.painted(key, in: $0) : earlier?.before }
         if earlier != nil, let was, was == Self.painted(key, in: visualGuide) {
             repaintOffers.removeAll { $0.key == key }
             return
         }
-        let members = membersToRepaint(of: key).filter { only?.contains($0) ?? true }
+        let members = seenToRepaint(of: key).filter { only?.contains($0) ?? true }
         let lineup = hasOldLineup(key, any: marks || earlier?.lineup == true)
         repaintOffers.removeAll { $0.key == key }
         guard !members.isEmpty || lineup else { return }
         let title = differs.isEmpty ? "The look of \(k.name) has changed." : "\(k.name) now differ in \(differs.joined(separator: " and "))."
         repaintOffers.append(RepaintOffer(key: key, title: title, members: members.count, lineup: lineup, only: only, before: was))
+    }
+
+    /// A line-up came in that shows an earlier look: it's asked about, with whichever members still wait for an answer.
+    func offerLateLineup(of key: String) {
+        if let waiting = repaintOffers.first(where: { $0.key == key }) { offerRepaint(of: key, only: waiting.only) }
+        else { offerRepaint(of: key, only: []) }
     }
 
     /// A people's shared words and the files of its members' sheets and line-up.
@@ -103,7 +116,7 @@ extension GameSession {
             repaintOffers[i].before = nil   // it's about more than the people's words now
             return
         }
-        let all = membersToRepaint(of: kind).filter { keys.contains($0) || earlier?.only?.contains($0) == true }
+        let all = seenToRepaint(of: kind).filter { keys.contains($0) || earlier?.only?.contains($0) == true }
         let names = all.compactMap { visualGuide.entry($0)?.name }
         guard !all.isEmpty else { return }
         let title = names.count == 1 ? "\(names[0]) has a look of their own now."
@@ -134,11 +147,13 @@ extension GameSession {
     }
 
     /// Changed members whose sheets wait for the host's yes: their people's shared look changed in the same save, or
-    /// all that's new is their own pick of a trait it no longer shares. By people.
+    /// all that's new is their own pick of a trait it no longer shares. By people. One the host can't see yet isn't
+    /// asked about: it's painted at once, like any other change.
     func membersToAsk(_ keys: [String], from before: VisualGuide, to guide: VisualGuide) -> [String: [String]] {
         let changed = Self.changedPeoples(before, guide)
+        let seen = Set(hostLooks.map(\.key))
         var out: [String: [String]] = [:]
-        for key in keys {
+        for key in keys where seen.contains(key) {
             guard let e = guide.entry(key), let old = before.entry(key), e.sheet == true, e.referenceImage != nil,
                   let kind = e.species, kind != key, old.species == kind, old.shares == e.shares,
                   let k = guide.entry(kind), k.kind == KindRules.kind, before.entry(kind) != nil else { continue }
@@ -172,7 +187,7 @@ extension GameSession {
         repaintOffers.removeAll { $0.key == offer.key }
         reviewUndo?.repainted.insert(offer.key)
         repaintAsDrafts((hasOldLineup(offer.key, any: offer.lineup) ? [offer.key] : [])
-                        + membersToRepaint(of: offer.key).filter { offer.only?.contains($0) ?? true })
+                        + seenToRepaint(of: offer.key).filter { offer.only?.contains($0) ?? true })
     }
 
     /// Says why when sheets can't be painted now.
@@ -190,7 +205,7 @@ extension GameSession {
     func everyoneToRepaint(of key: String?) -> (lineups: [String], sheets: [String]) {
         let seen = Set(hostLooks.map(\.key))
         let peoples = key.map { [$0] } ?? visualGuide.entries.filter { $0.kind == KindRules.kind && seen.contains($0.key) }.map(\.key)
-        return (peoples.filter { hasOldLineup($0, any: true) }, membersToRepaint(of: key).filter(seen.contains))
+        return (peoples.filter { hasOldLineup($0, any: true) }, seenToRepaint(of: key))
     }
 
     /// The host asked for it and said yes to the time. Offers it covers are answered with it.
@@ -199,10 +214,10 @@ extension GameSession {
         let all = everyoneToRepaint(of: key), keys = all.lineups + all.sheets
         let covered = repaintOffers.filter { o in
             (key == nil || o.key == key) && (!o.lineup || keys.contains(o.key))
-                && membersToRepaint(of: o.key).allSatisfy { o.only?.contains($0) == false || keys.contains($0) }
+                && seenToRepaint(of: o.key).allSatisfy { o.only?.contains($0) == false || keys.contains($0) }
         }.map(\.key)
         repaintOffers.removeAll { covered.contains($0.key) }
-        reviewUndo?.repainted.formUnion(covered)
+        reviewUndo?.repainted.formUnion(covered + all.lineups + all.sheets.compactMap { visualGuide.entry($0)?.species })
         repaintAsDrafts(keys)
     }
 

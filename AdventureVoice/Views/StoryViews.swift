@@ -287,7 +287,9 @@ struct LookEditor: View {
                     KindCardSection(session: session, entry: entry, isLookUnsaved: look != (current?.look ?? entry.look))
                 }
                 if entry.kind == KindRules.kind {
-                    Section { RepaintEveryoneButton(session: session, people: current ?? entry) }
+                    if RepaintEveryoneButton.isShown(session, people: entry) {
+                        Section { RepaintEveryoneButton(session: session, people: current ?? entry) }
+                    }
                     kindPictureSection(current)
                 }
                 if entry.kind == "character" { kindSection(current) }

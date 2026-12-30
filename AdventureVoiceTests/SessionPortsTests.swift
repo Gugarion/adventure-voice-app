@@ -455,6 +455,37 @@ final class SessionPortsTests: XCTestCase {
         XCTAssertEqual(RepaintOffer.question(sheets: 1, lineups: 2), "Paint 1 reference sheet and 2 line-ups again?")
     }
 
+    func testASecretMemberIsNeverNamedOrPaintedByAnOffer() throws {
+        let session = sessionWithOrcs()
+        session.world.entries.append(WorldEntry(id: "grash", kind: .person, name: "Grash"))   // not shown by the story yet
+        session.turnFromHost = true
+        saveLooks(session, [settleHair, ["key": "grash", "traits": ["hair": "black"]]])
+        XCTAssertEqual(session.repaintOffers.map(\.members), [1], "only Urda")
+        session.repaintEveryone(of: "orcs")
+        XCTAssertEqual(session.repaintOffers, [], "the secret one doesn't keep the question open")
+        XCTAssertFalse(pictures.repainted.contains("grash"))
+        saveLooks(session, [["key": "grash", "traits": ["hair": "silver"]]])
+        XCTAssertEqual(session.repaintOffers, [])
+        XCTAssertTrue(session.staleSheets.contains("grash"), "painted like any other change")
+    }
+
+    func testALateLineupAsksOnlyAboutItself() {
+        let session = sessionWithOrcs()
+        session.reimagineLook(key: "orcs", to: "Short people with red hair")
+        session.offerLateLineup(of: "orcs")
+        XCTAssertEqual(session.repaintOffers.map(\.members), [2], "the question still waits")
+        session.repaintOffers = []                                       // "Not now"
+        session.offerLateLineup(of: "orcs")
+        XCTAssertEqual(session.repaintOffers.map(\.question), ["Paint the line-up again?"])
+    }
+
+    func testUndoKeepsTheQuestionAboutAPeoplePaintedAgain() {
+        let session = sessionWithOrcs()
+        session.reviewUndo = ReviewUndo(before: [], after: [])
+        session.repaintEveryone(of: "orcs")
+        XCTAssertEqual(session.reviewUndo?.repainted, ["orcs"])
+    }
+
     func testAnApprovedLineupIsNotOffered() {
         let session = sessionWithOrcs()
         session.visualGuide.entries[0].approved = [PictureMark(file: "lineup.png", lookHash: session.visualGuide.entries[0].pictureHash, date: Date())]

@@ -327,7 +327,7 @@ final class GameSession: ObservableObject {
     @Published var repaintOffers: [RepaintOffer] = []   // "Paint 3 reference sheets again?", one per people (KindSession.swift)
     @Published var redrawOffer: RedrawOffer?   // "N pictures show X. Redraw?" for the host (LookChanges.swift)
     @Published var sheetDrafts: [String: SheetDraft] = [:]   // new sheets the host compares before use (SheetFixes.swift)
-    var repaintAfterFix: Set<String> = []      // sheets to paint again once the fix on its way has been compared
+    var repaintAfterFix: Set<String> = []      // the same for a fix still being worded; then its job keeps it (repaintAfter)
     @Published var fixingSheets: Set<String> = []             // fixes the asking model is reading the sheet for
     @Published var failedSheets: [FailedSheet] = []           // sheets that failed the picture check (FailedSheets.swift)
     #if canImport(CoreGraphics)

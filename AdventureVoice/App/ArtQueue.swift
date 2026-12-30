@@ -506,10 +506,12 @@ extension GameSession {
     }
 
     func finishArt(_ id: UUID) {
+        let promised = artJobs.first { $0.id == id && $0.repaintAfter == true }?.key
         artJobs.removeAll { $0.id == id }
         rejectedSheets[id] = nil
         stalled.remove(id)
         artChanged()
+        if let promised { _ = repaintOrWait(promised) }   // the fix was cancelled or failed: nothing to compare first
     }
 
     /// Takes a picture off the list, and off the PC's queue if it's there.
@@ -787,8 +789,8 @@ extension GameSession {
         }
         store.saveVisualGuide(visualGuide, for: story)
         if role == .turnaround { repaintChanges(of: key) }
-        // The look changed while its line-up was being painted.
-        if role == .lineup, visualGuide.entry(key)?.isLook(look) == false { offerRepaint(of: key) }
+        // The look changed while its line-up was being painted. The members were asked about when it changed.
+        if role == .lineup, visualGuide.entry(key)?.isLook(look) == false { offerLateLineup(of: key) }
     }
 
     /// The anchor's sheet is a new picture: the changes whose sheets were edited from the old one are painted again.

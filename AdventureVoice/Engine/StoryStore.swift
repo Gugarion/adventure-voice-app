@@ -58,6 +58,8 @@ struct PendingArt: Codable, Hashable, Identifiable {
     var draft: Bool? = nil
     var changes: [String]? = nil
     var newLook: String? = nil
+    /// The sheet is painted again from scratch once this fix has been compared, or won't come (repaintOrWait).
+    var repaintAfter: Bool? = nil
     /// A plate for the entry `key` (Core/PlateRules.swift) instead of its sheet.
     var plate: Plate.Role? = nil
     /// How many times this picture was painted again because it failed the check (PictureCheckRules).
