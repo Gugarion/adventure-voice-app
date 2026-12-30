@@ -42,6 +42,7 @@ struct LayoutGallery: View {
         case bodyFacts, bodyFactEdit      // "Body" on a character's page with every kind of line, and changing one
         case bodyHeight, bodyWeight       // a height and a weight in either unit
         case groupPage                    // a house's page: no look, but the designs its people share
+        case peopleCard                   // a people's card: details in both lists, one with no answer to tap, and what can be put back
         case placeViews                   // a place's views on its page
         case joinList                     // tables found nearby, one with a host whose app is too old
         case lookWindows, rowWindows      // the window tests (WindowStaysOpenUITests), not the layout pictures
@@ -223,6 +224,8 @@ struct LayoutGallery: View {
                 LookLineSheet(row: Self.lookRows[3]) { _ in nil }
             } else if screen == .groupPage {
                 NamePageWindow(session: Self.session, target: .name("house-corrin"))
+            } else if screen == .peopleCard {
+                Form { KindCardSection(session: Self.peopleSession, entry: Self.sillari) }
             } else if screen == .placeViews {
                 // A place's views: a draft to keep, two kept ones with their "…", one painting, and Paint a view.
                 Form {
@@ -480,7 +483,7 @@ struct LayoutGallery: View {
             // A guided tour's card: a first step (no Back), a step waiting for the player and the
             // longest step, with an outlined spot under them.
             ForEach(Self.tourCards, id: \.self) { run in TourCard(run: run) }
-        case .play, .playNoPicture, .playGroup, .playSpeakers, .playJoined, .longChapter, .voices, .voiceWaiting, .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .namePage, .namePageGuest, .bodyFacts, .bodyFactEdit, .bodyHeight, .bodyWeight, .groupPage, .placeViews, .joinList, .lookWindows, .rowWindows, .tableRules, .tableRulesGuest, .tableRulesWizard, .codex, .codexGuest, .storySoFar,
+        case .play, .playNoPicture, .playGroup, .playSpeakers, .playJoined, .longChapter, .voices, .voiceWaiting, .settings, .faceEditor, .faceSection, .tips, .looks, .sheetFix, .namePage, .namePageGuest, .bodyFacts, .bodyFactEdit, .bodyHeight, .bodyWeight, .groupPage, .peopleCard, .placeViews, .joinList, .lookWindows, .rowWindows, .tableRules, .tableRulesGuest, .tableRulesWizard, .codex, .codexGuest, .storySoFar,
              .privacy, .statsQuestion, .sharedScreen, .themes, .themeEditor, .storyTheme, .home, .homeFirst, .homeAll, .homeOldStory, .oldStory, .universePage, .universePagePlain, .universePageNew, .universeSeed, .universes, .universesNone, .welcome, .chapterPage, .chapterPageThin, .chapterPageNoPictures, .chapterPageGuest, .chapterNotHere, .codexGuestOlderHost, .chapterPicture, .chapterEnd, .chapterEndSolo, .universe, .universeBeside, .universeUpdate, .universeEraGone, .eraPicker, .rowActions,
              .browse, .browseEmpty, .browseOffline, .browseTooOld, .libraryPage, .libraryDownloading, .libraryRefused, .universePageUpdate, .universePagePictures:
             EmptyView()
@@ -879,6 +882,21 @@ struct LayoutGallery: View {
 
     /// A made-up story with a character, a shared design he shows, a place, and who and what they're tied to. Kept in
     /// memory, all but its one picture file; the story's id is fixed, so that has one folder.
+    /// Skin can be settled either way, hair only as "They differ", and the eyes were shared until the app moved them.
+    private static let sillari: VisualEntry = {
+        var e = VisualEntry(key: "sillari", kind: KindRules.kind, name: "Sillari", look: "Tall people with grey-green skin and long pointed ears")
+        e.card = KindCard(source: "New", mustShow: ["silver hair", "amber eyes"],
+                          varies: ["skin": "olive, slate or rust", "hair": "black at the tips; waist-long", "eyes": "amber, gold or green"])
+        e.settle()
+        return e
+    }()
+    @MainActor private static let peopleSession: GameSession = {
+        let s = GameSession(story: StoryMeta(id: UUID(uuidString: "5A3B1E60-0000-4000-8000-000000000002") ?? UUID(), title: "Sample story"),
+                            settings: AppSettings())
+        s.visualGuide = VisualGuide(style: "Painterly fantasy art", entries: [sillari])
+        return s
+    }()
+
     @MainActor fileprivate static let session: GameSession = {
         let s = GameSession(story: StoryMeta(id: UUID(uuidString: "5A3B1E60-0000-4000-8000-000000000001") ?? UUID(), title: "Sample story"),
                             settings: AppSettings())

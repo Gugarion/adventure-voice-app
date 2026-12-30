@@ -362,6 +362,28 @@ final class SessionPortsTests: XCTestCase {
         return session
     }
 
+    func testTheCardsButtonsSettleAndPutBack() throws {
+        let session = sessionWithOrcs()
+        session.setKindCard("orcs", source: "", mustShow: ["tusks"], varies: ["hair": "black or silver; short to long"])
+        func orcs() throws -> VisualEntry { try XCTUnwrap(session.visualGuide.entry("orcs")) }
+        let conflict = try XCTUnwrap(orcs().cardConflicts.first)
+
+        session.settleKindCard("orcs", conflict, differs: false)
+        XCTAssertEqual(try orcs().card?.varies, ["hair": "short to long"])
+        XCTAssertEqual(try orcs().look, "Tall people with silver hair")
+        XCTAssertEqual(session.repaintOffers, [], "the shared look is the same")
+        session.settleKindCard("orcs", conflict, differs: true)
+        XCTAssertEqual(try orcs().look, "Tall people with silver hair", "a button from before does nothing")
+
+        session.putBackKindWords("orcs", try XCTUnwrap(orcs().cardMoves.first))
+        XCTAssertEqual(try orcs().card?.varies, ["hair": "black or silver; short to long"])
+        session.settleKindCard("orcs", try XCTUnwrap(orcs().cardConflicts.first), differs: true)
+        XCTAssertEqual(try orcs().look, "Tall people")
+        XCTAssertEqual(session.repaintOffers.map(\.key), ["orcs"], "asked, not painted")
+        XCTAssertEqual(pictures.repainted, [])
+        XCTAssertEqual(session.staleSheets, [])
+    }
+
     func testAPeoplesNewMarksAskBeforePaintingAgain() throws {
         let session = sessionWithOrcs()
         session.setKindCard("orcs", source: "", mustShow: ["tusks"], varies: ["skin": "any colour"])

@@ -141,6 +141,9 @@ enum KindSplit {
         return same.first { $0.lowercased() == sent.lowercased() } ?? same.first ?? varies.keys.first { $0.lowercased() == sent.lowercased() }
     }
 
+    /// Whether the trait's own name says what it is about ("horn shape", "build").
+    static func namesAspect(_ trait: String) -> Bool { words(of: trait).last.map { names[$0] != nil } ?? false }
+
     /// What a varying trait leaves open.
     static func varying(trait: String, range: String) -> Set<Aspect> { Subject(trait: trait)?.varying(range) ?? [] }
 
@@ -148,6 +151,38 @@ enum KindSplit {
     static func range(_ range: String, with words: [String]) -> String {
         let has = Set(tokens(range).map(\.lower)).union(joiners)
         return words.allSatisfy { has.contains($0) } ? range : range + ", " + words.joined(separator: " ")
+    }
+
+    /// The range with nothing left of one aspect ("black or silver; short to long" without the colour is "short to
+    /// long"). Empty: it spoke of nothing else. Nil: a part of it says something not known here too ("black at the
+    /// tips"), so what would stay can't be told.
+    static func range(_ range: String, without aspect: Aspect) -> String? {
+        func isJoiner(_ w: String) -> Bool { joiners.contains(w.lowercased()) || breaks.contains(w.lowercased()) }
+        func isAbout(_ w: String) -> Bool { aspects(of: w.lowercased()).contains(aspect) || names[w.lowercased()] == aspect }
+        /// These go with the word they stand before.
+        func leans(_ w: String) -> Bool { modifiers.contains(w.lowercased()) || w.lowercased() == "any" }
+        func isKnown(_ w: String) -> Bool { describes(w.lowercased()) || isJoiner(w) || names[w.lowercased()] != nil || leans(w) }
+
+        var out = "", gap = ""
+        for (n, part) in range.split(omittingEmptySubsequences: false, whereSeparator: { ",;".contains($0) }).enumerated() {
+            if n > 0, gap != ";" { gap = String(range[range.index(before: part.startIndex)]) }
+            var words = part.split(whereSeparator: \.isWhitespace).map(String.init)
+            if words.contains(where: isAbout) {
+                guard words.allSatisfy(isKnown) else { return nil }
+                var kept: [String] = []
+                for (i, w) in words.enumerated() where !isAbout(w) {
+                    if leans(w), words[i...].first(where: { !leans($0) }).map(isAbout) ?? true { continue }
+                    if isJoiner(w), kept.last.map(isJoiner) ?? true { continue }
+                    kept.append(w)
+                }
+                while let last = kept.last, isJoiner(last) { kept.removeLast() }
+                words = kept
+            }
+            guard !words.isEmpty else { continue }
+            out += (out.isEmpty ? "" : gap + " ") + words.joined(separator: " ")
+            gap = ""
+        }
+        return out
     }
 
     /// Whether the new range is the old one with words taken out, and nothing else.

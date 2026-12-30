@@ -283,7 +283,9 @@ struct LookEditor: View {
                     DossierChangesSection(session: session, entry: entry, adding: $addingChange)
                     if current?.layers?.isEmpty == false || current?.born != nil { DossierTimelineSection(session: session, entry: entry) }
                 }
-                if entry.kind == KindRules.kind { KindCardSection(session: session, entry: entry) }
+                if entry.kind == KindRules.kind {
+                    KindCardSection(session: session, entry: entry, isLookUnsaved: look != (current?.look ?? entry.look))
+                }
                 if entry.kind == KindRules.kind { kindPictureSection(current) }
                 if entry.kind == "character" { kindSection(current) }
                 if entry.kind == SharedDesignRules.kind {

@@ -203,18 +203,32 @@ struct DossierTimelineSection: View {
 struct KindCardSection: View {
     @ObservedObject var session: GameSession
     let entry: VisualEntry
-    @State private var source = ""
-    @State private var mustShow = ""
-    @State private var varies = ""
+    /// The look above has words that aren't saved yet: the buttons here would write over them.
+    var isLookUnsaved = false
+    @State private var typed = Fields(nil)
     @State private var loaded = false
 
+    /// The card as the three text fields show it.
+    private struct Fields: Equatable {
+        var source: String, mustShow: String, varies: String
+
+        init(_ card: KindCard?) {
+            source = card?.source ?? ""
+            mustShow = (card?.mustShow ?? []).joined(separator: "\n")
+            varies = (card?.varies ?? [:]).sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }.joined(separator: "\n")
+        }
+    }
+
     var body: some View {
-        let card = session.visualGuide.entry(entry.key)?.card
+        let current = session.visualGuide.entry(entry.key), card = current?.card
+        let isUnsaved = isLookUnsaved || typed != Fields(card)
         Section {
-            TextField("Rules from, such as: classic fantasy dwarves, or new", text: $source)
-            TextField("Every member shows (one per line)", text: $mustShow, axis: .vertical).lineLimit(2...6)
-            TextField("Members differ in, one per line, such as\nhair: black, auburn or silver", text: $varies, axis: .vertical).lineLimit(2...6)
+            TextField("Rules from, such as: classic fantasy dwarves, or new", text: $typed.source)
+            TextField("Every member shows (one per line)", text: $typed.mustShow, axis: .vertical).lineLimit(2...6)
+            TextField("Members differ in, one per line, such as\nhair: black, auburn or silver", text: $typed.varies, axis: .vertical).lineLimit(2...6)
             Button("Save the card", systemImage: "checkmark") { save() }
+            ForEach(current?.cardConflicts ?? []) { c in conflictRow(c, isUnsaved: isUnsaved) }
+            ForEach(current?.cardMoves ?? [], id: \.self) { m in movedRow(m, isUnsaved: isUnsaved) }
             ForEach(card?.questions ?? [], id: \.question) { q in
                 VStack(alignment: .leading, spacing: 2) {
                     Text(q.question).font(.caption.bold())
@@ -231,14 +245,62 @@ struct KindCardSection: View {
         .onAppear {
             guard !loaded else { return }
             loaded = true
-            source = card?.source ?? ""
-            mustShow = (card?.mustShow ?? []).joined(separator: "\n")
-            varies = (card?.varies ?? [:]).sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }.joined(separator: "\n")
+            typed = Fields(card)
+        }
+        // A button here or the DM changed the card: a field with unsaved words keeps them.
+        .onChange(of: Fields(card)) { old, new in
+            if typed.source == old.source { typed.source = new.source }
+            if typed.mustShow == old.mustShow { typed.mustShow = new.mustShow }
+            if typed.varies == old.varies { typed.varies = new.varies }
         }
     }
 
+    /// Something every member has and members also differ in: one of the two has to go.
+    private func conflictRow(_ c: KindCardConflict, isUnsaved: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("\(c.title) is in both lists.").font(.callout.bold())
+            Text("Shared by all: \(c.shared). Members differ in: \(c.range).").font(.caption).foregroundStyle(.secondary)
+            if c.same == nil, c.differ == nil {
+                Text("Take it out of one of them above, then save.").font(.caption)
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack { choices(c) }
+                    VStack(alignment: .leading) { choices(c) }
+                }
+                .disabled(isUnsaved)
+                if isUnsaved { saveFirst }
+            }
+        }
+    }
+
+    /// Pills, so each is a button of its own and not the whole row.
+    @ViewBuilder private func choices(_ c: KindCardConflict) -> some View {
+        if c.same != nil {
+            Button("All the same") { session.settleKindCard(entry.key, c, differs: false) }.pill()
+        }
+        if c.differ != nil {
+            Button("They differ") { session.settleKindCard(entry.key, c, differs: true) }.pill()
+        }
+    }
+
+    /// What left one of the lists, with one tap to put it back.
+    private func movedRow(_ m: KindCard.Moved, isUnsaved: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(m.from == .varies ? "Used to differ: \(m.trait) (\(m.full))" : "Was shared: \(m.was)").font(.callout)
+            Button("Put it back", systemImage: "arrow.uturn.backward") { session.putBackKindWords(entry.key, m) }
+                .pill()
+                .disabled(isUnsaved)
+            if isUnsaved { saveFirst }
+        }
+    }
+
+    private var saveFirst: some View {
+        Text("Save what you typed first.").font(.caption2).foregroundStyle(.secondary)
+    }
+
     private func save() {
-        let marks = mustShow.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-        session.setKindCard(entry.key, source: source, mustShow: marks, varies: DossierRules.sets(fromLines: varies))
+        let marks = typed.mustShow.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        session.setKindCard(entry.key, source: typed.source, mustShow: marks, varies: DossierRules.sets(fromLines: typed.varies))
+        typed = Fields(session.visualGuide.entry(entry.key)?.card)
     }
 }
