@@ -168,15 +168,42 @@ extension GameSession {
 
     /// The host said yes: whoever has a painted sheet now gets a new one to compare, and an old line-up is replaced.
     func repaint(_ offer: RepaintOffer) {
-        if pictures.heldHere { notice = OnDeviceFeature.pictures.heldNotice; return }
-        guard pictures.canMakeSheets else {
-            error = "Reference sheets can't be painted with the pictures setting you have now."
-            return
-        }
+        guard canRepaintNow() else { return }
         repaintOffers.removeAll { $0.key == offer.key }
         reviewUndo?.repainted.insert(offer.key)
         repaintAsDrafts((hasOldLineup(offer.key, any: offer.lineup) ? [offer.key] : [])
                         + membersToRepaint(of: offer.key).filter { offer.only?.contains($0) ?? true })
+    }
+
+    /// Says why when sheets can't be painted now.
+    private func canRepaintNow() -> Bool {
+        if pictures.heldHere { notice = OnDeviceFeature.pictures.heldNotice; return false }
+        guard pictures.canMakeSheets else {
+            error = "Reference sheets can't be painted with the pictures setting you have now."
+            return false
+        }
+        return true
+    }
+
+    /// What "Paint everyone again" paints: one people's line-up and members, or (nil) every people's and every
+    /// character. Only looks the host may see: they compare each new sheet, and its name would give a secret away.
+    func everyoneToRepaint(of key: String?) -> (lineups: [String], sheets: [String]) {
+        let seen = Set(hostLooks.map(\.key))
+        let peoples = key.map { [$0] } ?? visualGuide.entries.filter { $0.kind == KindRules.kind && seen.contains($0.key) }.map(\.key)
+        return (peoples.filter { hasOldLineup($0, any: true) }, membersToRepaint(of: key).filter(seen.contains))
+    }
+
+    /// The host asked for it and said yes to the time. Offers it covers are answered with it.
+    func repaintEveryone(of key: String?) {
+        guard canRepaintNow() else { return }
+        let all = everyoneToRepaint(of: key), keys = all.lineups + all.sheets
+        let covered = repaintOffers.filter { o in
+            (key == nil || o.key == key) && (!o.lineup || keys.contains(o.key))
+                && membersToRepaint(of: o.key).allSatisfy { o.only?.contains($0) == false || keys.contains($0) }
+        }.map(\.key)
+        repaintOffers.removeAll { covered.contains($0.key) }
+        reviewUndo?.repainted.formUnion(covered)
+        repaintAsDrafts(keys)
     }
 
     /// Each new sheet is a draft: the old one stays in use until the host keeps the new one. A sheet with a fix the

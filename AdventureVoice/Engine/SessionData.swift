@@ -12,9 +12,12 @@ struct RepaintOffer: Identifiable, Equatable {
     var count: Int { members + (lineup ? 1 : 0) }
 
     /// What the card asks, without the time.
-    var question: String {
-        let sheets = members == 0 ? nil : "\(members) reference sheet\(members == 1 ? "" : "s")"
-        return "Paint \([sheets, lineup ? "the line-up" : nil].compactMap { $0 }.joined(separator: " and ")) again?"
+    var question: String { Self.question(sheets: members, lineups: lineup ? 1 : 0) }
+
+    static func question(sheets: Int, lineups: Int) -> String {
+        let parts = [sheets == 0 ? nil : "\(sheets) reference sheet\(sheets == 1 ? "" : "s")",
+                     lineups == 0 ? nil : lineups == 1 ? "the line-up" : "\(lineups) line-ups"]
+        return "Paint \(parts.compactMap { $0 }.joined(separator: " and ")) again?"
     }
 }
 

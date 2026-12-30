@@ -314,6 +314,7 @@ struct CodexView: View {
                 Label("Check every look", systemImage: "lightbulb").rowLabel()
             }
             .badge(session.hostLooks.filter { session.lookTip($0.key) != nil }.count)
+            RepaintEveryoneButton(session: session)
         }
         Section {
             Button { windows.show { PronunciationsView(session: session) } } label: {

@@ -286,7 +286,10 @@ struct LookEditor: View {
                 if entry.kind == KindRules.kind {
                     KindCardSection(session: session, entry: entry, isLookUnsaved: look != (current?.look ?? entry.look))
                 }
-                if entry.kind == KindRules.kind { kindPictureSection(current) }
+                if entry.kind == KindRules.kind {
+                    Section { RepaintEveryoneButton(session: session, people: current ?? entry) }
+                    kindPictureSection(current)
+                }
                 if entry.kind == "character" { kindSection(current) }
                 if entry.kind == SharedDesignRules.kind {
                     DesignFromPictureSection(session: session, name: entry.name, form: SharedDesignRules.Form(current?.form), look: $look)

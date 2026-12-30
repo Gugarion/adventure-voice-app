@@ -429,6 +429,32 @@ final class SessionPortsTests: XCTestCase {
         XCTAssertEqual(pictures.repainted, ["orcs", "grash", "urda"])
     }
 
+    func testPaintEveryoneAgainPaintsWhoTheHostKnows() {
+        let session = sessionWithOrcs()
+        session.visualGuide.entries.append(VisualEntry(key: "hetty", kind: "character", name: "Hetty", referenceImage: "sheet-t.png", sheet: true))
+        XCTAssertEqual(session.everyoneToRepaint(of: nil).lineups, ["orcs"])
+        XCTAssertEqual(session.everyoneToRepaint(of: nil).sheets, ["grash", "urda", "hetty"], "no photo, and nobody without a sheet")
+        XCTAssertEqual(session.everyoneToRepaint(of: "orcs").sheets, ["grash", "urda"])
+
+        session.setKindCard("orcs", source: "", mustShow: ["tusks", "long ears"], varies: [:])
+        XCTAssertEqual(session.repaintOffers.count, 1)
+        pictures.heldHere = true
+        session.repaintEveryone(of: nil)
+        XCTAssertEqual(pictures.repainted, [])
+        XCTAssertEqual(session.repaintOffers.count, 1)
+        pictures.heldHere = false
+        session.repaintEveryone(of: "orcs")
+        XCTAssertEqual(pictures.repainted, ["orcs", "grash", "urda"])
+        XCTAssertEqual(session.repaintOffers, [], "answered with it")
+        XCTAssertEqual(session.visualGuide.entry("grash")?.referenceImage, "sheet-g.png", "the old sheet stays")
+
+        pictures.repainted = []
+        session.world.entries.append(WorldEntry(id: "hetty", kind: .person, name: "Hetty"))   // not shown by the story yet
+        session.repaintEveryone(of: nil)
+        XCTAssertEqual(pictures.repainted, ["orcs", "grash", "urda"], "a secret character isn't named")
+        XCTAssertEqual(RepaintOffer.question(sheets: 1, lineups: 2), "Paint 1 reference sheet and 2 line-ups again?")
+    }
+
     func testAnApprovedLineupIsNotOffered() {
         let session = sessionWithOrcs()
         session.visualGuide.entries[0].approved = [PictureMark(file: "lineup.png", lookHash: session.visualGuide.entries[0].pictureHash, date: Date())]

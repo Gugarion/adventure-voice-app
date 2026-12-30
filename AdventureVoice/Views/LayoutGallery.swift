@@ -809,6 +809,7 @@ struct LayoutGallery: View {
             if host {
                 Label("Art style", systemImage: "paintpalette").rowLabel()
                 Label("Check every look", systemImage: "lightbulb").rowLabel().badge(3)
+                Label("Paint everyone again", systemImage: "person.2.crop.square.stack").rowLabel()
             }
         }
         Section {
