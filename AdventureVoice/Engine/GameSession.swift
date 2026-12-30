@@ -327,6 +327,7 @@ final class GameSession: ObservableObject {
     @Published var repaintOffers: [RepaintOffer] = []   // "Paint 3 reference sheets again?", one per people (KindSession.swift)
     @Published var redrawOffer: RedrawOffer?   // "N pictures show X. Redraw?" for the host (LookChanges.swift)
     @Published var sheetDrafts: [String: SheetDraft] = [:]   // new sheets the host compares before use (SheetFixes.swift)
+    var repaintAfterFix: Set<String> = []      // sheets to paint again once the fix on its way has been compared
     @Published var fixingSheets: Set<String> = []             // fixes the asking model is reading the sheet for
     @Published var failedSheets: [FailedSheet] = []           // sheets that failed the picture check (FailedSheets.swift)
     #if canImport(CoreGraphics)
@@ -889,18 +890,16 @@ final class GameSession: ObservableObject {
     /// A new visual guide from the DM or a review. Sheets of looks that changed are drawn again; for a people whose
     /// shared look changed, the host is asked first.
     func replaceVisualGuide(_ guide: VisualGuide, changedSheets: [String]) {
-        for key in changedSheets { sheetsTried.remove(key); staleSheets.insert(key) }
         let before = visualGuide
+        let asked = membersToAsk(changedSheets, from: before, to: guide), waiting = Set(asked.values.joined())
+        for key in changedSheets where !waiting.contains(key) { sheetsTried.remove(key); staleSheets.insert(key) }
         visualGuide = guide
         store.saveVisualGuide(guide, for: story)
         syncWorldDesigns()
         pictures.dropOrphanDrafts()
         pictures.makeMissingSheets()
-        for k in visualGuide.entries where k.kind == KindRules.kind {
-            guard let old = before.entry(k.key), old.look != k.look || (old.card?.mustShow ?? []) != (k.card?.mustShow ?? []) else { continue }
-            let known = old.card?.moved ?? []
-            offerRepaint(of: k.key, differs: Set((k.card?.moved ?? []).filter { !known.contains($0) }.map(\.trait)).sorted())
-        }
+        offerRepaints(since: before)
+        offerRepaints(ofMembers: asked)
     }
 
     func clearDeclarations() { returnMoves("The round ended before this move went. Send it again if it still fits:") }
@@ -1136,6 +1135,7 @@ extension GameSession {
         var frameworkNotes: String?
         var tableRules: TableRules?
         var tableTheme: TableTheme?
+        var offers: [RepaintOffer] = []
     }
 
     func takeSnapshot() -> TurnSnapshot {
@@ -1143,7 +1143,7 @@ extension GameSession {
         return TurnSnapshot(story: story, bible: store.bible(for: story), universeBible: u.map { store.universeBible($0) },
                             guide: visualGuide, world: world, pronunciations: pronunciations,
                             frameworkNotes: try? String(contentsOf: store.frameworkNotesURL, encoding: .utf8),
-                            tableRules: store.tableRules(for: story), tableTheme: store.tableTheme(for: story))
+                            tableRules: store.tableRules(for: story), tableTheme: store.tableTheme(for: story), offers: repaintOffers)
     }
 
     /// Puts back whatever a failed turn's tools saved. (The party is put back by the turn's own failure handler.)
@@ -1152,7 +1152,11 @@ extension GameSession {
         if let u = store.universe(s.story.universeID), let text = s.universeBible, store.universeBible(u) != text {
             store.saveUniverseBible(text, for: u)
         }
-        if visualGuide != s.guide { visualGuide = s.guide; store.saveVisualGuide(s.guide, for: s.story) }
+        if visualGuide != s.guide {
+            takeBackOffers(from: visualGuide, to: s.guide, offers: s.offers)
+            visualGuide = s.guide
+            store.saveVisualGuide(s.guide, for: s.story)
+        }
         if world != s.world { world = s.world; store.saveWorld(s.world, for: s.story) }
         if pronunciations != s.pronunciations { pronunciations = s.pronunciations; store.savePronunciations(s.pronunciations, for: s.story) }
         let notes = try? String(contentsOf: store.frameworkNotesURL, encoding: .utf8)

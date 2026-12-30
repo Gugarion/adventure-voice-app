@@ -787,6 +787,8 @@ extension GameSession {
         }
         store.saveVisualGuide(visualGuide, for: story)
         if role == .turnaround { repaintChanges(of: key) }
+        // The look changed while its line-up was being painted.
+        if role == .lineup, visualGuide.entry(key)?.isLook(look) == false { offerRepaint(of: key) }
     }
 
     /// The anchor's sheet is a new picture: the changes whose sheets were edited from the old one are painted again.

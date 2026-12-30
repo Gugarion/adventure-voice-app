@@ -397,6 +397,12 @@ struct VisualEntry: Codable, Identifiable, Hashable {
         let contradicts = open.contains { o in hits.contains { $0.aspect == o.aspect } }
         // What the host said they all have is theirs to open again.
         let opened = KindSplit.varying(trait: trait, range: c.varies[trait] ?? "")
+        // A yes about these words says nothing of another thing they said is the same for all.
+        let was = KindSplit.varying(trait: trait, range: old.varies[trait] ?? ""), about = Set(hits.map(\.aspect))
+        let others = opened.subtracting(was).subtracting(about).filter { old.isShared($0, of: trait) }.map(\.rawValue).sorted()
+        guard !hostAsked || others.isEmpty else {
+            return no("The host said every member has the same \(others.joined(separator: " and ")): send `range` without it.")
+        }
         guard hostAsked || !(isTheirs || contradicts || opened.contains { old.isShared($0, of: trait) }) else { return no(askHost) }
         c.moved?.removeAll { $0.from == .varies && opened.contains($0.aspect) && KindSplit.samePart($0.trait, trait) }
         if c.moved?.isEmpty == true { c.moved = nil }

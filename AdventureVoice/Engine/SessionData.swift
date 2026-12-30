@@ -7,6 +7,7 @@ struct RepaintOffer: Identifiable, Equatable {
     var title: String                   // "Orcs now differ in skin."
     var members: Int                    // painted sheets, each painted anew as a draft to compare
     var lineup: Bool                    // the people's line-up is painted again too
+    var only: [String]? = nil           // just these members' sheets; nil: everyone's
     var count: Int { members + (lineup ? 1 : 0) }
 
     /// What the card asks, without the time.

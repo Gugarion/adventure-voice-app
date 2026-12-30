@@ -1121,7 +1121,7 @@ private struct RedrawCard: View {
     @Environment(\.windows) private var windows
 
     var body: some View {
-        if let offer = session.repaintOffers.first {
+        if session.canMakeSheets, let offer = session.repaintOffers.first {
             VStack(alignment: .leading, spacing: 8) {
                 Label("\(offer.title) \(offer.question)", systemImage: "person.2.crop.square.stack")
                     .font(.callout)

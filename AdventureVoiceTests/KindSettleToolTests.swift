@@ -108,6 +108,8 @@ final class KindSettleToolTests: XCTestCase {
         var long = people("Tall people with long silver hair", ["hair": "black or red"])
         settles(&long, .init(trait: "hair", differs: false, words: ["silver"], range: nil), hostAsked: true)
         XCTAssertTrue(refusal(&long, .init(trait: "hair", differs: true, words: ["long"], range: "long or short, silver or black")).contains("Only the host"))
+        let both = KindSplit.Settle(trait: "hair", differs: true, words: ["long"], range: "long or short, silver or black")
+        XCTAssertTrue(refusal(&long, both, hostAsked: true).contains("same colour"))
         settles(&long, .init(trait: "hair", differs: true, words: ["long"], range: "long or short"))
         XCTAssertEqual(long.look, "Tall people with silver hair")
         long.card?.varies["hair"] = "silver or black"

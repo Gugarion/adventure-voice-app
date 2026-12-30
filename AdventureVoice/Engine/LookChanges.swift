@@ -73,12 +73,13 @@ extension GameSession {
     func setKindCard(_ key: String, source: String, mustShow: [String], varies: [String: String]) {
         guard let i = visualGuide.entries.firstIndex(where: { $0.key == key }) else { return }
         let src = source.trimmingCharacters(in: .whitespacesAndNewlines)
-        let marksChanged = (visualGuide.entries[i].card?.mustShow ?? []) != mustShow   // `varies` isn't on member sheets: no repaint for it
+        let had = visualGuide.entries[i].card?.mustShow ?? []
+        let marksChanged = had != mustShow   // `varies` isn't on member sheets: no repaint for it
         visualGuide.entries[i].setCardByHost(source: src.isEmpty ? nil : src, mustShow: mustShow, varies: varies)
         store.saveVisualGuide(visualGuide, for: story)
         let k = visualGuide.entries[i]
         addHostNote("The host set what makes a \(k.name): rules from \(src.isEmpty ? "not said" : src); every member shows \(mustShow.isEmpty ? "nothing listed" : mustShow.joined(separator: ", ")); members differ in \(varies.isEmpty ? "nothing listed" : varies.sorted { $0.key < $1.key }.map { "\($0.key) (\($0.value))" }.joined(separator: "; ")). It's saved and locked. Give every member their own pick of each varying trait with save_looks.")
-        if marksChanged { kindChanged(key) }
+        if marksChanged { kindChanged(key, marks: mustShow.contains { !had.contains($0) }) }
     }
 
     func deleteSheetFile(_ file: String?) {

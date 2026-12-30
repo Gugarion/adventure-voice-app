@@ -176,8 +176,8 @@ protocol PicturesPort: AnyObject {
     /// Draws the reference sheet of a visual guide entry.
     func queueSheet(_ key: String)
     /// Paints an entry's sheet anew. One in use stays until the host keeps the new one, which waits as a draft; a
-    /// people's line-up is replaced.
-    func repaintSheet(_ key: String)
+    /// people's line-up is replaced. False: a fix the host hasn't compared yet comes first, and it's painted after that.
+    func repaintSheet(_ key: String) -> Bool
     /// The painter makes line-ups and other plates (only the PC does).
     var paintsPlates: Bool { get }
     func add(_ job: PendingArt)

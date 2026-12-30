@@ -126,7 +126,12 @@ private final class FakePictures: PicturesPort {
     var queued: [String] = []
     func queueSheet(_ key: String) { queued.append(key) }
     var repainted: [String] = []
-    func repaintSheet(_ key: String) { repainted.append(key) }
+    var fixWaits: Set<String> = []
+    func repaintSheet(_ key: String) -> Bool {
+        if fixWaits.contains(key) { return false }
+        repainted.append(key)
+        return true
+    }
     var paintsPlates = false
     func add(_ job: PendingArt) { added.append(job) }
     func cancel(_ job: PendingArt) {}
@@ -365,10 +370,10 @@ final class SessionPortsTests: XCTestCase {
         XCTAssertEqual(pictures.queued, ["new"], "only the one who never had a sheet")
         XCTAssertEqual(session.staleSheets, [])
         let offer = try XCTUnwrap(session.repaintOffers.first)
-        XCTAssertEqual(offer.question, "Paint 2 reference sheets again?", "the line-up still fits the look")
+        XCTAssertEqual(offer.question, "Paint 2 reference sheets and the line-up again?", "it doesn't show the new mark")
         XCTAssertEqual(pictures.repainted, [])
         session.repaint(offer)
-        XCTAssertEqual(pictures.repainted, ["grash", "urda"])
+        XCTAssertEqual(pictures.repainted, ["orcs", "grash", "urda"])
         XCTAssertEqual(session.visualGuide.entry("grash")?.referenceImage, "sheet-g.png", "the old sheet stays")
         XCTAssertEqual(session.repaintOffers, [])
         XCTAssertEqual(session.membersToRepaint(of: nil), ["grash", "urda"])
@@ -411,6 +416,84 @@ final class SessionPortsTests: XCTestCase {
         XCTAssertFalse(session.staleSheets.contains("urda"))
         XCTAssertEqual(pictures.repainted, [])
         XCTAssertEqual(pictures.queued, [])
+    }
+
+    private let settleHair: JSON = ["key": "orcs", "player_asked": true,
+                                             "settle": [["trait": "hair", "differs": true, "words": "silver", "range": "silver or black"]]]
+
+    func testAMembersOwnPickIsAskedAboutToo() throws {
+        let session = sessionWithOrcs()
+        session.turnFromHost = true
+        saveLooks(session, [settleHair, ["key": "grash", "traits": ["hair": "black"]]])
+        XCTAssertFalse(session.staleSheets.contains("grash"), "the offer covers it")
+        XCTAssertEqual(session.repaintOffers.map(\.members), [2])
+        session.repaintOffers = []                                       // "Not now"
+        saveLooks(session, [["key": "urda", "traits": ["hair": "silver"]]])
+        XCTAssertFalse(session.staleSheets.contains("urda"))
+        let offer = try XCTUnwrap(session.repaintOffers.first)
+        XCTAssertEqual(offer.title, "Urda has a look of their own now.")
+        session.repaint(offer)
+        XCTAssertEqual(pictures.repainted, ["urda"])
+        saveLooks(session, [["key": "urda", "traits": ["clothing": "a red cloak"]]])
+        XCTAssertTrue(session.staleSheets.contains("urda"), "any other change is painted as before")
+    }
+
+    func testAnOfferGoesWithTheChangeItIsAbout() {
+        let session = sessionWithOrcs()
+        session.turnFromHost = true
+        let first = session.takeSnapshot()
+        saveLooks(session, [settleHair])
+        XCTAssertEqual(session.repaintOffers.count, 1)
+        session.restore(first)
+        XCTAssertEqual(session.repaintOffers, [])
+        session.setKindCard("orcs", source: "", mustShow: ["tusks", "long ears"], varies: [:])
+        let offers = session.repaintOffers, second = session.takeSnapshot()
+        session.reimagineLook(key: "orcs", to: "Short people with red hair")
+        XCTAssertNotEqual(session.repaintOffers, offers)
+        session.restore(second)
+        XCTAssertEqual(session.repaintOffers, offers, "the earlier question still stands")
+    }
+
+    func testUndoingAReviewAsksOnlyAboutWhatWasPainted() throws {
+        let session = sessionWithOrcs()
+        func apply() {
+            let before = session.visualGuide, offers = session.repaintOffers
+            var guide = before
+            var orcs = VisualEntry(key: "orcs", kind: KindRules.kind, name: "Orcs", referenceImage: "lineup.png",
+                                   traits: [LookTrait(key: LookFacts.prose, text: "Short people with red hair")], card: before.entries[0].card)
+            orcs.plates = before.entries[0].plates
+            guide.entries[0] = orcs
+            session.replaceVisualGuide(guide, changedSheets: [])
+            session.reviewUndo = ReviewUndo(before: [before.entries[0]], after: [session.visualGuide.entries[0]], offers: offers)
+        }
+        apply()
+        session.repaintOffers = []                                       // "Not now"
+        session.undoReview()
+        XCTAssertEqual(session.repaintOffers, [])
+        apply()
+        session.repaint(try XCTUnwrap(session.repaintOffers.first))
+        session.undoReview()
+        XCTAssertEqual(session.repaintOffers.count, 1, "those sheets show the look that's gone")
+        session.setKindCard("orcs", source: "", mustShow: ["tusks", "long ears"], varies: [:])
+        let mine = session.repaintOffers
+        apply()
+        session.undoReview()
+        XCTAssertEqual(session.repaintOffers, mine)
+    }
+
+    func testAnOfferWaitsForAPainterAndForAFix() throws {
+        let session = sessionWithOrcs()
+        pictures.canMakeSheets = false
+        session.setKindCard("orcs", source: "", mustShow: ["long ears"], varies: [:])
+        let offer = try XCTUnwrap(session.repaintOffers.first)
+        session.repaint(offer)
+        XCTAssertNotNil(session.error)
+        XCTAssertEqual(session.repaintOffers, [offer])
+        pictures.canMakeSheets = true
+        pictures.fixWaits = ["grash"]
+        session.repaint(offer)
+        XCTAssertEqual(pictures.repainted, ["orcs", "urda"])
+        XCTAssertTrue(session.notice?.contains("1 sheet has a fix to compare first") == true, session.notice ?? "")
     }
 
     /// A sheet that failed the picture check every time isn't painted again at the next start, until its look changes.

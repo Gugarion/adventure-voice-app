@@ -57,13 +57,13 @@ extension GameSession {
     /// are painted again; Undo puts back those entries, as long as nothing has changed them since.
     func applyReview() {
         guard let r = lookReview else { return }
-        let before = visualGuide
+        let before = visualGuide, offers = repaintOffers
         let result = LookReview.applied(r, to: before)
         guard !result.changed.isEmpty else { lookReview = nil; return }
         let stale = result.changed.filter { before.entry($0)?.sheet == true }
         replaceVisualGuide(result.guide, changedSheets: stale)
         reviewUndo = ReviewUndo(before: result.changed.compactMap { before.entry($0) },
-                                after: result.changed.compactMap { visualGuide.entry($0) })
+                                after: result.changed.compactMap { visualGuide.entry($0) }, offers: offers)
         for k in result.changed { lookTips[k] = nil }
         lookReview = nil
         let names = result.changed.compactMap { result.guide.entry($0)?.name }
@@ -78,9 +78,10 @@ extension GameSession {
         reviewUndo = nil
         let r = u.undone(visualGuide)
         guard !r.restored.isEmpty else { notice = "Those looks have changed since, so they stay as they are."; return }
-        let unanswered = Set(repaintOffers.map(\.key)).intersection(r.restored)
+        let now = visualGuide
         replaceVisualGuide(r.guide, changedSheets: r.restored.filter { r.guide.entry($0)?.sheet == true })
-        repaintOffers.removeAll { unanswered.contains($0.key) }      // nothing was painted from the look that's gone
+        // Only sheets painted from the look that's gone need the question.
+        takeBackOffers(from: now, to: visualGuide, offers: u.offers, keep: u.repainted)
         addHostNote("The host undid the review's suggestions for: \(r.restored.compactMap { key in r.guide.entry(key)?.name ?? u.after.first { $0.key == key }?.name }.joined(separator: ", ")). Those looks are as they were before.")
         if r.skipped > 0 { notice = "\(r.skipped) look\(r.skipped == 1 ? " was" : "s were") changed since and stayed as now." }
     }

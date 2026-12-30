@@ -287,8 +287,11 @@ extension GameSession {
         }
         world = merged.world
         store.saveWorld(merged.world, for: story)
+        let before = visualGuide
         visualGuide = merged.looks
         store.saveVisualGuide(merged.looks, for: story)
+        // A sheet that came with the update already shows the new look.
+        offerRepaints(since: before) { before.entry($0.key)?.referenceImage == $0.referenceImage }
         store.saveBase(theirs, for: story)
         planting.universeVersion = update.to
         planting.tookSeed = true
@@ -307,7 +310,9 @@ extension GameSession {
         guard canChangeFromUniverse, let undo = store.load(PlantingUndo.self, store.plantingUndoURL(story)) else { return }
         world = undo.world
         store.saveWorld(undo.world, for: story)
-        visualGuide = undo.looks.settled()
+        let looks = undo.looks.settled()
+        takeBackOffers(from: visualGuide, to: looks, offers: [])
+        visualGuide = looks
         store.saveVisualGuide(visualGuide, for: story)
         replaceVoices(undo.voices)
         changingUniverse {

@@ -72,6 +72,18 @@ extension GameSession {
         queueDraft(PendingArt(key: key, look: e.look, draft: true, changes: [], newLook: e.look))
     }
 
+    /// Paints a sheet again with its people's. A fix the host asked for and hasn't compared yet isn't thrown away: the
+    /// repaint comes after it, and this is false.
+    func repaintOrWait(_ key: String) -> Bool {
+        if sheetDrafts[key]?.edit != nil { repaintAfterDraft(key); return false }
+        if fixingSheets.contains(key) || artJobs.contains(where: { $0.key == key && $0.draft == true && $0.fix != nil }) {
+            repaintAfterFix.insert(key)
+            return false
+        }
+        repaintSheet(key)
+        return true
+    }
+
     /// Paints the draft again: the same edit from the same sheet, or the same repaint, with a new seed.
     func retryDraft(_ key: String) {
         guard let d = sheetDrafts[key], let e = visualGuide.entry(key) else { return }
@@ -109,9 +121,10 @@ extension GameSession {
             if old.file != base { deleteDraftFile(old.file) }
             if old.base != base, old.base != old.file { deleteDraftFile(old.base) }
         }
+        let waits = job.fix != nil && repaintAfterFix.remove(key) != nil
         sheetDrafts[key] = SheetDraft(key: key, file: file, base: base, edit: job.fix, changes: job.changes ?? [],
                                       look: job.newLook ?? e.look, lookBefore: e.look,
-                                      repaintAfter: job.fix == nil ? nil : sheetDrafts[key]?.repaintAfter)
+                                      repaintAfter: job.fix == nil ? nil : (waits ? true : sheetDrafts[key]?.repaintAfter))
         saveSheetDrafts()
         tell("A new sheet for \(e.name) is ready to compare in the Codex's Looks.", opens: .look(key))
     }
@@ -143,7 +156,8 @@ extension GameSession {
         visualGuide.entries[i].referenceImage = file
         visualGuide.entries[i].sheet = true
         staleSheets.remove(key)
-        let lookChanged = describeLook(key, look, asked: true)
+        // A plain repaint whose words the host left alone changes no look: the story may have added to it since.
+        let lookChanged = (d.edit != nil || look != d.look) && describeLook(key, look, asked: true)
         if lookChanged {
             addHostNote("The host fixed \(visualGuide.entries[i].name)'s look: \(visualGuide.entries[i].look). It's saved: don't send it again with save_looks.")
         }

@@ -172,6 +172,9 @@ enum LookReview {
 struct ReviewUndo: Equatable {
     var before: [VisualEntry]
     var after: [VisualEntry]
+    /// The repaint offers from before, and the peoples whose sheets the host had painted again since.
+    var offers: [RepaintOffer] = []
+    var repainted: Set<String> = []
 
     func undone(_ guide: VisualGuide) -> (guide: VisualGuide, restored: [String], skipped: Int) {
         var g = guide

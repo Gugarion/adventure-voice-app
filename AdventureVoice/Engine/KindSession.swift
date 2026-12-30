@@ -33,7 +33,8 @@ extension GameSession {
 
     /// The player changed how a kind looks: the DM is told, members without a picture get their first sheet, and the
     /// host is asked before the others are painted again.
-    func kindChanged(_ key: String) {
+    /// `marks`: a must-show mark was added, which the line-up doesn't show yet.
+    func kindChanged(_ key: String, marks: Bool = false) {
         guard let k = visualGuide.entry(key), k.kind == KindRules.kind else { return }
         let members = visualGuide.entries.filter { $0.species == key && $0.key != key }
         for m in members where m.referenceImage == nil {
@@ -43,7 +44,7 @@ extension GameSession {
         if !members.isEmpty {
             addHostNote("The player set how the \(k.name) look: \(k.look). Every \(k.name) is painted with this. It's saved and locked. Describe only what's individual in each member's own look, with their own pick of each varying trait.")
         }
-        offerRepaint(of: key)
+        offerRepaint(of: key, marks: marks)
     }
 
     // MARK: Painting a people again
@@ -57,38 +58,120 @@ extension GameSession {
         }.map(\.key)
     }
 
-    /// The people's line-up was painted from an earlier look. One the host approved stays.
-    private func hasOldLineup(_ key: String) -> Bool {
+    /// The people has a line-up painted from an earlier look (`any`: from whatever look). One the host approved stays.
+    private func hasOldLineup(_ key: String, any: Bool = false) -> Bool {
         guard pictures.paintsPlates, let e = visualGuide.entry(key), e.kind == KindRules.kind, e.sheet != true,
               PlateRules.autoRole(for: e, guide: visualGuide.entries, world: world) == .lineup,
-              let file = PlateRules.plate(.lineup, of: e)?.file, PlateRules.usable(.lineup, of: e) == nil else { return false }
+              let file = PlateRules.plate(.lineup, of: e)?.file, any || PlateRules.usable(.lineup, of: e) == nil else { return false }
         return !PictureMarks.guards(file, of: e) && !PictureMarks.guards(e.referenceImage, of: e)
             && !(e.referenceImage?.hasPrefix(Self.kindPicturePrefix) ?? false)
     }
 
     /// Asks the host whether a people's sheets are painted again. `differs`: the traits that now vary. One offer per
-    /// people: a later change takes the place of the earlier one.
-    func offerRepaint(of key: String, differs: [String] = []) {
-        guard pictures.canMakeSheets, let k = visualGuide.entry(key), k.kind == KindRules.kind else { return }
-        let members = membersToRepaint(of: key), lineup = hasOldLineup(key)
+    /// people: a later change takes the place of the earlier one. `only`: just these members have an old sheet.
+    /// Kept whatever paints now; the card shows while the painter can make sheets.
+    func offerRepaint(of key: String, differs: [String] = [], marks: Bool = false, only: [String]? = nil) {
+        guard let k = visualGuide.entry(key), k.kind == KindRules.kind else { return }
+        let earlier = repaintOffers.first { $0.key == key }
+        let members = membersToRepaint(of: key).filter { only?.contains($0) ?? true }
+        let lineup = hasOldLineup(key, any: marks || earlier?.lineup == true)
         repaintOffers.removeAll { $0.key == key }
         guard !members.isEmpty || lineup else { return }
         let title = differs.isEmpty ? "The look of \(k.name) has changed." : "\(k.name) now differ in \(differs.joined(separator: " and "))."
-        repaintOffers.append(RepaintOffer(key: key, title: title, members: members.count, lineup: lineup))
+        repaintOffers.append(RepaintOffer(key: key, title: title, members: members.count, lineup: lineup, only: only))
+    }
+
+    /// Asks about members who got their own pick of a trait their people no longer share. An offer for the whole
+    /// people that still waits covers them.
+    private func offerRepaint(ofMembers keys: [String], of kind: String) {
+        let earlier = repaintOffers.first { $0.key == kind }
+        if let earlier, earlier.only == nil { return }
+        let all = membersToRepaint(of: kind).filter { keys.contains($0) || earlier?.only?.contains($0) == true }
+        let names = all.compactMap { visualGuide.entry($0)?.name }
+        guard !all.isEmpty else { return }
+        let title = names.count == 1 ? "\(names[0]) has a look of their own now."
+                                     : "\(names.joined(separator: ", ")) have looks of their own now."
+        repaintOffers.removeAll { $0.key == kind }
+        repaintOffers.append(RepaintOffer(key: kind, title: title, members: all.count, lineup: earlier?.lineup ?? false, only: all))
+    }
+
+    /// Peoples whose shared look or must-show marks aren't the same in both guides.
+    static func changedPeoples(_ a: VisualGuide, _ b: VisualGuide) -> Set<String> {
+        func shared(_ g: VisualGuide) -> [String: [String]] {
+            Dictionary(g.entries.filter { $0.kind == KindRules.kind }.map { ($0.key, [$0.look] + ($0.card?.mustShow ?? [])) }) { x, _ in x }
+        }
+        let x = shared(a), y = shared(b)
+        return Set(x.keys).union(y.keys).filter { x[$0] != y[$0] }
+    }
+
+    /// After a new guide: one offer per people whose shared look changed. `only`: the members it may ask about.
+    func offerRepaints(since before: VisualGuide, only: ((VisualEntry) -> Bool)? = nil) {
+        let changed = Self.changedPeoples(before, visualGuide)
+        for k in visualGuide.entries where changed.contains(k.key) {
+            guard let old = before.entry(k.key) else { continue }
+            let known = old.card?.moved ?? [], had = old.card?.mustShow ?? []
+            let keys: [String]? = only.map { may in visualGuide.entries.filter(may).map(\.key) }
+            offerRepaint(of: k.key, differs: Set((k.card?.moved ?? []).filter { !known.contains($0) }.map(\.trait)).sorted(),
+                         marks: (k.card?.mustShow ?? []).contains { !had.contains($0) }, only: keys)
+        }
+    }
+
+    /// Changed members whose sheets wait for the host's yes: their people's shared look changed in the same save, or
+    /// all that's new is their own pick of a trait it no longer shares. By people.
+    func membersToAsk(_ keys: [String], from before: VisualGuide, to guide: VisualGuide) -> [String: [String]] {
+        let changed = Self.changedPeoples(before, guide)
+        var out: [String: [String]] = [:]
+        for key in keys {
+            guard let e = guide.entry(key), let old = before.entry(key), e.sheet == true, e.referenceImage != nil,
+                  let kind = e.species, kind != key, old.species == kind, old.shares == e.shares,
+                  let k = guide.entry(kind), k.kind == KindRules.kind, before.entry(kind) != nil else { continue }
+            let moved = (k.card?.moved ?? []).filter { $0.from != .varies }.map(\.trait)
+            let new = Set(e.traits).symmetricDifference(old.traits).map(\.key)
+            let isPick = !new.isEmpty && new.allSatisfy { line in moved.contains { KindSplit.samePart($0, line) } }
+            if changed.contains(kind) || isPick { out[kind, default: []].append(key) }
+        }
+        return out
+    }
+
+    func offerRepaints(ofMembers asked: [String: [String]]) {
+        for (kind, keys) in asked.sorted(by: { $0.key < $1.key }) { offerRepaint(ofMembers: keys, of: kind) }
+    }
+
+    /// The guide goes back to an earlier one: offers about what's undone go, and `offers`, from that time, come back.
+    /// `keep`: peoples whose offer stays as it is now.
+    func takeBackOffers(from now: VisualGuide, to then: VisualGuide, offers: [RepaintOffer], keep: Set<String> = []) {
+        let changed = Self.changedPeoples(now, then)
+        func isUndone(_ o: RepaintOffer) -> Bool {
+            if keep.contains(o.key) { return false }
+            return changed.contains(o.key) || (o.only ?? []).contains { now.entry($0)?.traits != then.entry($0)?.traits }
+        }
+        let gone = Set((repaintOffers + offers).filter(isUndone).map(\.key))
+        repaintOffers = repaintOffers.filter { !gone.contains($0.key) } + offers.filter { gone.contains($0.key) }
     }
 
     /// The host said yes: whoever has a painted sheet now gets a new one to compare, and an old line-up is replaced.
     func repaint(_ offer: RepaintOffer) {
         if pictures.heldHere { notice = OnDeviceFeature.pictures.heldNotice; return }
+        guard pictures.canMakeSheets else {
+            error = "Reference sheets can't be painted with the pictures setting you have now."
+            return
+        }
         repaintOffers.removeAll { $0.key == offer.key }
-        repaintAsDrafts((hasOldLineup(offer.key) ? [offer.key] : []) + membersToRepaint(of: offer.key))
+        reviewUndo?.repainted.insert(offer.key)
+        repaintAsDrafts((hasOldLineup(offer.key, any: offer.lineup) ? [offer.key] : [])
+                        + membersToRepaint(of: offer.key).filter { offer.only?.contains($0) ?? true })
     }
 
-    /// Each new sheet is a draft: the old one stays in use until the host keeps the new one.
+    /// Each new sheet is a draft: the old one stays in use until the host keeps the new one. A sheet with a fix the
+    /// host hasn't compared yet is painted after that.
     func repaintAsDrafts(_ keys: [String]) {
         guard !keys.isEmpty else { return }
-        for key in keys { pictures.repaintSheet(key) }
-        tell("Painting \(keys.count) sheet\(keys.count == 1 ? "" : "s"), \(redrawEstimate(keys.count)).", opens: .painting)
+        let now = keys.filter { pictures.repaintSheet($0) }.count, later = keys.count - now
+        let wait = later == 0 ? "" : later == 1
+            ? "1 sheet has a fix to compare first in the Codex's Looks, and is painted again after that."
+            : "\(later) sheets have fixes to compare first in the Codex's Looks, and are painted again after that."
+        if now == 0 { tell(wait, opens: .looks); return }
+        tell("Painting \(now) sheet\(now == 1 ? "" : "s"), \(redrawEstimate(now))." + (wait.isEmpty ? "" : " " + wait), opens: .painting)
     }
 }
 

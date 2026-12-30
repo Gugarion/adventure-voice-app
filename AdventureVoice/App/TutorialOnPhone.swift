@@ -86,7 +86,7 @@ private final class NoPictures: PicturesPort {
     var canMakeSheets: Bool { false }
     var heldHere: Bool { false }
     func queueSheet(_ key: String) {}
-    func repaintSheet(_ key: String) {}
+    func repaintSheet(_ key: String) -> Bool { false }
     var paintsPlates: Bool { false }
     func add(_ job: PendingArt) {}
     func cancel(_ job: PendingArt) {}
