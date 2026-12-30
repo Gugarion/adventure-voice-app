@@ -81,7 +81,13 @@ enum KindRules {
 
     /// What the DM is told when a kind's look stayed as it was.
     static func lockedNote(_ names: [String]) -> String {
-        "The look of \(names.joined(separator: ", ")) is locked and wasn't changed, so every member keeps matching. Describe only what's individual in each member's own look. If the story truly changes how the whole kind looks, tell the player; only they can change it, in Looks."
+        "The shared look of \(names.joined(separator: ", ")) is saved and wasn't changed. If one detail differs between members, send it in `settle`. If it isn't clear whether all of them have it, ask one short question in [brackets]. Never send the player to Looks. Only the host redesigns a people."
+    }
+
+    /// What the DM is told when details left a kind's shared words.
+    static func movedNote(_ name: String, _ traits: [String]) -> String {
+        let one = traits.count == 1
+        return "\(name): \(traits.joined(separator: " and ")) now \(one ? "differs" : "differ") between members, so \(one ? "it is" : "they are") no longer in the shared look. Give each member their own."
     }
 
     /// A member's reference sheet, from words only: their own look, then their kind's shared look, then the marks

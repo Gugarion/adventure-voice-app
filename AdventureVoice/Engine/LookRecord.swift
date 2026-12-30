@@ -326,18 +326,87 @@ struct VisualEntry: Codable, Identifiable, Hashable {
         let hash = pictureHash
         // Each move makes a text shorter, so this ends.
         while let m = open.lazy.compactMap({ [self] in move($0, c) }).first {
-            switch m.place {
-            case .look:
-                put(LookTrait(key: LookFacts.prose, text: m.moved.left ?? "", by: line(LookFacts.prose)?.by))
-            case .mustShow(let n):
-                if let left = m.moved.left { c.mustShow[n] = left } else { c.mustShow.remove(at: n) }
-            }
-            if c.moved?.contains(m.moved) != true { c.moved = (c.moved ?? []) + [m.moved] }
+            take(m, &c)
             open = overlaps(c)
         }
         card = c
         carryMarks(from: hash)
         return open
+    }
+
+    /// What is shared and varies at once and only the host can settle. Not on a card the host saved: that page shows it
+    /// to them, and what they put back on purpose isn't asked about.
+    var openOverlaps: [KindSplit.Overlap] {
+        guard kind == KindRules.kind, let c = card, c.by != .player else { return [] }
+        return overlaps(c).filter { move($0, c) == nil && move($0, c, byHost: true) != nil }
+    }
+
+    /// The DM settles one detail of a saved people: it differs, so its words leave the shared text, or every member has
+    /// it, so the range loses it. Nothing else can change this way. Gives what to tell the DM, or why nothing changed.
+    /// `hostAsked`: the host said so, on their own turn. No picture goes stale by it.
+    mutating func settle(_ s: KindSplit.Settle, hostAsked: Bool) -> Result<String, LookToolError> {
+        let old = card ?? KindCard(), who = name
+        let trait = old.varies.keys.first { $0.lowercased() == s.trait } ?? s.trait
+        let said = s.words.joined(separator: " ")
+        func no(_ why: String) -> Result<String, LookToolError> {
+            .failure(LookToolError("\(who), \(trait): not settled. \(why) The shared look is unchanged."))
+        }
+        let askHost = "Only the host can settle this: ask them once, in [brackets], and send it again with player_asked when they have answered."
+        guard kind == KindRules.kind else { return no("It isn't a species.") }
+        let open = overlaps(old).filter { $0.trait == trait }
+        var e = self, c = old
+
+        guard s.differs else {
+            guard let range = old.varies[trait], let o = open.first(where: { s.words.isEmpty || KindSplit.has(s.words, $0) }) else {
+                return no("Nothing about it is both shared and varying.")
+            }
+            guard hostAsked else { return no(askHost) }
+            let others = KindSplit.varying(trait: trait, range: range).subtracting([o.aspect])
+            let left = s.range ?? ""
+            guard KindSplit.onlyLoses(left, from: range) else { return no("`range` may only lose words of \"\(range)\".") }
+            guard others.isSubset(of: KindSplit.varying(trait: trait, range: left)) else {
+                return no("Send `range` as \"\(range)\" with only the \(o.aspect.rawValue) taken out: the rest still varies.")
+            }
+            let kept = left.contains { $0.isLetter } ? left : nil
+            c.varies[trait] = kept
+            guard !overlaps(c).contains(where: { $0.trait == trait && $0.aspect == o.aspect }) else {
+                return no("`range` still leaves the \(o.aspect.rawValue) open.")
+            }
+            c.moved = (c.moved ?? []) + [.init(trait: trait, was: range, words: [], aspect: o.aspect, from: .varies, full: range, left: kept)]
+            card = c
+            return .success("\(who): every member has \(o.was), so that no longer varies.")
+        }
+
+        guard !s.words.isEmpty else { return no("Send `words`: the describing words to take out of the shared look.") }
+        guard !KindSplit.namesPart(s.words, trait: trait) else {
+            return no("\"\(said)\" names the part itself; send only the words for how it looks.")
+        }
+        guard let range = old.varies[trait] ?? s.range, range.contains(where: { $0.isLetter }) else {
+            return no("Send `range`: what members differ between.")
+        }
+        c.varies[trait] = KindSplit.range(range, with: s.words)
+        let hits = overlaps(c).filter { $0.trait == trait && KindSplit.has(s.words, $0) }
+        var texts: [(place: KindSplit.Place, text: String)] = [(.look, line(LookFacts.prose)?.text ?? "")]
+        for (n, item) in old.mustShow.enumerated() { texts.append((.mustShow(n), item)) }
+        // All of the words, right before the part: a longer or shorter phrase isn't what the DM read.
+        let places = texts.filter { t in
+            KindSplit.without(s.words, trait: trait, in: t.text) != t.text
+                && hits.filter { $0.place == t.place }.reduce(0) { $0 + $1.words.count } == s.words.count
+        }.map(\.place)
+        guard !places.isEmpty else { return no("\"\(said)\" doesn't stand right before that part in the shared look or must_show.") }
+        let isTheirs = old.by == .player || (places.contains(.look) && line(LookFacts.prose)?.by == .player)
+        let contradicts = open.contains { o in hits.contains { $0.aspect == o.aspect } }
+        guard hostAsked || !(isTheirs || contradicts) else { return no(askHost) }
+
+        // Each move makes a text shorter, so this ends.
+        while let o = e.overlaps(c).first(where: { $0.trait == trait && KindSplit.has(s.words, $0) }) {
+            guard let m = e.move(o, c, byHost: true) else { return no("Nothing would be left of the look without \"\(said)\".") }
+            e.take(m, &c)
+        }
+        e.card = c
+        e.carryMarks(from: pictureHash)
+        self = e
+        return .success(KindRules.movedNote(who, [trait]))
     }
 
     /// This people with its look as it was before the app took words out, one step back at a time, newest first. Empty
@@ -372,13 +441,26 @@ struct VisualEntry: Codable, Identifiable, Hashable {
         KindSplit.overlaps(look: line(LookFacts.prose)?.text ?? "", card: c)
     }
 
-    /// What taking this overlap out would do, or nil when the app may not or can't.
-    private func move(_ o: KindSplit.Overlap, _ c: KindCard) -> (place: KindSplit.Place, moved: KindCard.Moved)? {
-        guard o.isCovered else { return nil }
+    private typealias Move = (place: KindSplit.Place, moved: KindCard.Moved)
+
+    private mutating func take(_ m: Move, _ c: inout KindCard) {
+        switch m.place {
+        case .look:
+            put(LookTrait(key: LookFacts.prose, text: m.moved.left ?? "", by: line(LookFacts.prose)?.by))
+        case .mustShow(let n):
+            if let left = m.moved.left { c.mustShow[n] = left } else { c.mustShow.remove(at: n) }
+        }
+        if c.moved?.contains(m.moved) != true { c.moved = (c.moved ?? []) + [m.moved] }
+    }
+
+    /// What taking this overlap out would do, or nil when the app may not or can't. `byHost`: the host wants it, so
+    /// their own words and what contradicts the range may go too.
+    private func move(_ o: KindSplit.Overlap, _ c: KindCard, byHost: Bool = false) -> Move? {
+        guard o.isCovered || byHost else { return nil }
         let full: String, from: KindCard.Moved.Source
         switch o.place {
         case .look:
-            guard let l = line(LookFacts.prose), l.by != .player else { return nil }
+            guard let l = line(LookFacts.prose), l.by != .player || byHost else { return nil }
             full = l.text
             from = .look
         case .mustShow(let n):
@@ -398,7 +480,9 @@ struct VisualEntry: Codable, Identifiable, Hashable {
         if c.moved?.isEmpty == true { c.moved = nil }
         c.by = .player
         let hash = pictureHash
-        if m.from == .look, let l = line(LookFacts.prose), l.text == m.left {
+        if m.from == .varies {
+            c.varies[m.trait] = m.full
+        } else if m.from == .look, let l = line(LookFacts.prose), l.text == m.left {
             put(LookTrait(key: LookFacts.prose, text: m.full, by: l.by))
         } else if m.from == .mustShow, let left = m.left, let n = c.mustShow.firstIndex(of: left) {
             c.mustShow[n] = m.full

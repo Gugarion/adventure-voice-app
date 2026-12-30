@@ -312,6 +312,27 @@ final class SessionPortsTests: XCTestCase {
         session.staleSheets = []
     }
 
+    /// The DM settles a detail of a saved people: nothing else sent with it counts, a guest's turn can't change what the
+    /// host decides, and nobody is painted again for it.
+    func testTheStorytellerSettlesOneDetailOfAPeople() throws {
+        let session = makeSession()
+        saveLooks(session, [["key": "sillari", "kind": "species", "name": "Sillari", "look": "Tall people with silver hair",
+                             "must_show": ["grey skin", "long ears"], "varies": ["skin": "grey or blue", "hair": "black or red"]]])
+        XCTAssertEqual(session.visualGuide.entry("sillari")?.card?.mustShow, ["long ears"], "a new people is settled at once")
+        withSheets(session)
+        let sent: JSON = [["key": "sillari", "look": "Small people", "player_asked": true,
+                           "settle": [["trait": "hair", "differs": true, "words": "silver"]]]]
+        session.turnFromHost = false
+        saveLooks(session, sent)
+        XCTAssertEqual(session.visualGuide.entry("sillari")?.look, "Tall people with silver hair")
+        session.turnFromHost = true
+        saveLooks(session, sent)
+        let e = try XCTUnwrap(session.visualGuide.entry("sillari"))
+        XCTAssertEqual(e.look, "Tall people")
+        XCTAssertEqual(e.card?.varies["hair"], "black or red, silver")
+        XCTAssertEqual(session.staleSheets, [])
+    }
+
     /// A sheet that failed the picture check every time isn't painted again at the next start, until its look changes.
     func testAFailedSheetIsRememberedUntilItsLookChanges() {
         let session = makeSession()
@@ -732,7 +753,7 @@ final class SessionPortsTests: XCTestCase {
         // The gaps come back with it: Ael has no own hair.
         XCTAssertTrue(r.text.contains("Ael (one of the Sillari) has no own hair"), r.text)
         // The kind's must-show is locked once written.
-        XCTAssertTrue(call("save_looks", ["entries": [["key": "sillari-people", "kind": "species", "name": "Sillari", "must_show": ["wings"]]]]).text.contains("locked"))
+        XCTAssertTrue(call("save_looks", ["entries": [["key": "sillari-people", "kind": "species", "name": "Sillari", "must_show": ["wings"]]]]).text.contains("is saved and wasn't changed"))
         XCTAssertEqual(session.visualGuide.entry("sillari-people")?.card?.mustShow, ["long pointed ears", "blue-grey skin"])
         // A change in the story swaps one trait from now on; the look as first met stays.
         let added = call("change_look", ["key": "kit", "label": "Wolf bite fever", "type": "curse", "lasts": "progressing",

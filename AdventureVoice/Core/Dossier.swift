@@ -187,7 +187,8 @@ struct KindCard: Codable, Hashable {
         var full: String
         var left: String? = nil
 
-        enum Source: String, Codable { case look, mustShow }
+        /// `varies` is the other way round: a range that lost what every member has. `full` and `left` are the ranges.
+        enum Source: String, Codable { case look, mustShow, varies }
     }
 
     struct LifeStage: Codable, Hashable {

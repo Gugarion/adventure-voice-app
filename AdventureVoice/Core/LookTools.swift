@@ -89,6 +89,24 @@ enum LookTools {
         return (c == KindCard() ? nil : c, locked)
     }
 
+    /// What save_looks says of single details of a saved kind; nil when it sent none. One that can't be read is left out.
+    static func settles(_ e: JSON) -> [KindSplit.Settle]? {
+        guard let sent = e["settle"]?.arrayValue, !sent.isEmpty else { return nil }
+        return sent.compactMap { s in
+            guard let trait = s["trait"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !trait.isEmpty,
+                  let differs = s["differs"]?.boolValue else { return nil }
+            return KindSplit.Settle(trait: trait, differs: differs, words: KindSplit.words(of: s["words"]?.stringValue ?? ""),
+                                    range: s["range"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+    }
+
+    /// An entry without what is locked, so a new design can't come along beside `settle`.
+    static func withoutLocked(_ e: JSON) -> JSON {
+        guard case .object(var o) = e else { return e }
+        for k in ["look", "traits", "must_show", "varies"] { o[k] = nil }
+        return .object(o)
+    }
+
     /// What change_look asks for.
     enum Change: Equatable {
         case add(LookLayer)
@@ -155,7 +173,7 @@ enum LookTools {
 
     static let saveLooksTool: JSON = [
         "name": .string(saveLooks),
-        "description": "Add looks to the visual guide, or correct them. Send only the entries you're adding or correcting: every entry you leave out stays exactly as saved, so never send the whole guide. A correction rewrites the look as first met, for the whole story. A change in the story itself (an injury, a spell, a disguise, years passing, new clothes) never goes here: use change_look, which keeps the earlier look for earlier moments. The guide is visible to the players: only what they have seen, never anything from the DM Vault. Every made-up people, species or creature type gets its own `species` entry (what every member shares) with a key no character uses, and each member names it in `species`; a species' look, must-show traits and varying traits are locked once saved. Anything several entries share that must look the same every time (a house sigil, a uniform, a building style) gets a `design` entry, and each entry that wears or uses it lists it in `shares`.",
+        "description": "Add looks to the visual guide, or correct them. Send only the entries you're adding or correcting: every entry you leave out stays exactly as saved, so never send the whole guide. A correction rewrites the look as first met, for the whole story. A change in the story itself (an injury, a spell, a disguise, years passing, new clothes) never goes here: use change_look, which keeps the earlier look for earlier moments. The guide is visible to the players: only what they have seen, never anything from the DM Vault. Every made-up people, species or creature type gets its own `species` entry (what every member shares) with a key no character uses, and each member names it in `species`; a species' look, must-show traits and varying traits are locked once saved (`settle` moves one detail). Anything several entries share that must look the same every time (a house sigil, a uniform, a building style) gets a `design` entry, and each entry that wears or uses it lists it in `shares`.",
         "eager_input_streaming": true,
         "input_schema": [
             "type": "object",
@@ -171,7 +189,7 @@ enum LookTools {
                             "name": ["type": "string"],
                             "look": ["type": "string", "description": "Fixed visual description, 15 to 40 words, of things that show (build, age, hair, clothing, footwear or bare feet, paws or hooves, colours, marks), never personality, history or comparisons. A member of a species: only what is their own, and always their own pick of each of the species' varying traits. A species: only what every member shares. A design: the design itself by shape, colour and material, never letters. A place or vehicle: without people in it. Leave shared designs out of it. Keep counts to one to three of anything: bigger counts drift. Name an ornament by a body part only when its wearer really has it."],
                             "traits": traitsSchema,
-                            "player_asked": ["type": "boolean", "description": "Characters only: true when a player asked for this correction, so it may replace what they set before. Never for an age."],
+                            "player_asked": ["type": "boolean", "description": "True when a player asked for this correction to a character, so it may replace what they set before (never for an age), or when the host has answered what a species' `settle` says."],
                             "species": ["type": "string", "description": "A member of a made-up kind: the key of its species entry."],
                             "born": ["type": "integer", "description": "The in-world year they were born, once the story has a year (set_clock). Their age, and their kind's life stages, follow from it."],
                             "age_hidden": ["type": "boolean", "description": "Characters only: true when how old they look isn't how old they are and the players don't know. The traits say only how old they look. Shown to nobody."],
@@ -190,8 +208,17 @@ enum LookTools {
                             ],
                             "voice": ["type": "string", "description": "Characters who speak, except player characters: how they sound in 5 to 15 words. Keep it once set."],
                             "source": ["type": "string", "description": "Species only: the established universe or tradition its rules follow (such as 'classic fantasy dwarves', 'slow, shambling film zombies'), or 'new' for one made for this story. Never assume one: ask whoever decides if it isn't clear."],
-                            "must_show": ["type": "array", "items": ["type": "string"], "description": "Species only: every trait that marks a member as one of them, short phrases, skin or surface colour included (long pointed ears, pale blue-grey skin, large silver eyes, a long thin tail ending in a tuft). A member's own picture carries the kind only through these words. Only what they have, never what they lack ('no tusks'), and never what any ordinary human has ('round ears'): the painter draws every word, so those come out as animal ears and stray tusks. Ordinary humans have no marks: give them 'an ordinary human face and body'."],
-                            "varies": ["type": "object", "additionalProperties": ["type": "string"], "description": "Species only: what members differ in, by trait, with the range, such as {\"hair\": \"black, deep auburn, ash-blond or silver; cropped to waist-long\", \"build\": \"slight to broad\"}. Keep these out of the species' look, so members don't all look the same."],
+                            "must_show": ["type": "array", "items": ["type": "string"], "description": "Species only: every trait that marks a member as one of them, short phrases, skin or surface colour included unless it varies (long pointed ears, pale blue-grey skin, large silver eyes, a long thin tail ending in a tuft). A member's own picture carries the kind only through these words. Only what they have, never what they lack ('no tusks'), and never what any ordinary human has ('round ears'): the painter draws every word, so those come out as animal ears and stray tusks. Ordinary humans have no marks: give them 'an ordinary human face and body'."],
+                            "varies": ["type": "object", "additionalProperties": ["type": "string"], "description": "Species only: what members differ in, by trait, with the range, such as {\"hair\": \"black, deep auburn, ash-blond or silver; cropped to waist-long\", \"build\": \"slight to broad\"}. Never what must_show or the look already fixes, so members don't all look the same."],
+                            "settle": [
+                                "type": "array", "description": "Saved species only: one detail that is in the shared look or must_show but differs between members, or that varies on paper while every member has it. Sent with it, look, must_show and varies are ignored.",
+                                "items": ["type": "object", "properties": [
+                                    "trait": ["type": "string", "description": "The part, named as in `varies` when it's there: hair, horns."],
+                                    "differs": ["type": "boolean", "description": "true: members differ, so the words leave the shared look. false: all have it, so it leaves `varies`."],
+                                    "words": ["type": "string", "description": "The describing words exactly as they stand before the part in the shared text, without the part: 'curled' of 'long curled horns'."],
+                                    "range": ["type": "string", "description": "With true, for a trait not in `varies` yet: what members differ between. With false: the saved range without what all have; left out when nothing else in it varies."],
+                                ], "required": ["trait", "differs", "words"], "additionalProperties": false],
+                            ],
                             "lifespan": ["type": "string", "description": "Species only: how long they live and age, in a few words."],
                             "life_stages": [
                                 "type": "array", "description": "Species only: how members look at each age, as traits that change (hair whitening, horns growing).",

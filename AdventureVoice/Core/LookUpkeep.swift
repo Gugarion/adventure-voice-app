@@ -12,6 +12,11 @@ enum LookUpkeep {
     static func gaps(guide: VisualGuide, now: StoryMoment, limit: Int = 8) -> [Gap] {
         var out: [Gap] = []
         let kinds = guide.entries.filter { $0.kind == KindRules.kind }
+        // First, and one question for each people at a time: until it's settled every member is painted alike in it.
+        for k in kinds {
+            guard let o = k.openOverlaps.first else { continue }
+            out.append(Gap(key: k.key, message: "Not settled for the \(k.name): \(o.trait). Ask the host once, in [brackets], in the story: \"\(KindSplit.question(kindName: k.name, o))\" Then send `settle` for \(k.key) (trait \"\(o.trait)\", words \"\(o.words.joined(separator: " "))\") with player_asked. Don't send them to Looks."))
+        }
         for k in kinds {
             let card = k.card
             if card?.source == nil {
@@ -52,7 +57,7 @@ enum LookUpkeep {
 
     /// Kinds whose shared look mentions what members differ in. That's right when it only says they have it ("frilled
     /// crests") and wrong when it gives everyone the same ("silver hair"), which only reading it can tell: so it's for
-    /// the host's Looks check, never for the storyteller, who can't change a locked look and would tell the table.
+    /// the host's Looks check, never for the storyteller, who is told only of a certain clash (`openOverlaps`).
     static func sharedVariety(guide: VisualGuide) -> [Gap] {
         guide.entries.filter { $0.kind == KindRules.kind }.compactMap { k in
             let words = Set(k.look.lowercased().split { !$0.isLetter }.map(String.init))

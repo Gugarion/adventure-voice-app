@@ -99,13 +99,60 @@ enum KindSplit {
     /// Whether what was moved still fits what the card and look say now: its words are in the range, and nothing
     /// shared speaks of the same thing again.
     static func holds(_ m: KindCard.Moved, look: String, card: KindCard) -> Bool {
-        guard let range = card.varies[m.trait], isCovered(m.words, aspect: m.aspect, by: range) else { return false }
+        guard m.from != .varies, let range = card.varies[m.trait], isCovered(m.words, aspect: m.aspect, by: range) else { return false }
         let phrase = overlaps(look: "", card: KindCard(mustShow: [m.was], varies: [m.trait: range]))
         return phrase.allSatisfy(\.isCovered) && !overlaps(look: look, card: card).contains { $0.trait == m.trait && $0.aspect == m.aspect }
     }
 
     /// Everything a text speaks of.
     static func aspects(in text: String) -> Set<Aspect> { tokens(text).reduce(into: []) { $0.formUnion(aspects(of: $1.lower)) } }
+
+    // MARK: Settling one detail
+
+    /// What the DM says of one detail, once it's known: members differ in it, or they all have it.
+    struct Settle: Equatable {
+        var trait: String
+        var differs: Bool
+        /// The describing words in the shared text, lowercase, without the part.
+        var words: [String]
+        /// What it varies between, for a trait that had no range; or, when all have it, the range without it.
+        var range: String?
+    }
+
+    /// The words of a text, lowercase.
+    static func words(of text: String) -> [String] { tokens(text).map(\.lower) }
+
+    /// Whether these words speak of the part itself ("fish tail" for a tail).
+    static func namesPart(_ words: [String], trait: String) -> Bool {
+        guard let part = Subject(trait: trait)?.part else { return false }
+        return words.contains { part.contains(singular($0)) }
+    }
+
+    /// What a varying trait leaves open.
+    static func varying(trait: String, range: String) -> Set<Aspect> { Subject(trait: trait)?.varying(range) ?? [] }
+
+    /// The range with these words in it, so members who have them still fit.
+    static func range(_ range: String, with words: [String]) -> String {
+        let has = Set(tokens(range).map(\.lower)).union(joiners)
+        return words.allSatisfy { has.contains($0) } ? range : range + ", " + words.joined(separator: " ")
+    }
+
+    /// Whether the new range is the old one with words taken out, and nothing else.
+    static func onlyLoses(_ new: String, from old: String) -> Bool {
+        var rest = words(of: old)[...]
+        for w in words(of: new) {
+            guard let i = rest.firstIndex(of: w) else { return false }
+            rest = rest[(i + 1)...]
+        }
+        return true
+    }
+
+    /// Whether the overlap's words stand together among these.
+    static func has(_ words: [String], _ o: Overlap) -> Bool {
+        let part = o.words.map { $0.lowercased() }
+        guard !part.isEmpty, part.count <= words.count else { return false }
+        return (0...(words.count - part.count)).contains { Array(words[$0..<($0 + part.count)]) == part }
+    }
 
     // MARK: Words
 

@@ -162,10 +162,14 @@ extension GameSession {
         var takenOff: [(key: String, designs: Set<String>)] = []
         var written: [(name: String, kind: String, look: String)] = []
         var results: [(name: String, result: LookWriteResult)] = []
+        var settled: [String] = []
         var count = 0
-        for e in raw {
+        for sentEntry in raw {
+            var e = sentEntry
             guard let key = e["key"]?.stringValue?.trimmingCharacters(in: .whitespaces).lowercased(), !key.isEmpty else { continue }
             let old = guide.entry(key)
+            let settles = old?.kind == KindRules.kind ? LookTools.settles(e) : nil
+            if settles != nil { e = LookTools.withoutLocked(e) }
             let traits = LookTools.traits(e["traits"]).flatMap { $0.isEmpty ? nil : $0 }
             let sent = traits ?? e["look"]?.stringValue.map { [LookTrait(key: LookFacts.prose, text: $0)] } ?? []
             guard old != nil || !sent.isEmpty else { continue }
@@ -188,7 +192,7 @@ extension GameSession {
             let lockedLook = !sent.isEmpty && old.map { ($0.kind == KindRules.kind || $0.kind == SharedDesignRules.kind) && KindRules.isLockedChange(old: $0.look, new: DossierRules.text(sent)) } ?? false
             if lockedLook, let old {
                 // Kinds and designs are locked once written: everything that shows them keeps matching. Only the
-                // host changes them, in Looks.
+                // host redesigns them; `settle` moves out one detail of a kind.
                 if old.kind == KindRules.kind { locked.append(old.name) } else { lockedDesigns.append(old.name) }
             } else {
                 let result = entry.write(sent, after: old, asked: e["player_asked"]?.boolValue == true, also: guide.ownKeys(of: entry), clock: guide.clock)
@@ -199,15 +203,30 @@ extension GameSession {
                 entry.card = c.card
                 if c.locked, !locked.contains(entry.name) { locked.append(entry.name) }
             }
-            if let i = guide.entries.firstIndex(where: { $0.key == key }) { guide.entries[i] = entry } else { guide.entries.append(entry) }
             count += 1
-            if old?.look != entry.look { written.append((entry.name, entry.kind, entry.look)) }
+            let isRewritten = old?.look != entry.look
             // A member newly tied to a kind, new shared designs or a corrected look: the old sheet would pull
             // pictures back to what it showed, so it's painted again.
             if let old, old.sheet == true || old.referenceImage != nil,
                old.species != entry.species || old.shares != entry.shares || old.pictureHash != entry.pictureHash || old.card?.mustShow != entry.card?.mustShow {
                 changedSheets.append(key)
             }
+            // After the sheets are worked out: taking a detail out of the shared words makes no picture stale.
+            if entry.kind == KindRules.kind {
+                for s in settles ?? [] {
+                    switch entry.settle(s, hostAsked: e["player_asked"]?.boolValue == true && turnFromHost) {
+                    case .success(let said): settled.append(said)
+                    case .failure(let why): settled.append(why.message)
+                    }
+                }
+                if let settles, settles.count < e["settle"]?.arrayValue?.count ?? 0 { settled.append("Every `settle` needs a trait and `differs`.") }
+                let before = entry.card?.moved ?? []
+                entry.settle()
+                let traits = Set((entry.card?.moved ?? []).filter { !before.contains($0) }.map(\.trait))
+                if !traits.isEmpty { settled.append(KindRules.movedNote(entry.name, traits.sorted())) }
+            }
+            if isRewritten { written.append((entry.name, entry.kind, entry.look)) }
+            if let i = guide.entries.firstIndex(where: { $0.key == key }) { guide.entries[i] = entry } else { guide.entries.append(entry) }
         }
         let fixed = guide.entries.filter { reimagining.contains($0.key) && $0.look != visualGuide.entry($0.key)?.look }.map(\.key)
         let newStyle = style?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -221,6 +240,7 @@ extension GameSession {
         let parts: [String?] = ["Saved \(count) entries; the others stay as they were.",
                                 locked.isEmpty ? nil : KindRules.lockedNote(locked),
                                 lockedDesigns.isEmpty ? nil : SharedDesignRules.lockedNote(lockedDesigns),
+                                settled.isEmpty ? nil : settled.joined(separator: " "),
                                 LookWriteResult.note(results),
                                 check, gaps.isEmpty ? nil : LookUpkeep.note(gaps)]
         return parts.compactMap { $0 }.joined(separator: " ")
