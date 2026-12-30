@@ -97,11 +97,14 @@ extension GameSession {
     }
 
     private func queueDraft(_ job: PendingArt) {
-        guard let key = job.key, !artJobs.contains(where: { $0.key == key && $0.draft == true && $0.promptID == nil }) else { return }
+        guard let key = job.key else { return }
+        // Taken before the check below: the job already waiting paints the sheet, so the promise must not stay for a later fix.
+        let promised = job.fix != nil && repaintAfterFix.remove(key) != nil
+        guard !artJobs.contains(where: { $0.key == key && $0.draft == true && $0.promptID == nil }) else { return }
         // Before scenes that haven't gone to the PC yet, like any sheet.
         let at = artJobs.firstIndex { $0.key == nil && $0.promptID == nil && artTasks[$0.id] == nil } ?? artJobs.endIndex
         var job = job
-        if job.fix != nil, repaintAfterFix.remove(key) != nil { job.repaintAfter = true }
+        if promised { job.repaintAfter = true }
         artJobs.insert(job, at: at)
         artChanged()
     }
