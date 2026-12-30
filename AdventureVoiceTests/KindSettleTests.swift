@@ -192,6 +192,9 @@ final class KindSettleTests: XCTestCase {
         }
         XCTAssertFalse(length("black"))
         XCTAssertTrue(length("short"))
+        XCTAssertTrue(length("black, buzzed"))
+        XCTAssertTrue(length("black, shaved at the sides"))
+        XCTAssertFalse(length("deep black hair"))
     }
 
     func testAMemberIsToldOnlyWhatTheyDontSay() {
@@ -227,6 +230,18 @@ final class KindSettleTests: XCTestCase {
         XCTAssertNil(moved.setByHost(source: nil, mustShow: [], varies: [:]), "cleared")
         moved.lifespan = "80 years"
         XCTAssertNotNil(moved.setByHost(source: nil, mustShow: [], varies: [:]), "the rest of it stays")
+    }
+
+    func testAnEmptiedCardGivesTheLookItsWordsBack() {
+        let old = people("Tall people with long black hair", ["hair": "long or short, black or red"])
+        var e = old
+        e.approved = [PictureMark(file: "a.jpg", lookHash: old.pictureHash, date: Date(timeIntervalSince1970: 0))]
+        e.settle()
+        XCTAssertNotEqual(e.look, old.look)
+        e.setCardByHost(source: nil, mustShow: [], varies: [:])
+        XCTAssertNil(e.card)
+        XCTAssertEqual(e.look, old.look)
+        XCTAssertEqual(e.approved?.map(\.lookHash), [old.pictureHash])
     }
 
     func testAListEmptiedByAMoveIsStillWritten() throws {

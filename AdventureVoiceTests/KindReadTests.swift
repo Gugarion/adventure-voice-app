@@ -91,6 +91,9 @@ final class KindReadTests: XCTestCase {
         store.saveVisualGuide(old().settled(), for: s)
         XCTAssertEqual(store.looksAside.done.count, 1)
         XCTAssertTrue(store.looksAside.waiting.isEmpty)
+        store.store(old(), url(s, LookFile.story))
+        store.saveVisualGuide(old().settled(), for: s)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url(s, LookFile.beforeMoves).path), "not looked at again")
     }
 
     func testNoCopyWithoutARepair() throws {

@@ -353,6 +353,17 @@ struct VisualEntry: Codable, Identifiable, Hashable {
         return out
     }
 
+    /// The host saves the card. Emptied, it can't keep the words taken out of the look, so they go back there.
+    mutating func setCardByHost(source: String?, mustShow: [String], varies: [String: String]) {
+        let new = (card ?? KindCard()).setByHost(source: source, mustShow: mustShow, varies: varies)
+        if new == nil, let old = beforeMoves.last?.line(LookFacts.prose) {
+            let hash = pictureHash
+            put(old)
+            carryMarks(from: hash)
+        }
+        card = new
+    }
+
     /// Whether a picture painted from these words shows this look: they are the look, or were before the app took out
     /// what varies.
     func isLook(_ words: String) -> Bool { look == words || beforeMoves.contains { $0.look == words } }

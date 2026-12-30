@@ -528,7 +528,10 @@ final class SessionPortsTests: XCTestCase {
         session.artJobs = [job, twin]
         XCTAssertEqual(session.sheetFate(job, writing: false, uneven: true, mended: false), .drop, "the other paints the same")
         session.artJobs = [job]
-        if case .again(let new) = session.sheetFate(job, writing: false, uneven: true, mended: false) { XCTAssertNotNil(new.repaints) }
+        switch session.sheetFate(job, writing: false, uneven: true, mended: false) {
+        case .again(let new), .edit(let new): XCTAssertEqual(new.repaints, 2, "its tries go on")
+        case let other: XCTFail("\(other)")
+        }
         let noted = session.notePaintedFrom(job)
         XCTAssertEqual(noted.repaints, 1, "its tries go on")
         XCTAssertEqual(noted.tag, job.tag)

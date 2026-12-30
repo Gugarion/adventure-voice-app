@@ -77,8 +77,8 @@ enum KindSplit {
 
     /// Whether a member's line says how theirs is: it is a line about that part, or it says of that part something the
     /// range leaves open ("straight horns" for their shape, but not for their colour). A line about the part that speaks
-    /// only of something else is no answer ("hair: black" for its length); one without a word known here ("hair: shaved")
-    /// is. `aspect`: only this one of what varies.
+    /// only of something else is no answer ("hair: black" for its length); one with a word not known here ("hair: black,
+    /// shaved at the sides") may well be. `aspect`: only this one of what varies.
     static func says(_ line: LookTrait, trait: String, range: String, of aspect: Aspect? = nil) -> Bool {
         let key = line.key.lowercased(), t = tokens(line.text)
         guard !t.isEmpty else { return false }
@@ -86,8 +86,8 @@ enum KindSplit {
         if subject.part.isEmpty { return key == trait.lowercased() || (key == "build" || key == "height") && names[key] == subject.named }
         let varying = aspect.map { [$0] } ?? subject.varying(range)
         if key == trait.lowercased() || [singular(key)] == subject.part {
-            let spoken = aspects(in: line.text)
-            return spoken.isEmpty || varying.isEmpty || !spoken.isDisjoint(with: varying)
+            return varying.isEmpty || !aspects(in: line.text).isDisjoint(with: varying)
+                || t.contains { !describes($0.lower) && names[$0.lower] == nil && !subject.part.contains(singular($0.lower)) }
         }
         return clauses(t).contains { c in
             subject.spots(in: t, clause: c).contains { spot in
