@@ -19,6 +19,8 @@ extension StoryStore {
                 .first(where: { $0.file == file }),
               shown.canApprove || !on,
               let i = guide.entries.firstIndex(where: { $0.key == item.key }) else { throw changed }
+        // The page showed it settled, and the mark is for those words.
+        guide.entries[i].settle()
         PictureMarks.set(on, file, of: &guide.entries[i], lookHash: item.lookHash)
         if let story { saveVisualGuide(guide, for: story) } else { try keep(guide, url) }
     }
@@ -44,7 +46,7 @@ extension StoryStore {
         finishSeedSwap(u)
         let url = new.appendingPathComponent("looks.json")
         guard let old = universeCanon(u, era: nil)?.looks.entries.filter({ $0.approved != nil }), !old.isEmpty,
-              var guide = load(VisualGuide.self, url) else { return }
+              var guide = load(VisualGuide.self, url)?.settled() else { return }
         let hidden = UniverseLibrary.Hidden(load(World.self, new.appendingPathComponent("world.json")) ?? World())
         let fm = FileManager.default
         let from = seedDir(u).appendingPathComponent("art", isDirectory: true), to = new.appendingPathComponent("art", isDirectory: true)

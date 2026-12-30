@@ -144,7 +144,10 @@ struct VisualGuide: Codable, Hashable {
         let r = resolved(e, at: m, viewer: viewer, without: (fromPhoto ? e.guessed : []).union(e.kind == "character" ? ["weight"] : []))
         let own = e.kind == KindRules.kind ? KindRules.ownSheetLook(r.look, kindName: e.name)   // the kind's own sheet
             : e.kind == "character" ? BodyFacts.spoken(BodyFacts.unweighed(r.look)) : r.look
-        let withKind = r.replacedBy == nil ? (k.map { KindRules.look(own, kindName: $0.name, kindLook: $0.look) } ?? own) : own
+        // Their own sheet from words says these with the kind's marks (DossierRules.mustShowLine).
+        let once = ownSheet && !fromPhoto ? [] : DossierRules.onceShared(k?.card, look: k?.look ?? "", own: r.traits, from: .look)
+        let theirs = DossierRules.pictureText(ResolvedLook(look: own), designs: once)
+        let withKind = r.replacedBy == nil ? (k.map { KindRules.look(once.isEmpty ? own : theirs, kindName: $0.name, kindLook: $0.look) } ?? own) : own
         var lines: [String] = []
         if designs, r.showsDesigns {
             let at = m ?? e.firstMet ?? StoryMoment(chapter: 1)
@@ -538,11 +541,12 @@ final class StoryStore {
     // MARK: Visual guide (no spoilers; the player can read and edit it)
 
     func visualGuide(for s: StoryMeta) -> VisualGuide {
-        read(VisualGuide.self, dir(s).appendingPathComponent(LookFile.story)) ?? VisualGuide()
+        read(VisualGuide.self, dir(s).appendingPathComponent(LookFile.story))?.settled() ?? VisualGuide()
     }
 
     func saveVisualGuide(_ g: VisualGuide, for s: StoryMeta) {
         guard !looksState(of: s).isBlocked else { return }
+        keepLooksBeforeMoves(g, for: s)
         write(g, dir(s).appendingPathComponent(LookFile.story))
     }
 

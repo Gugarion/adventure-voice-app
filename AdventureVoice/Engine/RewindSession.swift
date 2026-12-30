@@ -155,7 +155,7 @@ extension GameSession {
         meta.universeID = story.universeID
         let gone = rewindList.drop { $0.id != id }.map(\.id)
         let universe = store.universe(story.universeID).map { store.universeBible($0, without: gone, for: story) }
-        restore(TurnSnapshot(story: meta, bible: found.bible, universeBible: universe, guide: point.guide, world: point.world ?? world,
+        restore(TurnSnapshot(story: meta, bible: found.bible, universeBible: universe, guide: point.guide.settled(), world: point.world ?? world,
                              pronunciations: Pronunciation.steppedBack(to: point.pronunciations, from: pronunciations),
                              frameworkNotes: try? String(contentsOf: store.frameworkNotesURL, encoding: .utf8),
                              // The table rules and theme are the table's settings, not the story's state: they stay as

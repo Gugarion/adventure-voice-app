@@ -234,6 +234,8 @@ struct ResolvedLook: Hashable {
     var age: Int? = nil
     /// The chest trait in effect, which the look's words leave out. Nil once a layer replaced the body.
     var chest: LookTrait? = nil
+    /// The lines the look is made of, before any on-top change. Empty once a layer replaced the body.
+    var traits: [LookTrait] = []
     /// Labels of the layers in effect, for the DM's line and the timeline.
     var layers: [String] = []
 }
@@ -306,10 +308,12 @@ enum DossierRules {
         traits.removeAll { without.contains($0.key) }
         var out = ResolvedLook(look: text(traits), age: age)
         out.chest = traits.first { $0.key == "chest" }
+        out.traits = traits
         out.layers = active.map(\.label)
         if let r = active.last(where: { $0.paint == .replace }) {
             let keep = Set(r.keeps ?? [])
             out.chest = nil
+            out.traits = []
             let kept = traits.filter { keep.contains($0.key) && $0.key != "chest" }.map { "still with \(lowered(trimmed($0.text)))" }
             out.look = ([trimmed(r.text ?? "")] + kept).filter { !$0.isEmpty }.map(sentence).joined(separator: " ")
             out.replacedBy = r.id
@@ -349,9 +353,9 @@ enum DossierRules {
     }
 
     /// The words taken out of the shared ones that still fit the card and the kind's look, for traits `own` says nothing
-    /// of. What the app filled in is no pick.
-    static func onceShared(_ card: KindCard?, look: String, own: [LookTrait]) -> [String] {
-        guard let card, let moved = card.moved else { return [] }
+    /// of. What the app filled in is no pick. `from`: only what came out of the look, or out of the must-show items.
+    static func onceShared(_ card: KindCard?, look: String, own: [LookTrait], from: KindCard.Moved.Source? = nil) -> [String] {
+        guard let card, let moved = card.moved?.filter({ from == nil || $0.from == from }) else { return [] }
         let said = own.filter { $0.by != .app }
         let lacking = moved.filter { m in
             KindSplit.holds(m, look: look, card: card) && !said.contains { KindSplit.says($0, trait: m.trait, range: card.varies[m.trait] ?? "") }

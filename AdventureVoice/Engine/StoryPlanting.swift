@@ -52,7 +52,7 @@ extension StoryStore {
     /// The universe's canon as the story last took it, or nil for a legacy planting.
     func baseCanon(for s: StoryMeta) -> CanonRules.Canon? {
         guard let w = load(World.self, baseWorldURL(s)), let l = load(VisualGuide.self, baseLooksURL(s)) else { return nil }
-        return CanonRules.Canon(world: w, looks: l)
+        return CanonRules.Canon(world: w, looks: l.settled())
     }
 
     func saveBase(_ c: CanonRules.Canon, for s: StoryMeta) {
@@ -88,6 +88,7 @@ extension StoryStore {
         for i in canon.looks.entries.indices where canon.looks.entries[i].kind == "character" {
             canon.looks.entries[i].write([], by: .app, clock: canon.looks.clock)
         }
+        canon.looks = canon.looks.settled()
         return canon
     }
 
@@ -306,8 +307,8 @@ extension GameSession {
         guard canChangeFromUniverse, let undo = store.load(PlantingUndo.self, store.plantingUndoURL(story)) else { return }
         world = undo.world
         store.saveWorld(undo.world, for: story)
-        visualGuide = undo.looks
-        store.saveVisualGuide(undo.looks, for: story)
+        visualGuide = undo.looks.settled()
+        store.saveVisualGuide(visualGuide, for: story)
         replaceVoices(undo.voices)
         changingUniverse {
             if let w = undo.baseWorld, let l = undo.baseLooks {

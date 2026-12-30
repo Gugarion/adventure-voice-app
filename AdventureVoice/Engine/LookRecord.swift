@@ -608,6 +608,8 @@ enum LookFile {
     static let story = "looks-3.json"
     static let base = "base-looks-3.json"
     static let olderStory = "visual.json"
+    /// A story's looks as they were before the app first moved words of its peoples (VisualEntry.settle).
+    static let beforeMoves = "looks-3-before-moves.json"
 
     enum State: Hashable {
         case none, ready, needsConverting, newerApp
@@ -670,7 +672,28 @@ enum LookFile {
     }
 }
 
+extension VisualGuide {
+    /// With what varies taken out of every people's shared words. The same words in give the same out, and twice is
+    /// the same as once, so it runs at every read instead of rewriting files.
+    func settled() -> VisualGuide {
+        var out = self
+        for i in out.entries.indices where out.entries[i].kind == KindRules.kind { out.entries[i].settle() }
+        return out
+    }
+}
+
 extension StoryStore {
+    /// Before the first save that carries moved words: the file as it is goes aside, once. Nothing deletes or
+    /// replaces that copy.
+    func keepLooksBeforeMoves(_ new: VisualGuide, for s: StoryMeta) {
+        let file = dir(s).appendingPathComponent(LookFile.story), aside = dir(s).appendingPathComponent(LookFile.beforeMoves)
+        guard new.entries.contains(where: { $0.card?.moved != nil }), !FileManager.default.fileExists(atPath: aside.path),
+              let old = load(VisualGuide.self, file), old.settled() != old else { return }
+        do { try FileManager.default.copyItem(at: file, to: aside) } catch {
+            report("Couldn't keep a copy of the story's looks: \(error.localizedDescription)")
+        }
+    }
+
     func looksState(of s: StoryMeta) -> LookFile.State { LookFile.state(in: dir(s)) }
 
     /// The state of what new stories in a universe begin with; none for a universe without a seed.
