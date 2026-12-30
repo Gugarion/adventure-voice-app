@@ -1,0 +1,325 @@
+import Foundation
+
+/// A detail of a people is shared or it varies, never both. Written in both places, every member is painted alike
+/// in the very thing they should differ in. Plain word rules find where both say something about the same aspect of
+/// the same part: "silver hair" against hair that varies in colour, but not "has horns" against horns that vary in
+/// shape. A false hit would change someone's words and a miss changes nothing, so any doubt is no overlap.
+enum KindSplit {
+    enum Aspect: String, Codable, CaseIterable { case colour, length, shape, pattern, build, size }
+    enum Place: Equatable { case look, mustShow(Int) }
+
+    struct Overlap: Equatable {
+        /// The key in `varies`.
+        var trait: String
+        var aspect: Aspect
+        /// The describing words, in order, as written ("grey-green", "to", "olive").
+        var words: [String]
+        /// The part as written ("skin", "horns"), or the word for the whole person. Empty: the words stand alone.
+        var part: String
+        /// The describing words and the part, as written ("long curled horns").
+        var phrase: String
+        var place: Place
+        /// Every word is already in the varying range, so taking it out of the shared text loses nothing.
+        var isCovered: Bool
+    }
+
+    /// Where the shared look or a must-show item fixes what `varies` leaves open. In reading order, traits by name.
+    static func overlaps(look: String, card: KindCard) -> [Overlap] {
+        var texts: [(place: Place, text: String)] = [(.look, look)]
+        for (n, item) in card.mustShow.enumerated() { texts.append((.mustShow(n), item)) }
+        let traits = card.varies.sorted { $0.key < $1.key }
+        var out: [Overlap] = []
+        for (place, text) in texts {
+            for (trait, range) in traits {
+                out += hits(in: text, trait: trait, range: range, place: place)
+            }
+        }
+        return out
+    }
+
+    /// The phrase without those describing words of that part, which itself stays ("long curled horns" gives "long
+    /// horns"). A clause left with only a part everyone has ("skin") goes whole. Nil: nothing is left. A phrase in
+    /// which the words don't stand directly before the part comes back unchanged.
+    static func without(_ words: [String], trait: String, in phrase: String) -> String? {
+        let t = tokens(phrase), wanted = words.map { $0.lowercased() }
+        guard !wanted.isEmpty, let subject = Subject(trait: trait) else { return phrase }
+        for c in clauses(t) {
+            for spot in subject.spots(in: t, clause: c) {
+                let chain = chainStart(t, before: spot.lowerBound, clause: c)
+                guard spot.lowerBound - chain >= wanted.count else { continue }
+                for start in chain...(spot.lowerBound - wanted.count) {
+                    let gone = start..<(start + wanted.count)
+                    if t[gone].map(\.lower) == wanted { return cut(gone, clause: c, subject: subject, tokens: t, from: phrase) }
+                }
+            }
+        }
+        return phrase
+    }
+
+    /// One plain question for the host, asked in the story.
+    static func question(kindName: String, _ o: Overlap) -> String {
+        let words = o.words.joined(separator: " ")
+        if o.aspect == .build || o.aspect == .size {
+            return "Are all \(kindName) \(words), or does it differ from one to the next?"
+        }
+        let part = o.part.lowercased()
+        let plain = part.hasSuffix("s") || uncounted.contains { part == $0 || part.hasSuffix(" " + $0) }
+        let vowel = words.lowercased().first.map { "aeiou".contains($0) } ?? false
+        let article = plain ? "" : vowel ? "an " : "a "
+        return "Do all \(kindName) have \(article)\(words) \(o.part), or does it differ from one to the next?"
+    }
+
+    // MARK: Words
+
+    private static let lists: [Aspect: Set<String>] = [
+        .colour: ["black", "white", "grey", "gray", "silver", "gold", "golden", "red", "brown", "blond", "blonde", "blue", "green",
+                  "violet", "purple", "amber", "copper", "bronze", "crimson", "scarlet", "olive", "moss", "ochre", "rust", "pink",
+                  "orange", "yellow", "auburn", "tan", "pale", "dark", "ivory", "ebony", "pearl", "coral", "jade", "emerald", "teal",
+                  "turquoise", "indigo", "ash", "ashen", "obsidian", "verdigris", "slate", "ginger", "chestnut", "hazel", "cream"],
+        .length: ["long", "short", "cropped", "length"],
+        .shape: ["curled", "curly", "straight", "wavy", "pointed", "round", "rounded", "hooked", "curved", "swept", "branching",
+                 "spiral", "forked", "blunt"],
+        .pattern: ["striped", "spotted", "banded", "mottled", "plain", "speckled", "dappled", "patterned"],
+        .build: ["lean", "massive", "slight", "heavy", "slender", "stocky", "muscled", "muscular", "thin", "broad", "bulky", "wiry",
+                 "burly", "lithe", "slim", "stout"],
+        .size: ["tall", "short", "small", "tiny", "huge", "large", "big", "little", "towering"],
+    ]
+    /// The aspects by name, as a trait ("horn shape") or in a range ("any length").
+    private static let names: [String: Aspect] = [
+        "colour": .colour, "color": .colour, "colours": .colour, "colors": .colour, "coloured": .colour, "colored": .colour,
+        "colouring": .colour, "coloring": .colour, "length": .length, "lengths": .length, "shape": .shape, "shapes": .shape,
+        "pattern": .pattern, "patterns": .pattern, "build": .build, "size": .size, "sizes": .size, "height": .size]
+    private static let joiners: Set<String> = ["to", "or"]
+    private static let modifiers: Set<String> = ["very", "deep", "bright", "faintly", "slightly", "mostly", "heavily"]
+    /// A clause with one of these doesn't say one thing of every member.
+    private static let vague: Set<String> = ["every", "any", "all", "each", "no", "not", "without", "never", "often", "sometimes",
+                                             "usually", "some", "many", "most", "may", "can", "various", "different"]
+    private static let placeWords: Set<String> = ["from", "on", "at", "below", "above", "along", "around", "down", "across", "behind", "over"]
+    private static let people: Set<String> = ["people", "peoples", "person", "persons", "folk", "humanoid", "humanoids", "beings"]
+    /// Said alone of a member, these say nothing: everyone has one.
+    private static let everyones: Set<String> = ["skin", "hair", "eye", "face", "body"]
+    private static let uncounted: Set<String> = ["skin", "hair", "fur", "plumage"]
+
+    private static func aspects(of word: String) -> Set<Aspect> {
+        // "grey-green" and "ash-blond" are colours by their last half; "black-tipped" is none.
+        let last = word.split(separator: "-").last.map(String.init) ?? word
+        var out = Set(lists.filter { $0.value.contains(last) }.map(\.key))
+        if word.contains("-"), let named = names[last] { out.insert(named) }
+        return out
+    }
+
+    private static func describes(_ word: String) -> Bool {
+        !aspects(of: word).isEmpty || modifiers.contains(word) || joiners.contains(word)
+    }
+
+    private static func singular(_ word: String) -> String {
+        word.count > 3 && word.hasSuffix("s") && !word.hasSuffix("ss") ? String(word.dropLast()) : word
+    }
+
+    /// What a varying trait is about: a part, or the whole person.
+    private struct Subject {
+        /// Singular, lowercase. Empty: the whole person.
+        var part: [String]
+        /// The one aspect its name says ("horn shape").
+        var named: Aspect?
+
+        init?(trait: String) {
+            var words = trait.lowercased().split { !($0.isLetter || $0.isNumber) }.map(String.init)
+            named = words.last.flatMap { KindSplit.names[$0] }
+            if named != nil { words.removeLast() }
+            part = words.map { KindSplit.singular($0) }
+            let person = part.isEmpty || part == ["body"]
+            if named == .build || named == .size {
+                // The size of a part isn't judged: "huge tusks" may be a matter of length, shape or both.
+                guard person else { return nil }
+                part = []
+            } else if person {
+                return nil
+            }
+        }
+
+        func varying(_ range: String) -> Set<Aspect> {
+            if let named, !part.isEmpty { return [named] }
+            var out: Set<Aspect> = []
+            for t in KindSplit.tokens(range) {
+                out.formUnion(KindSplit.aspects(of: t.lower))
+                if let a = KindSplit.names[t.lower] { out.insert(a) }
+            }
+            if part.isEmpty {
+                out.formIntersection([.build, .size])
+                if let named { out.insert(named) }
+            } else {
+                out.subtract([.build, .size])
+            }
+            return out
+        }
+
+        /// Where the part stands at the end of what its clause says of it: the clause ends there, or says where it is.
+        func spots(in t: [Token], clause c: Range<Int>) -> [Range<Int>] {
+            var out: [Range<Int>] = []
+            let count = max(part.count, 1)
+            if c.count >= count {
+                for i in c.lowerBound...(c.upperBound - count) {
+                    let end = i + count
+                    let match = part.isEmpty ? KindSplit.people.contains(t[i].lower)
+                        : t[i..<end].map { KindSplit.singular($0.lower) } == part
+                    if match, end == c.upperBound || KindSplit.placeWords.contains(t[end].lower) { out.append(i..<end) }
+                }
+            }
+            // "tall and slender": a clause of nothing but describing words is about the whole person.
+            if part.isEmpty, out.isEmpty, c.allSatisfy({ KindSplit.describes(t[$0].lower) }) {
+                out.append(c.upperBound..<c.upperBound)
+            }
+            return out
+        }
+    }
+
+    // MARK: Reading a phrase
+
+    private struct Token {
+        var range: Range<String.Index>
+        var lower: String
+        /// It starts a clause.
+        var starts: Bool
+    }
+
+    private static let breaks: Set<String> = ["and", "with", "but", "while"]
+
+    private static func tokens(_ text: String) -> [Token] {
+        var out: [Token] = [], starts = true, i = text.startIndex
+        while i < text.endIndex {
+            let ch = text[i]
+            guard ch.isLetter || ch.isNumber else {
+                if !ch.isWhitespace, ch != "-", ch != "'", ch != "’" { starts = true }
+                i = text.index(after: i)
+                continue
+            }
+            var j = i
+            while j < text.endIndex, text[j].isLetter || text[j].isNumber || text[j] == "-" || text[j] == "'" || text[j] == "’" {
+                j = text.index(after: j)
+            }
+            let lower = text[i..<j].lowercased()
+            if breaks.contains(lower) {
+                starts = true
+            } else {
+                out.append(Token(range: i..<j, lower: lower, starts: starts))
+                starts = false
+            }
+            i = j
+        }
+        return out
+    }
+
+    private static func clauses(_ t: [Token]) -> [Range<Int>] {
+        let heads = t.indices.filter { t[$0].starts }
+        return heads.indices.map { heads[$0]..<($0 + 1 < heads.count ? heads[$0 + 1] : t.count) }
+    }
+
+    /// The first of the describing words that run up to the part.
+    private static func chainStart(_ t: [Token], before end: Int, clause c: Range<Int>) -> Int {
+        var i = end
+        while i > c.lowerBound, describes(t[i - 1].lower) { i -= 1 }
+        while i < end, joiners.contains(t[i].lower) { i += 1 }
+        return i
+    }
+
+    private static func hits(in text: String, trait: String, range: String, place: Place) -> [Overlap] {
+        guard let subject = Subject(trait: trait) else { return [] }
+        let varying = subject.varying(range)
+        guard !varying.isEmpty else { return [] }
+        let t = tokens(text)
+        var out: [Overlap] = []
+        for c in clauses(t) where !c.contains(where: { vague.contains(t[$0].lower) }) {
+            for spot in subject.spots(in: t, clause: c) {
+                // Only a must-show item is all about the member; in the look, bare words may belong to anything.
+                if spot.isEmpty, place == .look { continue }
+                let chain = chainStart(t, before: spot.lowerBound, clause: c)
+                guard chain < spot.lowerBound else { continue }
+                if !spot.isEmpty, sharesWords(t, chain: chain, spot: spot, clause: c, in: text) { continue }
+                for aspect in Aspect.allCases where varying.contains(aspect) {
+                    guard let found = stretch(of: aspect, in: t, chain..<spot.lowerBound) else { continue }
+                    let last = spot.isEmpty ? spot.lowerBound - 1 : spot.upperBound - 1
+                    let words = t[found].map { String(text[$0.range]) }
+                    let part = spot.isEmpty ? "" : String(text[t[spot.lowerBound].range.lowerBound..<t[last].range.upperBound])
+                    let phrase = String(text[t[chain].range.lowerBound..<t[last].range.upperBound])
+                    out.append(Overlap(trait: trait, aspect: aspect, words: words, part: part, phrase: phrase, place: place,
+                                       isCovered: isCovered(words, aspect: aspect, by: range)))
+                }
+            }
+        }
+        return out
+    }
+
+    private static func isCovered(_ words: [String], aspect: Aspect, by range: String) -> Bool {
+        let r = tokens(range).map(\.lower)
+        // "any length" covers every length.
+        if r.indices.contains(where: { r[$0] == "any" && $0 + 1 < r.count && names[r[$0 + 1]] == aspect }) { return true }
+        return words.map { $0.lowercased() }.allSatisfy { joiners.contains($0) || r.contains($0) }
+    }
+
+    /// "black and white fur", "long, curled horns", "silver hair and eyes": the words may reach over the "and" or
+    /// the comma, so what one part has can't be told.
+    private static func sharesWords(_ t: [Token], chain: Int, spot: Range<Int>, clause c: Range<Int>, in text: String) -> Bool {
+        if chain == c.lowerBound, chain > 0, describes(t[chain - 1].lower) {
+            let gap = between(t, chain, in: text)
+            if !gap.contains("with"), !endsSentence(gap) { return true }
+        }
+        let next = c.upperBound
+        guard spot.upperBound == next, next < t.count, between(t, next, in: text).contains("and") else { return false }
+        return next + 1 == t.count || t[next + 1].starts
+    }
+
+    /// The first unbroken stretch of words of one aspect, with the joiners inside it and a "deep" or "very" before it.
+    private static func stretch(of aspect: Aspect, in t: [Token], _ chain: Range<Int>) -> Range<Int>? {
+        guard var start = chain.first(where: { aspects(of: t[$0].lower).contains(aspect) }) else { return nil }
+        var end = start + 1, i = end
+        while i < chain.upperBound {
+            let word = t[i].lower
+            if aspects(of: word).contains(aspect) { end = i + 1 } else if !joiners.contains(word), !modifiers.contains(word) { break }
+            i += 1
+        }
+        while start > chain.lowerBound, modifiers.contains(t[start - 1].lower) { start -= 1 }
+        return start..<end
+    }
+
+    /// What stands between a word and the one before it, lowercase.
+    private static func between(_ t: [Token], _ i: Int, in text: String) -> String {
+        text[t[i - 1].range.upperBound..<t[i].range.lowerBound].lowercased()
+    }
+
+    private static func endsSentence(_ gap: String) -> Bool { gap.contains { ".;:".contains($0) } }
+
+    // MARK: Taking words out
+
+    private static func cut(_ gone: Range<Int>, clause c: Range<Int>, subject: Subject, tokens t: [Token], from text: String) -> String? {
+        let left = c.filter { !gone.contains($0) }.map { singular(t[$0].lower) }
+        let nothingSaid = left.isEmpty || (left.count == 1 && left == subject.part && everyones.contains(left[0]))
+        let hasBefore = c.lowerBound > 0, hasAfter = c.upperBound < t.count
+        let before = hasBefore ? between(t, c.lowerBound, in: text) : ".", after = hasAfter ? between(t, c.upperBound, in: text) : "."
+        let dropped: Range<String.Index>
+        if nothingSaid, !after.contains("with") {
+            // The whole clause goes, with the one joining word that is no longer needed.
+            let withNext = hasAfter && (endsSentence(before) || (before.contains("with") && !endsSentence(after)))
+            if withNext {
+                dropped = t[c.lowerBound].range.lowerBound..<t[c.upperBound].range.lowerBound
+            } else if hasBefore {
+                dropped = t[c.lowerBound - 1].range.upperBound..<t[c.upperBound - 1].range.upperBound
+            } else {
+                return nil
+            }
+        } else if gone.upperBound == c.upperBound, gone.lowerBound > c.lowerBound {
+            dropped = t[gone.lowerBound - 1].range.upperBound..<t[gone.upperBound - 1].range.upperBound
+        } else if gone.upperBound < t.count {
+            dropped = t[gone.lowerBound].range.lowerBound..<t[gone.upperBound].range.lowerBound
+        } else {
+            dropped = t[gone.lowerBound].range.lowerBound..<t[gone.upperBound - 1].range.upperBound
+        }
+        var out = text
+        out.removeSubrange(dropped)
+        out = out.trimmingCharacters(in: .whitespaces)
+        guard out.contains(where: { $0.isLetter }) else { return nil }
+        // A text that began with a capital still does.
+        if text.first(where: { $0.isLetter })?.isUppercase == true, let f = out.first { out = f.uppercased() + out.dropFirst() }
+        return out
+    }
+}
